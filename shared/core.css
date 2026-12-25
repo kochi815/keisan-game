@@ -542,14 +542,14 @@ button {
   margin: 0 0.18em;
 }
 
-/* マイナス（U+2212）は同梱フォントに無いので、＋の横棒と同じ太さ・高さの棒を描く */
+/* 描いたマイナスの棒。同梱フォントに「−」（U+2212）が無かったころの名残りで、ProblemView はもう使わない（字形で描く）。
+   これを使っているゲームの部品のために残してある。新しく書く所は、文字の「−」をそのまま置けばよい（KG Round では同じ形） */
 .kg-p-minus {
   position: relative;
   display: inline-block;
   width: 0.736em;
   height: 1em;
-  /* 文の中（hint・note）に置いたとき用。箱の下端はベースラインに乗るので、そのままだと棒が ＋ の横棒より
-     0.12em 高く、上付きの「⁻」に見える。式の行（flex）の中では vertical-align は効かないので影響しない */
+  /* 文の中に置いたとき用。箱の下端はベースラインに乗るので、そのままだと棒が ＋ の横棒より 0.12em 高くなる */
   vertical-align: -0.12em;
 }
 
@@ -735,7 +735,7 @@ button {
   position: absolute;
   left: 50%;
   top: 100%;
-  height: 1.2em;               /* 中に描いたマイナスの棒があっても高さを変えない */
+  height: 1.2em;
   margin-top: 0.5em;
   transform: translateX(-50%);
   font-size: 0.36em;
@@ -783,6 +783,18 @@ button {
 .kg-problem.kg-miss .kg-ans-box {
   background: rgba(255, 79, 111, 0.28);
   box-shadow: inset 0 0 0 0.06em var(--kg-ng);
+}
+
+/* form()：打ち方のまちがい（分子から打った・「分の」ぬけ）。まちがいの赤にはしない。
+   いま打つ枠のふちを太くして「ここから」と目を引くだけ（ゆれ・はずみは JS） */
+.kg-problem.kg-form .kg-ans-box.kg-active {
+  box-shadow: inset 0 0 0 0.085em var(--kg-caret);
+}
+
+/* 次が「分の」（横棒）のときは、明滅を止めてはっきり見せる */
+.kg-problem.kg-form .kg-ans-sep.kg-next {
+  opacity: 1;
+  animation: none;
 }
 
 /* ok()：枠が光る */

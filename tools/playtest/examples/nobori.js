@@ -1,19 +1,22 @@
 'use strict';
 /*
- * ゲームB「ほしのぼり」用の進め方の雛形。
- *   node tools/playtest/run.js --url http://127.0.0.1:8080/nobori/ --persona yuki --minutes 5 --video \
+ * ゲームB「ほしのぼり」用の進め方。
+ *   node tools/playtest/run.js --url http://127.0.0.1:8080/nobori/ --persona yuki --player yuki --minutes 3 --video \
  *        --script tools/playtest/examples/nobori.js [--look 3500] [--drill-every 3]
  *
  * 既定の進め方（--script なし）との違い：
  *   このゲームは、結果の画面に次の回の1問目がもう出ている。既定のボットは問題が出ていれば解くので、結果を1秒も見ずに
- *   次の回を始めてしまう。この雛形は、結果の画面を --look ms（既定 3500）だけ眺めてから答える。
- *   結果の画面は、出た直後と答える直前の 2 回撮る。
+ *   次の回を始めてしまう。この進め方は、結果の画面を --look ms（既定 3500）だけ眺めてから答える。
+ *   結果の画面は、出た直後（ラストジャンプ中）と答える直前（結果のカードが出ている）の 2 回撮る。
  *   --drill-every N で、N 回に 1 回は結果の画面から「タイムアタック」（drills → 最初の drill-…）を1種目やる。
  *
- * 前提にしているのは docs/spec-nobori.md 10章の名前だけ：
- *   scene  title / ready / play / pause / result / drills / drill（ready・result・drill では problem が非 null）
- *   act    start / resume / drills / drill-<id> / back
- * ゲームが出来たら、名前が合っているかを最初に確かめること。
+ * 核の試作（nobori/）で確かめた名前：
+ *   scene  title / ready / play / pause / result（ready・result では problem が非 null。result はラストジャンプの間だけ打てない）
+ *   act    start / pause / resume / quit / chara
+ *   1プレイは時計 60 秒＋ふみきり星で止まっている時間（合計 24 秒をこえたら、その回はもう出ない）＋延長フライト（最大 8 問）で、
+ *   実時間は 75〜110 秒。ふみきり星は着地しない（とんでいる間に星がむかえに来る）ので、land は雲に下りたときだけ出る。
+ *   1回の実行（4分以内）に入るのは 1〜2 プレイ。回をまたいで測るときは --profile-dir で同じプロフィールを使う。
+ * まだ無いもの（次の段階）：drills / drill / back（タイムアタック）。--drill-every を付けても、ボタンが無ければ何もしない。
  * dev/stub-game.html?flow=nobori（title / ready / play / result）でも動くので、ボットの動作確認に使える。
  */
 module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) => {

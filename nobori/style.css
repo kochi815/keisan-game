@@ -1,0 +1,667 @@
+/*
+ * ほしのぼり — 画面の配置と DOM の見た目（空の Canvas の中は render.js）。
+ * 左 59%：空（Canvas）／右 41%：式バー（上）とテンキー（下）。data-side="left" で左右を入れ替える（きき手）。
+ * 色：--nb-me（プレイヤーの色）は main.js が入れる。
+ */
+:root {
+  --kg-bg: #2f8de8;
+  --kg-bg-hi: #62bcff;
+  --nb-me: #ff6b9a;
+  --nb-ink: #27336e;
+  --nb-side-w: 41%;
+  --nb-bar-h: max(calc(var(--kg-vh) * 0.28), 228px);
+}
+
+.nb-app {
+  background: #2f8de8;
+}
+
+/* ---------------------------------------------------------------- 空 */
+/* 列の角の丸みの下まで空を描くので、少しだけ重ねる */
+.nb-sky {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 62%;
+  height: 100%;
+}
+
+.nb-app[data-side="left"] .nb-sky {
+  left: auto;
+  right: 0;
+}
+
+/* ---------------------------------------------------------------- 右の列（式バー＋テンキー） */
+.nb-side {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--nb-side-w);
+  height: 100%;
+  padding: 10px calc(12px + var(--kg-safe-r)) calc(24px + var(--kg-safe-b)) 14px;
+  border-radius: 30px 0 0 30px;
+  background: linear-gradient(180deg, #27308a 0%, #1c2266 100%);
+  box-shadow: -8px 0 0 rgba(255, 255, 255, 0.22), -8px 0 26px rgba(12, 20, 80, 0.4);
+  transition: box-shadow 0.25s;
+}
+
+.nb-app[data-side="left"] .nb-side {
+  right: auto;
+  left: 0;
+  padding: 10px 14px calc(24px + var(--kg-safe-b)) calc(12px + var(--kg-safe-l));
+  border-radius: 0 30px 30px 0;
+  box-shadow: 8px 0 0 rgba(255, 255, 255, 0.22), 8px 0 26px rgba(12, 20, 80, 0.4);
+}
+
+/* ギア5「ながれ星モード」：列のふちが金色に光る（空の側の金色とつながる。式の上には何も重ねない） */
+.nb-app[data-scene="play"][data-gear="5"] .nb-side {
+  box-shadow: -8px 0 0 #ffd84a, -10px 0 34px rgba(255, 208, 70, 0.85);
+}
+
+.nb-app[data-scene="play"][data-gear="5"][data-side="left"] .nb-side {
+  box-shadow: 8px 0 0 #ffd84a, 10px 0 34px rgba(255, 208, 70, 0.85);
+}
+
+/* 延長フライト：ふちが あかね色 */
+.nb-app[data-scene="play"][data-over="1"] .nb-side {
+  box-shadow: -8px 0 0 #ff8a5b, -10px 0 36px rgba(255, 120, 80, 0.9);
+}
+
+.nb-app[data-scene="play"][data-over="1"][data-side="left"] .nb-side {
+  box-shadow: 8px 0 0 #ff8a5b, 10px 0 36px rgba(255, 120, 80, 0.9);
+}
+
+/* 式バー：不透明・位置固定。この上にエフェクトは重ねない */
+.nb-bar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: var(--nb-bar-h);
+  overflow: hidden;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #3d47b4 0%, #2b3392 100%);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.2), inset 0 4px 0 rgba(255, 255, 255, 0.14), 0 6px 0 rgba(8, 11, 48, 0.55);
+}
+
+.nb-app[data-over="1"] .nb-bar {
+  box-shadow: inset 0 0 0 4px #ff8a5b, inset 0 4px 0 rgba(255, 255, 255, 0.14), 0 6px 0 rgba(8, 11, 48, 0.55);
+}
+
+/* ふみきり星（時計が止まる1問）：金のふち */
+.nb-bar[data-kind="step"] {
+  box-shadow: inset 0 0 0 4px #ffd23e, inset 0 0 0 7px rgba(255, 210, 62, 0.3), 0 6px 0 rgba(8, 11, 48, 0.55);
+}
+
+.nb-bar-main {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.nb-bar-in {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 6px;
+  bottom: 2px;
+  --kg-problem-size: calc(var(--kg-u) * 68);
+  --kg-hint-ink: #ffe78f;
+}
+
+/* すべり込み・入れ替えの途中で、はみ出した分を見せない */
+.nb-bar-in .kg-problem {
+  overflow: visible;
+}
+
+.nb-bar-foot {
+  position: relative;
+  flex: none;
+  height: calc(var(--kg-u) * 50);
+  margin: 0 12px 8px;
+}
+
+/* つぎの予告（連鎖のときだけ）：演算と数だけ */
+.nb-next {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  gap: 10px;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.nb-next.nb-on {
+  visibility: visible;
+}
+
+.nb-next-tag {
+  padding: 0 0.6em;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 19);
+  line-height: calc(var(--kg-u) * 30);
+  color: #1c2266;
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.nb-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.2em;
+  justify-content: center;
+  padding: 0 0.45em;
+  border-radius: 14px;
+  font-size: calc(var(--kg-u) * 36);
+  line-height: calc(var(--kg-u) * 46);
+  height: calc(var(--kg-u) * 46);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.4);
+}
+
+.nb-chip:empty,
+.nb-chip:empty + .nb-next-arrow {
+  visibility: hidden;
+}
+
+.nb-chip-2 {
+  font-size: calc(var(--kg-u) * 27);
+  line-height: calc(var(--kg-u) * 38);
+  height: calc(var(--kg-u) * 38);
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+
+.nb-chip .kg-p-minus {
+  margin: 0 0.05em;
+}
+
+.nb-next-arrow {
+  width: 0;
+  height: 0;
+  border-left: 11px solid rgba(255, 255, 255, 0.7);
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+}
+
+.nb-next-arrow.nb-off {
+  visibility: hidden;
+}
+
+/* ひとこと（やくぶん！・大きい くらいから！ など）。出ている間は予告を隠す */
+.nb-msg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: calc(var(--kg-u) * 23);
+  white-space: nowrap;
+  color: #ffe78f;
+  background: #2b3392;
+}
+
+.nb-msg.nb-on {
+  display: flex;
+}
+
+.nb-msg[data-kind="charm"] {
+  color: #9dffd0;
+}
+
+.nb-msg[data-kind="soft"] {
+  color: #ffffff;
+  background: #4a55c8;
+}
+
+/* 延長フライトの猶予：式バーの下の光の線（みじかくなるほど、あせる色になる） */
+.nb-grace {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 13px;
+  display: none;
+  background: rgba(8, 11, 48, 0.7);
+}
+
+.nb-grace.nb-low i {
+  background: linear-gradient(90deg, #ff5b5b, #ff8a5b 70%, #ffe9b0);
+}
+
+.nb-grace.nb-on {
+  display: block;
+}
+
+.nb-grace i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  border-radius: 0 7px 7px 0;
+  background: linear-gradient(90deg, #ffb13e, #ffe066 60%, #ffffff);
+}
+
+.nb-padbox {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 10px;
+}
+
+.nb-padbox-in {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+}
+
+/* ばね雲の照り返し（テンキーの面まで色が届く）。式バーには重ねない */
+.nb-padglow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--nb-bar-h) + 14px);
+  bottom: 0;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 0 0 0 30px;
+  background: radial-gradient(120% 90% at 0% 30%, rgba(255, 230, 140, 0.95) 0%, rgba(255, 170, 200, 0.5) 45%, rgba(255, 255, 255, 0) 80%);
+}
+
+.nb-app[data-side="left"] .nb-padglow {
+  transform: scaleX(-1);
+}
+
+/* ---------------------------------------------------------------- 光の筋（押したキー → キャラクター） */
+.nb-streak {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 100px;
+  height: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  visibility: hidden;
+}
+
+.nb-streak i {
+  position: absolute;
+  left: 0;
+  top: -7px;
+  width: 100%;
+  height: 14px;
+  border-radius: 7px;
+  transform-origin: 0 50%;
+  opacity: 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--nb-me) 35%, #ffffff 100%);
+}
+
+.nb-streak b {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  opacity: 0;
+  background: radial-gradient(circle, #ffffff 0%, rgba(255, 255, 255, 0.85) 30%, rgba(255, 255, 255, 0) 70%);
+}
+
+/* ---------------------------------------------------------------- ひとことの吹き出し（待機・結果） */
+.nb-balloon {
+  position: absolute;
+  right: calc(var(--nb-side-w) + var(--kg-u) * 26);
+  top: calc(var(--kg-vh) * 0.6 - var(--kg-u) * 232);
+  z-index: 2;
+  display: none;
+  padding: 0.5em 0.9em;
+  border-radius: 1.1em;
+  font-size: calc(var(--kg-u) * 25);
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: #ffffff;
+  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.28);
+  animation: nb-bob 1.6s ease-in-out infinite;
+}
+
+.nb-balloon::after {
+  content: '';
+  position: absolute;
+  right: calc(var(--kg-u) * 62);
+  bottom: -14px;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 16px solid #ffffff;
+}
+
+.nb-app[data-side="left"] .nb-balloon {
+  right: auto;
+  left: calc(var(--nb-side-w) + var(--kg-u) * 26);
+}
+
+.nb-app[data-side="left"] .nb-balloon::after {
+  right: auto;
+  left: calc(var(--kg-u) * 62);
+}
+
+.nb-app[data-scene="ready"] .nb-balloon,
+.nb-app[data-scene="result"] .nb-balloon.nb-on {
+  display: block;
+}
+
+/* 結果では、カードと重ならないよう足場の下に出す（しっぽは上向き） */
+.nb-app[data-scene="result"] .nb-balloon {
+  top: calc(var(--kg-vh) * 0.6 + var(--kg-u) * 64);
+}
+
+.nb-app[data-scene="result"] .nb-balloon::after {
+  bottom: auto;
+  top: -14px;
+  border-top: 0;
+  border-bottom: 16px solid #ffffff;
+}
+
+@keyframes nb-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+/* ---------------------------------------------------------------- 一時停止ボタン */
+.nb-iconbtn {
+  position: absolute;
+  z-index: 6;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 0 rgba(39, 51, 110, 0.35);
+}
+
+.nb-iconbtn.kg-pressed {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(39, 51, 110, 0.35);
+}
+
+.nb-pausebtn {
+  left: calc(8px + var(--kg-safe-l));
+  top: calc(8px + var(--kg-safe-t));
+}
+
+.nb-app[data-side="left"] .nb-pausebtn {
+  left: auto;
+  right: calc(8px + var(--kg-safe-r));
+}
+
+.nb-pausebtn i {
+  width: 7px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--nb-ink);
+}
+
+.nb-app[data-scene="play"] .nb-pausebtn {
+  display: flex;
+}
+
+/* ---------------------------------------------------------------- 結果（空の側） */
+.nb-result {
+  position: absolute;
+  left: calc(var(--kg-u) * 58);
+  top: calc(var(--kg-u) * 70);
+  z-index: 2;
+  display: none;
+  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 262);
+  min-width: calc(var(--kg-u) * 340);
+  pointer-events: none;
+}
+
+.nb-app[data-side="left"] .nb-result {
+  left: auto;
+  right: calc(var(--kg-u) * 58);
+}
+
+.nb-app[data-scene="result"] .nb-result.nb-on {
+  display: block;
+}
+
+.nb-res-card {
+  padding: calc(var(--kg-u) * 14) calc(var(--kg-u) * 20) calc(var(--kg-u) * 16);
+  border-radius: calc(var(--kg-u) * 26);
+  text-align: center;
+  color: #ffffff;
+  background: rgba(30, 38, 110, 0.94);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.22), 0 8px 0 rgba(12, 18, 70, 0.4);
+}
+
+.nb-res-label {
+  font-size: calc(var(--kg-u) * 21);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.nb-res-alt {
+  font-family: var(--kg-font-impact);
+  line-height: 1.1;
+  color: #ffe066;
+}
+
+.nb-res-alt b {
+  font-size: calc(var(--kg-u) * 76);
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-res-alt span {
+  margin-left: 0.15em;
+  font-size: calc(var(--kg-u) * 34);
+}
+
+.nb-res-ghost {
+  display: none;
+  margin: calc(var(--kg-u) * 4) auto 0;
+  padding: 0.16em 0.9em;
+  width: max-content;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 25);
+  color: var(--nb-ink);
+  background: #ffffff;
+}
+
+.nb-res-ghost.nb-on {
+  display: block;
+}
+
+.nb-res-ghost.nb-win {
+  background: #ffe066;
+}
+
+.nb-res-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.45em;
+  margin-top: calc(var(--kg-u) * 10);
+  font-size: calc(var(--kg-u) * 19);
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.nb-res-row b {
+  font-size: 1.4em;
+  font-weight: normal;
+  color: #ffffff;
+}
+
+.nb-res-row em {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.nb-res-grew {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  margin-top: calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 20);
+  color: #9dffd0;
+}
+
+.nb-res-grew.nb-on {
+  display: flex;
+}
+
+.nb-res-grew i {
+  padding: 0 0.6em;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.85em;
+  color: #0e4a34;
+  background: #9dffd0;
+}
+
+.nb-res-near {
+  margin-top: calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 20);
+  color: #ffe78f;
+}
+
+.nb-res-near:empty {
+  display: none;
+}
+
+.nb-res-btns {
+  display: flex;
+  gap: 12px;
+  margin-top: calc(var(--kg-u) * 16);
+  pointer-events: auto;
+}
+
+.nb-res-btns .kg-btn {
+  min-width: 0;
+  padding-left: 1.1em;
+  padding-right: 1.1em;
+}
+
+/* ---------------------------------------------------------------- タイトル */
+.nb-title {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 14);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 34% 20% at 8% 96%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(ellipse 26% 17% at 30% 104%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(ellipse 30% 19% at 94% 98%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(ellipse 24% 15% at 70% 106%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(ellipse 20% 9% at 12% 20%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.55) 60%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(ellipse 16% 8% at 88% 30%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.5) 60%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, #2f8de8 0%, #62bcff 55%, #c4ecff 100%);
+}
+
+.nb-app[data-scene="title"] .nb-title {
+  display: flex;
+}
+
+.nb-title-art {
+  width: calc(var(--kg-u) * 300);
+  height: calc(var(--kg-u) * 230);
+  animation: nb-bob 2.6s ease-in-out infinite;
+}
+
+.nb-title .kg-btn {
+  margin-top: calc(var(--kg-u) * 10);
+}
+
+.nb-logo {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 104);
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: #ffffff;
+  text-shadow: 0 7px 0 var(--nb-ink), 0 -3px 0 var(--nb-ink), 4px 2px 0 var(--nb-ink), -4px 2px 0 var(--nb-ink), 0 16px 26px rgba(20, 40, 120, 0.35);
+}
+
+.nb-logo span {
+  display: inline-block;
+}
+
+.nb-logo small {
+  display: block;
+  margin-top: 0.5em;
+  font-family: var(--kg-font);
+  font-size: 0.24em;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  text-shadow: 0 3px 0 var(--nb-ink), 0 -2px 0 var(--nb-ink), 2px 1px 0 var(--nb-ink), -2px 1px 0 var(--nb-ink);
+}
+
+/* ---------------------------------------------------------------- 一時停止 */
+.nb-pause {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: rgba(16, 22, 78, 0.72);
+}
+
+.nb-app[data-scene="pause"] .nb-pause {
+  display: flex;
+}
+
+.nb-pause-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--kg-u) * 26);
+  padding: calc(var(--kg-u) * 34) calc(var(--kg-u) * 54);
+  border-radius: calc(var(--kg-u) * 34);
+  background: #27308a;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.2), 0 10px 0 rgba(8, 11, 48, 0.5);
+}
+
+.nb-pause-title {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 46);
+  color: #ffffff;
+}
+
+/* タイトル・一時停止の間は、テンキーと式を隠す（上にかぶせた画面ごしに押せそうに見えない・止めている間に考えられない） */
+.nb-app[data-scene="title"] .nb-side,
+.nb-app[data-scene="pause"] .nb-padbox,
+.nb-app[data-scene="pause"] .nb-bar-in,
+.nb-app[data-scene="pause"] .nb-bar-foot {
+  visibility: hidden;
+}

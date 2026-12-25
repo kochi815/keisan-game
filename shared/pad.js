@@ -1,6 +1,6 @@
 /*
  * KG.Pad / KG.Judge / KG.ProblemView — テンキー・判定・問題表示。
- * 仕様は docs/ARCHITECTURE.md（第2版）の 5 と 4.1・4.2。見た目は shared/core.css の .kg-pad / .kg-problem。
+ * 仕様は docs/ARCHITECTURE.md の 5・4.1・4.2 と 11.2（第3版）。見た目は shared/core.css の .kg-pad / .kg-problem。
  *
  * 契約に書かれていない細部（ここで決めたこと）:
  *
@@ -26,13 +26,49 @@
  * - 約分わすれ：分母が「約分前の分母」になりうる間は受理を続け、同じ値の分数を打ち終えたら 'unreduced'。
  *   約分前の分母として認めるのは、正解の分母の 2〜99 倍（999 まで）と、10・100・1000・10000（小数を分数に直したとき）。
  *   このため分数の答えでは、分母の打ちまちがいは「分の」を押した所でミスになることがある（1文字目では決まらない）。
- *   倍率に上限があるので、「分の」を押し忘れて分子を続けて打ったとき（3分の2 を 3 → 2）は、その場でミスになり、
- *   戻り値の expected が '/' になる（どんな数字も受理し続けて、分母の枠に 32 と出たまま止まることがない）。
- * - 'order'・'unreduced' のあとは無視時間なし（すぐ打ち直せる）。'miss' のあとだけ 350ms 無視する。
+ *   倍率に上限があるので、どんな数字も受理し続けて分母の枠に 32 と出たまま止まることはない。
+ * - 'form'（第3版）：分数の「打ち方」のまちがい。計算は合っているかもしれないので、ミスに数えない
+ *   （misses・wrong・quickFix・無視時間のどれにも影響しない。起きた回数は judge.form）。
+ *     reason:'swap'    順番がちがう。入力を消す。expected は正解の分母の1文字目。
+ *                      ・分子の数を打って「分の」を押した（その数が分母の候補＝正解の分母・約分前の分母でないとき）
+ *                      ・分子 → 分母 と「分の」なしで打ちきった（3分の2 を 2 → 3）
+ *                      ・何も打たずに「分の」から押した
+ *     reason:'slash'   「分の」を押し忘れた：分母を打ち終えたあと、続けてその分子の数字を打った（3分の2 を 3 → 2）。
+ *                      余分な数字だけ捨てる（分母は残る）。expected は '/'。
+ *                      約分前の分母でも同じ（6分の4 を 6 → 4。分母の 6 が残り、「分の」→ 4 で 'unreduced'）。
+ *                      2けたの分子を続けて打ったとき（35分の12 を 3 → 5 → 1 → 2）は、2打目も 'form'（回数は1回のまま）。
+ *     reason:'decimal' 小数で答えようとした：何も打っていない所で 0 か小数点を打った（分数の答えは 0 や小数点から始まらない）。
+ *                      入力は空のまま。expected は正解の分母の1文字目。小数点のあと 0.8 秒（Judge.DEC_MS）以内に続けた数字も、
+ *                      同じ1回の続きとして受け流す（0.75 と打ちきっても、分母の枠に 7 や 5 が残らない）。
+ *                      ただし正解の分母の1文字目（光らせるキー）だけは、いつ押しても受け取る。
+ *   戻り値は { status:'form', reason, expected, got, entered（打ったキーの並び）}。
+ *   ゲームは pad.hint(r.expected) で次のキーを光らせ、「下の数 →『分の』→ 上の数」の案内を出す。コンボなどは減らさない
+ *   （reason で文言を変えなくてよい。'decimal' のときに「分数で」と言い足すなら r.reason を見る）。
+ *   'swap' と分かるように、分子（と、それに続く分母）を先に打っている途中の数字は、分母の候補でなくても受理する
+ *   （35分の12 を 1 → 2 →「分の」、15分の7 を 7 → 1 → 5）。
+ *   見分けのつかない計算まちがい（正解 2分の1 に「1 →『分の』」）も 'form'（やさしい側に倒す）。
+ *   分母がちがう・分子がちがうは、今までどおり 'miss'（分母のあとに分子と違う数字を打ったときの expected は '/'）。
+ *   どちらにも読める並びは、次のように決めている：
+ *     ・分母のあとの数字が「その分子の1文字目」なら、約分前の分母の続き（正解 2分の1 に 4 → 2。42 も約分前の分母）より
+ *       'slash' を優先する（4分の2 を「分の」なしで打つ子のほうがずっと多い。42分の21 のつもりの子も、ミスにはならない）。
+ *     ・分子 → 分母 の並びが、そのまま約分前の分母として成り立つとき（正解 2分の1 に 1 → 2。12分の6 かもしれない）は、
+ *       約分前の分母として受け取る（'swap' にしない。分母の枠に 12 と出て、止まれば nudge が '/' を返す）。
+ *     ・約分していない分数を分子から打った（4分の2 を 2 →「分の」→ 4）は 'miss'（分母・分子をまちがえた子と見分けられない）。
+ *   「分の」の2度押しは 'miss'（数字の2度押しと同じ。すぐ打ち直せば quickFix）。
+ * - strict（true / false。はじめは false）：true の間は、正解の並びのとおりにだけ受け取る。約分前の分数や、分子から打っている途中の
+ *   数字を受理しない（分子の1文字目から打ったら、その場で 'form' の swap。「分の」ぬけ・小数の 'form' は同じ）。
+ *   答えを薄く見せたあとのためのもの：打ちかけを受理して表示すると、薄い答えがその字に隠れる。
+ *   ProblemView.reveal() が、同じ problem から作った judge に自動で入れる（自分で描くゲームは、見せるときに judge.strict = true）。
+ * - expected：次に打つべきキー（pad.hint にそのまま渡せる）。分母として成り立つ数（正解の分母、または約分前の分母）を
+ *   打ち終えた状態では '/'。約分前の分母や分子を打っている途中は null。
+ * - nudge(nowMs)：分数の答えで、分母として成り立つ数を打ち終えてから 1.2 秒（Judge.NUDGE_MS）何も受理されていなければ '/'、
+ *   それ以外は null。副作用なし（毎フレーム呼んでよい。返ってきたら pad.hint('/')）。
+ *   nowMs は press に渡しているのと同じ時計（省略すると performance.now()）。
+ * - 'order'・'unreduced'・'form' のあとは無視時間なし（すぐ打ち直せる）。'miss' のあとだけ 350ms 無視する。
  * - 正解が確定したあとの press は 'ignored'。
  * - quickFix は正解確定時に決まる（ミスが1回だけで、そのミスから 700ms 以内に打ち直しを始めた）。
  * - 追加: typed（受理済みのキー。約分前の分数を打っている間は正解の並びと違う）/ done / keys /
- *         expected（次に打つべきキー。pad.hint にそのまま渡せる）/ unreduced・order（起きた回数）/
+ *         unreduced・order・form（起きた回数）/
  *         ignoreUntil（ミス直後の無視が明ける時刻。__KG.state().accepting を
  *         「now >= judge.ignoreUntil」にしておくと、ボットがこの間に打って空振りしない）。
  *   reset() は入力だけを戻す（misses などは残す）。
@@ -46,6 +82,7 @@
  *   自分で渡すなら setTyped(judge.typed)（配列）。
  * - reveal() は、約分前の分数を打っている途中なら、その入力を消してから正しい答えを薄く見せる
  *   （同じ problem から作った judge の入力も reset() する。打ちかけが残ると薄い答えが隠れたままになるため）。
+ *   見せたあとは、その judge を strict にする（約分前の分数などを受理しない。受理すると、打った字で薄い答えがまた隠れる）。
  * - 小さい文字（単位などの漢字・「あまり」・note の札）は、式を縮めても 15px より小さくしない（core.css）。
  * - note は式の右に札として、hint は reveal() のときに式の下に出す。reveal() しても式は動かない
  *   （下の余白に hint が入りきらない低いコンテナでは、最初から式を少し上に寄せておく）。
@@ -55,7 +92,10 @@
  *   1行では数字が 32px より小さくなる式（幅のせまい式パネルに出した 3.14×19+3.14×11 など）は、かっこの外の ＋ − ＝ の前で
  *   2行に折る（.kg-problem-row.kg-two の中に .kg-p-line が2つ）。折っても 1.3 倍以上大きくならないなら折らない。
  *   折るのは高さの決まったコンテナだけ。1行のときの DOM（トークンが行の直下に並ぶ）は変えない。
- * - マイナス（U+2212）は同梱フォントに無いので CSS で棒を描く。'-' や '*' が来ても「−」「×」として描く。
+ * - 演算子の '-' や '*' が来ても「−」「×」として描く。マイナス（U+2212）は同梱フォントの字形（3書体とも持っている）。
+ * - form()：打ち方のまちがい（judge の 'form'）の見せ方。赤くせず、答えの枠を軽くゆらして、次に打つ所（分母の枠・横棒）を
+ *   はずませ、表示を judge の入力に合わせ直す。同じ problem から作った judge が 'form' を返したときは自動で呼ばれるので、
+ *   ゲームが呼ぶ必要はない（自分で judge の結果を見て呼んでもよい。続けて2回呼ばれても1回ぶんしか動かない）。
  * - 追加: show(problem, { animate:false }) / ok()（枠が光る）/ answerRect()（答えの枠の画面上の位置）/
  *         el / problem / typed / destroy()
  */
@@ -108,16 +148,23 @@
   var MAX_DEN = 999;           // 約分前の分母として認める上限（下の 10 の累乗は別）
   var MAX_MULT = 99;           // 同じく倍率の上限
   var POW10 = [10, 100, 1000, 10000];
+  var NUDGE_MS = 1200;         // 分母を打ち終えてからこの時間止まっていたら、「分の」を光らせる合図を返す
+  var DEC_MS = 800;            // 小数で答えようとして「．」まで打ったあと、この時間内に続けた数字は、その続きとして受け流す
   var judgeOf = typeof WeakMap === 'function' ? new WeakMap() : null;   // problem → いちばん新しい judge
+  var viewOf = typeof WeakMap === 'function' ? new WeakMap() : null;    // problem → それを表示している ProblemView
 
   var Judge = {
     IGNORE_MS: IGNORE_MS,
     QUICK_MS: QUICK_MS,
+    NUDGE_MS: NUDGE_MS,
+    DEC_MS: DEC_MS,
 
     create: function (problem) {
       var ans = (problem && problem.answer) || {};
       var keys = (ans.keys || []).map(String);
       var frac = fractionOf(keys);
+      var denStr = frac ? keys.slice(0, frac.slash).join('') : '';      // 正解の分母・分子（数字の並び）
+      var numStr = frac ? keys.slice(frac.slash + 1).join('') : '';
       // 「一の位から打った」を見るのは、2けた以上の整数の答えだけ
       var plainInt = keys.length >= 2 && keys.every(isDigit) && ans.split == null;
       var typed = [];
@@ -125,6 +172,11 @@
       var orderUsed = false;
       var missAt = -Infinity;
       var restartAt = null;    // ミスのあと、打ち直しを始めた時刻
+      var lastOkAt = 0;        // 最後にキーを受理した時刻（nudge 用）
+      var slashNext = false;   // 分母として成り立つ数を打ち終えていて、次は「分の」か
+      var spill = '';          // 「分の」を押さずに打って捨てた分子の数字（2けたの分子を続けて打っても、2打目をミスにしない）
+      var decAt = -Infinity;   // 小数で答えようとした（'decimal'）最後の1打の時刻
+      var decDot = false;      // そのとき小数点まで打ったか（打っていれば、続く数字も小数の続きとみなす）
 
       // 約分前の分母として認める数（ヘッダ参照）。分数の答えのときだけ、最初に使うときに作る
       var looseDens = null;
@@ -160,12 +212,80 @@
         return n === want ? 2 : 1;
       }
 
-      function clearInput() {
-        typed = [];
-        loose = false;
-        j.typed = typed;
-        j.count = 0;
+      // この式をふつうに計算すると出てくる「約分前の分母」の手がかり：式に出てくる整数、その2つずつの積、分母ぜんぶの最小公倍数。
+      // （かけ算した分母・通分した分母・約分のとちゅうの分母は、どれもこのどれかの約数になる。）
+      // 分数の出てこない式（小数 → 分数、時間の換算）は 10000 と 60 も手がかりにする。式の分からない問題（parts なし）では null
+      var natBase;
+      function naturalBase() {
+        if (natBase !== undefined) return natBase;
+        natBase = null;
+        var parts = problem && Array.isArray(problem.parts) ? problem.parts : [];
+        if (!parts.length) return natBase;
+        var nums = [];
+        var dens = [];
+        function add(v, isDenom) {
+          v = /^\d+$/.test(String(v)) ? parseInt(v, 10) : 0;
+          if (!(v >= 1 && v <= 9999)) return;
+          nums.push(v);
+          if (isDenom) dens.push(v);
+        }
+        parts.forEach(function (t) {
+          if (!t) return;
+          if (t.t === 'f') { add(t.n); add(t.d, true); if (t.w != null) add(t.w); }
+          else if (t.t === 'n') add(t.v);
+        });
+        var base = nums.slice();
+        for (var a = 0; a < nums.length; a++) for (var b = a + 1; b < nums.length; b++) base.push(nums[a] * nums[b]);
+        if (dens.length) {
+          var all = dens.reduce(function (x, y) { var g = x, h = y; while (h) { var r = g % h; g = h; h = r; } return x / g * y; }, 1);
+          if (all <= 99999) base.push(all);
+        } else base.push(10000, 60);
+        natBase = base;
+        return natBase;
       }
+
+      // s で始まる数字の並びに、この式で自然に出てくる約分前の分母があるか（true / false。式が分からなければ null）
+      function naturalDen(s) {
+        var base = naturalBase();
+        if (!base) return null;
+        return looseDenoms().some(function (d) {
+          return String(d).indexOf(s) === 0 && base.some(function (v) { return v % d === 0; });
+        });
+      }
+
+      // 分母として成り立つ数（正解の分母、または約分前の分母）か
+      function isDen(s) {
+        return s === denStr || (/^[1-9]\d*$/.test(s) && looseDenoms().indexOf(parseInt(s, 10)) >= 0);
+      }
+
+      // 分母 s に合う分子の数字（正解の分母なら正解の分子、約分前の分母ならそれに合わせた分子）
+      function numFor(s) {
+        return s === denStr ? numStr : String(frac.num * (parseInt(s, 10) / frac.den));
+      }
+
+      // 分子から打っているか。seq = いま打ったキーまでの並び（そのままでは受理できなかったもの）
+      //   'num'   分子（と、それに続く分母）を先に打っている途中。打ち終えた所で 'swap' にするために受理しておく
+      //   'swap'  分子を打って「分の」を押した／分子 → 分母 と「分の」なしで打ちきった（そのあと「分の」を押した、も）
+      function formState(seq) {
+        var s = seq.join('');
+        var i = s.indexOf('/');
+        if (i < 0) return s === numStr + denStr ? 'swap' : (numStr + denStr).indexOf(s) === 0 ? 'num' : null;
+        var head = s.slice(0, i);
+        if (i !== s.length - 1 || (head !== numStr && head !== numStr + denStr)) return null;
+        return isDen(head) ? null : 'swap';
+      }
+
+      // 入力を入れかえたあとの後始末（外から見える typed / count と、次が「分の」かどうか）
+      function setInput(list, isLoose) {
+        typed = list;
+        loose = isLoose;
+        j.typed = typed;
+        j.count = typed.length;
+        spill = '';
+        slashNext = !!frac && typed.length > 0 && typed.indexOf('/') < 0 && isDen(typed.join(''));
+      }
+
+      function clearInput() { setInput([], false); }
 
       function result(status, extra) {
         var r = extra || {};
@@ -177,10 +297,27 @@
         return r;
       }
 
-      function accept(key, t) {
+      function accept(key, t, isLoose) {
         if (typed.length === 0 && j.misses > 0 && restartAt == null) restartAt = t;
         typed.push(key);
-        j.count = typed.length;
+        lastOkAt = t;
+        decDot = false;
+        setInput(typed, !!isLoose);
+      }
+
+      // 打ち方のまちがい。ミスにしない（misses・missAt・restartAt に触らない）。keep = 残す入力。
+      // again = 同じ1回のまちがいの続き（回数を数え直さない）
+      function formResult(reason, key, at, keep, expected, again) {
+        var entered = typed.concat(key);
+        if (!again) j.form++;
+        setInput(keep, !isPrefix(keep, keys));     // 残した分母が約分前のものなら、約分前を打っている途中のまま
+        var r = result('form', { reason: reason, expected: expected, got: key, index: at, entered: entered });
+        // 同じ problem を表示している ProblemView があれば、表示を合わせ直して軽くゆらす（見た目の失敗で判定を止めない）
+        var v = viewOf && problem && typeof problem === 'object' ? viewOf.get(problem) : null;
+        if (v && v.problem === problem && judgeOf.get(problem) === j) {
+          try { v.form(r); } catch (e) { /* 表示だけの問題 */ }
+        }
+        return r;
       }
 
       var j = {
@@ -192,17 +329,20 @@
         quickFix: false,
         unreduced: 0,
         order: 0,
+        form: 0,
         done: false,
+        strict: false,
         ignoreUntil: 0,
 
         press: function (key, nowMs) {
           key = String(key);
           var t = typeof nowMs === 'number' ? nowMs : now();
           if (j.done || t - missAt < IGNORE_MS) return result('ignored');
+          if (j.strict && loose) clearInput();      // 答えを見せたあとに、打ちかけの約分前の入力を持ち越さない
           var at = typed.length;
 
           if (!loose && key === keys[at]) {
-            accept(key, t);
+            accept(key, t, false);
             if (typed.length < keys.length) return result('ok', { index: at });
             j.done = true;
             j.quickFix = j.misses === 1 && restartAt != null && restartAt - missAt <= QUICK_MS;
@@ -210,18 +350,57 @@
           }
 
           if (frac) {
-            var st = looseState(typed.concat(key));
-            if (st === 1) {
-              loose = true;
-              accept(key, t);
-              return result('ok', { index: at, loose: true });
+            var digit = isDigit(key);
+            if (slashNext && digit) {
+              // 「分の」ぬけ：分母を打ち終えて、続けてその分子の数字を打った（3分の2 を 3 → 2、約分前の 6分の4 を 6 → 4）。
+              // 分母は残して、余分な数字だけ捨てる。約分前の分母の続き（4 → 42）として受け取るより先に見る
+              var want = numFor(typed.join(''));
+              var cont = !!spill && want.indexOf(spill + key) === 0;      // 2けたの分子の2打目（1打目と同じ1回のまちがい）
+              // ただし、この式で自然に出てくる約分前の分母の続きでもあるとき（3/7 ÷ 6/7 の 42分の21 を 4 → 2）は、分母の続きとして受け取る
+              if (cont || (want.indexOf(key) === 0 && naturalDen(typed.join('') + key) !== true)) {
+                var more = cont ? spill + key : key;
+                var fr = formResult('slash', key, at, typed, '/', cont);
+                spill = more;
+                return fr;
+              }
             }
-            if (st === 2) {
-              // 値は合っている。ミスにせず、約分して打ち直してもらう
-              j.unreduced++;
-              var entered = typed.concat(key);
-              clearInput();
-              return result('unreduced', { entered: entered });
+            if (at === 0) {
+              // 分数の始まりにならない1打：「分の」から押した／小数で答えようとした（0・小数点と、それに続けた数字）
+              if (key === '/') return formResult('swap', key, at, [], keys[0]);
+              if (key === '0' || key === '.' || (digit && decDot && t - decAt <= DEC_MS)) {
+                var same = t - decAt <= DEC_MS;
+                if (!same) decDot = false;
+                if (key === '.') decDot = true;
+                decAt = t;
+                return formResult('decimal', key, at, [], keys[0], same);
+              }
+              // 答えを見せたあとは、分子の1文字目を打った所で順番を教える（打ちかけを画面に出して、薄い答えを隠さない）
+              if (j.strict && key === numStr[0]) return formResult('swap', key, at, [], keys[0]);
+            }
+            if (!j.strict) {
+              var seq = typed.concat(key);
+              var str = seq.join('');
+              var st = looseState(seq);
+              // 分子 → 分母 と「分の」なしで打ちきった（3分の2 を 2 → 3）。その並びが約分前の分母（の途中）にも見えるときは、
+              // この式で自然に出てくる分母でなければ 'swap'。式が分からないときは、約分前の分母として受け取っておく
+              if (st === 1 && digit && str === numStr + denStr && naturalDen(str) === false) return formResult('swap', key, at, [], keys[0]);
+              if (st === 1) {
+                accept(key, t, true);
+                return result('ok', { index: at, loose: true });
+              }
+              if (st === 2) {
+                // 値は合っている。ミスにせず、約分して打ち直してもらう
+                j.unreduced++;
+                var entered = typed.concat(key);
+                clearInput();
+                return result('unreduced', { entered: entered });
+              }
+              var how = formState(seq);
+              if (how === 'num') {
+                accept(key, t, true);
+                return result('ok', { index: at, loose: true });
+              }
+              if (how === 'swap') return formResult('swap', key, at, [], keys[0]);
             }
           }
 
@@ -238,6 +417,7 @@
           missAt = t;
           j.ignoreUntil = t + IGNORE_MS;
           restartAt = null;
+          decDot = false;
           clearInput();
           return result('miss', { expected: expected, got: key, index: at });
         },
@@ -246,13 +426,21 @@
           clearInput();
           j.done = false;
         },
+
+        nudge: function (nowMs) {
+          // 分子 → 分母 と「分の」なしで打ちきって止まっているときも '/'（押すと 'form' の swap になって、打つ順を教えられる）
+          if (j.done || !(slashNext || (frac && loose && typed.join('') === numStr + denStr))) return null;
+          var t = typeof nowMs === 'number' ? nowMs : now();
+          return t - lastOkAt >= NUDGE_MS ? '/' : null;
+        },
       };
 
       Object.defineProperty(j, 'expected', {
         enumerable: true,
         get: function () {
           if (j.done) return null;
-          return isPrefix(typed, keys) ? keys[typed.length] : null;
+          if (!loose && isPrefix(typed, keys)) return keys[typed.length];
+          return slashNext ? '/' : null;
         },
       });
 
@@ -555,16 +743,8 @@
   var TWO_LINE_GAIN = 1.3;     // 折ると、これ以上大きくなるときだけ折る
   var OP_MAP = { '-': '−', '－': '−', '‐': '−', '*': '×', 'x': '×', '＋': '+', '＝': '=' };
 
-  function minusNode(cls) {
-    var m = el('span', (cls ? cls + ' ' : '') + 'kg-p-minus');
-    m.setAttribute('role', 'img');
-    m.setAttribute('aria-label', 'ひく');
-    return m;
-  }
-
   function opNode(v) {
-    v = OP_MAP[v] || v;
-    return v === '−' ? minusNode('kg-p-op') : el('span', 'kg-p-op', v);
+    return el('span', 'kg-p-op', OP_MAP[v] || v);
   }
 
   function fracNode(n, d, w) {
@@ -581,15 +761,6 @@
   // 「の」「分」などの文字は小さく、% などの半角記号は少しだけ小さく
   function textNode(v, extra) {
     return el('span', (/^[\x20-\x7e]+$/.test(v) ? 'kg-p-xs' : 'kg-p-xt') + (extra ? ' ' + extra : ''), v);
-  }
-
-  // 文章の中のマイナス（U+2212）だけ、描いた棒に置きかえる
-  function fillText(node, text) {
-    String(text).split('−').forEach(function (part, i) {
-      if (i > 0) node.appendChild(minusNode(''));
-      if (part) node.appendChild(document.createTextNode(part));
-    });
-    return node;
   }
 
   function mountView(container) {
@@ -615,6 +786,8 @@
     var heightFixed = false;     // コンテナの高さが中身と無関係に決まっているか
     var missTimer = 0;
     var okTimer = 0;
+    var formTimer = 0;
+    var formAt = -Infinity;
     var ro = null;
 
     function box(from, to) {
@@ -685,7 +858,9 @@
         var den = s < 0 ? list : list.slice(0, s);
         for (i = 0; i < den.length; i++) last = freeCell(denBox, den[i], 'kg-on');
         barEl.classList.toggle('kg-on', s >= 0);
-        barEl.classList.remove('kg-next');
+        // 約分前の分母として成り立つ数を打ち終えた所では、次は「分の」でもよい（judge が知っている）。横棒も次の場所として見せる
+        var jf = s < 0 && judgeOf ? judgeOf.get(problem) : null;
+        barEl.classList.toggle('kg-next', !!jf && !jf.done && jf.expected === '/' && jf.typed.join('') === list.join(''));
         // カーソルのマスには見えない「0」を入れて、数字と同じ大きさにする
         if (s < 0) {
           freeCell(denBox, '0', 'kg-next');
@@ -833,7 +1008,8 @@
     function show(p, o) {
       clearTimeout(missTimer);
       clearTimeout(okTimer);
-      root.classList.remove('kg-revealed', 'kg-miss', 'kg-ok');
+      clearTimeout(formTimer);
+      root.classList.remove('kg-revealed', 'kg-miss', 'kg-ok', 'kg-form');
       row.textContent = '';
       row.style.fontSize = '';
       row.classList.remove('kg-has-hint', 'kg-two');
@@ -852,6 +1028,7 @@
       view.problem = problem;
       view.typed = 0;
       if (!p) return;
+      if (viewOf && typeof p === 'object') viewOf.set(p, view);
 
       keys = ((p.answer && p.answer.keys) || []).map(String);
       frac = fractionOf(keys);
@@ -862,7 +1039,7 @@
       parts.forEach(function (t) {
         if (!t) return;
         switch (t.t) {
-          case 'n': frag.appendChild(el('span', 'kg-p-n', String(t.v).replace(/−/g, '-'))); break;
+          case 'n': frag.appendChild(el('span', 'kg-p-n', String(t.v))); break;
           case 'op': frag.appendChild(opNode(String(t.v))); break;
           case 'f': frag.appendChild(fracNode(t.n, t.d, t.w)); break;
           case 'p': frag.appendChild(el('span', 'kg-p-p', String(t.v))); break;
@@ -883,10 +1060,10 @@
         if (unit) frag.appendChild(textNode(unit, 'kg-p-unit'));
       }
       // 答え方の指定（「小数で」「分数で」など）は、いつも式の右に出しておく
-      if (p.note) frag.appendChild(fillText(el('span', 'kg-p-note'), p.note));
+      if (p.note) frag.appendChild(el('span', 'kg-p-note', String(p.note)));
       // 考え方の1行。reveal() するまでは見えない
       if (p.hint) {
-        hintEl = fillText(el('span', 'kg-problem-hint'), p.hint);
+        hintEl = el('span', 'kg-problem-hint', String(p.hint));
         frag.appendChild(hintEl);
       }
       row.classList.toggle('kg-has-hint', !!hintEl);
@@ -932,6 +1109,32 @@
       ], { duration: 300, easing: 'ease-out' });
     }
 
+    // 打ち方のまちがい（judge の 'form'）。計算のまちがいとは限らないので赤くしない：
+    // 答えの枠を軽くゆらし、次に打つ所（分母の枠、または「分の」にあたる横棒）をはずませる
+    function form() {
+      if (!problem || !ansEl) return;
+      var j = judgeOf ? judgeOf.get(problem) : null;
+      if (j && !j.done) setTyped(j.count);      // 消された入力・捨てられた数字を画面からも消す
+      var t = now();
+      if (t - formAt < 120) return;             // judge からの自動呼び出しと、ゲームからの呼び出しが重なったとき（ゆらすのは1回）
+      formAt = t;
+      clearTimeout(formTimer);
+      root.classList.add('kg-form');
+      formTimer = setTimeout(function () { root.classList.remove('kg-form'); }, 600);
+      anim(ansEl, [
+        { transform: 'translateX(0)' }, { transform: 'translateX(-0.07em)' }, { transform: 'translateX(0.06em)' },
+        { transform: 'translateX(-0.03em)' }, { transform: 'translateX(0)' },
+      ], { duration: 220, easing: 'ease-out' });
+      var next = cells[typed];
+      // 次が「分の」か。約分前の分母を打ち終えた所（6分の4 を 6 → 4 と打った）では、正解の並びからは分からないので judge に聞く
+      var bar = !!barEl && (j && !j.done ? j.expected === '/' : next === barEl);
+      if (bar) {
+        anim(barEl, [{ transform: 'scale(1, 1)' }, { transform: 'scale(1.1, 2.2)' }, { transform: 'scale(1, 1)' }], { duration: 320, easing: 'ease-out' });
+      } else if (next && next._box) {
+        anim(next._box, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+      }
+    }
+
     function ok() {
       clearTimeout(okTimer);
       root.classList.add('kg-ok');
@@ -955,17 +1158,20 @@
       show: show,
       setTyped: setTyped,
       miss: miss,
+      form: form,
       ok: ok,
       reveal: function () {
         if (!problem) return;
+        var j = judgeOf ? judgeOf.get(problem) : null;
         if (ansEl && ansEl.classList.contains('kg-free')) {
           // 約分前の分数を打ちかけたままだと、薄い答えが打った字に隠れて見えない。入力を消してから見せる
-          var j = judgeOf ? judgeOf.get(problem) : null;
           if (j && !j.done) j.reset();
           typed = 0;
           view.typed = 0;
           mark(null);
         }
+        // 見せたあとは、見えている答えのとおりにだけ受け取る（約分前の分数などを受け取ると、打った字で薄い答えが隠れる）
+        if (j) j.strict = true;
         root.classList.add('kg-revealed');
       },
       clear: function () { show(null); },
@@ -973,6 +1179,7 @@
       destroy: function () {
         clearTimeout(missTimer);
         clearTimeout(okTimer);
+        clearTimeout(formTimer);
         if (ro) ro.disconnect();
         window.removeEventListener('resize', fit);
         if (root.parentNode) root.parentNode.removeChild(root);

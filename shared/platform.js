@@ -10,6 +10,7 @@
  *     opts.on === 'up'  指を離したときに発火する。iOS は touch の pointerdown を「ユーザー操作」と認めないので、
  *                       音の解錠・ファイル選択・共有などはこちらを使う（「タップしてスタート」もこれ）。
  *     opts.sound === false  既定のタップ音を鳴らさない（音は setTapSound(fn) で差し替えできる）。
+ *                       既定のタップ音は KG.Audio.ready を確かめずに頼む（最初のタップの音は、解除された瞬間に鳴る）。
  *   disabled / .kg-disabled / aria-disabled="true" の要素は反応しない。
  *   onTap を付けた要素が入れ子のときは、いちばん内側だけが反応する（「画面のどこでもタップでスタート」の中に
  *   置いた設定ボタンを押しても、スタートは発火しない。内側が disabled でも外側へは抜けない）。
@@ -338,7 +339,8 @@
 
   var tapSound = function () {
     var A = KG.Audio;
-    if (!A || !A.ready || typeof A.tone !== 'function') return;
+    // A.ready は見ない：鳴らせないときはエンジンが捨てる。最初のタップの音は、解除された瞬間に鳴る（shared/audio.js の冒頭）
+    if (!A || typeof A.tone !== 'function') return;
     try {
       A.tone({ freq: 740, type: 'triangle', dur: 0.05, vol: 0.18, attack: 0.002, release: 0.04, slideTo: 1100, slideTime: 0.04 });
     } catch (e) { /* 音が出なくても続行 */ }

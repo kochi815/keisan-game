@@ -1,0 +1,439 @@
+/*
+ * ズバッと！ほしがえし — 画面の配置（docs/spec-zuba.md §2）
+ * 左 61%：戦場（Canvas）／右 39%：式のパネル（上・不透明・位置固定）とテンキー。
+ * 色は切り絵の4色（藍 #1b2050・朱 #e8553d・金 #ffc93c・白）。
+ */
+
+:root {
+  --kg-bg: #141a4a;
+  --kg-bg-hi: #2b3384;
+  --zb-ink: #1b2050;
+  --zb-red: #e8553d;
+  --zb-gold: #ffc93c;
+}
+
+.zb {
+  display: flex;
+  flex-direction: row;
+  background: #141a4a;
+}
+
+/* きき手：テンキーを左に（戦場の絵も render.js が左右を入れかえる） */
+.zb[data-side="left"] {
+  flex-direction: row-reverse;
+}
+
+/* ------------------------------------------------------------------ 戦場 */
+
+.zb-field {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #33276f;
+}
+
+.zb-pause {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: max(48px, calc(var(--kg-u) * 52));
+  height: max(48px, calc(var(--kg-u) * 52));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(20, 24, 74, 0.62);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.55);
+  display: none;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zb[data-side="left"] .zb-pause {
+  left: auto;
+  right: 10px;
+}
+
+.zb[data-scene="play"] .zb-pause {
+  display: block;
+}
+
+.zb-pause i {
+  position: absolute;
+  top: 31%;
+  bottom: 31%;
+  left: 33%;
+  width: 12%;
+  border-radius: 2px;
+  background: #ffffff;
+}
+
+.zb-pause i + i {
+  left: auto;
+  right: 33%;
+}
+
+.zb-pause.kg-pressed {
+  transform: scale(0.9);
+  background: rgba(255, 201, 60, 0.9);
+}
+
+/* ------------------------------------------------------------------ 右の列 */
+
+.zb-side {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: clamp(384px, 39%, 520px);
+  height: 100%;
+  background: linear-gradient(180deg, #252d78 0%, #1b2160 55%, #141a4a 100%);
+  box-shadow: inset 5px 0 0 var(--zb-gold), inset 9px 0 0 var(--zb-ink);
+}
+
+.zb[data-side="left"] .zb-side {
+  box-shadow: inset -5px 0 0 var(--zb-gold), inset -9px 0 0 var(--zb-ink);
+}
+
+.zb[data-scene="boot"] .zb-side,
+.zb[data-scene="title"] .zb-side {
+  display: none;
+}
+
+/* 式のパネル：不透明の地・位置固定。エフェクトは重ねず、ポップはこの中だけ */
+.zb-panel {
+  position: relative;
+  flex: none;
+  height: max(27%, 200px);
+  margin: 8px 8px 0 16px;
+  border-radius: 20px;
+  background: #2b3384;
+  box-shadow: inset 0 0 0 3px #4a54b8, 0 5px 0 #0c1034;
+  overflow: hidden;
+}
+
+.zb[data-side="left"] .zb-panel {
+  margin: 8px 16px 0 8px;
+}
+
+.zb-eq {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 6px;
+  bottom: 34px;
+}
+
+.zb-eq-in {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  --kg-problem-size: calc(var(--kg-u) * 62);
+  --kg-slot-ink: #ffe45c;
+  --kg-caret: #ffe45c;
+}
+
+/* 速さの残り時間：金の線が par.T かけて静かに短くなる（数字のタイマーは出さない） */
+.zb-bar {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 27px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.zb-bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--zb-gold);
+  transform-origin: left center;
+}
+
+.zb-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 4px var(--zb-gold);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 時間の圧をかけない問題（伸ばしたい問題・復習・重い問題）では、線も輪も出さない */
+.zb-panel.zb-calm .zb-bar,
+.zb-panel.zb-calm .zb-ring {
+  visibility: hidden;
+}
+
+.zb-msg {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 24px;
+  font-size: max(16px, calc(var(--kg-u) * 18));
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  color: #ffe9a0;
+}
+
+/* 正解の瞬間：式が金色に光る（118% のポップは ui.js の Web Animations） */
+.zb-panel.zb-pop {
+  background: #3d48b0;
+  box-shadow: inset 0 0 0 4px #ffe45c, 0 5px 0 #0c1034;
+}
+
+.zb-panel.zb-pop .zb-eq-in {
+  --kg-problem-ink: #ffe45c;
+  --kg-slot-bg-active: rgba(255, 228, 92, 0.26);
+}
+
+.zb-panel.zb-pop.zb-pop-S {
+  background: #5560d2;
+}
+
+.zb-padbox {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.zb-pad {
+  position: absolute;
+  left: 18px;
+  right: 10px;
+  top: 10px;
+  bottom: 22px;      /* 画面の下端はホームへ戻るジェスチャーと取り合いになる */
+  --kg-key-edge: #7e8ad0;
+  --kg-key-shadow: rgba(6, 8, 36, 0.5);
+}
+
+.zb[data-side="left"] .zb-pad {
+  left: 10px;
+  right: 18px;
+}
+
+/* ------------------------------------------------------------------ 結果（6秒以内に次へ行ける） */
+
+.zb-result {
+  position: absolute;
+  left: 9px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  padding: calc(var(--kg-u) * 18) 16px 22px 16px;
+  text-align: center;
+}
+
+.zb[data-side="left"] .zb-result {
+  left: 0;
+  right: 9px;
+}
+
+.zb[data-scene="result"] .zb-result {
+  display: flex;
+}
+
+.zb[data-scene="result"] .zb-panel,
+.zb[data-scene="result"] .zb-padbox {
+  visibility: hidden;
+}
+
+.zb-res-head {
+  font-size: calc(var(--kg-u) * 26);
+  color: #ffe9a0;
+}
+
+.zb-res-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12em;
+  font-family: var(--kg-font-impact);
+  font-size: calc(var(--kg-u) * 84);
+  line-height: 1.15;
+  color: #ffe45c;
+  text-shadow: 0 0.06em 0 var(--zb-ink);
+}
+
+.zb-res-stars b {
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.zb-star {
+  display: inline-block;
+  width: 0.78em;
+  height: 0.78em;
+  background: #ffd84a;
+  clip-path: polygon(50% 0%, 62% 34%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 34%);
+}
+
+.zb-res-best {
+  min-height: 1.5em;
+  font-size: calc(var(--kg-u) * 24);
+  color: #ffffff;
+}
+
+.zb-res-best.zb-is-best {
+  font-family: var(--kg-font-impact);
+  font-size: calc(var(--kg-u) * 30);
+  color: #ffe45c;
+  animation: zb-best 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.6) both;
+}
+
+@keyframes zb-best {
+  from { transform: scale(1.8); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.zb-res-rows {
+  margin: calc(var(--kg-u) * 10) 6px 0;
+  padding: calc(var(--kg-u) * 8) calc(var(--kg-u) * 16);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+
+.zb-res-rows div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: calc(var(--kg-u) * 21);
+  line-height: 1.75;
+  color: rgba(255, 255, 255, 0.8);
+  white-space: nowrap;
+}
+
+.zb-res-rows b {
+  font-weight: normal;
+  font-size: 1.2em;
+  color: #ffffff;
+}
+
+.zb-res-grow {
+  min-height: 1.6em;
+  margin-top: calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 20);
+  color: #9fe8b8;
+  white-space: nowrap;
+}
+
+/* 指のあるテンキーの位置に、大きな「もう1回！」 */
+.zb-retry {
+  flex: 1 1 0;
+  min-height: 120px;
+  max-height: calc(var(--kg-vh) * 0.36);
+  margin-top: auto;
+  --kg-btn-size: calc(var(--kg-u) * 58);
+  --kg-btn-radius: 28px;
+  font-family: var(--kg-font-impact);
+}
+
+/* ------------------------------------------------------------------ タイトル */
+
+.zb-title {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: calc(var(--kg-vh) * 0.09);
+  gap: calc(var(--kg-u) * 16);
+}
+
+.zb[data-scene="title"] .zb-title {
+  display: flex;
+}
+
+/* ロゴは Canvas に描く（太い輪郭を CSS で作らない）。ここは読み上げ用 */
+.zb-logo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.zb-title-sub {
+  padding: 0.3em 1.2em;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 24);
+  color: #ffffff;
+  background: rgba(20, 24, 74, 0.7);
+}
+
+.zb-start {
+  animation: zb-start 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes zb-start {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+
+.zb-start.kg-pressed {
+  animation: none;
+}
+
+.zb-who {
+  padding: 0.15em 1em;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 20);
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(20, 24, 74, 0.7);
+}
+
+/* ------------------------------------------------------------------ ひとやすみ */
+
+.zb-pausebox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 30);
+  background: rgba(14, 18, 60, 0.84);
+}
+
+.zb[data-scene="pause"] .zb-pausebox {
+  display: flex;
+}
+
+/* ひとやすみの間は、式とテンキーをかくす（時計を止めたまま考えられないように。見えているのに押せないキーも作らない） */
+.zb[data-scene="pause"] .zb-padbox,
+.zb[data-scene="pause"] .zb-eq,
+.zb[data-scene="pause"] .zb-msg {
+  visibility: hidden;
+}
+
+.zb-pause-title {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 56);
+  color: #ffffff;
+}

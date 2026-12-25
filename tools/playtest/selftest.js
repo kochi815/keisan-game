@@ -11,6 +11,7 @@
  *   node tools/playtest/selftest.js --only races    打っている最中に状態が変わっても、固まらず、数え間違えないか
  *   node tools/playtest/selftest.js --only pad      本物のテンキー（dev/pad-demo.html）で全部の答えの形を打てるか
  *   node tools/playtest/selftest.js --only report   要約の指標（連続正解・同じスキルの連続・ランク・入力できない時間の内訳・fps の落ち込み）
+ *   node tools/playtest/selftest.js --only audio    音の観測だけ（report にも入っている。解除待ちで予約した音を「鳴っていない」と数えないか）
  *   --seconds 60   live の1回の長さ      --out <dir>  出力先（既定は一時フォルダ。--keep で残す）
  *   --port 8113    サーバのポート（既定は空きポート）
  *
@@ -745,6 +746,98 @@ async function reportChecks(base, outRoot) {
   }
 }
 
+// ---------------------------------------------------------------- 音の観測（lib/inpage.js のプローブ）
+// 最初のタップの音は、解除待ちで予約されて、解除の瞬間に鳴る（shared/audio.js の冒頭）。これを「AudioContext が止まったまま
+// （鳴っていない）」と数えないこと、本当に止まったままの発音は今までどおり数えることを確かめる。
+// 相手は dev/pad-demo.html（本物の KG.Audio）。押すのは本物のタッチ。iPad のまねとして、AudioContext の resume() を
+// 「指を離したイベントの中でしか効かない」ように差し替える（Chromium は page.evaluate をユーザー操作とみなすので、そのままでは
+// 指が触れた時点でもう鳴らせてしまう）。
+async function audioProbeChecks(base, outRoot) {
+  console.log('\n# 音の観測（解除待ちで予約した音を「鳴っていない」と数えない）');
+  // 1) 要約の数え方：「鳴っていない」と出すのは notRunning だけ
+  {
+    const mk = (audio) => {
+      const run = syntheticRun();
+      run.samples = [{ T: 5000, scene: 'play', stats: null, perf: null, frames: null, scale: 1, scroll: 0, audio }];
+      return bot.report(run, {});
+    };
+    const ok = mk({ starts: 40, notRunning: 0, primed: 3, pending: 0, states: ['running'], engine: { state: 'running', primed: 2, purged: 0, ignored: 0 } });
+    const ng = mk({ starts: 40, notRunning: 3, primed: 0, pending: 0, states: ['suspended'], engine: { state: 'suspended', primed: 2, purged: 2, ignored: 5 } });
+    const re = /AudioContext が止まったまま/;
+    check('report', '音：解除待ちで予約して解除の瞬間に鳴った音（primed）だけなら、「止まったまま」の気づきも要約の ! も出ない', ok.analysis.audio.notRunning === 0 && !ok.analysis.hints.some((h) => re.test(h)) && !re.test(ok.text) && /発音 40 回/.test(ok.text), `気づき ${ok.analysis.hints.filter((h) => re.test(h)).length} 件`);
+    check('report', '音：止まったまま動きださなかった発音（notRunning）は、今までどおり ! で出る', ng.analysis.audio.notRunning === 3 && ng.analysis.hints.some((h) => re.test(h) && /3 回/.test(h)) && /うち 3 回は AudioContext が止まったまま/.test(ng.text), ng.analysis.hints.filter((h) => re.test(h)).join(' / '));
+  }
+  const root = path.join(__dirname, '..', '..');
+  if (!fs.existsSync(path.join(root, 'dev/pad-demo.html')) || !fs.existsSync(path.join(root, 'shared/audio.js'))) {
+    console.log('  (dev/pad-demo.html か shared/audio.js が無いので、実走は飛ばす)');
+    return;
+  }
+  // 2) 実走。mode = 'gesture'（指を離したら解除される＝ iPad の最初のタップ）／'never'（解除されない＝本当に鳴らない）
+  const live = async (mode) => {
+    const s = await bot.launch({ viewport: 'ipad', player: 'yuki', out: path.join(outRoot, 'audio-' + mode), bursts: false, shotEvery: 0 });
+    const page = s.page;
+    await s.goto(base + 'dev/pad-demo.html?player=yuki');
+    await page.waitForFunction(() => window.KG && window.KG.Audio && window.__KG && window.__kgBot);
+    await bot.tapAct(page, 'start', { wait: 3000 });           // ここで AudioContext ができる
+    await page.waitForFunction(() => window.__KG.state().accepting && window.KG.Audio.ready, null, { timeout: 3000 });
+    await bot.sleep(500);
+    const info = () => page.evaluate(() => window.__kgBot.audioInfo());
+    const a0 = await info();
+    // 音を止めて、resume() を差し替える
+    await page.evaluate(async (m) => {
+      const x = window.__kgBot.audio.ctxs.filter((c) => c.state !== 'closed').pop();
+      const real = x.resume.bind(x);
+      window.__resumeMode = m;
+      x.resume = () => (window.__resumeMode === 'gesture' && window.event && /^(touchend|pointerup|click)$/.test(window.event.type) ? real() : new Promise(() => {}));
+      await x.suspend();
+    }, mode);
+    await bot.sleep(350);                                      // エンジンが自分で試す resume（0.25 秒後）も効かない
+    const stuck = await page.evaluate(() => window.KG.Audio.ready);
+    const key = await page.evaluate(() => { const st = window.__KG.state(); const k = st.problem.keys[st.typed]; const r = document.querySelector('[data-kg-key="' + k + '"]').getBoundingClientRect(); return { k, x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.touchscreen.tap(key.x, key.y);                  // 本物のタッチで、いま打つべきキーを押す（pointerdown で音を頼む）
+    await bot.sleep(mode === 'never' ? 1300 : 400);
+    const a1 = await info();
+    const typed = await page.evaluate(() => window.__KG.state().typed + window.__KG.state().stats.n);
+    const run = await s.finish();
+    const rep = bot.report(run, {});
+    return { a0, a1, stuck, typed, rep, last: run.samples.length ? run.samples[run.samples.length - 1].audio : null, snd: run.taps.filter((t) => t.key != null).map((t) => t.snd) };
+  };
+  const re = /AudioContext が止まったまま/;
+  {
+    const r = await live('gesture');
+    const d = { primed: r.a1.primed - r.a0.primed, notRunning: r.a1.notRunning - r.a0.notRunning, eng: r.a1.engine ? r.a1.engine.primed - r.a0.engine.primed : null, purged: r.a1.engine ? r.a1.engine.purged - r.a0.engine.purged : null };
+    check('report', '音・実走：指が触れた時点では鳴らせない（suspended）→ 解除待ちで予約 → 指を離して解除、の音を「解除の瞬間に鳴った」（primed）と数える。「止まったまま」は 0',
+      r.stuck === false && r.typed >= 1 && d.primed >= 1 && d.notRunning === 0 && r.a1.pending === 0 && r.a1.states.indexOf('running') >= 0,
+      `予約して鳴った +${d.primed}  止まったまま +${d.notRunning}  行き先まち ${r.a1.pending}  状態 ${r.a1.states.join(',')}`);
+    check('report', '音・実走：エンジンの申告（KG.Audio.stats() の primed / purged）とも合う（予約した声 1 以上・捨てた声 0）', d.eng >= 1 && d.purged === 0 && r.a1.engine.state === 'running', `KG.Audio: 予約 +${d.eng} 声  捨てた +${d.purged} 声`);
+    check('report', '音・実走：要約に「AudioContext が止まったまま」が出ない。その1打の「押してから発音まで」は、解除までの待ちを含む（0 より大きく 0.5 秒未満）',
+      r.rep.analysis.audio && r.rep.analysis.audio.notRunning === 0 && !r.rep.analysis.hints.some((h) => re.test(h)) && !re.test(r.rep.text) && r.snd.length === 1 && r.snd[0] > 0 && r.snd[0] < 500,
+      `notRunning ${r.rep.analysis.audio ? r.rep.analysis.audio.notRunning : '-'}  押してから発音まで ${r.snd.join(' ')}ms`);
+  }
+  {
+    const r = await live('never');
+    const d = { primed: r.a1.primed - r.a0.primed, notRunning: r.a1.notRunning - r.a0.notRunning, purged: r.a1.engine ? r.a1.engine.purged - r.a0.engine.purged : null };
+    check('report', '音・実走：解除されないまま（0.9 秒）の発音は、今までどおり「止まったまま（鳴っていない）」と数え、要約の ! に出る',
+      r.stuck === false && d.primed === 0 && d.notRunning >= 1 && r.a1.pending === 0 && r.rep.analysis.audio.notRunning >= 1 && r.rep.analysis.hints.some((h) => re.test(h)) && r.snd.every((x) => x == null),
+      `予約して鳴った +${d.primed}  止まったまま +${d.notRunning}  KG.Audio が捨てた声 +${d.purged}  気づき: ${r.rep.analysis.hints.filter((h) => re.test(h)).join(' / ')}`);
+    check('report', '音・実走：そのとき、エンジンの申告でも捨てた声（purged）が増えている', d.purged >= 1, `捨てた +${d.purged} 声`);
+  }
+  // 3) オフライン描画（KG.Audio.render）の発音は、スピーカーから出る音ではないので数えない
+  {
+    const s = await bot.launch({ viewport: 'ipad', player: 'yuki' });
+    await s.goto(base + 'dev/pad-demo.html?player=yuki');
+    await s.page.waitForFunction(() => window.KG && window.KG.Audio && window.__kgBot);
+    const r = await s.page.evaluate(async () => {
+      const a = window.__kgBot.audioInfo();
+      const buf = await window.KG.Audio.render({ dur: 0.3 }, () => { window.KG.Audio.tone({ freq: 440 }); window.KG.Audio.tone({ freq: 660, delay: 0.1 }); });
+      const b = window.__kgBot.audioInfo();
+      return { len: buf.length, starts: b.starts - a.starts, notRunning: b.notRunning - a.notRunning, pending: b.pending, ctxs: b.states.length - a.states.length };
+    });
+    await s.finish();
+    check('report', '音：オフライン描画（KG.Audio.render）の中の発音は数えない（止まったまま、とも数えない）', r.len > 0 && r.starts === 0 && r.notRunning === 0 && r.pending === 0 && r.ctxs === 0, JSON.stringify(r));
+  }
+}
+
 // ---------------------------------------------------------------- サーバ
 async function serverChecks(srv) {
   console.log('\n# tools/serve.js');
@@ -779,6 +872,7 @@ async function main() {
       if (!ONLY || ONLY === 'races') await races(srv.url, path.join(outRoot, 'races'));
       if (!ONLY || ONLY === 'pad') await padChecks(srv.url, path.join(outRoot, 'pad'));
       if (!ONLY || ONLY === 'report') await reportChecks(srv.url, path.join(outRoot, 'report'));
+      if (!ONLY || ONLY === 'report' || ONLY === 'audio') await audioProbeChecks(srv.url, path.join(outRoot, 'report'));
     } finally {
       await srv.close();
     }

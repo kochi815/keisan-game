@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>ほしのぼり</title>
+<link rel="stylesheet" href="../shared/core.css">
+<link rel="stylesheet" href="style.css">
+<!--
+  ゲームB「ほしのぼり」。仕様は docs/spec-nobori.md。
+  URL の指定： ?player=aoi|yuki|guest（遊ぶ人） ?seed=123（出題の乱数を固定） ?debug=1（FPS 表示） ?chara=usagi|hoshi|neko|hikouki
+  ボタン（data-kg-act）： start / pause / resume / quit / chara
+-->
+</head>
+<body>
+<div class="kg-app nb-app" id="app" data-scene="title" data-side="right">
+  <div class="nb-sky"><canvas id="sky"></canvas></div>
+
+  <!-- 右の列：式バー（不透明・位置固定）とテンキー -->
+  <div class="nb-side" id="side">
+    <div class="nb-bar" id="bar">
+      <div class="nb-bar-main"><div class="nb-bar-in" id="barMain"></div></div>
+      <div class="nb-bar-foot" id="barFoot">
+        <div class="nb-next" id="barNext"><span class="nb-next-tag" id="nextTag"></span><span class="nb-chip" id="chip0"></span><span class="nb-next-arrow" id="nextArrow"></span><span class="nb-chip nb-chip-2" id="chip1"></span></div>
+        <div class="nb-msg" id="barMsg"></div>
+      </div>
+      <div class="nb-grace" id="grace"><i id="graceFill"></i></div>
+    </div>
+    <div class="nb-padbox" id="padbox"><div class="nb-padbox-in" id="pad"></div></div>
+    <div class="nb-padglow" id="padGlow"></div>
+  </div>
+
+  <!-- 指とキャラクターをつなぐ光の筋 -->
+  <div class="nb-streak" id="streak"><i></i><b></b></div>
+
+  <!-- 式バーの横のひとこと（こたえたら スタート！） -->
+  <div class="nb-balloon" id="balloon"></div>
+
+  <button class="nb-iconbtn nb-pausebtn" id="btnPause" data-kg-act="pause" aria-label="ひとやすみ"><i></i><i></i></button>
+
+  <!-- 結果（空の側に出す。式バーには次の回の1問目がもう出ている） -->
+  <section class="nb-result" id="result">
+    <div class="nb-res-card">
+      <div class="nb-res-label" id="resLabel"></div>
+      <div class="nb-res-alt"><b id="resAlt">0</b><span>m</span></div>
+      <div class="nb-res-ghost" id="resGhost"></div>
+      <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><em id="resN"></em></div>
+      <div class="nb-res-grew" id="resGrew"><i id="resGrewTag"></i><span id="resGrewText"></span></div>
+      <div class="nb-res-near" id="resNear"></div>
+    </div>
+    <div class="nb-res-btns">
+      <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="quit" id="btnQuit"></button>
+      <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="chara" id="btnChara"></button>
+    </div>
+  </section>
+
+  <!-- タイトル -->
+  <section class="nb-title" id="title">
+    <div class="nb-logo"><span id="logoText"></span><small id="logoSub"></small></div>
+    <canvas class="nb-title-art" id="titleArt" width="600" height="460"></canvas>
+    <button class="kg-btn kg-btn-big" data-kg-act="start" id="btnStart"></button>
+  </section>
+
+  <!-- 一時停止 -->
+  <section class="nb-pause" id="pause">
+    <div class="nb-pause-card">
+      <div class="nb-pause-title" id="pauseTitle"></div>
+      <button class="kg-btn kg-btn-big" data-kg-act="resume" id="btnResume"></button>
+      <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="quit" id="btnQuit2"></button>
+    </div>
+  </section>
+</div>
+
+<script src="../shared/store.js"></script>
+<script src="../shared/platform.js"></script>
+<script src="../shared/learn.js"></script>
+<script src="../shared/pad.js"></script>
+<script src="../shared/audio.js"></script>
+<script src="tune.js"></script>
+<script src="text.js"></script>
+<script src="sfx.js"></script>
+<script src="art.js"></script>
+<script src="fx.js"></script>
+<script src="flow.js"></script>
+<script src="game.js"></script>
+<script src="render.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

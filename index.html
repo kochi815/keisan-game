@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ほしぞら けいさん">
+<meta name="application-name" content="ほしぞら けいさん">
+<meta name="theme-color" content="#0b0f38">
+<meta name="format-detection" content="telephone=no">
+<title>ほしぞら けいさん</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="stylesheet" href="shared/core.css">
+<link rel="stylesheet" href="launcher/launcher.css">
+<!--
+  ランチャー「ほしぞら けいさん」：だれが あそぶ？ → ホーム（ゲームA・B／せいちょうノート）→ おうちの人へ。
+  仕様は docs/spec-launcher.md。画面の中身は launcher/launcher.js が作る（文言は launcher/text.js）。
+  URL の指定（開発用）:
+    ?scene=home|growth|parent   その場面から始める（今のプレイヤーが決まっているとき。?player=aoi と併用できる）
+    ?tab=speed                  せいちょうノートの最初のタブ
+    ?warm=1                     ゆびならしを必ず出す
+    ?debug=1                    FPS などを表示
+-->
+</head>
+<body>
+<div class="kg-app lc" id="app" data-scene="who">
+  <div class="lc-bg"><canvas id="sky"></canvas></div>
+  <div class="lc-bg"><canvas id="fx"></canvas></div>
+  <section class="lc-scene lc-who" id="who"></section>
+  <section class="lc-scene lc-home" id="home"></section>
+  <section class="lc-scene lc-warm" id="warm"></section>
+  <section class="lc-scene lc-growth" id="growth"></section>
+  <section class="lc-scene lc-parent" id="parent"></section>
+  <div class="lc-toast" id="toast"></div>
+</div>
+<script src="shared/store.js"></script>
+<script src="shared/platform.js"></script>
+<script src="shared/learn.js"></script>
+<script src="shared/audio.js"></script>
+<script src="shared/pad.js"></script>
+<script src="shared/growth.js"></script>
+<script src="launcher/text.js"></script>
+<script src="launcher/art.js"></script>
+<script src="launcher/parent.js"></script>
+<script src="launcher/launcher.js"></script>
+</body>
+</html>

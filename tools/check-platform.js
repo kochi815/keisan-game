@@ -7,7 +7,8 @@
  *     PORT=8101            静的サーバのポート（すでに何かが待ち受けていればそれを使う）
  *
  * dev/pad-demo.html を iPad の画面サイズ（タッチあり・DPR 2）で開き、次を確かめる:
- *   - 判定（KG.Judge。Node で直接）: 1文字ごとの判定、ミス直後の無視、約分わすれ、一の位から打った、指すべり
+ *   - 判定（KG.Judge。Node で直接）: 1文字ごとの判定、ミス直後の無視、約分わすれ、一の位から打った、指すべり、
+ *     分数の打ち方のまちがい（'form' の swap / slash。ミスに数えない）、expected、nudge
  *   - テンキー: 全キーが 72px 以上・重ならない・画面内・当たり判定にすき間が無い（記号キーの有無、2つの並び、左右の入れ替えも）
  *   - 問題表示: 分数・長い式・□・あまり・note・hint を含む全見本がコンテナに収まる。答えの枠が打った順に埋まる
  *   - 入力: タップと同じティックで onKey が呼ばれ判定が進む。2本指の高速連打（10ms 間隔）でも取りこぼさない
@@ -22,7 +23,16 @@
  *   - 全トークン × 全答えタイプの 28 通り、KG.Learn の全スキル × 5 問を、実際にタッチで打って正解になるか
  *     （デモの台と、ゲームの式パネルと同じ大きさの枠の両方で）
  *
- *     ONLY=judge,review,matrix,skills  あとから足した検査だけを走らせる（開発用）
+ *   - 第3版で足したもの（checkJudgeForm / checkForm）: 'form' のときの画面（枠・テンキーの光・れんぞくが切れない）、
+ *     分母で止まると「分の」が光る（nudge）、最初のタップで音が鳴る（KG.Audio.ready を見てやめない）
+ *     その検証で足したもの: 打ち方のまちがいの組み合わせ（約分前＋「分の」ぬけ、分子 → 分母、「分の」から、小数で＝'decimal'）、
+ *     その式で自然に出てくる約分前の分数のじゃまをしないこと、答えを見せたあとの strict（打ちかけで薄い答えを隠さない）
+ *
+ *     ONLY=judge,form,review,matrix,skills  あとから足した検査だけを走らせる（開発用）
+ *     ONLY=layout / input / misc            もとからある検査を3つに分けて走らせる（全部を1回で走らせると 4 分を超えるとき用。
+ *                                           layout＝4つの画面サイズ、input＝入力・拡大とスクロール、misc＝縦向き・onTap など・マウス・KG.Learn の表示）
+ *                                           ONLY を全部ならべれば、ONLY なしと同じ検査になる（Node だけの checkLearnKeys は judge に入る）
+ *     SKILLS=demo / panel                   全スキルの検査（skills）を、デモの台の回と式パネル大の枠の回に分ける
  *
  * 注意: 検査に使うのは Chromium。iPad Safari（WebKit）だけの挙動（ダブルタップ拡大、端スワイプで戻る、
  *       音の解錠、ホーム画面アプリ）はここでは確かめられない。確かめているのはレイアウトとイベント処理の論理。
@@ -494,10 +504,10 @@ function checkJudge() {
   const wrongs = [un(['2', '/', '1'], '4/3'), un(['2', '/', '1'], '3/'), un(['2', '/', '1'], '2/2'), un(['3', '/', '2'], '6/3'), un(['2', '/', '1'], '5')];
   check('値のちがう分数はミス（4分の3・分母3・2分の2・6分の3）。分母の1文字目だけでは決めない', JSON.stringify(wrongs) === JSON.stringify(['miss:1', 'miss:1', 'miss:1', 'miss:1', 'ok:0']), wrongs);
   j = Judge.create(mk(['2', '/', '1']));
-  j.press('4', 0);
+  j.press('1', 0);                                     // 10・12… の途中かもしれない（まだ分母として成り立たない）
   const exLoose = j.expected;
   j.reset();
-  check('expected は次に打つキー（約分前を打っている途中は null）。reset() は入力だけ戻す', exLoose === null && j.expected === '2' && j.count === 0 && Judge.create(mk(['5', '6'])).expected === '5');
+  check('expected は次に打つキー（約分前の分母を打っている途中は null）。reset() は入力だけ戻す', exLoose === null && j.expected === '2' && j.count === 0 && Judge.create(mk(['5', '6'])).expected === '5');
   j = Judge.create(mk(['5', '6']));
   j.press('5', 0);
   check('typed は受理したキーの配列。数字で渡しても文字として判定する', JSON.stringify(j.typed) === '["5"]' && j.press(6, 10).done === true && JSON.stringify(j.typed) === '["5","6"]');
@@ -823,11 +833,11 @@ async function checkInput(browser, vp) {
       hintPx: parseFloat(getComputedStyle(h).fontSize),
       hintInside: hr.left >= st.left - 0.5 && hr.right <= st.right + 0.5 && hr.bottom <= st.bottom + 0.5,
       hintBelow: hr.top >= row.bottom - 0.5,
-      minus: h.querySelectorAll('.kg-p-minus').length,
+      minusBars: h.querySelectorAll('.kg-p-minus').length,
     };
   });
   check('同じ問題で2回ミスしたら答えを薄く見せる（次のキーも枠で教える）', st2.problem.revealed && revealDom.revealed && revealDom.padHint === '6' && revealDom.faint !== 'rgba(0, 0, 0, 0)', { st2: st2.problem, revealDom });
-  check('reveal() で problem.hint（考え方の1行）が式の下に出る。それまでは見えない', hintBefore === '0' && revealDom.hintOpacity === '1' && revealDom.hintInside && revealDom.hintBelow && revealDom.hintPx >= 16 && /^1000\s*300\s*65$/.test(revealDom.hintText) && revealDom.minus === 2, { hintBefore, revealDom });
+  check('reveal() で problem.hint（考え方の1行）が式の下に出る。それまでは見えない', hintBefore === '0' && revealDom.hintOpacity === '1' && revealDom.hintInside && revealDom.hintBelow && revealDom.hintPx >= 16 && revealDom.hintText === '1000 − 300 − 65' && revealDom.minusBars === 0, { hintBefore, revealDom });
   await sleep(150);
   const nc = await eventCount(page);
   for (const k of ['6', '3', '5']) await tap(page, keySel(k));
@@ -1617,10 +1627,10 @@ function checkJudgeReview() {
     const rs = typed.split('').map((k, i) => j.press(k, i * 10));
     return { last: rs[rs.length - 1], all: rs.map((r) => r.status).join(' '), misses: j.misses, wrong: j.wrong };
   };
-  // 「分の」を押し忘れて分子を続けて打った → その場でミス。次に打つべきは「分の」
+  // 「分の」を押し忘れて分子を続けて打った → その場で止める。次に打つべきは「分の」（第3版：ミスではなく 'form'）
   const forgot = [run(['3', '/', '2'], '32'), run(['2', '/', '1'], '21'), run(['6', '/', '1', '3'], '61'), run(['1', '0', '/', '3'], '103'), run(['8', '/', '3'], '83')];
-  check('「分の」を押し忘れて分子を打つと、その場でミスになり expected が "/"（分母の枠に 32 と出たまま止まらない）',
-    forgot.every((r) => r.last.status === 'miss' && r.last.expected === '/' && r.misses === 1), forgot.map((r) => r.all + ' → ' + r.last.expected));
+  check('「分の」を押し忘れて分子を打つと、その場で止まり expected が "/"（分母の枠に 32 と出たまま止まらない。ミスには数えない）',
+    forgot.every((r) => r.last.status === 'form' && r.last.reason === 'slash' && r.last.expected === '/' && r.misses === 0), forgot.map((r) => r.all + ' → ' + r.last.expected));
   // 小数を分数に直したときの自然な形（375/1000）は約分わすれ。以前は 4 けたの分母を打てずミスになっていた
   const dec = [run(['8', '/', '3'], '1000/375'), run(['4', '/', '1'], '100/25'), run(['1', '2', '5', '/', '1'], '1000/8'), run(['5', '/', '1'], '10/2'), run(['2', '0', '/', '1'], '100/5'), run(['8', '/', '1'], '1000/125')];
   check('0.375 → 1000分の375 のような「10・100・1000 が分母」の形は unreduced（ミスにしない）', dec.every((r) => r.last.status === 'unreduced' && r.misses === 0), dec.map((r) => r.all));
@@ -1629,7 +1639,7 @@ function checkJudgeReview() {
   check('通分・かけ算で分母が大きくなった形（81/162・66/132・28/168・45/120）も unreduced', big.every((r) => r.last.status === 'unreduced' && r.misses === 0), big.map((r) => r.all));
   // ありえない倍率（100 倍以上）は受理し続けない
   const far = [run(['3', '/', '2'], '32'), run(['2', '/', '1'], '200'), run(['9', '/', '1'], '90')];
-  check('正解の分母の 100 倍以上になる数は、約分前の分母として受理しない（3分の2 で 32… と打ち続けられない）', far[0].all === 'ok miss' && far[1].all === 'ok ok miss' && far[2].all === 'ok ok', far.map((r) => r.all));
+  check('正解の分母の 100 倍以上になる数は、約分前の分母として受理しない（3分の2 で 32… と打ち続けられない）', far[0].all === 'ok form' && far[1].all === 'ok ok miss' && far[2].all === 'ok ok', far.map((r) => r.all));
   const exact = [run(['3', '/', '2'], '3/2'), run(['1', '2', '/', '5'], '12/5'), run(['1', '0', '0', '/', '7'], '100/7')];
   check('正しい分数はこれまでどおり通る', exact.every((r) => r.last.done === true && r.misses === 0), exact.map((r) => r.all));
 }
@@ -1693,9 +1703,10 @@ async function checkReview(browser) {
     // 本物の代わりに、呼ばれ方を記録するだけの KG.Audio に差し替える
     await page.evaluate(() => {
       const calls = (window.__unlock = []);
+      const tones = (window.__tones = []);
       KG.Audio = {
         ready: false,
-        tone() {},
+        tone() { tones.push(window.event ? window.event.type : null); },
         unlock() {
           const ev = window.event;
           calls.push({ type: ev ? ev.type : null, active: navigator.userActivation ? navigator.userActivation.isActive : null });
@@ -1717,12 +1728,21 @@ async function checkReview(browser) {
     await sleep(150);
     const st = await calls();
     check('スタートボタン（on:"up"）のタップでも呼ばれる', okCalls(st) && (await state(page)).scene === 'play', st);
+    // 第3版：ready を見て鳴らすのをやめない（鳴らせないときはエンジンが捨てる。最初のタップの音は、解除の瞬間に鳴る）
+    const tone1 = await page.evaluate(() => window.__tones.splice(0));
+    check('KG.Audio.ready が false でも、onTap の既定のタップ音は KG.Audio.tone() を頼む（指を離したイベントの中で。unlock() の結果は待たない）', tone1.length === 1 && tone1[0] === 'pointerup', tone1);
     await sleep(450);
     await reset();
     await tap(page, keySel('5'));
     await sleep(150);
     const key = await calls();
     check('テンキー（touchstart の既定動作を止めている）のタップでも呼ばれる', okCalls(key), key);
+    const tone2 = await page.evaluate(() => window.__tones.splice(0));
+    check('デモの効果音も ready を見ない（テンキーの1打目で、pointerdown の中から tone() を頼む）', tone2.length === 1 && tone2[0] === 'pointerdown', tone2);
+    await tap(page, actSel('layout'));
+    await sleep(100);
+    const tone3 = await page.evaluate(() => window.__tones.splice(0));
+    check('ふつうの onTap（pointerdown で発火）の既定のタップ音も同じ', tone3.length === 1 && tone3[0] === 'pointerdown', tone3);
     await page.evaluate(() => { KG.Audio.ready = true; window.__unlock.length = 0; });
     await tap(page, keySel('6'));
     await sleep(150);
@@ -1745,7 +1765,7 @@ async function checkReview(browser) {
     // 本物の KG.Audio で：ユーザー操作なしでは鳴らせないブラウザ設定にして、最初の1タップで鳴らせる状態になるか
     const strict = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required'] });
     try {
-      const firstTap = async (label, prepare, point) => {
+      const firstTap = async (label, prepare, point, sound) => {
         const { ctx, page } = await openDemo(strict, vp, '?player=yuki');
         await page.waitForFunction(() => window.KG && window.KG.Audio, null, { timeout: 5000 });
         if (prepare) await prepare(page);
@@ -1754,11 +1774,73 @@ async function checkReview(browser) {
         await page.touchscreen.tap(p.x, p.y);
         const ok = await page.waitForFunction(() => KG.Audio.ready === true, null, { timeout: 2000 }).then(() => true, () => false);
         check('本物の KG.Audio：最初のタップが' + label + 'でも、その1回で鳴らせる状態になる', before === false && ok, { before, ok });
+        // そのタップの音が鳴ったか：声が作られ（made）、捨てられず（ignored / purged が 0）、時計が進んでいる
+        const t0 = await page.evaluate(() => KG.Audio.now());
+        await sleep(200);
+        const a = await page.evaluate(() => { const st = KG.Audio.stats(); return { state: st.state, made: st.made, primed: st.primed, purged: st.purged, ignored: st.ignored, now: KG.Audio.now() }; });
+        a.advanced = a.now - t0;
+        if (sound) {
+          check('本物の KG.Audio：最初のタップ（' + label + '）の音が、そのタップで鳴る（声が作られ、捨てられず、時計が進む）',
+            a.state === 'running' && a.made >= 1 && a.ignored === 0 && a.purged === 0 && a.advanced > 0.1, a);
+        } else {
+          check('本物の KG.Audio：音を頼んでいないタップ（' + label + '）では、声を作らない', a.state === 'running' && a.made === 0 && a.ignored === 0, a);
+        }
         await ctx.close();
       };
-      await firstTap('スタートボタン', null, (page) => centerOf(page, actSel('start')));
-      await firstTap('テンキー', async (page) => { await page.evaluate(() => { window.__KG.debug.show(0); }); await sleep(450); }, (page) => centerOf(page, keySel('5')));
-      await firstTap('何もない所', null, async () => ({ x: 30, y: 30 }));
+      await firstTap('スタートボタン', null, (page) => centerOf(page, actSel('start')), true);
+      await firstTap('テンキー', async (page) => { await page.evaluate(() => { window.__KG.debug.show(0); }); await sleep(450); }, (page) => centerOf(page, keySel('5')), true);
+      await firstTap('何もない所', null, async () => ({ x: 30, y: 30 }), false);
+
+      // iPad のまね：音が止まっていて、resume() が「指を離した」イベントの中でしか効かない状態で、テンキーを押す。
+      // （Chromium は検査の page.evaluate を「ユーザー操作」とみなすので、上の3つでは pointerdown の時点でもう鳴らせてしまう）
+      {
+        const c2 = await strict.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+        await c2.addInitScript(() => {
+          // 作られた AudioContext を控えておく
+          const R = window.AudioContext;
+          window.__ctxs = [];
+          const W = function (o) { const x = new R(o); window.__ctxs.push(x); return x; };
+          W.prototype = R.prototype;
+          window.AudioContext = W;
+        });
+        const page = await c2.newPage();
+        page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+        await page.goto(DEMO + '?player=yuki');
+        await page.waitForFunction(() => window.__KG && window.KG.Audio && document.fonts.status === 'loaded');
+        await page.evaluate(() => { window.__KG.debug.show(0); });
+        await sleep(450);
+        await page.touchscreen.tap(30, 30);                       // 1回目のタップ（音は頼まない）で AudioContext ができる
+        await page.waitForFunction(() => KG.Audio.ready === true, null, { timeout: 2000 }).catch(() => {});
+        const s0 = await page.evaluate(async () => {
+          const x = window.__ctxs[window.__ctxs.length - 1];
+          const real = x.resume.bind(x);
+          x.resume = () => (window.event && /^(touchend|pointerup|click)$/.test(window.event.type) ? real() : new Promise(() => {}));
+          await x.suspend();
+          window.__down = null;
+          window.addEventListener('pointerdown', () => { window.__down = { ready: KG.Audio.ready, state: KG.Audio.stats().state }; }, true);
+          const st = KG.Audio.stats();
+          return { ready: KG.Audio.ready, made: st.made, primed: st.primed, purged: st.purged, ignored: st.ignored };
+        });
+        await sleep(400);                                         // エンジンが自分で試す resume（0.25 秒後）も効かないこと
+        const stuck = await page.evaluate(() => KG.Audio.ready);
+        await tap(page, keySel('5'));
+        const back = await page.waitForFunction(() => KG.Audio.ready === true, null, { timeout: 2000 }).then(() => true, () => false);
+        await sleep(200);
+        const s1 = await page.evaluate(() => { const st = KG.Audio.stats(); return { down: window.__down, state: st.state, made: st.made, primed: st.primed, purged: st.purged, ignored: st.ignored }; });
+        check('iPad のまね（指が触れた時点ではまだ鳴らせない）：テンキーの音は ready を見てやめずに頼まれ、解除待ちで予約されて、指を離した瞬間に鳴る（捨てた声 0）',
+          s0.ready === false && stuck === false && s1.down && s1.down.ready === false && back && s1.state === 'running'
+          && s1.primed - s0.primed >= 1 && s1.made - s0.made >= 1 && s1.purged === s0.purged && s1.ignored === s0.ignored, { s0, stuck, back, s1 });
+        // 同じ状態で、ふつうのボタン（KG.Platform.onTap。pointerdown で既定のタップ音）を押す
+        await page.evaluate(async () => { await window.__ctxs[window.__ctxs.length - 1].suspend(); window.__down = null; });
+        await sleep(100);
+        await tap(page, actSel('layout'));
+        const back2 = await page.waitForFunction(() => KG.Audio.ready === true, null, { timeout: 2000 }).then(() => true, () => false);
+        await sleep(200);
+        const s2 = await page.evaluate(() => { const st = KG.Audio.stats(); return { down: window.__down, state: st.state, made: st.made, primed: st.primed, purged: st.purged, ignored: st.ignored }; });
+        check('iPad のまね：onTap の既定のタップ音も同じ（鳴らせない間に押したボタンの音が、指を離した瞬間に鳴る）',
+          s2.down && s2.down.ready === false && back2 && s2.state === 'running' && s2.primed - s1.primed >= 1 && s2.made - s1.made >= 1 && s2.purged === s1.purged && s2.ignored === s1.ignored, { s1, back2, s2 });
+        await c2.close();
+      }
     } finally {
       await strict.close();
     }
@@ -2052,42 +2134,71 @@ async function checkReview(browser) {
   }
 
   // ---- 問題表示
-  begin('レビュー：問題表示（hint のマイナス・2行に折る・reveal）');
+  begin('レビュー：問題表示（マイナスの字形・2行に折る・reveal）');
   {
     const { ctx, page } = await openDemo(browser, vp, '?player=yuki');
     await startPlay(page);
     await page.evaluate(() => { window.__KG.debug.show(6); window.__KG.debug.view.reveal(); });   // hint「1000 − 300 − 65」
     await sleep(350);
     const minus = await page.evaluate(() => {
-      // ＋ の横棒の高さ（ベースラインから。em）をフォントから測る
+      // 字形のインクの上下（ベースラインから。em）をフォントから測る。band = いちばん幅の広い行の集まり（＋ なら横棒）
       const S = 200;
-      const c = document.createElement('canvas');
-      c.width = c.height = 400;
-      const x = c.getContext('2d');
-      x.font = S + 'px "KG Round"';
-      x.textBaseline = 'alphabetic';
-      x.fillText('+', 50, 300);
-      const d = x.getImageData(0, 0, 400, 400).data;
-      const rows = [];
-      for (let yy = 0; yy < 400; yy++) { let n = 0; for (let xx = 0; xx < 400; xx++) if (d[(yy * 400 + xx) * 4 + 3] > 128) n++; rows.push(n); }
-      const max = Math.max.apply(null, rows);
-      const band = rows.map((n, i) => (n > max * 0.9 ? i : -1)).filter((i) => i >= 0);
-      const plus = (300 - (band[0] + band[band.length - 1]) / 2) / S;
-      // hint の中に描いたマイナスの棒の高さ
-      const hint = document.querySelector('#problem .kg-problem-hint');
-      const m = hint.querySelector('.kg-p-minus');
-      const probe = document.createElement('span');
-      probe.style.cssText = 'display:inline-block;width:0;height:0';
-      hint.insertBefore(probe, hint.firstChild);
-      const base = probe.getBoundingClientRect().bottom;
-      const fs = parseFloat(getComputedStyle(hint).fontSize);
-      const mr = m.getBoundingClientRect();
-      const cs = getComputedStyle(m, '::before');
-      const bar = (base - (mr.top + parseFloat(cs.top) + parseFloat(cs.height) / 2)) / fs;
-      probe.remove();
-      return { plus, bar, diff: bar - plus };
+      const ink = (font, ch) => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 400;
+        const x = c.getContext('2d');
+        x.font = S + 'px ' + font;
+        x.textBaseline = 'alphabetic';
+        x.fillText(ch, 50, 300);
+        const d = x.getImageData(0, 0, 400, 400).data;
+        const rows = [];
+        for (let yy = 0; yy < 400; yy++) { let n = 0; for (let xx = 0; xx < 400; xx++) if (d[(yy * 400 + xx) * 4 + 3] > 128) n++; rows.push(n); }
+        const max = Math.max.apply(null, rows);
+        const band = rows.map((n, i) => (n > max * 0.9 ? i : -1)).filter((i) => i >= 0);
+        return { mid: (300 - (band[0] + band[band.length - 1]) / 2) / S, thick: (band[band.length - 1] - band[0] + 1) / S, len: max / S, adv: x.measureText(ch).width / S };
+      };
+      // 同梱フォントが「−」を持っているか：持っていなければ後ろの書体で描かれるので、後ろを変えると幅が変わる
+      const own = ['KG Round', 'KG Impact', 'KG Pop'].map((f) => {
+        const c = document.createElement('canvas').getContext('2d');
+        c.font = '100px "' + f + '", monospace';
+        const a = c.measureText('−').width;
+        c.font = '100px "' + f + '", serif';
+        const b = c.measureText('−').width;
+        c.font = '100px monospace';
+        return { f, own: a === b && a > 0, w: a };
+      });
+      const fonts = {};
+      ['KG Round', 'KG Impact', 'KG Pop'].forEach((f) => { const m = ink('"' + f + '"', '−'); const p = ink('"' + f + '"', '+'); fonts[f] = { diff: m.mid - p.mid, thick: m.thick / p.thick, len: m.len / p.len, adv: m.adv / p.adv }; });
+      // 式の中の「−」と hint の中の「−」
+      const row = document.querySelector('#problem .kg-problem-row');
+      const hint = row.querySelector('.kg-problem-hint');
+      const ops = Array.from(row.querySelectorAll('.kg-p-op'));
+      const px = parseFloat(getComputedStyle(row).fontSize);
+      // 描いた棒（.kg-p-minus）は ProblemView では使わないが、ゲームの部品が使っているので CSS には残してある
+      const legacy = document.createElement('span');
+      legacy.className = 'kg-p-minus';
+      legacy.style.fontSize = '100px';
+      document.body.appendChild(legacy);
+      const lb = getComputedStyle(legacy, '::before');
+      const old = { w: legacy.getBoundingClientRect().width, barH: parseFloat(lb.height), barTop: parseFloat(lb.top) };
+      legacy.remove();
+      return {
+        own, fonts, old,
+        bars: document.querySelectorAll('#problem .kg-p-minus').length,
+        opText: ops.map((o) => o.textContent).join(' '),
+        opFont: getComputedStyle(ops[0]).fontFamily.split(',')[0].replace(/["']/g, ''),
+        opW: ops[0].getBoundingClientRect().width / px,
+        hintText: hint.textContent,
+        hintKids: hint.children.length,
+      };
     });
-    check('hint の中のマイナスの棒が ＋ の横棒と同じ高さ（以前は 0.12em 高く、上付きの「⁻」に見えた）', Math.abs(minus.diff) < 0.04, minus);
+    check('マイナス（U+2212）は同梱フォントの字形で描く（3書体とも持っている。CSS の棒は使わない）',
+      minus.own.every((o) => o.own) && minus.bars === 0 && minus.opText === '− =' && minus.opFont === 'KG Round' && minus.hintText === '1000 − 300 − 65' && minus.hintKids === 0, minus);
+    check('「−」の横棒は、3書体とも ＋ の横棒と同じ高さ・太さ・長さ・送り幅（式の中でも hint の中でも、上付きの「⁻」に見えない）',
+      Object.keys(minus.fonts).every((f) => { const m = minus.fonts[f]; return Math.abs(m.diff) < 0.04 && m.thick > 0.8 && m.thick < 1.25 && m.len > 0.9 && m.len < 1.1 && Math.abs(m.adv - 1) < 0.03; }) && Math.abs(minus.opW - 0.736) < 0.02, minus);
+    const oldMid = (minus.old.barTop + minus.old.barH / 2) / 100;
+    check('互換：描いた棒の CSS（.kg-p-minus。ゲームの部品が使っている）は残っている（幅 0.736em、棒は箱の上から 0.59em、太さ 0.13em）',
+      Math.abs(minus.old.w - 73.6) < 1 && minus.old.barH > 10 && minus.old.barH < 16 && oldMid > 0.56 && oldMid < 0.62, minus.old);
     await shot(page, 'review-hint-minus');
 
     // 2行に折る：ゲームの式パネルより少しせまい枠（幅 280px）と、ふつうの枠で
@@ -2116,7 +2227,7 @@ async function checkReview(browser) {
         const hint = row.querySelector('.kg-problem-hint');
         return {
           two: row.classList.contains('kg-two'), px: parseFloat(getComputedStyle(row).fontSize), over,
-          lines: lines.map((l) => Array.from(l.children).map((k) => (k.classList.contains('kg-p-minus') ? '−' : k.classList.contains('kg-ans') ? '□' : k.textContent)).join('')),
+          lines: lines.map((l) => Array.from(l.children).map((k) => (k.classList.contains('kg-ans') ? '□' : k.textContent)).join('')),
           stacked: lines.length === 2 ? lines[0].getBoundingClientRect().bottom <= lines[1].getBoundingClientRect().top + 0.5 : null,
           direct: Array.from(row.children).filter((k) => k !== hint).map((k) => k.className.split(' ')[0]),
           hintBelow: hint ? hint.getBoundingClientRect().top >= row.getBoundingClientRect().bottom - 0.5 : null,
@@ -2211,7 +2322,7 @@ async function checkReview(browser) {
         faint: cells.map((c) => c.textContent).join(''), colors: cells.map((c) => getComputedStyle(c).color), typed: window.__KG.debug.view.typed,
       };
     });
-    check('（準備）約分前の分数を打ちかけると、打ったとおりの表示になり、次のキーは決まらない', loose.free && loose.count === 1 && loose.expected === null, loose);
+    check('（準備）約分前の分数を打ちかけると、打ったとおりの表示になる（6 は約分前の分母として成り立つので、次のキーは「分の」）', loose.free && loose.count === 1 && loose.expected === '/', loose);
     check('その状態で reveal() すると、打ちかけを消して正しい答え（1 と 2）を薄く見せる。判定の入力も 0 に戻る',
       !rev.free && rev.count === 0 && rev.typed === 0 && rev.expected === '2' && rev.faint.split('').sort().join('') === '12' && rev.colors.every((c) => c !== 'rgba(0, 0, 0, 0)'), rev);
     const fromR = await eventCount(page);
@@ -2235,7 +2346,7 @@ function domReport() {
   let hasBlank = false;
   p.parts.forEach((t) => {
     if (t.t === 'n') want.push('n:' + t.v);
-    else if (t.t === 'op') want.push(t.v === '−' ? 'minus' : 'op:' + t.v);
+    else if (t.t === 'op') want.push('op:' + t.v);
     else if (t.t === 'f') want.push('f:' + (t.w != null ? t.w : '') + '_' + t.n + '/' + t.d);
     else if (t.t === 'p') want.push('p:' + t.v);
     else if (t.t === 'x') want.push('x:' + t.v);
@@ -2256,7 +2367,6 @@ function domReport() {
     if (c.contains('kg-p-line')) { Array.from(k.children).forEach(visit); return; }
     if (c.contains('kg-ans')) got.push('ans');
     else if (c.contains('kg-ans-box')) got.push('box');
-    else if (c.contains('kg-p-minus')) got.push('minus');
     else if (c.contains('kg-p-op')) got.push('op:' + k.textContent);
     else if (c.contains('kg-p-n')) got.push('n:' + k.textContent);
     else if (c.contains('kg-p-p')) got.push('p:' + k.textContent);
@@ -2404,7 +2514,10 @@ async function checkTokenMatrix(browser) {
 async function checkAllSkills(browser) {
   begin('KG.Learn の全スキルを実際にタッチで打つ（各スキル 5 問）');
   if (!HAS_LEARN) { note('shared/learn.js がまだ無いので省略（見本だけで確かめている）'); return; }
+  // SKILLS=demo / panel で、台（デモの台／式パネル大の枠）ごとに分けて走らせられる（1回の実行を短くしたいとき）
+  const part = process.env.SKILLS || '';
   for (const [who, panel] of [['aoi', ''], ['yuki', ''], ['yuki', 'game'], ['aoi', 'game']]) {
+    if (part && part !== (panel ? 'panel' : 'demo')) continue;
     const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?src=skills&per=5&seed=' + (panel ? 31 : 7) + '&player=' + who + (panel ? '&panel=game' : ''));
     await page.waitForFunction(() => window.KG && window.KG.Learn && window.KG.Learn.sample, null, { timeout: 8000 });
     await startPlay(page);
@@ -2444,6 +2557,533 @@ async function checkAllSkills(browser) {
   }
 }
 
+// ------------------------------------------------------------------ K. 第3版：分数の打ち方のまちがい（form）・expected・nudge・最初のタップの音
+
+function checkJudgeForm() {
+  begin('判定：分数の打ち方のまちがい（form）・expected・nudge（第3版。Node で直接）');
+  const { Judge } = require('../shared/pad.js');
+  const mk = (keys) => ({ answer: { keys } });
+  const K = (text) => text.split('');                       // '35/12' → 分母 35、分子 12 のキー列
+  const run = (keys, typed, dt) => {
+    const j = Judge.create(mk(K(keys)));
+    const rs = typed.split('').map((k, i) => j.press(k, i * (dt || 10)));
+    return { j, rs, last: rs[rs.length - 1], all: rs.map((r) => r.status + (r.reason ? ':' + r.reason : '')).join(' ') };
+  };
+  const untouched = (r) => r.j.misses === 0 && r.j.wrong.length === 0 && r.j.ignoreUntil === 0 && r.j.quickFix === false;
+  const show = (list) => list.map((r) => r.all + ' → ' + r.last.expected);
+
+  // ---- swap：分子から打った
+  const swaps = [run('3/2', '2/'), run('2/1', '1/'), run('5/3', '3/'), run('6/13', '13/'), run('35/12', '12/'), run('10/7', '7/'), run('12/1', '1/'), run('12/11', '11/')];
+  check("分子から打って「分の」を押すと 'form'（reason:'swap'）。入力は消え、expected は正解の分母の1文字目",
+    swaps.every((r) => r.last.status === 'form' && r.last.reason === 'swap' && r.last.expected === r.j.keys[0] && r.last.count === 0 && r.j.count === 0 && r.j.typed.length === 0 && r.j.expected === r.j.keys[0] && r.last.ok === false && r.last.done === false), show(swaps));
+  check("swap はミスに数えない：misses・wrong・ignoreUntil・quickFix は変わらず、回数は judge.form に入る。打ったキーは entered に残る",
+    swaps.every((r) => untouched(r) && r.j.form === 1 && r.j.unreduced === 0 && r.j.order === 0 && r.last.entered.length === r.rs.length && r.last.got === '/'), swaps.map((r) => ({ misses: r.j.misses, form: r.j.form, entered: r.last.entered.join('') })));
+  const swapEntered = [run('3/2', '2/').last.entered.join(''), run('35/12', '12/').last.entered.join('')];
+  check('entered は打ったとおりの並び（2/・12/）', swapEntered.join(' ') === '2/ 12/', swapEntered);
+  const swapThen = [run('3/2', '2/3/2'), run('35/12', '12/35/12'), run('2/1', '1/2/1')];
+  check('swap のあと無視時間なしで打ち直せて、正しい順で正解になる（分子・「分の」・分母と続けて打っても、分母から受け取る）',
+    swapThen.every((r) => r.j.done && untouched(r) && r.j.form === 1 && r.rs.slice(-r.j.keys.length).every((x) => x.status === 'ok')), show(swapThen));
+
+  // ---- slash：「分の」を押し忘れた
+  const slashes = [run('3/2', '32'), run('2/1', '21'), run('5/3', '53'), run('10/7', '107'), run('6/13', '61'), run('35/12', '351'), run('12/5', '125')];
+  check("分母のあと「分の」を押さずに分子を打つと 'form'（reason:'slash'）。分母は残り、余分な1文字だけ捨てる。expected は '/'",
+    slashes.every((r) => { const den = r.j.keys.slice(0, r.j.keys.indexOf('/')).join(''); return r.last.status === 'form' && r.last.reason === 'slash' && r.last.expected === '/' && r.j.expected === '/' && r.j.typed.join('') === den && r.j.count === den.length && r.last.count === den.length; }), show(slashes));
+  check('slash もミスに数えない（misses・wrong・ignoreUntil・quickFix は変わらない。judge.form は 1）', slashes.every((r) => untouched(r) && r.j.form === 1), slashes.map((r) => ({ misses: r.j.misses, form: r.j.form })));
+  const slashThen = [run('3/2', '32/2'), run('10/7', '107/7'), run('35/12', '3512/12'), run('6/13', '613/13'), run('3/13', '313/13')];
+  check('slash のあと「分の」→ 分子で正解。2けたの分子を続けて打っても（35 → 1 → 2）2打目をミスにしない。回数は1回のまま',
+    slashThen.every((r) => r.j.done && untouched(r) && r.j.form === 1) && slashThen[2].all === 'ok ok form:slash form:slash ok ok ok' && slashThen[4].all === 'ok form:slash form:slash ok ok ok', show(slashThen));
+  const again = run('3/2', '322');
+  check('「分の」が光っても同じ分子をもう一度打ったら、もう一度 form（ミスにしない。回数は増える）', again.all === 'ok form:slash form:slash' && untouched(again) && again.j.form === 2 && again.j.typed.join('') === '3', again.all);
+  const looseSlash = run('2/21', '221');                 // 22 は約分前の分母の候補でもあるが、分子の1文字目なので「分の」ぬけを先に見る
+  check('分子の1文字目が約分前の分母の続きにも見える場合（2分の21 を 2 → 2 → 1）は、その場で slash（2打目は同じ1回の続き）。分母だけ残る',
+    looseSlash.all === 'ok form:slash form:slash' && looseSlash.j.typed.join('') === '2' && looseSlash.j.expected === '/' && looseSlash.j.form === 1 && untouched(looseSlash), looseSlash.all);
+
+  // ---- 無視時間なし
+  let j = Judge.create(mk(K('3/2')));
+  const quick = [j.press('2', 0), j.press('/', 100), j.press('3', 101), j.press('2', 102), j.press('/', 103), j.press('2', 104)].map((r) => r.status + (r.reason ? ':' + r.reason : ''));
+  check('form のあとは無視時間なし（1ms 後のキーも受け取る）', quick.join(' ') === 'ok form:swap ok form:slash ok ok' && j.done && j.misses === 0 && j.form === 2, quick);
+
+  // ---- 本当の計算まちがいはミス
+  const wrongs = { '分母がちがう（4分の…）': run('3/2', '4/'), '分母がちがう（5分の…）': run('3/2', '5/'), '分子がちがう（3分の5）': run('3/2', '3/5'), '分母のあとに分子でない数字（3 → 5）': run('3/2', '35'),
+    '分母の2文字目がちがう（36）': run('35/12', '36'), '分子の2文字目がちがう': run('35/12', '35/13'), '分子から打ったが2文字目がちがう（1 → 3）': run('35/12', '13'), '「分の」を2度押した': run('3/2', '3//'), '分母のあとに小数点': run('3/2', '3.') };
+  check('分母がちがう・分子がちがうは、今までどおり miss（misses が増え、350ms 無視する）',
+    Object.keys(wrongs).every((k) => wrongs[k].last.status === 'miss' && wrongs[k].j.misses === 1 && wrongs[k].j.form === 0 && wrongs[k].j.ignoreUntil > 0), Object.keys(wrongs).map((k) => k + ': ' + wrongs[k].all));
+  check("分母のあとに分子と違う数字を打ったときの miss は expected が '/'", wrongs['分母のあとに分子でない数字（3 → 5）'].last.expected === '/');
+  const soft = [run('2/1', '1/'), run('3/1', '1/'), run('4/3', '3/')];
+  check('swap と見分けのつかない計算まちがい（正解 2分の1 に「1 →『分の』」）は form（やさしい側に倒す）', soft.every((r) => r.last.status === 'form' && r.last.reason === 'swap' && r.j.misses === 0), show(soft));
+  const still = [run('2/1', '4/2'), run('3/2', '6/4'), run('8/3', '1000/375')];
+  check("約分わすれは今までどおり 'unreduced'（form にならない）", still.every((r) => r.last.status === 'unreduced' && r.j.form === 0 && r.j.misses === 0), show(still));
+  const nonFrac = [Judge.create(mk(['5', '6'])), Judge.create(mk(['0', '.', '7', '5'])), Judge.create({ answer: { keys: ['1', '4', '2'], split: 2 } })];
+  const nonFracSt = nonFrac.map((x) => ['/', '9', x.keys[0]].map((k, i) => x.press(k, i * 400).status).join(' ') + ' form=' + x.form + ' nudge=' + x.nudge(99999));
+  check('分数でない答え（整数・小数・あまり）では form も nudge も起きない', nonFracSt.every((x) => !/form(?!=0)/.test(x) && / form=0 nudge=null$/.test(x)), nonFracSt);
+
+  // ---- quickFix に影響しない
+  const qf = (seq) => { const x = Judge.create(mk(K('3/2'))); seq.forEach(([k, t]) => x.press(k, t)); return x; };
+  // 3分の2 では、1打目でミスになるキーが無い（1〜9 は約分前の分母の1文字目になりうる。0・小数点・「分の」は form）。分子をまちがえてミスにする
+  const M = [['3', -20], ['/', -10], ['5', 0]];                                                // 3分の5：時刻 0 でミス
+  const q1 = qf(M.concat([['2', 400], ['/', 500], ['3', 600], ['/', 700], ['2', 800]]));       // ミス → 0.4 秒後に打ち直し（途中で swap）
+  const q2 = qf(M.concat([['3', 400], ['2', 500], ['/', 600], ['2', 700]]));                   // ミス → 打ち直し（途中で slash）
+  const q3 = qf([['2', 0], ['/', 100], ['3', 200], ['/', 300], ['2', 400]]);                   // ミスなし・swap だけ
+  const q4 = qf(M.concat([['2', 800], ['/', 900], ['3', 1000], ['/', 1100], ['2', 1200]]));    // ミス → 打ち直しが 0.7 秒より遅い
+  const q5 = qf(M.concat([['0', 400], ['.', 450], ['3', 1400], ['/', 1500], ['2', 1600]]));    // ミス → すぐ 0 ． と打った（form）→ 1 秒後に打ち直し：form は「打ち直し」に数えない
+  check('quickFix の判定は form に影響されない（ミス1回＋すぐ打ち直しなら、途中に form があっても quickFix。form だけでは quickFix にならない）',
+    q1.done && q1.quickFix === true && q1.misses === 1 && q1.form === 1 && q2.done && q2.quickFix === true && q2.form === 1 && q3.done && q3.quickFix === false && q3.misses === 0 && q4.done && q4.quickFix === false && q5.done && q5.quickFix === false && q5.misses === 1 && q5.form === 1,
+    { q1: [q1.quickFix, q1.misses, q1.form], q2: [q2.quickFix, q2.misses, q2.form], q3: [q3.quickFix, q3.misses, q3.form], q4: [q4.quickFix, q4.misses, q4.form], q5: [q5.quickFix, q5.misses, q5.form] });
+
+  // ---- expected
+  const ex = (keys, typed) => { const x = Judge.create(mk(K(keys))); typed.split('').forEach((k, i) => x.press(k, i * 10)); return x.expected; };
+  const exs = { '2/1 で 2（正解の分母）': ex('2/1', '2'), '2/1 で 4（約分前の分母）': ex('2/1', '4'), '2/1 で 10': ex('2/1', '10'), '10/7 で 10': ex('10/7', '10'), '10/7 で 20': ex('10/7', '20'), '8/3 で 1000': ex('8/3', '1000') };
+  check("expected：分母として成り立つ数（正解の分母・約分前の分母）を打ち終えていれば '/'（pad.hint にそのまま渡せる）", Object.keys(exs).every((k) => exs[k] === '/'), exs);
+  const exn = { '何も打っていない': ex('10/7', ''), '10/7 で 1': ex('10/7', '1'), '10/7 で 2（20 の途中）': ex('10/7', '2'), '2/1 で 1（10 の途中）': ex('2/1', '1'), '35/12 で 12（分子から打っている）': ex('35/12', '12'), '2/1 で 4/（約分前の分子）': ex('2/1', '4/'), '2/1 で 2/': ex('2/1', '2/'), '正解ずみ': ex('2/1', '2/1') };
+  check('expected：そのほかは次の正しいキー。約分前の分母・分子の途中と、正解のあとは null',
+    JSON.stringify(exn) === JSON.stringify({ '何も打っていない': '1', '10/7 で 1': '0', '10/7 で 2（20 の途中）': null, '2/1 で 1（10 の途中）': null, '35/12 で 12（分子から打っている）': null, '2/1 で 4/（約分前の分子）': null, '2/1 で 2/': '1', '正解ずみ': null }), exn);
+  // expected が教えたキーは、必ず受理される（乱数で 4000 通り）
+  let seed = 20261225;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const pool = ['2/1', '3/2', '4/3', '5/3', '6/13', '10/7', '12/5', '35/12', '8/3', '3/13', '2/21', '100/7', '7/1'];
+  const bad = [];
+  let forms = 0;
+  let hinted = 0;
+  for (let n = 0; n < 4000 && bad.length < 5; n++) {
+    const keys = pool[rnd(pool.length)];
+    const x = Judge.create(mk(K(keys)));
+    const den = keys.split('/')[0];
+    let t = 0;
+    const log = [];
+    for (let step = 0; step < 12 && !x.done; step++) {
+      const before = { misses: x.misses, wrong: x.wrong.length, until: x.ignoreUntil, typed: x.typed.join('') };
+      const e = x.expected;
+      // 3回に1回は expected に従う。あとはでたらめ
+      const key = e && rnd(3) === 0 ? e : '0123456789/'[rnd(11)];
+      t += 400;
+      const r = x.press(key, t);
+      log.push(key + ':' + r.status);
+      if (e && key === e) { hinted++; if (r.status !== 'ok') bad.push(keys + ' expected の ' + e + ' が ' + r.status + ' [' + log.join(' ') + ']'); }
+      if (r.status === 'form') {
+        forms++;
+        if (x.misses !== before.misses || x.wrong.length !== before.wrong || x.ignoreUntil !== before.until) bad.push(keys + ' form でミスの記録が変わった [' + log.join(' ') + ']');
+        // swap・decimal は入力が空になって分母の1文字目から。slash は分母（正解の分母でも約分前の分母でも）がそのまま残って「分の」から
+        const denOk = before.typed === den || (/^[1-9]\d*$/.test(before.typed) && Number(before.typed) % Number(den) === 0);
+        if (r.reason === 'slash' ? !(denOk && x.typed.join('') === before.typed && r.expected === '/') : !((r.reason === 'swap' || r.reason === 'decimal') && x.count === 0 && r.expected === keys[0])) bad.push(keys + ' form のあとの入力・expected が違う [' + log.join(' ') + ']');
+        if (x.expected !== r.expected) bad.push(keys + ' form の expected と judge.expected が違う');
+      } else if (r.status !== 'miss' && (x.misses !== before.misses)) bad.push(keys + ' miss 以外で misses が増えた [' + log.join(' ') + ']');
+      if (x.count !== x.typed.length) bad.push(keys + ' count と typed が合わない');
+    }
+    // どんな状態からでも、消してから正しい順に打てば正解になる
+    if (!x.done) { x.reset(); K(keys).forEach((k, i) => x.press(k, t + 400 + i)); if (!x.done) bad.push(keys + ' 打ち直しても正解にならない [' + log.join(' ') + ']'); }
+  }
+  check('でたらめに打っても：expected が教えたキーは必ず受理され、form は misses / wrong / ignoreUntil を変えず、打ち直せば必ず正解になる（4000 通り）', bad.length === 0 && forms > 100 && hinted > 500, bad.length ? bad : { forms, hinted });
+
+  // ---- nudge
+  j = Judge.create(mk(K('3/2')));
+  const n0 = j.nudge(5000);
+  j.press('3', 1000);
+  const snap = JSON.stringify([j.count, j.typed, j.misses, j.form, j.expected]);
+  const n1 = [j.nudge(1000), j.nudge(2199), j.nudge(2200), j.nudge(2200), j.nudge(60000)];
+  const pure = snap === JSON.stringify([j.count, j.typed, j.misses, j.form, j.expected]);
+  j.press('/', 2300);
+  const n2 = [j.nudge(2300), j.nudge(60000)];
+  j.press('2', 2400);
+  const n3 = j.nudge(60000);
+  check("nudge：分母を打ち終えてから 1.2 秒（Judge.NUDGE_MS）何も受理されていなければ '/'。それより前・打つ前・「分の」のあと・正解のあとは null",
+    Judge.NUDGE_MS === 1200 && n0 === null && JSON.stringify(n1) === JSON.stringify([null, null, '/', '/', '/']) && JSON.stringify(n2) === '[null,null]' && n3 === null, { n0, n1, n2, n3 });
+  check('nudge は副作用なし（毎フレーム呼んでも、入力・ミス・expected が変わらない）', pure);
+  j = Judge.create(mk(K('10/7')));
+  j.press('1', 0);
+  const m1 = j.nudge(5000);                     // 「1」だけでは分母として成り立たない
+  j.press('0', 300);
+  const m2 = [j.nudge(1499), j.nudge(1500)];
+  j.press('7', 1600);                           // 「分の」ぬけ（form）。分母は残る
+  const m3 = [j.expected, j.nudge(1600)];
+  j.press('/', 1700);
+  const m4 = j.nudge(9999);
+  check('nudge：2けたの分母は、打ち終えた時刻から数える。form（slash）で分母が残っている間も返す', m1 === null && JSON.stringify(m2) === '[null,"/"]' && JSON.stringify(m3) === '["/","/"]' && m4 === null, { m1, m2, m3, m4 });
+  j = Judge.create(mk(K('2/1')));
+  j.press('4', 0);                              // 約分前の分母（4分の2 のつもり）
+  const l1 = [j.nudge(1199), j.nudge(1200)];
+  j.press('/', 1300);
+  const l2 = j.nudge(9999);
+  j.reset();
+  j.press('1', 10000);                          // 10・12… の途中
+  const l3 = j.nudge(20000);
+  j.reset();
+  j.press('2', 20000);                          // 分母 → 「分の」→ ちがう分子 → ミス
+  j.press('/', 20010);
+  j.press('5', 20020);
+  const l4 = [j.misses, j.nudge(30000)];
+  j.press('2', 30000);                          // 正解の分母を打ってから消す
+  j.reset();
+  const l5 = j.nudge(40000);
+  check('nudge：約分前の分母（4）でも返す。分母の途中（1）・ミスのあと・reset() のあとは null', JSON.stringify(l1) === '[null,"/"]' && l2 === null && l3 === null && JSON.stringify(l4) === '[1,null]' && l5 === null, { l1, l2, l3, l4, l5 });
+  j = Judge.create(mk(K('3/2')));
+  j.press('3');
+  const real = [j.nudge(), j.nudge(performance.now() + 1300)];
+  check('nudge：時刻を省略すると performance.now()（press と同じ時計）', real[0] === null && real[1] === '/', real);
+
+  // ---- 検証で足したもの：打ち方のまちがいの組み合わせ（約分前＋「分の」ぬけ、分子 → 分母、「分の」から、小数で）と strict
+  const F = (n, d) => ({ t: 'f', n: String(n), d: String(d) });
+  const OP = (v) => ({ t: 'op', v });
+  // 式つきの問題（式から「自然に出てくる約分前の分母」が分かる）。keys は '分母/分子'
+  const withParts = (keys, parts) => ({ answer: { keys: K(keys) }, parts });
+  const runP = (problem, typed, dt) => {
+    const x = Judge.create(problem);
+    const rs = typed.split('').map((k, i) => x.press(k, 1000 + i * (dt || 300)));
+    return { j: x, rs, last: rs[rs.length - 1], all: rs.map((r) => r.status + (r.reason ? ':' + r.reason : '')).join(' ') };
+  };
+  const lsTyped = ['64', '63', '301', '104', '82', '10003'];              // 6分の4・6分の3・30分の14・10分の4・8分の2・1000分の375
+  const ls = [run('3/2', '64'), run('2/1', '63'), run('15/7', '301'), run('5/2', '104'), run('4/1', '82'), run('8/3', '10003')];
+  check("約分前の分母のあと「分の」を押さずにその分子を打っても 'form'（slash）：約分前の分母がそのまま残り、expected は '/'（6分の4 を 6 → 4）",
+    ls.every((r, i) => r.last.status === 'form' && r.last.reason === 'slash' && r.last.expected === '/' && r.j.expected === '/' && r.j.typed.join('') === lsTyped[i].slice(0, -1) && r.rs.slice(0, -1).every((x) => x.status === 'ok') && untouched(r) && r.j.form === 1), show(ls));
+  const lsThen = [run('3/2', '64/43/2'), run('15/7', '3014/1415/7'), run('2/1', '105/52/1')];
+  check('そのあと「分の」→ 分子で「やくぶん！」（unreduced）、約分して打てば正解。ミス 0・form 1 回・2けたの分子の2打目も数えない',
+    lsThen.every((r) => r.j.done && r.j.misses === 0 && r.j.form === 1 && r.j.unreduced === 1) && lsThen[1].all === 'ok ok form:slash form:slash ok ok unreduced ok ok ok ok', show(lsThen));
+  const amb = [run('2/1', '42'), run('2/1', '84'), run('3/2', '96'), run('3/1', '93')];
+  check('続けた数字が約分前の分母の続きにも見えるとき（正解 2分の1 に 4 → 2。42 も約分前の分母）は、「分の」ぬけ（slash）を優先する',
+    amb.every((r) => r.all === 'ok form:slash' && r.j.count === 1 && untouched(r)), show(amb));
+  const natDiv = withParts('2/1', [F(3, 7), OP('÷'), F(6, 7)]);          // 3/7 ÷ 6/7 = 21/42
+  const natAdd = withParts('2/1', [F(1, 4), OP('+'), F(1, 4)]);          // 1/4 + 1/4 = 2/4
+  const nat = [runP(natDiv, '42/21'), runP(natAdd, '42'), runP(natAdd, '4/2'), runP(withParts('2/1', [F(6, 7), OP('×'), F(7, 12)]), '84/42')];
+  check('ただし、その式で自然に出てくる約分前の分母（3/7 ÷ 6/7 の 42分の21、6/7 × 7/12 の 84分の42）は、分母の続きとして受け取る（正しい順で打つ子のじゃまをしない）',
+    nat[0].all === 'ok ok ok ok unreduced' && nat[1].all === 'ok form:slash' && nat[2].all === 'ok ok unreduced' && nat[3].all === 'ok ok ok ok unreduced' && nat.every((r) => r.j.misses === 0), show(nat));
+
+  const nd = [run('15/7', '715'), run('11/3', '311'), run('25/12', '1225'), run('35/12', '1235'), run('12/1', '112')];
+  check("分子 → 分母 と「分の」なしで打ちきると 'form'（swap）：入力が消え、expected は正解の分母の1文字目（15分の7 を 7 → 1 → 5）。ミスにしない",
+    nd.every((r) => r.last.status === 'form' && r.last.reason === 'swap' && r.last.expected === r.j.keys[0] && r.j.count === 0 && untouched(r) && r.j.form === 1 && r.rs.slice(0, -1).every((x) => x.status === 'ok')), show(nd));
+  // 分子 → 分母 の並びが、約分前の分母（の途中）にも見えるとき
+  const ndPlain = run('3/2', '23');                                        // 式が分からない：231・234… の途中として受け取っておく
+  const ndNudge = [ndPlain.j.nudge(10 + 1199), ndPlain.j.nudge(10 + 1200)];      // run() は 10ms おきに打つ（2打目は時刻 10）
+  const ndExpected = ndPlain.j.expected;
+  const ndSlash = ndPlain.j.press('/', 9000);
+  check("分子 → 分母 の並びが約分前の分母の途中にも見えて、式が分からないとき（3分の2 に 2 → 3）は受け取っておく。止まると nudge が '/' を返し、「分の」を押すと swap",
+    ndPlain.all === 'ok ok' && ndExpected === null && JSON.stringify(ndNudge) === '[null,"/"]' && ndSlash.status === 'form' && ndSlash.reason === 'swap' && ndPlain.j.count === 0 && ndPlain.j.misses === 0, { all: ndPlain.all, ndNudge, slash: ndSlash.status + ':' + ndSlash.reason });
+  const ndCtx = [runP(withParts('3/2', [F(1, 3), OP('+'), F(1, 3)]), '23'), runP(withParts('5/3', [F(1, 5), OP('+'), F(2, 5)]), '35'), runP(withParts('6/1', [F(1, 12), OP('+'), F(1, 12)]), '16')];
+  check('式から、その並びが自然な約分前の分母でないと分かるとき（1/3 + 1/3 に 2 → 3、1/5 + 2/5 に 3 → 5）は、その場で swap',
+    ndCtx.every((r) => r.last.status === 'form' && r.last.reason === 'swap' && r.j.count === 0 && r.j.misses === 0), show(ndCtx));
+  const ndNat = [runP(withParts('2/1', [F(3, 4), OP('×'), F(2, 3)]), '12'), runP(withParts('6/1', [F(1, 9), OP('+'), F(1, 18)]), '162/27'), runP(withParts('3/1', [F(4, 11), OP('×'), F(11, 12)]), '132/44')];
+  check('自然な約分前の分母（3/4 × 2/3 の 12、1/9 + 1/18 の 162、4/11 × 11/12 の 132）は swap にせず受け取る',
+    ndNat[0].all === 'ok ok' && ndNat[0].j.expected === '/' && ndNat[1].last.status === 'unreduced' && ndNat[2].last.status === 'unreduced' && ndNat.every((r) => r.j.misses === 0 && r.j.form === 0), show(ndNat));
+
+  const first = [run('3/2', '/'), run('35/12', '/'), run('10/7', '/')];
+  check("何も打たずに「分の」から押すと 'form'（swap）：expected は正解の分母の1文字目。ミスにしない", first.every((r) => r.last.status === 'form' && r.last.reason === 'swap' && r.last.expected === r.j.keys[0] && r.j.count === 0 && untouched(r)), show(first));
+  const dec1 = [run('2/1', '0'), run('2/1', '.'), run('4/3', '0.75', 300), run('8/1', '0.125', 250), run('20/1', '0.05', 300)];
+  check("小数で答えようとすると 'form'（decimal）：0・小数点と、小数点に続けて打った数字は受け流す（入力は空のまま。expected は正解の分母の1文字目）。回数は1回",
+    dec1.every((r) => r.rs.every((x) => x.status === 'form' && x.reason === 'decimal' && x.expected === r.j.keys[0] && x.count === 0) && r.j.count === 0 && untouched(r) && r.j.form === 1 && r.j.expected === r.j.keys[0]), show(dec1));
+  const decThen = (seq) => { const x = Judge.create(mk(K('4/3'))); const out = seq.map(([k, t]) => { const r = x.press(k, t); return r.status + (r.reason ? ':' + r.reason : ''); }); return { j: x, all: out.join(' ') }; };
+  const d1 = decThen([['0', 0], ['.', 300], ['7', 600], ['5', 900], ['4', 1900], ['/', 2100], ['3', 2300]]);    // 0.75 → ひと息おいて 4分の3
+  const d2 = decThen([['0', 0], ['.', 300], ['4', 500], ['/', 700], ['3', 900]]);                               // 小数点のすぐあとでも、光っている分母の1文字目は受け取る
+  const d3 = decThen([['0', 0], ['7', 300]]);                                                                    // 小数点なしの数字は、ふつうに受け取る（0 だけ form）
+  const d4 = decThen([['.', 0], ['7', 900]]);                                                                    // 0.8 秒より間があけば、ふつうに受け取る
+  check('小数のあと：ひと息おいて分数を打てば正解（ミス 0）。光っている分母の1文字目は、小数点のすぐあとでも受け取る。小数点なし・0.8 秒（Judge.DEC_MS）より後の数字は受け流さない',
+    Judge.DEC_MS === 800 && d1.all === 'form:decimal form:decimal form:decimal form:decimal ok ok ok' && d1.j.done && d1.j.misses === 0 && d1.j.form === 1 && d2.all === 'form:decimal form:decimal ok ok ok' && d2.j.done && d3.all === 'form:decimal ok' && d3.j.count === 1 && d4.all === 'form:decimal ok' && d4.j.count === 1,
+    { d1: d1.all, d2: d2.all, d3: d3.all, d4: d4.all });
+  const nonFracDec = [Judge.create(mk(['5', '6'])), Judge.create(mk(['0', '.', '7', '5'])), Judge.create(mk(['1', '0', '5']))];
+  const nfd = [nonFracDec[0].press('0', 0).status, nonFracDec[0].press('.', 400).status, nonFracDec[1].press('0', 0).status + nonFracDec[1].press('.', 10).status, nonFracDec[2].press('.', 0).status];
+  check('分数でない答えでは、0・小数点は今までどおり（整数の答えに 0 や小数点はミス、小数の答えの 0 ． は受理）', JSON.stringify(nfd) === '["miss","miss","okok","miss"]' && nonFracDec.every((x) => x.form === 0), nfd);
+
+  // strict：答えを見せたあとは、正解の並びのとおりにだけ受け取る
+  const strict = (keys, typed, from) => { const x = Judge.create(mk(K(keys))); const rs = typed.split('').map((k, i) => { if (i === (from || 0)) x.strict = true; return x.press(k, 1000 + i * 400); }); return { j: x, rs, last: rs[rs.length - 1], all: rs.map((r) => r.status + (r.reason ? ':' + r.reason : '')).join(' ') }; };
+  const st = { loose: strict('3/2', '6'), numFirst: strict('3/2', '2'), numThen: strict('3/2', '23/2'), slash: strict('3/2', '32/2'), dec: strict('2/1', '0.5'), exact: strict('35/12', '35/12'), wrongNum: strict('3/2', '3/5'), carry: strict('3/2', '6/3/2', 2), off: Judge.create(mk(K('3/2'))).strict };
+  check('strict（はじめは false）：約分前の分母（6）は受理せずミス。分子の1文字目から打つと、その場で form（swap）。打ちかけを画面に出さない',
+    st.off === false && st.loose.all === 'miss' && st.loose.j.misses === 1 && st.numFirst.all === 'form:swap' && st.numFirst.j.count === 0 && st.numFirst.last.expected === '3' && st.numThen.all === 'form:swap ok ok ok' && st.numThen.j.done && st.numThen.j.misses === 0, { loose: st.loose.all, numFirst: st.numFirst.all, numThen: st.numThen.all });
+  check('strict でも：正しい並びは通る、「分の」ぬけ・小数は form のまま、分子ちがいはミス。途中で strict にすると、打ちかけの約分前の入力は次の1打で消える',
+    st.exact.j.done && st.exact.j.misses === 0 && st.slash.all === 'ok form:slash ok ok' && st.slash.j.done && st.dec.all === 'form:decimal form:decimal form:decimal' && st.wrongNum.all === 'ok ok miss' && st.carry.all === 'ok ok ok ok ok' && st.carry.j.done && st.carry.j.misses === 0,
+    { exact: st.exact.all, slash: st.slash.all, dec: st.dec.all, wrongNum: st.wrongNum.all, carry: st.carry.all });
+
+  // ---- 本物の出題（KG.Learn）の分数の答えで
+  if (!HAS_LEARN) { note('shared/learn.js がまだ無いので、本物の出題での確認は省略'); return; }
+  const Learn = require('../shared/learn.js');
+  let s2 = 777;
+  const rng = () => { s2 = (s2 * 1103515245 + 12345) & 0x7fffffff; return s2 / 0x7fffffff; };
+  const seen = {};
+  const fails = [];
+  let fracs = 0;
+  for (const sk of Learn.skillsFor(5)) {
+    for (let lvl = 0; lvl <= 3; lvl++) {
+      for (let i = 0; i < 40; i++) {
+        const p = Learn.sample(sk.id, { lvl, rng });
+        if (!p || p.answer.keys.indexOf('/') < 0) continue;
+        const key = p.answer.keys.join('');
+        if (seen[key]) continue;
+        seen[key] = true;
+        fracs++;
+        const [den, num] = key.split('/');
+        const a = run(key, num + '/' + key);             // 分子 →「分の」→（form）→ 正しい順
+        if (!(a.rs[num.length].status === 'form' && a.rs[num.length].reason === 'swap' && a.j.done && a.j.misses === 0 && a.j.form === 1)) fails.push(sk.id + ' ' + key + ' swap: ' + a.all);
+        const b = run(key, den + num + '/' + num);       // 分母 → 分子（form）→「分の」→ 分子
+        if (!(b.j.done && b.j.misses === 0 && b.j.form === 1 && b.rs.filter((r) => r.status === 'form').every((r) => r.reason === 'slash'))) fails.push(sk.id + ' ' + key + ' slash: ' + b.all);
+        const c = run(key, key);
+        if (!(c.j.done && c.j.form === 0 && c.j.misses === 0)) fails.push(sk.id + ' ' + key + ' 正しい順: ' + c.all);
+      }
+    }
+  }
+  // 式つきの本物の問題で：その式で自然に出てくる約分前の形（分母どうしの積・通分・与えられた分数）を、
+  //   正しい順で打てば unreduced（form にじゃまされない）／「分の」を忘れても form（slash）だけで、そのあと unreduced まで進む
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const naturalForms = (p) => {
+    const fr = p.parts.filter((t) => t.t === 'f').map((t) => ({ n: +t.n, d: +t.d }));
+    const op = (p.parts.find((t) => t.t === 'op' && t.v !== '=') || {}).v;
+    const ints = p.parts.filter((t) => t.t === 'n' && /^\d+$/.test(t.v)).map((t) => +t.v);
+    const out = [];
+    if (fr.length === 2 && (op === '+' || op === '\u2212')) {
+      const sg = op === '+' ? 1 : -1;
+      const l = fr[0].d / gcd(fr[0].d, fr[1].d) * fr[1].d;
+      out.push([fr[0].n * (l / fr[0].d) + sg * fr[1].n * (l / fr[1].d), l], [fr[0].n * fr[1].d + sg * fr[1].n * fr[0].d, fr[0].d * fr[1].d]);
+    } else if (fr.length === 2 && op === '\u00d7') out.push([fr[0].n * fr[1].n, fr[0].d * fr[1].d]);
+    else if (fr.length === 2 && op === '\u00f7') out.push([fr[0].n * fr[1].d, fr[0].d * fr[1].n]);
+    else if (fr.length === 1 && ints.length === 1 && op === '\u00d7') out.push([fr[0].n * ints[0], fr[0].d]);
+    else if (fr.length === 1 && ints.length === 1 && op === '\u00f7') out.push([fr[0].n, fr[0].d * ints[0]]);
+    else if (fr.length === 1 && !op) out.push([fr[0].n, fr[0].d]);
+    return out.filter(([n, d]) => n > 0 && d > 0 && d <= 9999);
+  };
+  const seenP = {};
+  const natFails = [];
+  let natN = 0;
+  let natSlash = 0;
+  s2 = 4321;
+  for (const sk of Learn.skillsFor(5)) {
+    for (let lvl = 0; lvl <= 3; lvl++) {
+      for (let i = 0; i < 120; i++) {
+        const p = Learn.sample(sk.id, { lvl, rng });
+        if (!p || p.answer.keys.indexOf('/') < 0 || seenP[p.key]) continue;
+        seenP[p.key] = true;
+        const [den, num] = p.answer.keys.join('').split('/');
+        for (const [n, d] of naturalForms(p)) {
+          if (n * Number(den) !== Number(num) * d || String(d) === den) continue;        // 値が同じで、まだ約分していない形だけ
+          natN++;
+          const a = runP(p, d + '/' + n);
+          if (!(a.last.status === 'unreduced' && a.j.misses === 0 && a.j.form === 0 && a.rs.slice(0, -1).every((r) => r.status === 'ok'))) natFails.push(p.text + ' ← ' + d + '分の' + n + ': ' + a.all);
+          const b = runP(p, '' + d + n + '/' + n);
+          if (b.rs.some((r) => r.status === 'form')) natSlash++;
+          if (!(b.last.status === 'unreduced' && b.j.misses === 0 && b.rs.every((r) => r.status === 'ok' || r.status === 'unreduced' || (r.status === 'form' && r.reason === 'slash')))) natFails.push(p.text + ' ← ' + d + ' → ' + n + '（「分の」ぬけ）: ' + b.all);
+        }
+      }
+    }
+  }
+  check('KG.Learn の式つきの問題で、自然な約分前の形 ' + natN + ' 通り：正しい順なら unreduced まで form なしで進む。「分の」を忘れても form（slash）だけで unreduced まで進む（ミス 0）',
+    natN >= 300 && natSlash >= natN * 0.9 && natFails.length === 0, natFails.length ? natFails.slice(0, 8) : { natN, natSlash });
+  check('KG.Learn の小5の分数の答え ' + fracs + ' 通り：分子から打っても・「分の」を忘れても form（ミス 0）で、そのあと正解まで進む。正しい順なら form は出ない', fracs >= 30 && fails.length === 0, fails.slice(0, 8));
+}
+
+async function checkForm(browser) {
+  begin('分数の打ち方のまちがい（form）と「分の」の合図（nudge）：実際にタッチで');
+  const look = (page) => page.evaluate(() => {
+    const s = window.__KG.state();
+    const root = document.querySelector('#problem .kg-problem');
+    const boxes = Array.from(root.querySelectorAll('.kg-ans-frac .kg-ans-box'));
+    const on = (b) => Array.from(b.querySelectorAll('.kg-ans-ch.kg-on')).map((c) => c.textContent).join('');
+    const bar = root.querySelector('.kg-ans-sep');
+    const hint = document.querySelector('.kg-key.kg-hint');
+    const cont = document.querySelector('#problem').getBoundingClientRect();
+    const row = root.querySelector('.kg-problem-row').getBoundingClientRect();
+    return {
+      typed: s.typed, accepting: s.accepting, miss: s.stats.miss, combo: s.stats.combo, key: s.problem && s.problem.key,
+      num: on(boxes[0]), den: on(boxes[1]), denActive: boxes[1].classList.contains('kg-active'), barNext: bar.classList.contains('kg-next'), barOn: bar.classList.contains('kg-on'),
+      form: root.classList.contains('kg-form'), red: root.classList.contains('kg-miss'), free: root.querySelector('.kg-ans').classList.contains('kg-free'),
+      revealed: root.classList.contains('kg-revealed'),
+      // 薄く見せている答え（分母の枠の、まだ打っていない正解の字）が見えているか
+      faint: Array.from(boxes[1].querySelectorAll('.kg-ans-ch:not(.kg-free-ch)')).filter((c) => !c.classList.contains('kg-on') && getComputedStyle(c).display !== 'none' && getComputedStyle(c).color !== 'rgba(0, 0, 0, 0)').map((c) => c.textContent).join(''),
+      hint: hint ? hint.getAttribute('data-kg-key') : null, msg: document.getElementById('msg').textContent,
+      inside: row.left >= cont.left - 0.5 && row.right <= cont.right + 0.5 && row.top >= cont.top - 0.5 && row.bottom <= cont.bottom + 0.5,
+      judge: (() => { const j = window.__KG.debug.judge(); return j ? { misses: j.misses, form: j.form, count: j.count, expected: j.expected } : null; })(),
+    };
+  });
+  for (const panel of ['', 'game']) {
+    const where = panel ? '式パネル大の枠' : 'デモの台';
+    const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?player=yuki&set=form' + (panel ? '&panel=game' : ''));
+    await startPlay(page);
+    const guide = '下の数 →「分の」→ 上の数';
+
+    // ---- 5分の3：分子から打つ
+    let from = await eventCount(page);
+    await tap(page, keySel('3'));
+    const s1 = await look(page);
+    await tap(page, keySel('/'));
+    const s2 = await look(page);
+    const ev2 = (await eventsOf(page, null, from)).filter((e) => e.type !== 'key').map((e) => e.type + (e.reason ? ':' + e.reason + '>' + e.expected : ''));
+    check(where + '：分子（3）→「分の」で form（swap）。ミスも れんぞく も変わらず、入力が消えて分母の枠にカーソルが戻る',
+      s1.typed === 1 && s1.den === '3' && s2.typed === 0 && s2.den === '' && s2.num === '' && s2.denActive && !s2.free && s2.miss === 0 && s2.judge.misses === 0 && s2.judge.form === 1 && s2.accepting === true && ev2.join() === 'form:swap>5', { s1, s2, ev2 });
+    check(where + '：form のとき、枠は赤くならず（kg-miss なし）kg-form が付き、正解の分母の1文字目（5）がテンキーで光り、打つ順の案内が出る',
+      s2.form && !s2.red && s2.hint === '5' && s2.msg === guide && s2.inside, s2);
+    if (!panel) await shot(page, 'form-swap');
+    await sleep(700);
+    const s3 = await look(page);
+    check(where + '：kg-form は 0.6 秒で外れる（光っているキーと案内は残る）', !s3.form && s3.hint === '5' && s3.msg === guide, s3);
+
+    // ---- 分母を打って止まる → 1.2 秒で「分の」が光る
+    from = await eventCount(page);
+    await tap(page, keySel('5'));
+    const tDen = Date.now();
+    const s4 = await look(page);
+    await sleep(Math.max(0, 900 - (Date.now() - tDen)));
+    const s5 = await look(page);
+    await page.waitForFunction(() => { const h = document.querySelector('.kg-key.kg-hint'); return h && h.getAttribute('data-kg-key') === '/'; }, null, { timeout: 2000 }).catch(() => {});
+    const s6 = await look(page);
+    const evN = await eventsOf(page, null, from);
+    const keyEv = evN.find((e) => e.type === 'key');
+    const nudgeEv = evN.filter((e) => e.type === 'nudge');
+    const wait = nudgeEv.length ? nudgeEv[0].t - keyEv.t : null;
+    check(where + '：分母（5）を受理したら光は消え、0.9 秒後はまだ光らず、1.2 秒で「分の」が光る（nudge は1回だけ。実測 ' + (wait == null ? '-' : Math.round(wait)) + 'ms）',
+      s4.typed === 1 && s4.den === '5' && s4.hint === null && s4.barNext && s5.hint === null && s6.hint === '/' && nudgeEv.length === 1 && wait >= 1190 && wait <= 1300 && s6.miss === 0, { s4: s4.hint, s5: s5.hint, s6: s6.hint, wait, nudges: nudgeEv.length });
+    if (!panel) await shot(page, 'form-nudge');
+    await sleep(400);
+    const nudgeAgain = (await eventsOf(page, 'nudge', from)).length;
+    await tap(page, keySel('/'));
+    const s7 = await look(page);
+    from = await eventCount(page);
+    await tap(page, keySel('3'));
+    const c1 = await eventsOf(page, 'correct', from);
+    check(where + '：「分の」を押すと光が消え、分子を打って正解（misses 0・れんぞく 1）。待っている間に nudge をくり返さない',
+      s7.hint === null && s7.typed === 2 && s7.barOn && nudgeAgain === 1 && c1.length === 1 && c1[0].misses === 0 && c1[0].key === '1/5+2/5', { s7, nudgeAgain, c1 });
+
+    // ---- 10分の7：分母のあと「分の」を押さずに分子
+    await page.waitForFunction(() => window.__KG.state().problem && window.__KG.state().problem.key === '3/10+4/10' && window.__KG.state().accepting);
+    from = await eventCount(page);
+    await tap(page, keySel('1'));
+    await tap(page, keySel('0'));
+    await tap(page, keySel('7'));
+    const t1 = await look(page);
+    const evS = (await eventsOf(page, null, from)).filter((e) => e.type !== 'key').map((e) => e.type + (e.reason ? ':' + e.reason + '>' + e.expected : ''));
+    check(where + '：分母（10）→ 分子（7）で form（slash）。分母は残り（枠は 10 のまま）、「分の」の横棒とテンキーの「分の」が光る。ミス 0・れんぞく 1 のまま',
+      t1.typed === 2 && t1.den === '10' && t1.num === '' && t1.barNext && !t1.free && t1.form && !t1.red && t1.hint === '/' && t1.msg === guide && t1.miss === 0 && t1.combo === 1 && t1.judge.misses === 0 && t1.judge.expected === '/' && evS.join() === 'form:slash>/' && t1.inside, { t1, evS });
+    if (!panel) await shot(page, 'form-slash');
+    await sleep(1500);
+    const nudgeAfterForm = (await eventsOf(page, 'nudge', from)).length;
+    await tap(page, keySel('/'));
+    from = await eventCount(page);
+    await tap(page, keySel('7'));
+    const c2 = await eventsOf(page, 'correct', from);
+    check(where + '：そのあと「分の」→ 7 で正解（misses 0・れんぞく 2）。form で光らせたあとは nudge を重ねて出さない', c2.length === 1 && c2[0].misses === 0 && nudgeAfterForm === 0 && (await state(page)).stats.combo === 2, { c2, nudgeAfterForm });
+
+    // ---- 35分の12：分子（2けた）から → swap、分母のあと「分の」なしで 1 → 2
+    await page.waitForFunction(() => window.__KG.state().problem && window.__KG.state().problem.key === '2/5×6/7' && window.__KG.state().accepting);
+    from = await eventCount(page);
+    await tap(page, keySel('1'));
+    await tap(page, keySel('2'));
+    const u1 = await look(page);
+    await tap(page, keySel('/'));
+    const u2 = await look(page);
+    for (const k of ['3', '5', '1', '2']) await tap(page, keySel(k));
+    const u3 = await look(page);
+    const evU = (await eventsOf(page, null, from)).filter((e) => e.type !== 'key').map((e) => e.type + (e.reason ? ':' + e.reason : ''));
+    check(where + '：分母の候補でない数（12）でも、分子を打っている途中は受け取って見せ（分母の枠に 12）、「分の」で swap。続けて 35 → 1 → 2 と打つと slash（2打目もミスにしない）',
+      u1.typed === 2 && u1.den === '12' && u2.typed === 0 && u2.den === '' && u2.hint === '3' && u3.typed === 2 && u3.den === '35' && u3.num === '' && u3.hint === '/' && u3.miss === 0 && u3.judge.form === 2 && evU.join() === 'form:swap,form:slash,form:slash', { u1, u2, u3, evU });
+    // 本当の計算まちがいは赤くなってミス
+    await tap(page, keySel('/'));
+    await tap(page, keySel('9'));
+    const u4 = await look(page);
+    check(where + '：分子がちがう（35分の9…）は、今までどおりミス（赤くなり、ミス 1、れんぞく 0）', u4.miss === 1 && u4.combo === 0 && u4.red && u4.typed === 0 && u4.judge.misses === 1 && u4.judge.form === 2, u4);
+
+    // ---- 4分の2（1/4 + 1/4）：約分しないうえに「分の」も忘れる（4 → 2）
+    await sleep(420);
+    for (const k of ['3', '5', '/', '1', '2']) await tap(page, keySel(k));
+    await page.waitForFunction(() => window.__KG.state().problem && window.__KG.state().problem.key === '1/4+1/4' && window.__KG.state().accepting);
+    from = await eventCount(page);
+    await tap(page, keySel('4'));
+    const v1 = await look(page);
+    await tap(page, keySel('2'));
+    const v2 = await look(page);
+    const evV = (await eventsOf(page, null, from)).filter((e) => e.type !== 'key').map((e) => e.type + (e.reason ? ':' + e.reason + '>' + e.expected : ''));
+    check(where + '：約分前の分母（4）を打つと、横棒も「次はここ」と光る。続けて分子（2）を打つと form（slash）：分母の 4 は残り、「分の」が光る。ミスは増えない（42 を分母として受け取らない）',
+      v1.typed === 1 && v1.den === '4' && v1.barNext && v2.typed === 1 && v2.den === '4' && v2.num === '' && v2.barNext && v2.form && !v2.red && v2.hint === '/' && v2.msg === guide && v2.miss === 1 && v2.judge.misses === 0 && v2.judge.form === 1 && v2.judge.expected === '/' && evV.join() === 'form:slash>/' && v2.inside, { v1, v2, evV });
+    if (!panel) await shot(page, 'form-slash-unreduced');
+    from = await eventCount(page);
+    await tap(page, keySel('/'));
+    await tap(page, keySel('2'));
+    const v3 = await look(page);
+    const evU2 = (await eventsOf(page, null, from)).filter((e) => e.type !== 'key').map((e) => e.type + (e.entered ? ':' + e.entered : ''));
+    check(where + '：そのあと「分の」→ 2 で「やくぶん！」（打った 4分の2 を少し見せる。ミスにしない）', evU2.join() === 'unreduced:4/2' && v3.msg === 'やくぶん！' && v3.den === '4' && v3.num === '2' && v3.miss === 1 && !v3.red, { v3, evU2 });
+    if (!panel) await shot(page, 'form-unreduced');
+    await sleep(700);
+    from = await eventCount(page);
+    for (const k of ['2', '/', '1']) await tap(page, keySel(k));
+    const c4 = await eventsOf(page, 'correct', from);
+    check(where + '：約分して 2分の1 と打てば正解（この問題の misses は 0）', c4.length === 1 && c4[0].misses === 0 && c4[0].key === '1/4+1/4', c4);
+
+    // ---- 45分 = □時間（分数で）：小数で答えようとする（0 → ． → 7 → 5）
+    await page.waitForFunction(() => window.__KG.state().problem && window.__KG.state().problem.key === '45分=□時間' && window.__KG.state().accepting);
+    from = await eventCount(page);
+    await tap(page, keySel('0'));
+    const w1 = await look(page);
+    for (const k of ['.', '7', '5']) await tap(page, keySel(k));
+    const w2 = await look(page);
+    const evW = (await eventsOf(page, null, from)).filter((e) => e.type !== 'key').map((e) => e.type + (e.reason ? ':' + e.reason + '>' + e.expected : ''));
+    check(where + '：0 を打つと form（decimal）：赤くならず、「分数で」と打つ順の案内が出て、正解の分母の1文字目（4）が光る。続けた ． 7 5 も受け流す（枠は空のまま・ミスは増えない）',
+      w1.typed === 0 && w1.form && !w1.red && w1.hint === '4' && w1.msg === '分数で：' + guide && w2.typed === 0 && w2.den === '' && w2.num === '' && w2.hint === '4' && w2.miss === 1 && w2.judge.misses === 0 && w2.judge.form === 1 && evW.join() === 'form:decimal>4,form:decimal>4,form:decimal>4,form:decimal>4' && w2.inside, { w1, w2, evW });
+    if (!panel) await shot(page, 'form-decimal');
+    await sleep(900);
+    from = await eventCount(page);
+    for (const k of ['4', '/', '3']) await tap(page, keySel(k));
+    const c5 = await eventsOf(page, 'correct', from);
+    check(where + '：ひと息おいて 4分の3 と打てば正解（misses 0）', c5.length === 1 && c5[0].misses === 0, c5);
+    await ctx.close();
+  }
+
+  // ---- 答えを見せたあと（2回ミス）：打ちかけで薄い答えを隠さない（judge.strict）
+  {
+    const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?player=yuki&set=form');
+    await startPlay(page);
+    for (let n = 0; n < 2; n++) {
+      for (const k of ['5', '/', '9']) await tap(page, keySel(k));      // 5分の9：分子がちがう → ミス
+      await sleep(420);
+    }
+    const r0 = await look(page);
+    await tap(page, keySel('3'));                                       // 見せたあと、分子（上の数）から打つ
+    const r1 = await look(page);
+    await sleep(700);
+    await tap(page, keySel('1'));                                       // 約分前の分母（10・15…）の1文字目
+    const r2 = await look(page);
+    const strictOn = await page.evaluate(() => window.__KG.debug.judge().strict);
+    check('2回ミスして答えを見せると、judge が strict になる。薄い答え（分母の 5）とテンキーの光（5）が出ている', r0.revealed && strictOn === true && r0.faint === '5' && r0.hint === '5' && r0.miss === 2, { r0, strictOn });
+    check('見せたあと分子（3）から打っても、分母の枠に 3 と出て薄い答えを隠さない：その場で form（ミスにしない）。薄い答えと光は残る',
+      r1.typed === 0 && !r1.free && r1.den === '' && r1.faint === '5' && r1.hint === '5' && r1.miss === 2 && r1.judge.form === 1 && r1.revealed, r1);
+    check('見せたあとは、約分前の分母になりうる数字（1）も受け取らない（ミス。枠には出ない。薄い答えは残る）', r2.typed === 0 && !r2.free && r2.den === '' && r2.faint === '5' && r2.miss === 3 && r2.revealed, r2);
+    await sleep(420);
+    const from2 = await eventCount(page);
+    for (const k of ['5', '/', '3']) await tap(page, keySel(k));
+    const cr = await eventsOf(page, 'correct', from2);
+    check('見えている答えのとおりに打てば正解になる', cr.length === 1 && cr[0].revealed === true, cr);
+    await ctx.close();
+  }
+
+  // ---- ProblemView.form() を自分で呼ぶ・judge と problem が別のとき
+  {
+    const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?player=yuki&set=form');
+    await startPlay(page);
+    const r = await page.evaluate(async () => {
+      const v = window.__KG.debug.view;
+      const root = v.el;
+      const p = window.__KG.debug.problem();
+      const out = { has: typeof v.form === 'function' };
+      // 同じ problem から別に作った judge（いちばん新しい judge）が form を返すと、表示している view が自分でゆれる
+      const j = KG.Judge.create(p);
+      j.press('3', 0);
+      const r1 = j.press('/', 10);
+      out.auto = r1.status === 'form' && root.classList.contains('kg-form');
+      await new Promise((res) => setTimeout(res, 700));
+      out.cleared = !root.classList.contains('kg-form');
+      // problem の写しから作った judge では自動では動かない。ゲームが view.form() を呼べば同じ見た目になる
+      const copy = JSON.parse(JSON.stringify(p));
+      const j2 = KG.Judge.create(copy);
+      j2.press('5', 0);
+      const r2 = j2.press('3', 10);
+      out.copyNoAuto = r2.status === 'form' && r2.reason === 'slash' && !root.classList.contains('kg-form');
+      v.form();
+      v.form();
+      out.manual = root.classList.contains('kg-form');
+      // 分数でない問題・問題なしでも例外にならない
+      v.show({ key: '7×8', skill: 'x', text: '7 × 8', parts: [{ t: 'n', v: '7' }, { t: 'op', v: '×' }, { t: 'n', v: '8' }], answer: { type: 'int', keys: ['5', '6'], text: '56', unit: '' }, symbols: [], note: '', hint: '' });
+      v.form();
+      v.clear();
+      v.form();
+      out.safe = true;
+      return out;
+    });
+    check('view.form()：同じ problem の judge が form を返すと自動でゆれる（ゲームは呼ばなくてよい）。自分で呼んでもよく、問題が無くても例外にならない',
+      r.has && r.auto && r.cleared && r.copyNoAuto && r.manual && r.safe, r);
+    await ctx.close();
+  }
+}
+
 // ------------------------------------------------------------------ 実行
 
 (async () => {
@@ -2455,14 +3095,21 @@ async function checkAllSkills(browser) {
     if (process.env.ONLY) {
       // 開発用：ONLY=review,matrix,skills のように、あとから足した検査だけを走らせる
       const only = process.env.ONLY.split(',');
-      if (only.indexOf('judge') >= 0) { checkJudge(); checkJudgeReview(); }
+      if (only.indexOf('judge') >= 0) { checkJudge(); checkJudgeReview(); checkJudgeForm(); checkLearnKeys(); }
+      if (only.indexOf('layout') >= 0) for (const vp of VIEWPORTS) await checkLayout(browser, vp);
+      if (only.indexOf('input') >= 0) { await checkInput(browser, VIEWPORTS[0]); await checkInput(browser, VIEWPORTS[3]); await checkTapUp(browser); await checkZoomScroll(browser); }
+      if (only.indexOf('misc') >= 0) { await checkPortrait(browser); await checkPlatformMisc(browser); await checkMouse(browser); await checkLearnView(browser); }
+      if (only.indexOf('form') >= 0) await checkForm(browser);
       if (only.indexOf('review') >= 0) await checkReview(browser);
       if (only.indexOf('matrix') >= 0) await checkTokenMatrix(browser);
       if (only.indexOf('skills') >= 0) await checkAllSkills(browser);
+      begin('ページのエラー');
+      check('検査中に JavaScript のエラーが出ていない', errors.length === 0, errors.slice(0, 10));
       throw { only: true };
     }
     checkJudge();
     checkJudgeReview();
+    checkJudgeForm();
     checkLearnKeys();
     for (const vp of VIEWPORTS) await checkLayout(browser, vp);
     await checkInput(browser, VIEWPORTS[0]);
@@ -2474,6 +3121,7 @@ async function checkAllSkills(browser) {
     await checkMouse(browser);
     await checkLearnView(browser);
     await checkReview(browser);
+    await checkForm(browser);
     await checkTokenMatrix(browser);
     await checkAllSkills(browser);
     begin('ページのエラー');

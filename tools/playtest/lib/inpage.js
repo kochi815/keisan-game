@@ -6,6 +6,8 @@
  *   - 画面に届いた pointerdown の記録（ボットのタップが、いつ・どの要素に届いたか）
  *   - requestAnimationFrame の間隔（ゲームの申告とは別に測る fps）
  *   - WebAudio の発音回数と、そのときの AudioContext の状態
+ *     （止まっている AudioContext への発音は、0.9 秒以内に動きだせば「解除の瞬間に鳴った」、動きださなければ「鳴っていない」。
+ *       共通の音エンジンがあれば、その申告 KG.Audio.stats() の primed / purged ＝解除待ちで予約した声・捨てた声 も読む）
  * 例外として、テスト条件を作るために次の2つだけはページの状態を変える：
  *   - localStorage の復元とプレイヤーの選択（タブごとに最初の1回だけ）
  *   - Date をずらす（「次の日」の再現。dayOffsetMs が 0 でないときだけ）
@@ -104,24 +106,62 @@ module.exports = function inpage(cfg) {
   };
 
   // ---- 音の観測
-  var A = (B.audio = { starts: 0, notRunning: 0, ctxs: [] });
+  // starts     = 発音（音源ノードの start()）の回数
+  // primed     = そのうち、止まっている AudioContext に予約され、解除の瞬間（HELD_MS 以内）に鳴ったもの。
+  //              KG.Audio は最初のタップの音をこうして鳴らす（shared/audio.js の冒頭）。鳴った音として数える
+  // notRunning = 止まっている AudioContext に start() したまま、HELD_MS たっても動きださなかったもの（鳴っていない）
+  var A = (B.audio = { starts: 0, notRunning: 0, primed: 0, ctxs: [] });
+  var HELD_MS = 900;    // KG.Audio が解除待ちの音を捨てるまでの時間（PRIME_KEEP）と同じ。それより長く止まっていた音は鳴っていない
+  var held = [];        // 止まっている間に start() された音 { ctx, t, tap, lead }。行き先は settleHeld() で決める
+  var ranAt = typeof WeakMap === 'function' ? new WeakMap() : null;   // AudioContext → 最後に動きだした時刻
+  function settleHeld() {
+    if (!held.length) return;
+    var now = perfNow(), keep = [];
+    for (var i = 0; i < held.length; i++) {
+      var h = held[i];
+      if (h.ctx.state === 'running') {
+        var at = ranAt && ranAt.get(h.ctx);
+        if (!(at >= h.t)) at = now;
+        if (at - h.t <= HELD_MS) {
+          A.primed++;
+          // 押してから音が出るまで ＝ 解除までの待ち ＋ 予約した「少し先」
+          if (h.tap) B.sndLat.push([h.tap.seq, Math.round((at - h.tap.t + h.lead) * 10) / 10]);
+        } else A.notRunning++;
+      } else if (now - h.t > HELD_MS) A.notRunning++;
+      else keep.push(h);
+    }
+    held = keep;
+  }
+  function watchCtx(ctx) {
+    try {
+      if (A.ctxs.indexOf(ctx) >= 0) return;
+      A.ctxs.push(ctx);
+      // 見るだけ：動きだした時刻を控える（ゲームの onstatechange には触らない）
+      ctx.addEventListener('statechange', function () {
+        if (ctx.state === 'running' && ranAt) ranAt.set(ctx, perfNow());
+        settleHeld();
+      });
+    } catch (e) { /* 観測の失敗でゲームを止めない */ }
+  }
   if (!cfg || cfg.audioProbe !== false) {
     try {
+      var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       var patchStart = function (Ctor) {
         if (!Ctor || !Ctor.prototype || !Object.prototype.hasOwnProperty.call(Ctor.prototype, 'start')) return;
         var orig = Ctor.prototype.start;
         Ctor.prototype.start = function (when) {
           try {
             var ctx = this.context;
-            A.starts++;
-            if (ctx.state !== 'running') A.notRunning++;
-            if (A.ctxs.indexOf(ctx) < 0) A.ctxs.push(ctx);
-            if (lastTap && !lastTap.snd) {
+            // オフライン描画（KG.Audio.render など）は、スピーカーから出る音ではないので数えない
+            if (!(OAC && ctx instanceof OAC)) {
+              A.starts++;
+              watchCtx(ctx);
               var t = perfNow();
-              if (t - lastTap.t < 500) {
-                lastTap.snd = true;
-                B.sndLat.push([lastTap.seq, Math.round((t - lastTap.t + Math.max(0, ((when || 0) - ctx.currentTime)) * 1000) * 10) / 10]);
-              }
+              var lead = Math.max(0, ((when || 0) - ctx.currentTime)) * 1000;
+              var tap = null;
+              if (lastTap && !lastTap.snd && t - lastTap.t < 500) { lastTap.snd = true; tap = lastTap; }
+              if (ctx.state !== 'running') held.push({ ctx: ctx, t: t, tap: tap, lead: lead });
+              else if (tap) B.sndLat.push([tap.seq, Math.round((t - tap.t + lead) * 10) / 10]);
             }
           } catch (e) { /* 観測の失敗でゲームを止めない */ }
           return orig.apply(this, arguments);
@@ -136,7 +176,7 @@ module.exports = function inpage(cfg) {
         if (!AC) return null;
         var W = function () {
           var ctx = Reflect.construct(AC, arguments, new.target || W);
-          try { if (A.ctxs.indexOf(ctx) < 0) A.ctxs.push(ctx); } catch (e) { /* 同上 */ }
+          watchCtx(ctx);
           return ctx;
         };
         W.prototype = AC.prototype;
@@ -148,10 +188,22 @@ module.exports = function inpage(cfg) {
       if (window.webkitAudioContext) { if (W1) window.webkitAudioContext = W1; else wrapCtx('webkitAudioContext'); }
     } catch (e) { /* WebAudio が無い環境 */ }
   }
+  // 共通の音エンジン（shared/audio.js）の申告。読むだけ：解除待ちで予約した声（primed）、そのうち解除されずに捨てた声（purged）、
+  // 鳴らせずに捨てた呼び出し（ignored）。単位は「声」（1声は音源ノード 1〜数個）なので、上の starts / primed とは数が合わない
+  function engineInfo() {
+    try {
+      var KA = window.KG && window.KG.Audio;
+      if (!KA || typeof KA.stats !== 'function') return null;
+      var s = KA.stats();
+      return { state: s.state, primed: s.primed || 0, purged: s.purged || 0, ignored: s.ignored || 0 };
+    } catch (e) { return null; }
+  }
   B.audioInfo = function () {
+    settleHeld();
     var states = [];
     for (var i = 0; i < A.ctxs.length; i++) states.push(A.ctxs[i].state);
-    return { starts: A.starts, notRunning: A.notRunning, states: states };
+    // pending = 止まっている AudioContext に予約したばかりで、まだ行き先の決まっていない音
+    return { starts: A.starts, notRunning: A.notRunning, primed: A.primed, pending: held.length, states: states, engine: engineInfo() };
   };
 
   // ---- 要素の位置と見え方

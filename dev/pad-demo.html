@@ -19,6 +19,7 @@
     ?layout=calc             7 8 9 が上段
     ?side=left               テンキーを左に置く
     ?i=10                    何番目の見本から始めるか
+    ?set=form                ふだんの見本のかわりに、分数の打ち方（form / nudge）を試す 5 問だけを出す（記号キー「分の」のある人）
     ?src=learn               見本のかわりに KG.Learn の問題を出す（shared/learn.js があるとき。出題エンジンまかせで 30 問）
     ?src=skills              その学年の全スキルを順番に出す（1スキルにつき ?per=5 問。難しさは lvl 0〜3 を回す）
     ?grade=4                 学年をその場だけ変える（テンキーの記号キーと ?src=learn / skills の出題に効く）
@@ -27,6 +28,11 @@
     ?gallery=1               見本を全部ならべて見る（表示の確認用）
     ?debug=1                 FPS などを表示
   ボタン: data-kg-act = start / again / layout / side / skip
+  分数の打ち方（第3版）: ?set=form の5問で、分子から打つ（'form' の swap）・「分の」を押さずに分子を打つ（slash）・
+            分母を打って 1.2 秒待つ（judge.nudge で「分の」が光る）を確かめられる（ふだんの見本の分数の問題でも同じ）。
+            4問目（1/4 + 1/4）は約分しないうえに「分の」も忘れる（4 → 2 で slash、「分の」→ 2 で「やくぶん！」）、
+            5問目（45分 = □時間）は小数で答えようとする（0 → ． → 7 → 5 が 'form' の decimal）を試す用。
+            どれもミス・れんぞくは変わらない。events に form { reason, key, expected } と nudge { key } を積む。
   テスト用: __KG.debug.show(i) / custom(problem) / samples（この人のテンキーで打てる見本）/ pad / view / judge() / problem() /
             list()（いま回している問題の一覧）/ frames / dts
 -->
@@ -419,10 +425,21 @@
     mk('1/2+1/3+1/6+3/4', 'frac_add', [F(1, 2), O('+'), F(1, 3), O('+'), F(1, 6), O('+'), F(3, 4)], '1/2 + 1/3 + 1/6 + 3/4', 'frac', ['4', '/', '7'], { symbols: ['/'] }),
     mk('1/6+1/3', 'frac_add', [F(1, 6), O('+'), F(1, 3)], '1/6 + 1/3', 'frac', ['2', '/', '1'], { symbols: ['/'], note: 'やくぶんして', hint: '6分の3 を やくぶん' }),
   ];
+  // 分数の打ち方（form / nudge）を試す用（?set=form）。順に：1けたどうし／分母が2けた（10 で止まると「分の」が光る）／分母も分子も2けた／
+  // 約分前を打ちやすい式／小数で答えたくなる式
+  var FORM_SET = [
+    mk('1/5+2/5', 'frac_add', [F(1, 5), O('+'), F(2, 5)], '1/5 + 2/5', 'frac', ['5', '/', '3'], { symbols: ['/'], note: '分数で' }),
+    mk('3/10+4/10', 'frac_add', [F(3, 10), O('+'), F(4, 10)], '3/10 + 4/10', 'frac', ['1', '0', '/', '7'], { symbols: ['/'], hint: '10分の (3 + 4)' }),
+    mk('2/5×6/7', 'frac_mul', [F(2, 5), O('×'), F(6, 7)], '2/5 × 6/7', 'frac', ['3', '5', '/', '1', '2'], { symbols: ['/'] }),
+    mk('1/4+1/4', 'frac_add', [F(1, 4), O('+'), F(1, 4)], '1/4 + 1/4', 'frac', ['2', '/', '1'], { symbols: ['/'], hint: '4分の2 を やくぶん' }),
+    mk('45分=□時間', 'unit_time', [N(45), X('分'), O('='), B, X('時間')], '45分 = □時間', 'frac', ['4', '/', '3'], { symbols: ['/'], note: '分数で', hint: '60分の45 を やくぶん' }),
+  ];
   // この人のテンキーで打てる問題だけを出す
-  var SAMPLES = ALL.filter(function (p) {
+  function typable(p) {
     return p.symbols.every(function (k) { return symbols.indexOf(k) >= 0; });
-  });
+  }
+  var SAMPLES = ALL.filter(typable);
+  if (q('set') === 'form' && FORM_SET.every(typable)) SAMPLES = FORM_SET;
 
   // ------------------------------------------------------------ 部品
   var app = $('app');
@@ -442,6 +459,7 @@
   var pausedAt = 0;
   var pausedInProblem = false;
   var revealed = false;
+  var nudged = false;            // この入力で、もう「分の」を光らせたか（judge.nudge は毎フレーム聞く。光らせるのは1回）
   var learnState = null;
   var shown = 0;                 // 問題を出すたびに増える（古いタイマーが別の問題を進めないように）
   var stats = newStats();
@@ -450,6 +468,10 @@
 
   function newStats() { return { n: 0, ok: 0, miss: 0, combo: 0, best: 0, score: 0, sumMs: 0, timed: 0 }; }
   function avgMs() { return stats.timed ? stats.sumMs / stats.timed : null; }
+  // 分数の打ち方の案内（'form' のとき）。小2までは ひらがな（「分の」はキーの字）
+  var FORM_GUIDE = grade <= 2 ? 'したの かず →「分の」→ うえの かず' : '下の数 →「分の」→ 上の数';
+  // 小数で答えようとしたとき（'form' の decimal）は、分数で答えることも言い足す
+  var FORM_DECIMAL = grade <= 2 ? 'ぶんすうで：' + FORM_GUIDE : '分数で：' + FORM_GUIDE;
   function sec(ms) { return ms == null ? '-' : (ms / 1000).toFixed(1) + 'びょう'; }
 
   // ------------------------------------------------------------ window.__KG（テスト用のフック）
@@ -495,14 +517,19 @@
   };
 
   // ------------------------------------------------------------ 音（KG.Audio があるときだけ）
+  // A.ready は確かめない。鳴らせないときはエンジンが捨て、最初のタップの音は解除された瞬間に鳴る（shared/audio.js の冒頭）
   function sfx(kind, i) {
     var A = KG.Audio;
-    if (!A || !A.ready || typeof A.tone !== 'function') return;
+    if (!A || typeof A.tone !== 'function') return;
     try {
       if (kind === 'key') A.tone({ freq: 520 * Math.pow(2, (i || 0) * 2 / 12), type: 'triangle', dur: 0.05, vol: 0.2, attack: 0.002, release: 0.04 });
       else if (kind === 'ok') {
         A.tone({ freq: 880, type: 'sine', dur: 0.09, vol: 0.25, attack: 0.002, release: 0.08 });
         A.tone({ freq: 1320, type: 'sine', dur: 0.16, vol: 0.25, attack: 0.002, release: 0.14, delay: 0.07 });
+      } else if (kind === 'soft') {
+        // 打ち方の案内：まちがいの音にはしない。軽く2つ上がるだけ
+        A.tone({ freq: 660, type: 'triangle', dur: 0.04, vol: 0.16, attack: 0.002, release: 0.05 });
+        A.tone({ freq: 880, type: 'triangle', dur: 0.05, vol: 0.16, attack: 0.002, release: 0.07, delay: 0.07 });
       } else A.tone({ freq: 150, type: 'sine', dur: 0.12, vol: 0.25, attack: 0.002, release: 0.1, slideTo: 90, slideTime: 0.1 });
     } catch (e) { /* 音が出なくても続行 */ }
   }
@@ -536,6 +563,7 @@
     problem = p;
     judge = KG.Judge.create(p);
     revealed = false;
+    nudged = false;
     firstKeyAt = null;
     pausedInProblem = false;
     pad.hint(null);
@@ -656,7 +684,9 @@
       case 'ok':
         view.setTyped(judge.count);
         sfx('key', r.index);
-        if (revealed) pad.hint(judge.expected);
+        // 打ち方の案内（'form'・nudge）で光らせたキーは、次のキーを受理したら消す
+        pad.hint(revealed ? judge.expected : null);
+        nudged = false;
         if (r.done) correct(t);
         break;
       case 'miss':
@@ -676,6 +706,16 @@
         msg(revealed ? 'みて おぼえよう' : 'おしい！ もう1回', true);
         if (revealed) pad.hint(judge.expected);
         hud();
+        break;
+      case 'form':
+        // 分数の打ち方のまちがい（分子から打った／「分の」を押し忘れた／小数で答えようとした）。ミスにしない・れんぞくも切らない。
+        // 次に打つキーを光らせて、打つ順を教える（式の枠は ProblemView が自分でゆらして、表示を合わせ直す）
+        view.setTyped(judge.count);
+        pad.hint(r.expected);
+        nudged = true;
+        sfx('soft');
+        msg(r.reason === 'decimal' ? FORM_DECIMAL : FORM_GUIDE, true);
+        log('form', { reason: r.reason, key: key, expected: r.expected, misses: judge.misses });
         break;
       case 'order':
         // 一の位から打った：ミスにせず、打つ順だけ教える
@@ -781,6 +821,15 @@
     var dbg = window.__KG.debug;
     dbg.frames++;
     if (dbg.dts.length < 600) dbg.dts.push(dt);
+    // 分母を打ち終えたまま 1.2 秒止まっていたら「分の」を光らせる（答えは分かっているのに打ち方で止まる、を防ぐ）
+    if (judge && accepting && !nudged && !revealed) {
+      var nk = judge.nudge(performance.now());
+      if (nk) {
+        nudged = true;
+        pad.hint(nk);
+        log('nudge', { key: nk });
+      }
+    }
     var w = fit.w;
     var h = fit.h;
     if (!w) return;
