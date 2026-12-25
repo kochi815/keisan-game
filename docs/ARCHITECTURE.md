@@ -1,0 +1,395 @@
+# 開発メモ（共通の土台の仕様）
+
+2本のゲームとランチャーが共有する土台の仕様。実装者はここに書かれた契約（API・データ形式・iPad対策）を守る。
+ゲームの中身（世界観・ルール・演出）は `docs/design.md` を見る。
+
+> **第2版（設計の辛口採点を反映）**。初版からの変更点は末尾の「10. 第2版での変更点」にまとめてある。
+> 初版を前提に書かれた実装は、この第2版に合わせて直すこと。
+
+## 1. 全体構成
+
+```
+index.html              ランチャー（だれが遊ぶ？ → ゲームえらび → せいちょうノート）
+shared/
+  core.css              共通CSS（iPad対策・フォント・ボタン・テンキー）
+  platform.js           KG.Platform   iPad対策、画面、ループ、タップ
+  store.js              KG.Store      人ごとの保存
+  learn.js              KG.Learn      出題・難易度調整・SRS・記録（DOM非依存。Nodeでもテストできる）
+  pad.js                KG.Pad / KG.Judge / KG.ProblemView   テンキー・判定・問題表示
+  audio.js              KG.Audio      WebAudio 合成エンジン
+  growth.js             KG.Growth     成長の見える化（グラフ・九九表・スキルの星）
+  fonts/                同梱フォント（OFL）
+<game-a>/ index.html … ゲームA
+<game-b>/ index.html … ゲームB
+manifest.webmanifest, sw.js, icons/    ホーム画面に追加（PWA）
+tools/                  開発用（静的サーバ、プレイテスト用ボット、テスト）
+dev/                    開発用の確認ページ
+docs/
+```
+
+- **ビルドなし・外部依存なし。** CDN もパッケージも使わない。GitHub Pages などの静的ホスティングにそのまま置けて、オフラインでも動く。
+- **クラシックスクリプト＋グローバル名前空間 `KG`。** ES Modules は使わない（`<script src>` を順番に並べる）。各ファイルは
+  `(function(){ 'use strict'; var KG = (globalThis.KG = globalThis.KG || {}); … })();` の形。`learn.js` と `store.js` は
+  末尾で `if (typeof module !== 'undefined') module.exports = …` も行い、Node から `require` できるようにする。
+- **対象ブラウザ：iPadOS 15 以降の Safari / Chrome（どちらも WebKit）。** 使ってよいのは ES2020 まで。
+  使わないもの：`structuredClone`、`Array.prototype.at`、`Object.hasOwn`、top-level await、正規表現の後読み、
+  CSS `:has()`、`dvh` 単位だけに頼ること（JSで `--kg-vh` を入れる）、Canvas の `ctx.roundRect` / `ctx.filter` /
+  `OffscreenCanvas`、`navigator.vibrate`。Canvas の `shadowBlur` は iPad で重いので使わない（光は事前に描いたスプライトで）。
+- 画面は **横向き専用**。想定する表示領域は 1024×768（古い9.7型・ホーム画面アプリ）から 1366×1024（12.9型）まで、
+  加えて Safari のタブバーで縦が削られた 1180×700 前後。縦横比 1.33〜1.75 のすべてでレイアウトが崩れないこと。
+- 文言は子ども向け。ひらがな中心。あおい（小2）に見える画面の漢字は小2までに習う字だけ。説明文は短く、読まなくても遊べること。
+
+## 2. iPad 対策（`KG.Platform` と `core.css`）
+
+すべてのページは最初に `KG.Platform.init()` を呼ぶ。これで次が全部効く。
+
+| 起きがちな問題 | 対策 |
+|---|---|
+| ダブルタップ・ピンチで拡大 | viewport `width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover`、全体に `touch-action:none`（スクロールが要る要素だけ `.kg-scroll` で `touch-action:pan-y`）、`gesturestart/gesturechange/gestureend` と `dblclick` を `preventDefault` |
+| 画面がスクロール・跳ね返る | `html,body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}`、`touchmove` を `passive:false` で `preventDefault`（`.kg-scroll` の中だけ除外）、リサイズ・回転のたびに `scrollTo(0,0)` |
+| 入力の反応が遅い | ボタンはすべて `pointerdown` で即反応（`click` を待たない）。押した見た目は JS でクラスを付ける（`:active` に頼らない）。複数の指は独立に処理する |
+| 最初のタップまで音が鳴らない | どのページも最初は「タップしてスタート」の画面にして、その1回目のタップ（`touchend`/`pointerup`/`click`）で `KG.Audio.unlock()`。以後もバックグラウンド復帰や電話割り込みで止まったら次のタッチと `visibilitychange` で自動再開。消音モードでも鳴るよう `navigator.audioSession.type='playback'`（あれば） |
+| 長押しで選択・メニューが出る | `user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent`、`contextmenu`/`selectstart` を `preventDefault` |
+| 画面の高さがずれる（アドレスバー、回転） | `visualViewport`/`innerHeight` から CSS 変数 `--kg-vw` `--kg-vh`（px）を更新。レイアウトは `var(--kg-vh)` 基準。セーフエリアは `env(safe-area-inset-*)` |
+| 縦向きにされた | 「よこむきにしてね」のオーバーレイを出してゲームを一時停止 |
+| 別のアプリに切り替えた・画面が消えた | `visibilitychange`/`pagehide` で一時停止し、保存を即時フラッシュ。復帰時はカウントダウンなどで再開 |
+| 考えている間に画面が暗くなる | 可能なら Screen Wake Lock を取得（最初のタップ後と復帰時） |
+| Retina でぼやける／重い | Canvas は DPR（最大2）で確保。フレーム時間が長いときは内部解像度を自動で下げる |
+| 120Hz/60Hz で速さが変わる | すべて経過時間（dt）で動かす。dt は 50ms で頭打ち |
+| 数日遊ばないと保存が消えることがある（Safari の仕様） | `navigator.storage.persist()` を要求。ランチャーで「ホーム画面に追加」を案内。おうちの人メニューにバックアップ（書き出し・読み込み） |
+
+### API
+
+```js
+KG.Platform.init({ orientation: 'landscape' })   // 上の対策をすべて有効化。何度呼んでも安全
+KG.Platform.onTap(el, handler, opts?)            // pointerdown で即発火。押下クラス 'kg-pressed' を付け外し。opts.sound===false で既定のタップ音なし
+KG.Platform.fitCanvas(canvas, { maxDpr: 2, onResize(w, h, dpr) })  // 親要素いっぱいに合わせる。{w,h,dpr} を返す
+KG.Platform.loop(fn)                             // fn(dtSec, nowMs)。一時停止中は呼ばれない。{stop()} を返す
+KG.Platform.onPause(cb) / KG.Platform.onResume(cb) // 非表示・縦向き時 / 復帰時
+KG.Platform.paused                               // boolean
+KG.Platform.size()                               // { w, h } CSS px
+KG.Platform.isStandalone()                       // ホーム画面から起動したか
+KG.Platform.requirePlayer()                      // 現在のプレイヤーが未選択ならランチャーへ移動。profile を返す
+KG.Platform.go(url)                              // 保存をフラッシュしてからページ移動
+KG.Platform.loadFonts([...families], timeoutMs)  // Promise。フォント読み込みを待つ（失敗しても先へ進む）
+```
+
+## 3. 保存（`KG.Store`）
+
+プレイヤーは固定の3人：
+
+```js
+KG.Store.PLAYERS = [
+  { id: 'aoi',   name: 'あおい',   grade: 2 },
+  { id: 'yuki',  name: 'ゆき',     grade: 5 },
+  { id: 'guest', name: 'おためし', grade: 2 },   // 大人や友だちが試す用。学年は切り替え可、いつでもリセット可
+]
+```
+
+localStorage のキー：`kg1:current`（今のプレイヤーid）、`kg1:p:<id>`（プロフィールJSON）、`kg1:p:<id>:bak`（1世代前）。
+
+```js
+profile = {
+  v: 1, id, name, grade, createdAt,
+  learn: { … KG.Learn の状態 … },
+  games: { <gameId>: { … ゲームごとの進行（レベル、解放、自己ベスト）… } },
+  settings: { sfx: 1, bgm: 1, padLayout: 'phone' },   // 0〜1
+  sessions: [ { t, game, n, ok, avgMs, score, … } ],  // 直近200件（成長グラフ用）
+}
+
+KG.Store.getCurrentId() / setCurrentId(id)
+KG.Store.load(id)            // なければ作る。壊れていたら :bak から復旧。古い v は移行
+KG.Store.save(profile)       // すぐ書く（try/catch。容量超過時は古い sessions を削って再試行）
+KG.Store.saveSoon(profile)   // 1秒後にまとめて書く。pagehide / 非表示で即フラッシュ
+KG.Store.game(profile, gameId, defaults)   // profile.games[gameId] を返す（なければ defaults で作る。足りないキーは補う）
+KG.Store.logSession(profile, entry)
+KG.Store.exportAll() / importAll(json) / reset(id)
+```
+
+1人分の JSON は 300KB 以下に保つ（SRS項目・履歴は上限を設ける）。
+
+## 4. 出題エンジン（`KG.Learn`）
+
+DOM に依存しない純粋なロジック。乱数は注入可能（テスト用）。
+
+### 4.1 問題の形
+
+```js
+problem = {
+  key: '7×8',                 // 同じ問題を識別する正規化文字列（SRSのキー）
+  skill: 'mul_7',             // スキルid
+  parts: [ {t:'n',v:'7'}, {t:'op',v:'×'}, {t:'n',v:'8'} ],   // 表示用トークン（下記）
+  text: '7 × 8',              // プレーンテキスト版（ログ・デバッグ用）
+  answer: { type: 'int', keys: ['5','6'], text: '56', unit: '' },
+  symbols: [],                // この問題の答えに必要な記号キー（'.' と '/' のうち必要なもの）
+  note: '',                   // 答え方の指定（式の横に必ず表示する）：'' | '小数で' | '分数で' | 'やくぶんして' など
+  hint: '',                   // 考え方の1行（2回ミス・長考のあとに答えと一緒に見せる）。例 '100×7 − 7'、九九なら唱え方 'しちは 56'
+  targetMs: 3000,             // このスキルの「流暢」の目安のうち**考える時間だけ**（打つ時間は含めない。4.5 参照）
+  recall: true,               // 覚えて即答したい型か（九九・1けたの計算・3.14の段・平方数・分数↔小数など）。false は手順型
+  tier: 'sure'|'easy'|'core'|'hard', // 実際に選ばれた層
+  review: null | { box: 2 },  // SRS の復習として出した場合
+  chain: null | { from: '24', op: '+', operand: '8' },   // 連鎖計算として出した場合
+}
+```
+
+`parts` のトークン：`{t:'n',v}` 数（文字列。小数点を含んでよい）／`{t:'op',v}` `+ − × ÷ =`（マイナスは U+2212）／
+`{t:'f',n,d,w?}` 分数（w は帯分数の整数部）／`{t:'b'}` □（答えが入る場所）／`{t:'p',v}` かっこ／`{t:'x',v}` 文字（「の」「%」「分」など）。
+□ があれば答えは □ の中、なければ末尾の「=」の後ろに入る。
+
+`answer.keys` は**打つ順番どおりのキー列**：
+- 整数 `['5','6']`、小数 `['0','.','7','5']`（先頭の0も打つ。末尾の0は付けない）
+- 分数は**分母が先**（日本語の読み「3分の2」の順）：`['3','/','2']`。`'/'` は「分の」キー。必ず約分済み。答えが整数になる分数計算は整数として打つ
+- あまりのあるわり算は**キーを増やさない**：`['7','3']` と `answer.split = 1`（先頭から split 個が商、残りがあまり）。
+  表示は「□ あまり □」の2つの箱で、商を打ち終えると自動であまりの箱へ移る
+
+### 4.2 入力の判定方式（全ゲーム共通）
+
+**1文字ごと判定・自動発動**：正しいキーは受理、最後のキーを打った瞬間に正解確定（Enter なし）。違うキーを打った瞬間にミス
+（入力はリセット）。同じ問題で2回ミスしたら答えを薄く見せて打たせる（「みて おぼえる」）。その問題は数問後に必ず再出題される。
+
+理不尽なミスを作らないための決まり（`KG.Judge` が面倒を見る）：
+
+- **約分わすれはミスにしない**：約分前の同じ値の分数（6分の4 など）は途中まで受理し、打ち終えた所で `unreduced` を返す
+  （「やくぶん！」と出して打ち直し。ミス数に数えない）。
+- **一の位から打ったらミスにしない**：答えが2けた以上の整数で、最初に打ったキーが答えの**最後の数字**（かつ最初の数字とは違う）
+  だったら、その問題で1回だけ `order` を返す（「大きい くらいから うってね」。ミス数に数えない）。
+- **ミス直後の 350ms は入力を無視**（速く打つ子が、1文字目を外した直後の2文字目で即「2回ミス」になるのを防ぐ）。
+- **指すべりと計算ミスを分ける**：1回だけミスして、考え直す間もなく（ミスから 700ms 以内に打ち始めて）正解したものは
+  `quickFix`（指すべり扱い）。SRS に入れず、正答率にも半分だけ響かせる。
+- ゲーム側は1プレイに1回、コンボ切れを身代わりする「おまもり」を持つ（10連続正解で復活）。
+- **固まったときの助け**：入力がないまま `par.assistAt` を過ぎたら次に打つキーをテンキー上で光らせ（`pad.hint`）、
+  `par.revealAt` を過ぎたら答えを薄く見せる。助けが出た問題は `assisted` として報告する。
+
+### 4.3 API
+
+```js
+KG.Learn.SKILLS                     // [{ id, name, short, grade, order, group, targetMs, recall, symbols, chainable }]
+KG.Learn.create(grade)              // 新しい学習状態（JSON化できるプレーンオブジェクト）
+KG.Learn.migrate(state, grade)      // 古い状態の補完（スキル追加など）
+KG.Learn.next(state, opts)          // → problem
+   // opts = { tier: 'auto'|'sure'|'easy'|'core'|'hard'|'review', now, avoid: [key…], rng, maxKeys }
+   // 'review' は期限の来た復習がなければ null を返す。それ以外は必ず problem を返す
+   // maxKeys を渡すと、答えの打鍵数がそれ以下の問題だけを返す
+KG.Learn.nextChain(state, opts)     // → problem（chain 付き）または null。opts = { from: '24'|null, tier, now, avoid, rng, maxKeys }
+   // from に続けられる「演算＋数」を今の習熟度から選ぶ。from=null なら連鎖の最初の数から始まる問題。
+   // きれいな数で続けられないときは null（ゲーム側は連鎖を切って next で仕切り直す）
+KG.Learn.par(state, problem)        // → { T, typeMs, assistAt, revealAt }（ms）
+   // T = この子がこの問題で「しんそく」になる合計時間（考える＋打つ）。typeMs = 打つ時間の見込み。
+   // assistAt / revealAt = 固まったときの助けを出す時間。ゲームはこれで武器の光・足場のタイマーを描く
+KG.Learn.report(state, problem, result)
+   // result = { ms, firstKeyMs, misses, revealed, assisted, quickFix, noTime, wrong: [{at, key}], now }
+   //   ms = 問題が読める状態になってから最後の1打まで。firstKeyMs = 最初の1打まで（考えた時間）。
+   //   noTime = 時間を記録に使わない（1問目、一時停止をまたいだ、大きな演出の直後など）
+   // → { rank: 'S'|'A'|'B'|null, slow, firstTry, skillUp: [{id, stars}], unlocked: [id…],
+   //     review: null | { cleared: bool, box }, addedToReview: 'session'|'days'|null, pb: bool, parBefore, parAfter }
+KG.Learn.peekDue(state, now)        // 期限の来ている復習の数
+KG.Learn.DRILLS                     // 「うでだめし」＝毎回同じ中身の計測種目 [{ id, name, grade, n, medal: {gold, silver, bronze}(ms) }]
+KG.Learn.drill(state, drillId, rng) // → problem[]（中身は固定、順番だけシャッフル）
+KG.Learn.reportDrill(state, drillId, { ms, misses, now })   // → { best: bool, prevBest, medal }。日付つきで履歴に残す
+KG.Learn.setGrade(state, grade)     // おためし用の学年切り替え
+KG.Learn.summary(state, now)        // 成長ノート用の集計（下記）
+KG.Learn.startSession(state, now) / endSession(state, now)   // セッション境界（SRS の「次のセッション」判定に使う）
+```
+
+### 4.4 層（tier）の意味
+
+- `sure`：いちばん速く確実に解けるスキルだけ。最初の1問（つかみ）と最後の一撃（とどめ）用。正答率 98% 以上を狙う
+- `easy`：**正確だが、まだ速さが目安に届いていないスキルを優先**（7〜8割）。完全に流暢なスキルは2〜3割まで。
+  連打・フィーバー用。正答率 95% 以上を狙う。時間の圧（迫る敵・時計）をかけてよいのはこの層と `sure` だけ
+- `core`：いま伸ばしているスキル（学習ゾーン。正答率 85〜90% を狙う）。時間の圧はかけない
+- `hard`：一段上のスキルや、core の難しめの型。ボス・強敵用。時間の圧はかけない
+- `review`：SRS で期限が来た問題そのもの。時間の圧はかけない
+- `auto`：エンジンに任せる（復習があれば約2割、core 約5割、easy 約3割を基本に、直近の正答率が下がればやさしく、上がれば難しく寄せる。
+  期限の来た復習がたまっている日は、復習の割合を最大5割まで上げる）
+
+### 4.5 習熟度と自動調整
+
+**時間は「考える時間」と「打つ時間」に分けて扱う。** `targetMs` は考える時間（最初の1打まで）の流暢の目安。
+打つ時間は人ごとの打鍵の速さ `state.keyMs`（キーとキーの間隔の移動平均。初期値は小2で 480ms、小5で 320ms。実際の打鍵から更新）
+× 答えのキー数 で見積もる。小2の子に大人と同じ打鍵の速さを要求しない。
+
+スキルごとに `{ n, acc, ms, recent:[直近12問の考えた時間], stars, last }` を持つ（acc は初回正解率の指数移動平均）。
+星：★1＝正確（acc≥0.85）、★2＝速い（考えた時間の中央値≤targetMs）、★3＝とても速い（≤0.7×targetMs）。それぞれ最低試行数あり。
+学年ごとの系統（order 順）に沿って進む。最初の数十問は**腕だめし**として、できるスキルは2〜3問で通過させて素早く適正位置へ運ぶ。
+星が落ちることもある（しばらく遅い・間違いが続けば core に戻る）。
+
+**速さランク（1問ごと）は本人基準。** `T = max(流暢ライン, その子のそのスキルの直近の中央値 × 0.9)`（どちらも考える時間＋打つ時間の合計）。
+- `S`（しんそく）：T 以内　　`A`（はやい）：1.6T 以内　　`B`（ナイス）：それ以外
+- 「いつもの自分より少し速い」が最強の一撃になる。小2でも小5でも S が3〜4割出る。流暢ラインに届いたスキルは T が固定され、S が安定して出る
+  （身についた計算ほど一撃が重い）。S の出る割合が 3〜4割から外れ続けたら係数（0.9）を自動で微調整する。
+- 記録のない最初のうち（そのスキル5問未満）は、T をゆるい固定値（流暢ライン×1.6）にする。
+- ミスがあった問題、`noTime` の問題のランクは null。
+- T が縮んだら report の戻り値 `parBefore → parAfter` で知らせる（ゲームは「めやす こうしん！」と祝える）。
+
+### 4.6 SRS（間隔をあけた再出題）
+
+問題そのもの（key）を記録し、箱を上がるごとに間隔が延びる。
+
+| 箱 | 次に出すタイミング |
+|---|---|
+| 0（同じプレイ内） | 同じセッション内で 3〜6 問あと |
+| 1 | 次のセッション（または10分後） |
+| 2 | 1日後 |
+| 3 | 3日後 |
+| 4 | 7日後 |
+| 5 | 16日後 → 正解で卒業 |
+
+**入口（記録を汚さないために絞る）**
+- 指すべり（`quickFix`）：入れない。
+- 1回ミスして自力で正解：箱0だけ（同じプレイ内でもう一度出して、正解したら消える）。
+- 2回ミス（答えを見た）、助けが出た（`assisted`）、箱0の再出題でまたミス、別の日にも同じ問題でミス：日をまたぐ復習へ（箱0 → 正解で箱1 → …）。
+- 遅かった：**覚えて即答したい型（`recall`）だけ**。`考えた時間 > max(2.2×targetMs, 本人の中央値×1.8)` で箱1から。`noTime` の問題は対象外。
+  手順型（2けたのくり上がりなど）は遅さでは登録しない（スキルの習熟度が上がるまで core で出続けるので十分）。
+
+**進み方**
+- 復習で初回正解かつ遅くない → 次の箱へ。正解だが遅い（recall 型のみ判定）→ 同じ箱でもう一度。
+- 復習でミス → 箱0で同じプレイ内にもう一度出し、その後は**2段戻す**（最低でも箱1。最初まで戻さない）。
+- 九九や1けたの計算は交換した形（8×7 と 7×8）を別々の key として扱う（唱え方が別なので）。
+- 上限は300項目（あふれたら箱の高いものから卒業）。期限の来た復習が 12 を超えたら、新しいスキルの解放を止めて復習を優先する。
+
+### 4.7 集計（`summary`）
+
+```js
+{
+  totals: { n, ok, days, streak },
+  today: { n, ok, avgMs },
+  days: [ { date:'2026-12-25', n, ok, avgMs, easyAvgMs } … 直近60日 ],
+  skills: [ { id, name, group, stars, n, acc, ms, targetMs, trend } … 出題されたことのあるもの ],
+  table: { kind:'mul9', cells:[[{n, ms, acc}…]…] },   // 九九の表（速さの色分け用）
+  weak: [ { key, text, box, misses } … 復習待ちの上位 ],
+  cleared: [ { key, text, date } … 卒業した（克服した）問題。直近30 ],
+  drills: [ { id, name, best, medal, history:[{date, ms, misses}] } ],
+  highlight: { kind, text },      // きょう一番のびたこと（「7のだん 3.1びょう → 2.4びょう」など）。みてみてカード用
+  keyMs: 420,
+  due: 7,
+}
+```
+
+「1問あたりの秒数」は難しさの違う問題を混ぜると比べられないので、**やさしい問題（easy 層）だけの平均 `easyAvgMs`** と
+**スキル別の平均**を主な指標にする。
+
+## 5. テンキー・判定・問題表示（`shared/pad.js`）
+
+```js
+pad = KG.Pad.mount(container, { layout: 'phone', symbols: ['.', '/'] })
+   // layout: 'phone'= 1 2 3 が上段（既定）、'calc'= 7 8 9 が上段
+   // symbols: この人のテンキーに**常に**出しておく記号キー。小2は []（数字だけ）、小5は ['.', '/']。
+   //          問題ごとに出し入れしない（答えの形がばれる・指の位置の記憶が崩れるため）。
+   //          既定値は KG.Pad.symbolsFor(profile) で得る
+pad.onKey(fn)            // fn(key)  key は '0'〜'9' '.' '/'。pointerdown と同じティックで同期的に呼ぶ
+pad.setEnabled(bool)
+pad.flash(key, 'ok'|'ng')
+pad.hint(key|null)       // 次に打つキーをやさしく光らせる（固まったときの助け）。null で消す
+pad.rectOf(key)          // キーの画面上の矩形（テスト用）
+
+judge = KG.Judge.create(problem)
+judge.press(key, nowMs)
+   // → { status:'ok', done:false, index }      受理（まだ続く）
+   //   { status:'ok', done:true }               正解確定
+   //   { status:'miss', expected }              ミス（入力リセット。この後 350ms は 'ignored'）
+   //   { status:'unreduced' }                   約分わすれ（ミスではない。入力リセット）
+   //   { status:'order' }                       一の位から打った（ミスではない。入力リセット。1問に1回だけ）
+   //   { status:'ignored' }                     ミス直後の無視時間
+judge.reset(); judge.count   // 受理済みのキー数
+judge.misses; judge.quickFix; judge.wrong   // report にそのまま渡せる
+
+view = KG.ProblemView.mount(container)
+view.show(problem); view.setTyped(n); view.miss(); view.reveal(); view.clear()
+```
+
+- キーは `<button data-kg-key="7">` の形。記号キーは `data-kg-key="."` `"/"`、表示は「．」「分の」。
+- 下段は、小2（記号なし）は「0」を横いっぱいの大きなキーに、小5は「． / 0 / 分の」。
+- キーは最低 72×72 CSS px。**キーとキーの間に「押しても反応しないすき間」を作らない**（見た目の溝はキーの内側に描き、
+  当たり判定はすき間なく敷き詰める。指がずれても必ずどちらかのキーになる）。
+  テンキーを左右どちらに置くか（きき手）は profile.settings.padSide で切り替えられるようにする。
+- 押した瞬間に見た目が変わること（16ms 以内）。2本指で素早く続けて打っても取りこぼさないこと。
+- `ProblemView` は分数を上下に積んで表示し、□ の中や「=」の後ろに打った答えを表示する。分数の答えは分母の箱から埋まる。
+  あまりの答えは「□ あまり □」。`problem.note`（「小数で」「分数で」など）は式の横に必ず表示する。
+  受理した数字の後ろには点滅カーソルを出し、まだ続くことがわかるようにする。
+  `view.reveal()` は答えを薄く見せ、`problem.hint`（考え方の1行）があれば一緒に出す。
+  ゲームが独自に描く場合も `problem.parts` をもとに描く。
+- 式のパネルは**不透明の地で位置固定**。エフェクトを重ねない。次の問題は正解から 0.15 秒以内に読める状態にする。
+
+## 6. 音（`KG.Audio`）
+
+外部ファイルなし。すべて WebAudio で合成する。
+
+```js
+KG.Audio.unlock()                       // ユーザー操作のハンドラ内で呼ぶ。Promise。何度呼んでもよい
+KG.Audio.ready                          // 鳴らせる状態か
+KG.Audio.now()                          // ctx.currentTime
+KG.Audio.tone({ freq, type, dur, vol, attack, release, slideTo, slideTime, detune, delay, pan, vibrato, filter })
+KG.Audio.noise({ dur, vol, attack, release, filter:{type,freq,q,slideTo}, delay, pan })
+KG.Audio.note(name|midi, opts)          // 音名（'C4' など）で tone
+KG.Audio.seq(def)                       // 先読みスケジューラ式のステップシーケンサ（BGM用）。レイヤーのオン/オフ、テンポ変更、停止ができる
+KG.Audio.setVolume({ sfx, bgm })        // 0〜1。profile.settings と連動
+KG.Audio.duck(amount, timeSec)          // 一瞬 BGM を下げる（大技のとき）
+```
+
+- マスターにコンプレッサ／リミッタを入れて、連打で音が割れないようにする。同時発音数に上限（古い音から切る）。
+- `latencyHint:'interactive'`。キーを押したティックでスケジュールして遅延を最小にする。
+- `ctx.state` が `suspended`/`interrupted` になったら、次のタッチと `visibilitychange` で `resume()`。
+- 効果音の設計（どんな音を鳴らすか）は各ゲームが `KG.Audio` のプリミティブを使って自分の `sfx.js` に書く。
+
+## 7. テスト用のフック（必須）
+
+プレイテスト用のボットが「子どもの速さ・正答率」で実際に画面をタッチして遊ぶ。そのために各ゲームは次を守る。
+
+- メニューやボタンは **DOM 要素**（Canvas に描かない）。押せるものには `data-kg-act="start"` のように役割名を付ける。
+- テンキーは `KG.Pad`（`data-kg-key`）。
+- ボットは **`problem` が非 null かつ `accepting` が true なら（scene が何であっても）答えてよい**。それ以外のときは見えている `data-kg-act` を押して進む。
+- `window.__KG` を公開する：
+
+```js
+window.__KG = {
+  game: '<gameId>',
+  state() {            // いつ呼んでも安全・高速
+    return {
+      scene: 'title'|'home'|'ready'|'play'|'pause'|'result'|…,   // ゲームごとに自由。問題は problem が非 null のときに出ている（'play' 以外の scene でもありうる）
+      player: 'aoi',
+      problem: null | { key, text, keys:[…], tier, review:bool, skill, revealed:bool, shownAt, timed:bool },
+      typed: 0,          // 受理済みのキー数
+      accepting: true,   // いま入力を受け付けているか
+      stats: { n, ok, miss, combo, score, … },   // ゲームごとに自由
+    }
+  },
+  events: [],          // { t, type, … } を積む（最大2000件）。type: 'scene','problem','key','correct','miss','reveal','levelup','result' など
+  perf: { fps, frameMs },
+}
+```
+
+- URL に `?seed=123` があれば乱数を固定できると望ましい。`?debug=1` で FPS などを表示。
+
+## 8. 性能の目安
+
+iPad（第9世代相当）で 60fps。1フレームに描く敵は 250 体まで、パーティクルは 500 個まで、同時に出す文字（ダメージ数字など）は 40 個まで。
+スプライトは起動時に小さな Canvas へ事前描画して `drawImage` で使い回す。毎フレームのグラデーション生成・`getImageData`・レイアウトを起こす DOM 操作は避ける。
+
+## 9. フォント
+
+`shared/core.css` で定義（`font-display: swap`）：
+
+- `KG Round`（M PLUS Rounded 1c ExtraBold）… 問題の数字・UI 全般
+- `KG Impact`（Dela Gothic One）… 力強い見出し・コンボ数字
+- `KG Pop`（Mochiy Pop One）… かわいい見出し
+
+かな・英数字・記号・JIS第1水準漢字を収録。足りない字はシステムフォント（ヒラギノ丸ゴ）にフォールバックする。
+
+## 10. 第2版での変更点（設計の辛口採点を反映）
+
+初版から変わった所。初版どおりに書かれた実装はここを直す。
+
+1. **あまりのキーをやめた**：`'r'` キーは無し。あまりの答えは `keys:['7','3']` と `answer.split`。箱が2つで自動で移る（4.1）。
+2. **記号キーは人ごとに固定**：`pad.setSymbols` は廃止。`KG.Pad.mount` の `symbols`（小2は []、小5は ['.','/']）で常に出す（5）。
+3. **判定のやさしさ**：`unreduced`（約分わすれ）、`order`（一の位から打った）、ミス直後 350ms の無視、`quickFix`（指すべり）。
+   `judge.press` の戻り値は `status` 形式に変更（4.2・5）。
+4. **時間は考える時間と打つ時間に分ける**：`targetMs` は考える時間だけ。打鍵の速さは人ごとに測る（`state.keyMs`）。
+   `report` に `firstKeyMs` / `noTime` / `assisted` / `quickFix` / `wrong` を追加。`KG.Learn.par()` を追加（4.3・4.5）。
+5. **速さランクは S/A/B の3段階・本人基準**（T = max(流暢ライン, 本人の中央値×0.9)）。C は廃止（4.5）。
+6. **層の定義**：`sure` を追加。`easy` は「正確だがまだ遅い」スキル優先。時間の圧は `sure`/`easy` だけ（4.4）。
+7. **SRS の入口を絞り、戻し方をゆるめた**：指すべりは入れない／1回ミスは同じプレイ内だけ／遅さの登録は recall 型だけ／
+   復習でのミスは2段戻し（4.6）。
+8. **問題に `note`（答え方の指定）・`hint`（考え方の1行）・`recall` を追加**（4.1）。
+9. **うでだめし（固定の計測種目）**：`KG.Learn.DRILLS` / `drill` / `reportDrill`（4.3）。
+10. **固まったときの助け**：`pad.hint`、`par.assistAt` / `par.revealAt`（4.2・5）。
+11. **テンキーはすき間なし**・きき手の左右切り替え（5）。
