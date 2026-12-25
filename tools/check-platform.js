@@ -1,0 +1,2496 @@
+#!/usr/bin/env node
+/*
+ * iPad 対策・テンキー・問題表示の自動検査（Playwright + Chromium）。
+ *
+ *   node tools/check-platform.js
+ *     KG_SHOTS=<フォルダ>  スクリーンショットの保存先（既定: OS の一時フォルダの kg-check-platform）
+ *     PORT=8101            静的サーバのポート（すでに何かが待ち受けていればそれを使う）
+ *
+ * dev/pad-demo.html を iPad の画面サイズ（タッチあり・DPR 2）で開き、次を確かめる:
+ *   - 判定（KG.Judge。Node で直接）: 1文字ごとの判定、ミス直後の無視、約分わすれ、一の位から打った、指すべり
+ *   - テンキー: 全キーが 72px 以上・重ならない・画面内・当たり判定にすき間が無い（記号キーの有無、2つの並び、左右の入れ替えも）
+ *   - 問題表示: 分数・長い式・□・あまり・note・hint を含む全見本がコンテナに収まる。答えの枠が打った順に埋まる
+ *   - 入力: タップと同じティックで onKey が呼ばれ判定が進む。2本指の高速連打（10ms 間隔）でも取りこぼさない
+ *   - 拡大・スクロールしない、長押しメニューが出ない
+ *   - 縦向きでオーバーレイが出て一時停止する。ループの dt が復帰で飛ばない
+ *   - onTap・requirePlayer・fitCanvas の解像度調整・保存のフラッシュ
+ *   - shared/learn.js があれば、本物の問題がその人のテンキーだけで打てるか、ゲームの式パネル相当の小さな枠に収まるか、
+ *     出題エンジンの問題で1プレイを打ち切れるか
+ *   - 別視点のレビューで見つけた問題の回帰テスト（checkReview / checkJudgeReview）:
+ *     入れ子の onTap、最初のタップでの音の解錠、2つのページによる上書き事故と bfcache からの復元、
+ *     保存先が使えない環境、hint のマイナスの位置、長い式を2行に折る、約分前を打ちかけたときの reveal など
+ *   - 全トークン × 全答えタイプの 28 通り、KG.Learn の全スキル × 5 問を、実際にタッチで打って正解になるか
+ *     （デモの台と、ゲームの式パネルと同じ大きさの枠の両方で）
+ *
+ *     ONLY=judge,review,matrix,skills  あとから足した検査だけを走らせる（開発用）
+ *
+ * 注意: 検査に使うのは Chromium。iPad Safari（WebKit）だけの挙動（ダブルタップ拡大、端スワイプで戻る、
+ *       音の解錠、ホーム画面アプリ）はここでは確かめられない。確かめているのはレイアウトとイベント処理の論理。
+ * 失敗が1つでもあれば終了コード 1。
+ */
+'use strict';
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = Number(process.env.PORT) || 8101;
+const BASE = 'http://127.0.0.1:' + PORT;
+const DEMO = BASE + '/dev/pad-demo.html';
+const SHOTS = process.env.KG_SHOTS || path.join(os.tmpdir(), 'kg-check-platform');
+
+const VIEWPORTS = [
+  { width: 1024, height: 768 },
+  { width: 1180, height: 820 },
+  { width: 1180, height: 700 },
+  { width: 1366, height: 1024 },
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------------ 結果の記録
+
+const results = [];
+let section = '';
+function begin(name) {
+  section = name;
+  console.log('\n■ ' + name);
+}
+function check(name, ok, detail) {
+  results.push({ section, name, ok: !!ok, detail });
+  console.log('  ' + (ok ? 'ok' : 'NG') + ' ' + name + (detail !== undefined && (!ok || process.env.VERBOSE) ? '  → ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''));
+  return !!ok;
+}
+function note(text) {
+  console.log('  ・ ' + text);
+}
+
+// ------------------------------------------------------------------ 静的サーバ
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8',
+};
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer((req, res) => {
+      let p;
+      try { p = decodeURIComponent(req.url.split('?')[0]); } catch (e) { p = '/'; }
+      if (p.endsWith('/')) p += 'index.html';
+      const file = path.join(ROOT, p);
+      if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+      fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return; }
+        res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+        res.end(data);
+      });
+    });
+    srv.on('error', (e) => {
+      if (e.code === 'EADDRINUSE') { console.log('（ポート ' + PORT + ' はすでに使われているので、そのサーバを使う）'); resolve(null); }
+      else reject(e);
+    });
+    srv.listen(PORT, '127.0.0.1', () => resolve(srv));
+  });
+}
+
+// ------------------------------------------------------------------ ページ操作の小道具
+
+const errors = [];
+
+async function openDemo(browser, viewport, query, ctxOpts) {
+  const ctx = await browser.newContext(Object.assign({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, ctxOpts || {}));
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+  page.on('console', (m) => {
+    // 並行して作られている audio.js / learn.js / ランチャーがまだ無いときの 404 は数えない
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('[console] ' + m.text());
+  });
+  await page.goto(DEMO + (query || ''));
+  await page.waitForFunction(() => window.__KG && document.fonts && document.fonts.status === 'loaded');
+  await page.evaluate(() => KG.Platform.loadFonts(['KG Round', 'KG Pop', 'KG Impact'], 3000));
+  await frames(page);
+  return { ctx, page };
+}
+
+function frames(page, n) {
+  return page.evaluate((count) => new Promise((resolve) => {
+    let left = count;
+    const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
+    requestAnimationFrame(step);
+  }), n || 2);
+}
+
+const state = (page) => page.evaluate(() => window.__KG.state());
+const eventsOf = (page, type, from) => page.evaluate(([t, f]) => window.__KG.events.slice(f || 0).filter((e) => !t || e.type === t), [type, from || 0]);
+const eventCount = (page) => page.evaluate(() => window.__KG.events.length);
+
+function centerOf(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }, selector);
+}
+
+const keySel = (k) => '[data-kg-key="' + k + '"]';
+const actSel = (a) => '[data-kg-act="' + a + '"]';
+
+async function tap(page, selector) {
+  const c = await centerOf(page, selector);
+  if (!c) throw new Error('要素が無い: ' + selector);
+  await page.touchscreen.tap(c.x, c.y);
+}
+
+async function startPlay(page) {
+  await tap(page, actSel('start'));
+  await page.waitForFunction(() => window.__KG.state().scene === 'play');
+  await sleep(400);              // 画面切り替え直後のタップよけ（tapGuard）が明けるまで
+}
+
+function keyRects(page) {
+  return page.evaluate(() => Array.from(document.querySelectorAll('.kg-pad [data-kg-key]')).map((b) => {
+    const r = b.getBoundingClientRect();
+    return { key: b.getAttribute('data-kg-key'), left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }));
+}
+
+// キーの大きさ・重なり・画面内を調べる。問題があればその説明の配列を返す
+function keyProblems(rects, vp) {
+  const bad = [];
+  for (const r of rects) {
+    if (r.width < 72 - 0.01 || r.height < 72 - 0.01) bad.push(r.key + ' が小さい ' + r.width.toFixed(1) + '×' + r.height.toFixed(1));
+    if (r.left < 0 || r.top < 0 || r.right > vp.width + 0.01 || r.bottom > vp.height + 0.01) bad.push(r.key + ' が画面の外');
+  }
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      const dx = Math.max(a.left - b.right, b.left - a.right);
+      const dy = Math.max(a.top - b.bottom, b.top - a.bottom);
+      if (Math.max(dx, dy) < -0.01) bad.push(a.key + ' と ' + b.key + ' が重なっている');
+    }
+  }
+  return bad;
+}
+
+// 当たり判定にすき間が無いか：テンキー全体（キーの外接四角形）を 5px 刻みで調べ、どのキーでもない点を数える。
+// あわせて、見た目の面と面のあいだに溝があるか（面どうしの最小のすき間）と、面の最小の大きさも返す
+function padTiling(page) {
+  return page.evaluate(() => {
+    const keys = Array.from(document.querySelectorAll('.kg-pad [data-kg-key]'));
+    const rs = keys.map((k) => k.getBoundingClientRect());
+    const box = { left: Math.min(...rs.map((r) => r.left)), top: Math.min(...rs.map((r) => r.top)), right: Math.max(...rs.map((r) => r.right)), bottom: Math.max(...rs.map((r) => r.bottom)) };
+    let dead = 0;
+    let points = 0;
+    for (let y = box.top + 1; y < box.bottom - 1; y += 5) {
+      for (let x = box.left + 1; x < box.right - 1; x += 5) {
+        points++;
+        const el = document.elementFromPoint(x, y);
+        if (!el || !el.closest('.kg-pad [data-kg-key]')) dead++;
+      }
+    }
+    const faces = keys.map((k) => k.querySelector('.kg-key-face').getBoundingClientRect());
+    let groove = Infinity;
+    for (let i = 0; i < faces.length; i++) {
+      for (let j = i + 1; j < faces.length; j++) {
+        const dx = Math.max(faces[i].left - faces[j].right, faces[j].left - faces[i].right);
+        const dy = Math.max(faces[i].top - faces[j].bottom, faces[j].top - faces[i].bottom);
+        groove = Math.min(groove, Math.max(dx, dy));
+      }
+    }
+    return { dead, points, groove, minFace: Math.min(...faces.map((f) => Math.min(f.width, f.height))), box };
+  });
+}
+
+// 式がコンテナからはみ出していないか。はみ出した量（px）などを返す
+function problemFit(page) {
+  return page.evaluate(() => {
+    // 登場アニメーション（拡大縮小）の途中で測ると大きさが違ってしまうので、先に終わらせる
+    document.getAnimations().forEach((a) => { try { a.finish(); } catch (e) { /* くり返しのアニメーションは終わらせられない */ } });
+    const cont = document.querySelector('#problem').getBoundingClientRect();
+    const row = document.querySelector('#problem .kg-problem-row');
+    const r = row.getBoundingClientRect();
+    let over = Math.max(cont.left - r.left, r.right - cont.right, cont.top - r.top, r.bottom - cont.bottom);
+    row.querySelectorAll('*').forEach((el) => {
+      const e = el.getBoundingClientRect();
+      if (!e.width && !e.height) return;
+      over = Math.max(over, cont.left - e.left, e.right - cont.right, cont.top - e.top, e.bottom - cont.bottom);
+    });
+    return {
+      over,
+      inViewport: cont.left >= 0 && cont.top >= 0 && cont.right <= innerWidth && cont.bottom <= innerHeight,
+      scale: parseFloat(row.style.fontSize) || 1,
+      fontPx: parseFloat(getComputedStyle(row).fontSize),
+      width: r.width, contWidth: cont.width,
+    };
+  });
+}
+
+const pageScroll = (page) => page.evaluate(() => ({
+  scale: window.visualViewport ? window.visualViewport.scale : 1,
+  x: window.scrollX, y: window.scrollY,
+  top: document.documentElement.scrollTop + document.body.scrollTop,
+  vvTop: window.visualViewport ? window.visualViewport.offsetTop : 0,
+  overflowY: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - window.innerHeight,
+  overflowX: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
+}));
+const calm = (s) => Math.abs(s.scale - 1) < 0.001 && s.x === 0 && s.y === 0 && s.top === 0 && Math.abs(s.vvTop) < 0.5;
+
+const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, name + '.png') });
+
+// ------------------------------------------------------------------ A. レイアウト
+
+async function checkLayout(browser, vp) {
+  const tag = vp.width + '×' + vp.height;
+  begin('レイアウト ' + tag + '（ゆき：記号キーあり）');
+  const { ctx, page } = await openDemo(browser, vp, '?player=yuki');
+
+  const vars = await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    return { vw: cs.getPropertyValue('--kg-vw').trim(), vh: cs.getPropertyValue('--kg-vh').trim(), u: parseFloat(cs.getPropertyValue('--kg-u')), size: KG.Platform.size() };
+  });
+  check('--kg-vw / --kg-vh / size() が画面の大きさ', vars.vw === vp.width + 'px' && vars.vh === vp.height + 'px' && vars.size.w === vp.width && vars.size.h === vp.height, vars);
+  check('--kg-u = min(幅/1024, 高さ/768)', Math.abs(vars.u - Math.min(vp.width / 1024, vp.height / 768)) < 0.001, vars.u);
+
+  const startBtn = await centerOf(page, actSel('start'));
+  check('スタートボタンが 72px 以上で画面内', startBtn.width >= 72 && startBtn.height >= 72 && startBtn.left >= 0 && startBtn.right <= vp.width && startBtn.bottom <= vp.height, startBtn);
+  await shot(page, tag + '-title');
+  await startPlay(page);
+
+  // テンキー：大きさ・重なり・すき間
+  const rects = await keyRects(page);
+  check('キーは 12 個（0〜9 と ． と 分の）。全部 72px 以上・重ならない・画面内', rects.length === 12 && keyProblems(rects, vp).length === 0, keyProblems(rects, vp));
+  const tile = await padTiling(page);
+  check('当たり判定にすき間が無い（テンキー全体のどこを押してもどれかのキー）', tile.dead === 0 && tile.points > 1000, tile);
+  check('見た目の面と面のあいだには溝がある（6px 以上）。面は 56px 以上', tile.groove >= 6 && tile.minFace >= 56, tile);
+  const pos = (k) => rects.find((r) => r.key === k);
+  check('下段は「． / 0 / 分の」（．は左下、分の は右下）', Math.abs(pos('.').top - pos('0').top) < 1 && Math.abs(pos('/').top - pos('0').top) < 1 &&
+    pos('.').right <= pos('0').left + 0.5 && pos('0').right <= pos('/').left + 0.5 && pos('0').top >= pos('8').bottom - 0.5);
+  const labels = await page.evaluate(() => ({
+    slash: document.querySelector('[data-kg-key="/"] .kg-key-label').textContent,
+    dot: !!document.querySelector('[data-kg-key="."] .kg-key-dot'),
+    r: !!document.querySelector('[data-kg-key="r"]'),
+  }));
+  check('記号キーの表示は「分の」と小数点の丸。「あまり」キーは無い', labels.slash === '分の' && labels.dot && !labels.r, labels);
+  const k5 = await centerOf(page, keySel('5'));
+  const digitPx = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-kg-key="5"] .kg-key-face')).fontSize));
+  note('キー（当たり判定）' + k5.width.toFixed(0) + '×' + k5.height.toFixed(0) + 'px、面の最小辺 ' + tile.minFace.toFixed(0) + 'px、溝 ' + tile.groove.toFixed(0) + 'px、数字 ' + digitPx.toFixed(0) + 'px');
+  check('数字の大きさがキーに追随している（キーの短い辺の 40〜60%）', digitPx >= Math.min(k5.width, k5.height) * 0.4 && digitPx <= Math.min(k5.width, k5.height) * 0.6, digitPx);
+  const rectOf = await page.evaluate(() => ({ five: window.__KG.debug.pad.rectOf('5'), r: window.__KG.debug.pad.rectOf('r') }));
+  check('pad.rectOf(key) が実際の位置と一致（無いキーは null）', Math.abs(rectOf.five.left - k5.left) < 0.01 && Math.abs(rectOf.five.top - k5.top) < 0.01 && Math.abs(rectOf.five.width - k5.width) < 0.01 && rectOf.r === null);
+
+  // 全見本：式が収まるか。記号キーは問題によって出入りしない
+  const samples = await page.evaluate(() => window.__KG.debug.samples.map((p) => ({ text: p.text, symbols: p.symbols, keys: p.answer.keys, note: p.note, hint: p.hint })));
+  const overflow = [];
+  let padChanged = 0;
+  let minScale = 1;
+  let minFont = 1e9;
+  const firstKeys = JSON.stringify(rects);
+  for (let i = 0; i < samples.length; i++) {
+    await page.evaluate((n) => { window.__KG.debug.show(n); }, i);
+    await frames(page);
+    const f = await problemFit(page);
+    minScale = Math.min(minScale, f.scale);
+    minFont = Math.min(minFont, f.fontPx);
+    if (f.over > 0.5 || !f.inViewport) overflow.push(samples[i].text + ' が ' + f.over.toFixed(1) + 'px はみ出し');
+    if (JSON.stringify(await keyRects(page)) !== firstKeys) padChanged++;
+    // 薄い答えと考え方の1行を出した状態でも収まるか
+    await page.evaluate(() => window.__KG.debug.view.reveal());
+    await frames(page);
+    const g = await problemFit(page);
+    if (g.over > 0.5) overflow.push(samples[i].text + '（reveal 中）が ' + g.over.toFixed(1) + 'px はみ出し');
+  }
+  check('全 ' + samples.length + ' 見本の式がコンテナに収まる（分数・長い式・□・あまり・note・hint を含む）', samples.length === 23 && overflow.length === 0, overflow);
+  check('テンキーは問題が変わっても1ミリも動かない（記号キーを出し入れしない）', padChanged === 0, padChanged);
+  note('いちばん縮んだ式の倍率 ' + minScale.toFixed(2) + '（数字の大きさ ' + minFont.toFixed(0) + 'px）');
+  check('いちばん長い見本でも数字が 28px 以上で読める', minFont >= 28, minFont);
+
+  // 極端に長い式でも収まる
+  await page.evaluate(() => {
+    const n = (v) => ({ t: 'n', v: String(v) });
+    const op = (v) => ({ t: 'op', v });
+    window.__KG.debug.custom({
+      key: 'long', skill: 'x', text: 'long', symbols: ['.', '/'], note: '小数で', hint: 'とても ながい しきの かんがえかた 123456 × 789 − 0.125',
+      parts: [n(123456), op('×'), n(789), op('+'), { t: 'f', n: '11', d: '12', w: '3' }, op('−'), n('0.125'), op('÷'), { t: 'p', v: '(' }, n(48), op('+'), n(52), { t: 'p', v: ')' }],
+      answer: { type: 'int', keys: ['9', '7', '1', '0', '4', '7', '8', '4'], text: '97104784', unit: '' }, targetMs: 9000, tier: 'hard',
+    });
+    window.__KG.debug.view.reveal();
+  });
+  await frames(page);
+  const longFit = await problemFit(page);
+  check('極端に長い式（帯分数・かっこ・8けたの答え・note・長い hint）も収まる', longFit.over <= 0.5, longFit);
+  await shot(page, tag + '-long');
+
+  // 並び（phone / calc）
+  const order = async () => {
+    const rs = await keyRects(page);
+    const byPos = rs.filter((r) => /^\d$/.test(r.key)).sort((a, b) => (Math.abs(a.top - b.top) < 1 ? a.left - b.left : a.top - b.top));
+    return byPos.map((r) => r.key).join('');
+  };
+  const phone = await order();
+  await tap(page, actSel('layout'));
+  await frames(page);
+  const calc = await order();
+  check("'phone' は 1 2 3 が上段、'calc' は 7 8 9 が上段。0 は下段の中央", phone === '1234567890' && calc === '7894561230', { phone, calc });
+  check('並びを変えても配置が正しく、すき間も無い', keyProblems(await keyRects(page), vp).length === 0 && (await padTiling(page)).dead === 0);
+  await tap(page, actSel('layout'));
+
+  // テンキーを左に置く（きき手）
+  await tap(page, actSel('side'));
+  await frames(page);
+  const leftRects = await keyRects(page);
+  const stage = await centerOf(page, '#problem');
+  check('テンキーを左に置いても配置が正しく、問題と重ならない', keyProblems(leftRects, vp).length === 0 && leftRects.every((r) => r.right <= stage.left + 0.5), { stageLeft: stage.left });
+  await page.evaluate(() => { window.__KG.debug.show(21); });
+  await frames(page);
+  check('左置きでも式が収まる', (await problemFit(page)).over <= 0.5);
+  await shot(page, tag + '-left');
+  await tap(page, actSel('side'));
+  await frames(page);
+
+  // setSymbols（設定画面で学年を変えたとき用）：0 が記号キーの無い側へ広がる
+  const symBad = [];
+  for (const [syms, span] of [[[], 3], [['.'], 2], [['/'], 2], [['.', '/'], 1], [['/', 'x', '.', 'r'], 1]]) {
+    await page.evaluate((list) => window.__KG.debug.pad.setSymbols(list), syms);
+    await frames(page);
+    const rs = await keyRects(page);
+    const zero = rs.find((r) => r.key === '0');
+    const one = rs.find((r) => r.key === '1');
+    const shown = rs.filter((r) => !/^\d$/.test(r.key)).map((r) => r.key).sort().join('');
+    const want = syms.filter((k) => k === '.' || k === '/').sort().join('');
+    if (shown !== want) symBad.push(JSON.stringify(syms) + ' → 出ているのは ' + shown);
+    if (Math.abs(zero.width - one.width * span) > 1) symBad.push(JSON.stringify(syms) + ': 0 の幅が ' + (zero.width / one.width).toFixed(2) + ' 列ぶん（期待 ' + span + '）');
+    keyProblems(rs, vp).forEach((x) => symBad.push(JSON.stringify(syms) + ': ' + x));
+    const t = await padTiling(page);
+    if (t.dead) symBad.push(JSON.stringify(syms) + ': 押しても反応しない場所が ' + t.dead + ' 点');
+    if (syms.length === 1) await shot(page, tag + '-sym-' + (syms[0] === '.' ? 'dot' : 'frac'));
+  }
+  check('setSymbols: 記号なしは 0 が横いっぱい、片方だけなら 0 が2列ぶん。どの形でもすき間なし', symBad.length === 0, symBad);
+
+  // 画面全体がはみ出していない
+  const sc = await pageScroll(page);
+  check('ページ全体にはみ出し（スクロールできる余り）が無い', sc.overflowX <= 0 && sc.overflowY <= 0, sc);
+
+  // 見た目の確認用スクリーンショット
+  const type = async (n, keys) => {
+    await page.evaluate((i) => { window.__KG.debug.show(i); }, n);
+    await sleep(350);            // 登場アニメーションが終わるまで
+    for (const k of keys) await tap(page, keySel(k));
+    await sleep(200);
+  };
+  await type(0, ['5']);
+  await shot(page, tag + '-int-typed');
+  await type(18, ['6', '/', '1']);
+  await shot(page, tag + '-frac-typed');
+  await type(9, ['1', '4']);
+  await shot(page, tag + '-rem-typed');
+  await type(15, ['6', '2', '.']);
+  await shot(page, tag + '-dec-typed');
+  await type(22, ['6', '/']);    // 約分前の分数を打っている途中
+  await shot(page, tag + '-unreduced-typing');
+  await type(6, ['6', '9']);     // ミス1回目
+  await sleep(400);
+  await tap(page, keySel('7'));  // ミス2回目 → 答えと考え方を薄く見せる
+  await sleep(450);
+  await tap(page, keySel('6'));
+  await sleep(250);
+  await shot(page, tag + '-reveal');
+  await page.evaluate(() => { window.__KG.debug.show(12); });
+  await sleep(350);
+  await shot(page, tag + '-text');
+  await ctx.close();
+
+  // ---- あおい（小2）：記号キーなし
+  begin('レイアウト ' + tag + '（あおい：数字だけ）');
+  const a = await openDemo(browser, vp, '?player=aoi');
+  await startPlay(a.page);
+  const ar = await keyRects(a.page);
+  const zero = ar.find((r) => r.key === '0');
+  const one = ar.find((r) => r.key === '1');
+  const three = ar.find((r) => r.key === '3');
+  check('小2のテンキーは数字だけ（10 個）。72px 以上・重ならない・画面内', ar.length === 10 && keyProblems(ar, vp).length === 0, keyProblems(ar, vp));
+  check('「0」は横いっぱいの大きなキー', Math.abs(zero.left - one.left) < 0.5 && Math.abs(zero.right - three.right) < 0.5 && zero.top >= ar.find((r) => r.key === '8').bottom - 0.5, zero);
+  const at = await padTiling(a.page);
+  check('当たり判定にすき間が無い', at.dead === 0, at);
+  const as = await a.page.evaluate(() => window.__KG.debug.samples.map((p) => p.text));
+  const aOver = [];
+  for (let i = 0; i < as.length; i++) {
+    await a.page.evaluate((n) => { window.__KG.debug.show(n); }, i);
+    await frames(a.page);
+    const f = await problemFit(a.page);
+    if (f.over > 0.5) aOver.push(as[i]);
+  }
+  check('小2に出る見本は記号キーの要らない ' + as.length + ' 問だけ。全部収まる', as.length === 13 && aOver.length === 0, { n: as.length, aOver });
+  await a.page.evaluate(() => { window.__KG.debug.show(8); });
+  await sleep(350);
+  await tap(a.page, keySel('6'));
+  await sleep(200);
+  await shot(a.page, tag + '-aoi-rem');
+  await a.ctx.close();
+}
+
+// ------------------------------------------------------------------ 判定（KG.Judge を Node で直接）
+
+function checkJudge() {
+  begin('判定 KG.Judge（Node で直接）');
+  const { Judge, Pad } = require('../shared/pad.js');
+  const mk = (keys, extra) => ({ answer: Object.assign({ keys }, extra || {}) });
+  const run = (j, seq) => seq.map(([k, t]) => j.press(k, t).status).join(' ');
+
+  let j = Judge.create(mk(['5', '6']));
+  const r1 = j.press('5', 0);
+  const r2 = j.press('6', 100);
+  check('正しいキーは ok、最後のキーで done（Enter なし）', r1.status === 'ok' && r1.done === false && r1.index === 0 && r2.status === 'ok' && r2.done === true && j.count === 2 && j.misses === 0 && j.quickFix === false, { r1, r2 });
+  check('正解が確定したあとの入力は ignored', j.press('5', 200).status === 'ignored' && j.count === 2);
+
+  j = Judge.create(mk(['5', '6']));
+  j.press('5', 0);
+  const m = j.press('7', 100);
+  check('違うキーは即 miss。入力は 0 に戻り、expected に正しいキーが入る', m.status === 'miss' && m.expected === '6' && j.count === 0 && j.misses === 1 && JSON.stringify(j.wrong) === '[{"at":1,"key":"7"}]', { m, wrong: j.wrong });
+  const ig = [j.press('5', 101).status, j.press('5', 449).status, j.press('5', 450).status];
+  check('ミス直後の 350ms は ignored（連打のうちこぼれで巻き添えにしない）。明ける時刻は judge.ignoreUntil', ig.join(' ') === 'ignored ignored ok' && j.count === 1 && j.ignoreUntil === 450, ig);
+  check('ミス1回・700ms 以内に打ち直して正解 → quickFix', j.press('6', 600).done === true && j.misses === 1 && j.quickFix === true);
+
+  j = Judge.create(mk(['5', '6']));
+  j.press('7', 0);
+  run(j, [['5', 701], ['6', 800]]);
+  const slow = j.quickFix;
+  j = Judge.create(mk(['5', '6']));
+  j.press('7', 0);
+  j.press('8', 400);
+  run(j, [['5', 800], ['6', 900]]);
+  check('打ち直しが 700ms より遅い・ミスが2回 のときは quickFix にならない', slow === false && j.quickFix === false && j.misses === 2 && j.done, { slow, twice: j.quickFix });
+
+  // 一の位から打った
+  j = Judge.create(mk(['5', '6']));
+  const o1 = j.press('6', 0);
+  const o2 = j.press('5', 10);
+  const o3 = j.press('6', 20);
+  check("2けた以上の整数で一の位から打つと 'order'（ミスにしない・無視時間もなし）", o1.status === 'order' && o2.status === 'ok' && o3.done === true && j.misses === 0 && j.order === 1 && j.quickFix === false, { o1, o2, o3 });
+  j = Judge.create(mk(['5', '6']));
+  check("'order' は1問に1回だけ（2回目はミス）", run(j, [['6', 0], ['6', 10]]) === 'order miss' && j.misses === 1);
+  const noOrder = [
+    Judge.create(mk(['8'])).press('9', 0).status,                         // 1けた
+    Judge.create(mk(['6', '6'])).press('6', 0).status,                    // 先頭と同じ数字
+    Judge.create(mk(['1', '4', '2'], { split: 2 })).press('2', 0).status, // あまりつき
+    Judge.create(mk(['0', '.', '5'])).press('5', 0).status,               // 小数
+    Judge.create(mk(['5', '6'])).press('9', 0).status,                    // 一の位でもない
+  ];
+  check("'order' にならない場合：1けた・同じ数字・あまり・小数・関係ない数字", noOrder.join(' ') === 'miss ok miss miss miss', noOrder);
+
+  // 約分わすれ
+  j = Judge.create(mk(['2', '/', '1']));               // 1/2
+  const u = [j.press('4', 0), j.press('/', 10), j.press('2', 20)];
+  check("同じ値の約分前の分数（2/4）は途中まで受理し、打ち終えたら 'unreduced'（ミスにしない）", u[0].status === 'ok' && u[1].status === 'ok' && u[2].status === 'unreduced' && u[2].entered.join('') === '4/2' && j.misses === 0 && j.unreduced === 1 && j.count === 0, u.map((x) => x.status));
+  check("'unreduced' のあとはすぐ打ち直せて、約分した形で正解になる", run(j, [['2', 21], ['/', 30], ['1', 40]]) === 'ok ok ok' && j.done && j.misses === 0);
+  const un = (keys, typed) => { const x = Judge.create(mk(keys)); return typed.split('').map((k, i) => x.press(k, i * 10).status).pop() + ':' + x.misses; };
+  const cases = [un(['2', '/', '1'], '6/3'), un(['2', '/', '1'], '10/5'), un(['2', '/', '1'], '20/10'), un(['3', '/', '2'], '6/4'), un(['3', '/', '2'], '12/8'), un(['6', '/', '1', '3'], '12/26')];
+  check('3/6・5/10・10/20・4/6・8/12・26/12 も約分わすれとして扱う', cases.every((c) => c === 'unreduced:0'), cases);
+  const wrongs = [un(['2', '/', '1'], '4/3'), un(['2', '/', '1'], '3/'), un(['2', '/', '1'], '2/2'), un(['3', '/', '2'], '6/3'), un(['2', '/', '1'], '5')];
+  check('値のちがう分数はミス（4分の3・分母3・2分の2・6分の3）。分母の1文字目だけでは決めない', JSON.stringify(wrongs) === JSON.stringify(['miss:1', 'miss:1', 'miss:1', 'miss:1', 'ok:0']), wrongs);
+  j = Judge.create(mk(['2', '/', '1']));
+  j.press('4', 0);
+  const exLoose = j.expected;
+  j.reset();
+  check('expected は次に打つキー（約分前を打っている途中は null）。reset() は入力だけ戻す', exLoose === null && j.expected === '2' && j.count === 0 && Judge.create(mk(['5', '6'])).expected === '5');
+  j = Judge.create(mk(['5', '6']));
+  j.press('5', 0);
+  check('typed は受理したキーの配列。数字で渡しても文字として判定する', JSON.stringify(j.typed) === '["5"]' && j.press(6, 10).done === true && JSON.stringify(j.typed) === '["5","6"]');
+
+  check('KG.Pad.symbolsFor(): 小2は記号なし、小5は ． と 分の（KG.Learn が無いときの既定）', JSON.stringify([Pad.symbolsFor({ grade: 2 }), Pad.symbolsFor({ grade: 1 }), Pad.symbolsFor({ grade: 5 }), Pad.symbolsFor({ grade: 4 }), Pad.symbolsFor(null)]) === '[[],[],[".","/"],[".","/"],[]]');
+}
+
+// ------------------------------------------------------------------ H. 本物の KG.Learn の問題と組み合わせる（shared/learn.js があるとき）
+
+const HAS_LEARN = fs.existsSync(path.join(ROOT, 'shared', 'learn.js'));
+
+function checkLearnKeys() {
+  begin('KG.Learn の問題 × テンキー・判定（Node で直接）');
+  if (!HAS_LEARN) { note('shared/learn.js がまだ無いので省略'); return; }
+  const { Judge, Pad } = require('../shared/pad.js');
+  const Learn = require('../shared/learn.js');
+  let seed = 12345;
+  const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  for (const grade of [2, 5]) {
+    const allowed = '0123456789'.split('').concat(Pad.symbolsFor({ grade }));
+    const bad = [];
+    let n = 0;
+    let maxKeys = 0;
+    const types = {};
+    for (const sk of Learn.skillsFor(grade)) {
+      for (let lvl = 0; lvl <= 3; lvl++) {
+        for (let i = 0; i < 25; i++) {
+          const p = Learn.sample(sk.id, { lvl, rng });
+          if (!p) continue;
+          n++;
+          const keys = p.answer.keys;
+          maxKeys = Math.max(maxKeys, keys.length);
+          types[p.answer.type] = (types[p.answer.type] || 0) + 1;
+          const tag = sk.id + ' ' + p.key;
+          if (!keys.length || !keys.every((k) => allowed.indexOf(k) >= 0)) { bad.push(tag + ': このテンキーに無いキー ' + keys.join('')); continue; }
+          if (p.answer.type === 'rem' && !(p.answer.split > 0 && p.answer.split < keys.length)) bad.push(tag + ': あまりの答えなのに answer.split が無い');
+          const j = Judge.create(p);
+          const st = keys.map((k, t) => j.press(k, t * 10).status);
+          if (!j.done || j.misses || st.some((x) => x !== 'ok')) bad.push(tag + ': 正解のキー列が通らない ' + st.join(','));
+        }
+      }
+    }
+    check('小' + grade + '：全スキルの問題（' + n + ' 問）が、その人のテンキーだけで打てて、判定が正解まで進む', n > 500 && bad.length === 0, bad.slice(0, 8));
+    note('小' + grade + ' のテンキー [' + Pad.symbolsFor({ grade }).join(' ') + ']、答えの種類 ' + JSON.stringify(types) + '、いちばん長い答え ' + maxKeys + ' キー');
+  }
+}
+
+async function checkLearnView(browser) {
+  begin('KG.Learn の問題 × 問題表示（1024×768）');
+  if (!HAS_LEARN) { note('shared/learn.js がまだ無いので省略'); return; }
+  const warnings = [];
+  for (const who of ['aoi', 'yuki']) {
+    const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?src=learn&player=' + who);
+    page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') warnings.push(who + ': ' + m.text()); });
+    await page.waitForFunction(() => window.KG && window.KG.Learn && window.KG.Learn.skillsFor);
+    const syms = await page.evaluate(() => ({
+      pad: Array.from(document.querySelectorAll('.kg-pad [data-kg-key]')).map((b) => b.getAttribute('data-kg-key')).filter((k) => !/\d/.test(k)).join(''),
+      want: KG.Pad.symbolsFor(KG.Store.player(window.__KG.state().player)).join(''),
+    }));
+    check(who + '：テンキーの記号キーは KG.Learn のその学年のスキルが使う記号と同じ', syms.want === (who === 'aoi' ? '' : './'), syms);
+
+    // 全スキルの問題を、デモの大きな台と、ゲームの式パネル相当の小さな枠（画面の 38%×24%）に出して、収まり具合を見る
+    const fit = await page.evaluate(() => {
+      const L = KG.Learn;
+      const grade = KG.Store.player(window.__KG.state().player).grade;
+      const small = document.createElement('div');
+      small.style.cssText = 'position:fixed;left:0;top:0;width:' + Math.round(innerWidth * 0.38 - 24) + 'px;height:' + Math.round(innerHeight * 0.24 - 16) + 'px;visibility:hidden;';
+      document.body.appendChild(small);
+      const sv = KG.ProblemView.mount(small);
+      const big = window.__KG.debug.view;
+      const bigBox = document.getElementById('problem');
+      window.__KG.debug.custom(L.sample(L.skillsFor(grade)[0].id, {}));
+      const measure = (view, box) => {
+        const c = box.getBoundingClientRect();
+        const row = view.el.querySelector('.kg-problem-row');
+        let over = 0;
+        [row].concat(Array.from(row.querySelectorAll('*'))).forEach((el) => {
+          const e = el.getBoundingClientRect();
+          if (!e.width && !e.height) return;
+          over = Math.max(over, c.left - e.left, e.right - c.right, c.top - e.top, e.bottom - c.bottom);
+        });
+        const h = row.querySelector('.kg-problem-hint');
+        return { over, px: parseFloat(getComputedStyle(row).fontSize), hintPx: h ? parseFloat(getComputedStyle(h).fontSize) : null };
+      };
+      const out = { n: 0, bigOver: [], smallOver: [], bigMin: { px: 1e9 }, smallMin: { px: 1e9 }, smallPx: [], notePx: [], hintMin: { px: 1e9 }, notes: 0, hints: 0 };
+      L.skillsFor(grade).forEach((sk) => {
+        for (let i = 0; i < 12; i++) {
+          const p = L.sample(sk.id, { lvl: i % 4 });
+          if (!p) continue;
+          out.n++;
+          if (p.note) out.notes++;
+          if (p.hint) out.hints++;
+          big.show(p, { animate: false });
+          big.reveal();
+          const a = measure(big, bigBox);
+          if (a.over > 0.5) out.bigOver.push(p.text + ' ' + a.over.toFixed(1));
+          if (a.px < out.bigMin.px) out.bigMin = { px: a.px, text: p.text };
+          sv.show(p, { animate: false });
+          sv.reveal();
+          const b = measure(sv, small);
+          if (b.over > 0.5) out.smallOver.push(p.text + ' ' + b.over.toFixed(1));
+          if (b.px < out.smallMin.px) out.smallMin = { px: b.px, text: p.text };
+          out.smallPx.push(b.px);
+          if (p.note) out.notePx.push(b.px);
+          if (b.hintPx != null && b.hintPx < out.hintMin.px) out.hintMin = { px: b.hintPx, text: p.hint };
+        }
+      });
+      out.smallPx.sort((x, y) => x - y);
+      out.smallMedian = out.smallPx[out.smallPx.length >> 1];
+      out.smallP10 = out.smallPx[Math.floor(out.smallPx.length * 0.1)];
+      out.smallBox = [small.clientWidth, small.clientHeight];
+      out.notePx.sort((x, y) => x - y);
+      out.noteMedian = out.notePx.length ? out.notePx[out.notePx.length >> 1] : null;
+      delete out.smallPx;
+      delete out.notePx;
+      sv.destroy();
+      small.remove();
+      return out;
+    });
+    check(who + '：全スキルの問題（' + fit.n + ' 問、reveal 中）がデモの台に収まる', fit.n > 300 && fit.bigOver.length === 0, fit.bigOver.slice(0, 5));
+    check(who + '：ゲームの式パネル相当の小さな枠（' + fit.smallBox.join('×') + 'px）にも収まる', fit.smallOver.length === 0, fit.smallOver.slice(0, 5));
+    note(who + '：数字の大きさ … デモの台で最小 ' + fit.bigMin.px.toFixed(0) + 'px（' + fit.bigMin.text + '）／小さな枠で 中央値 ' + fit.smallMedian.toFixed(0) + 'px・下位10% ' + fit.smallP10.toFixed(0) + 'px・最小 ' + fit.smallMin.px.toFixed(0) + 'px（' + fit.smallMin.text + '）');
+    note(who + '：note つき ' + fit.notes + ' 問' + (fit.noteMedian ? '（小さな枠での数字の中央値 ' + fit.noteMedian.toFixed(0) + 'px）' : '') + '、hint つき ' + fit.hints + ' 問（小さな枠での hint の最小 ' + (fit.hintMin.text ? fit.hintMin.px.toFixed(0) + 'px「' + fit.hintMin.text + '」' : '-') + '）');
+
+    // 出題エンジンの問題で1プレイ（30問）をボットのように打ち切る
+    await ctx.close();
+    const b = await openDemo(browser, VIEWPORTS[0], '?src=learn&player=' + who);
+    b.page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') warnings.push(who + ': ' + m.text()); });
+    await b.page.waitForFunction(() => window.KG && window.KG.Learn && window.KG.Learn.next);
+    await startPlay(b.page);
+    let guard = 0;
+    for (;;) {
+      const s = await state(b.page);
+      if (s.scene !== 'play' || guard++ > 600) break;
+      if (!s.accepting || !s.problem) { await sleep(20); continue; }
+      await tap(b.page, keySel(s.problem.keys[s.typed]));
+    }
+    const res = await eventsOf(b.page, 'result');
+    check(who + '：KG.Learn の問題で 30 問を打ち切って結果画面になる（全問ノーミス）', res.length === 1 && res[0].n === 30 && res[0].ok === 30 && res[0].miss === 0, res);
+    await shot(b.page, 'learn-' + who + '-result');
+    await b.ctx.close();
+  }
+  // デモが出す警告は「KG.Learn …」で始まる。ほかの部品（音など）の警告は、ここでは知らせるだけにする
+  const learnWarn = warnings.filter((w) => /KG\.Learn/.test(w));
+  check('KG.Learn の next / report / startSession / endSession が警告なしで動く', learnWarn.length === 0, learnWarn.slice(0, 5));
+  const others = warnings.filter((w) => !/KG\.Learn/.test(w));
+  if (others.length) note('ほかの部品の警告が ' + others.length + ' 件出た（例: ' + others[0] + '）');
+}
+
+// ------------------------------------------------------------------ B. 入力
+
+async function checkInput(browser, vp) {
+  begin('入力 ' + vp.width + '×' + vp.height);
+  const { ctx, page } = await openDemo(browser, vp, '?player=yuki');
+  const cdp = await ctx.newCDPSession(page);
+  await startPlay(page);
+
+  // pointerdown の「前」と「後」に窓口を置き、その間（同じイベントの処理中）に onKey と見た目の変化が済んでいるかを見る
+  await page.evaluate(() => {
+    const probe = (window.__probe = { cur: null, rows: [] });
+    window.addEventListener('pointerdown', () => { probe.cur = { n: window.__KG.events.length, t: performance.now() }; }, true);
+    window.addEventListener('pointerdown', (e) => {
+      const key = e.target.closest && e.target.closest('[data-kg-key]');
+      if (!key || !probe.cur) return;
+      probe.rows.push({
+        key: key.getAttribute('data-kg-key'),
+        fired: window.__KG.events.slice(probe.cur.n).some((ev) => ev.type === 'key'),
+        pressed: key.classList.contains('kg-pressed'),
+        typed: window.__KG.state().typed,
+        ms: performance.now() - probe.cur.t,
+      });
+    }, false);
+  });
+  const show = async (i) => {
+    await page.evaluate((n) => { window.__KG.debug.show(n); }, i);
+    await sleep(300);
+  };
+
+  // 7 × 8 = 56
+  await show(0);
+  await tap(page, keySel('5'));
+  const s1 = await state(page);
+  check('1文字目を打つと typed が 1 になる', s1.typed === 1 && s1.accepting, s1);
+  const dom1 = await page.evaluate(() => Array.from(document.querySelectorAll('#problem .kg-ans-ch')).map((c) => c.textContent + (c.classList.contains('kg-on') ? '*' : '') + (c.classList.contains('kg-next') ? '_' : '')));
+  check('答えの枠に打った数字が出て、その後ろにカーソルが付く', JSON.stringify(dom1) === JSON.stringify(['5*', '6_']), dom1);
+  const caret = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('#problem .kg-ans-ch.kg-next'), '::after');
+    return { name: cs.animationName, w: parseFloat(cs.width), h: parseFloat(cs.height) };
+  });
+  check('カーソルは点滅している（どこまで受け付けたかが見える）', caret.name !== 'none' && caret.w > 0 && caret.h > 0, caret);
+  const n0 = await eventCount(page);
+  await tap(page, keySel('6'));
+  const ev = await eventsOf(page, null, n0);
+  check('最後のキーを打った瞬間に正解確定（Enter なし）', ev.some((e) => e.type === 'correct' && e.key === '7×8' && e.misses === 0), ev);
+  const rows = await page.evaluate(() => window.__probe.rows);
+  check('onKey は pointerdown と同じティックで同期的に呼ばれる', rows.length === 2 && rows.every((r) => r.fired), rows);
+  check('押した瞬間（同じティック）に押下の見た目が付く', rows.every((r) => r.pressed), rows);
+  check('判定も同じティックで進む（1打目で typed=1）', rows[0] && rows[0].typed === 1, rows);
+  note('pointerdown から onKey・判定・表示更新までの処理時間 ' + rows.map((r) => r.ms.toFixed(2) + 'ms').join(', '));
+  const tNext = Date.now();
+  await page.waitForFunction(() => window.__KG.state().problem && window.__KG.state().problem.key === '6+9');
+  const gap = await page.evaluate(() => {
+    const evs = window.__KG.events;
+    const c = evs.filter((e) => e.type === 'correct').pop();
+    const p = evs.filter((e) => e.type === 'problem' && e.key === '6+9').pop();
+    return p.t - c.t;
+  });
+  check('正解のあと自動で次の問題に進む（0.15 秒以内に次の式が出る）', gap <= 150 && Date.now() - tNext < 2000, gap);
+  note('正解から次の問題の表示まで ' + gap.toFixed(0) + 'ms');
+
+  // 分数：分母 → 分の → 分子 の順に埋まる
+  await show(18);                // 1 1/2 + 2/3 = 13/6 → keys 6 / 1 3
+  const fracState = () => page.evaluate(() => {
+    const f = document.querySelector('#problem .kg-ans-frac .kg-frac');
+    const kids = Array.from(f.children);
+    const txt = (box) => Array.from(box.querySelectorAll('.kg-ans-ch')).filter((c) => getComputedStyle(c).display !== 'none')
+      .map((c) => (c.classList.contains('kg-on') ? c.textContent : '_')).join('');
+    const top = kids[0].getBoundingClientRect();
+    const bar = kids[1].getBoundingClientRect();
+    const bottom = kids[2].getBoundingClientRect();
+    return {
+      stacked: top.bottom <= bar.top + 0.5 && bar.bottom <= bottom.top + 0.5 && Math.abs((top.left + top.right) / 2 - (bottom.left + bottom.right) / 2) < 1,
+      num: txt(kids[0]), den: txt(kids[2]),
+      bar: kids[1].classList.contains('kg-on') ? 'on' : kids[1].classList.contains('kg-next') ? 'next' : 'off',
+      active: kids[0].classList.contains('kg-active') ? 'num' : kids[2].classList.contains('kg-active') ? 'den' : 'none',
+    };
+  });
+  const f0 = await fracState();
+  await tap(page, keySel('6'));
+  const f1 = await fracState();
+  await tap(page, keySel('/'));
+  const f2 = await fracState();
+  await tap(page, keySel('1'));
+  const f3 = await fracState();
+  check('分数の答えは上下に積んだ形（分子の枠・横棒・分母の枠）', f0.stacked, f0);
+  check('最初のカーソルは分母（下の枠）', f0.active === 'den' && f0.den === '_' && f0.num === '__', f0);
+  check('分母を打つと下の枠に入り、次は「分の」（横棒が点滅）', f1.den === '6' && f1.bar === 'next' && f1.active === 'none', f1);
+  check('「分の」で横棒が確定し、カーソルが分子（上の枠）へ', f2.bar === 'on' && f2.active === 'num' && f2.num === '__', f2);
+  check('分子が打った順に入る', f3.num === '1_' && f3.den === '6', f3);
+  const noteEl = await page.evaluate(() => {
+    const n = document.querySelector('#problem .kg-p-note');
+    const a = document.querySelector('#problem .kg-ans').getBoundingClientRect();
+    const st = document.querySelector('#problem').getBoundingClientRect();
+    if (!n) return null;
+    const r = n.getBoundingClientRect();
+    return { text: n.textContent, px: parseFloat(getComputedStyle(n).fontSize), rightOfAnswer: r.left >= a.right - 0.5, inside: r.right <= st.right + 0.5 && r.left >= st.left, visible: getComputedStyle(n).opacity === '1' && r.width > 0 };
+  });
+  check('problem.note（「分数で」）が式の横にいつも出ている', noteEl && noteEl.text === '分数で' && noteEl.rightOfAnswer && noteEl.inside && noteEl.visible && noteEl.px >= 14, noteEl);
+  const nf = await eventCount(page);
+  await tap(page, keySel('3'));
+  check('分数の最後のキーで正解確定', (await eventsOf(page, 'correct', nf)).length === 1);
+
+  // あまり：キーを増やさず、商を打ち終えたら自動であまりの枠へ
+  await show(9);                 // 100 ÷ 7 = 14 あまり 2（keys 1 4 2、split 2）
+  const remState = () => page.evaluate(() => {
+    const a = document.querySelector('#problem .kg-ans-rem');
+    const boxes = Array.from(a.querySelectorAll('.kg-ans-box'));
+    const txt = (box) => Array.from(box.querySelectorAll('.kg-ans-ch')).map((c) => (c.classList.contains('kg-on') ? c.textContent : '_')).join('');
+    return { boxes: boxes.map(txt), active: boxes.findIndex((b) => b.classList.contains('kg-active')), word: a.querySelector('.kg-ans-word').textContent, order: Array.from(a.children).map((c) => c.className.split(' ')[0]) };
+  });
+  const q0 = await remState();
+  await tap(page, keySel('1'));
+  const q1 = await remState();
+  await tap(page, keySel('4'));
+  const q2 = await remState();
+  check('あまりの答えは「□ あまり □」の形（枠・あまり・枠）で、「あまり」キーは無い', q0.boxes.length === 2 && q0.word === 'あまり' && q0.order.join(' ') === 'kg-ans-box kg-ans-word kg-ans-box' && !(await centerOf(page, keySel('r'))), q0);
+  check('商を打っている間は1つ目の枠、打ち終えるとカーソルが自動であまりの枠へ移る', q0.active === 0 && q1.active === 0 && q1.boxes[0] === '1_' && q2.active === 1 && q2.boxes[0] === '14' && q2.boxes[1] === '_', { q1, q2 });
+  const nr = await eventCount(page);
+  await tap(page, keySel('2'));
+  check('あまりの最後の数字で正解確定', (await eventsOf(page, 'correct', nr)).length === 1);
+
+  // □ の中に答えが入る
+  await show(5);                 // 9 × □ = 63
+  const blank = await page.evaluate(() => {
+    const row = document.querySelector('#problem .kg-problem-row');
+    const kids = Array.from(row.children).map((c) => (c.classList.contains('kg-ans') ? '[]' : c.textContent));
+    return kids.join(' ');
+  });
+  check('□ は式の中の枠として出る（9 × [] = 63）', blank === '9 × [] = 63', blank);
+  await tap(page, keySel('7'));
+  await sleep(300);
+
+  // 小数
+  await show(13);                // 0.25 × 3 = 0.75
+  for (const k of ['0', '.', '7']) await tap(page, keySel(k));
+  const dec = await page.evaluate(() => ({
+    on: Array.from(document.querySelectorAll('#problem .kg-ans-ch.kg-on')).map((c) => c.textContent).join(''),
+    note: (document.querySelector('#problem .kg-p-note') || {}).textContent,
+  }));
+  check('小数の答えは「．」キーで打てる。note「小数で」も出ている', dec.on === '0.7' && dec.note === '小数で' && (await state(page)).typed === 3, dec);
+  await tap(page, keySel('5'));
+  await sleep(300);
+
+  // ミス → 350ms は無視 → 2回目で答えと考え方を薄く見せる
+  await show(6);                 // 1000 − 365 = 635（hint つき）
+  const hintBefore = await page.evaluate(() => getComputedStyle(document.querySelector('#problem .kg-problem-hint')).opacity);
+  await tap(page, keySel('6'));
+  const nm = await eventCount(page);
+  await tap(page, keySel('9'));
+  const afterMiss = await state(page);
+  const missEv = await eventsOf(page, 'miss', nm);
+  const missCls = await page.evaluate(() => document.querySelector('#problem .kg-problem').classList.contains('kg-miss'));
+  check('違うキーを打った瞬間にミス。入力は 0 に戻る', missEv.length === 1 && missEv[0].expected === '3' && afterMiss.typed === 0 && missCls, { missEv, afterMiss });
+  await tap(page, keySel('6'));  // ミスの直後（350ms 以内）
+  const during = await state(page);
+  check('ミス直後の 350ms は入力を無視する（state().accepting も false）', afterMiss.accepting === false && during.typed === 0 && (await eventsOf(page, 'miss', nm)).length === 1, { afterMiss: afterMiss.accepting, during: during.typed });
+  await sleep(400);
+  check('350ms たつと accepting が true に戻る', (await state(page)).accepting === true);
+  await tap(page, keySel('7'));
+  await sleep(300);              // ヒントが出てくるまで
+  const st2 = await state(page);
+  const revealDom = await page.evaluate(() => {
+    const h = document.querySelector('#problem .kg-problem-hint');
+    const hr = h.getBoundingClientRect();
+    const st = document.querySelector('#problem').getBoundingClientRect();
+    const row = document.querySelector('#problem .kg-problem-row').getBoundingClientRect();
+    return {
+      revealed: document.querySelector('#problem .kg-problem').classList.contains('kg-revealed'),
+      faint: getComputedStyle(document.querySelector('#problem .kg-ans-ch')).color,
+      padHint: (document.querySelector('.kg-key.kg-hint') || { getAttribute: () => null }).getAttribute('data-kg-key'),
+      hintOpacity: getComputedStyle(h).opacity,
+      hintText: h.textContent,
+      hintPx: parseFloat(getComputedStyle(h).fontSize),
+      hintInside: hr.left >= st.left - 0.5 && hr.right <= st.right + 0.5 && hr.bottom <= st.bottom + 0.5,
+      hintBelow: hr.top >= row.bottom - 0.5,
+      minus: h.querySelectorAll('.kg-p-minus').length,
+    };
+  });
+  check('同じ問題で2回ミスしたら答えを薄く見せる（次のキーも枠で教える）', st2.problem.revealed && revealDom.revealed && revealDom.padHint === '6' && revealDom.faint !== 'rgba(0, 0, 0, 0)', { st2: st2.problem, revealDom });
+  check('reveal() で problem.hint（考え方の1行）が式の下に出る。それまでは見えない', hintBefore === '0' && revealDom.hintOpacity === '1' && revealDom.hintInside && revealDom.hintBelow && revealDom.hintPx >= 16 && /^1000\s*300\s*65$/.test(revealDom.hintText) && revealDom.minus === 2, { hintBefore, revealDom });
+  await sleep(150);
+  const nc = await eventCount(page);
+  for (const k of ['6', '3', '5']) await tap(page, keySel(k));
+  const cEv = await eventsOf(page, 'correct', nc);
+  check('薄い答えをなぞって打つと先へ進める（misses=2, revealed）', cEv.length === 1 && cEv[0].misses === 2 && cEv[0].revealed && cEv[0].quickFix === false, cEv);
+  await sleep(300);
+
+  // 一の位から打った：ミスにしない
+  await show(0);                 // 7 × 8 = 56
+  const missBefore = (await state(page)).stats.miss;
+  let from = await eventCount(page);
+  await tap(page, keySel('6'));
+  const ord = { ev: (await eventsOf(page, 'order', from)).length, st: await state(page), msg: await page.evaluate(() => document.getElementById('msg').textContent) };
+  check('一の位から打つと、ミスにせず「大きい位から」と教える', ord.ev === 1 && ord.st.typed === 0 && ord.st.accepting === true && ord.st.stats.miss === missBefore && /大きい/.test(ord.msg), ord);
+  await tap(page, keySel('5'));
+  await tap(page, keySel('6'));
+  const ordC = await eventsOf(page, 'correct', from);
+  check('そのまま正しく打てばノーミスの正解', ordC.length === 1 && ordC[0].misses === 0, ordC);
+  await sleep(300);
+
+  // 指すべり：ミス1回・すぐ打ち直して正解
+  await show(0);
+  from = await eventCount(page);
+  await tap(page, keySel('5'));
+  await tap(page, keySel('7'));
+  await sleep(400);
+  await tap(page, keySel('5'));
+  await tap(page, keySel('6'));
+  const qf = await eventsOf(page, 'correct', from);
+  check('ミス1回・700ms 以内に打ち直して正解 → quickFix が付く', qf.length === 1 && qf[0].misses === 1 && qf[0].quickFix === true, qf);
+  await sleep(300);
+
+  // 約分わすれ：打ったとおりに見せて、ミスにしない
+  await show(22);                // 1/6 + 1/3 = 1/2（keys 2 / 1）
+  const missBefore2 = (await state(page)).stats.miss;
+  from = await eventCount(page);
+  await tap(page, keySel('6'));
+  const u1 = await fracState();
+  await tap(page, keySel('/'));
+  const u2 = await fracState();
+  await tap(page, keySel('3'));
+  const u3 = await fracState();
+  const uSt = await state(page);
+  const uEv = await eventsOf(page, 'unreduced', from);
+  check('約分前の分数（6分の3）を打っている間、打ったとおりに枠へ出る', u1.den === '6_' && u1.active === 'den' && u2.den === '6' && u2.bar === 'on' && u2.active === 'num' && u2.num === '_', { u1, u2 });
+  check("打ち終えると 'unreduced'：ミスにせず、打った分数を見せて「やくぶん！」", uEv.length === 1 && uEv[0].entered === '6/3' && u3.num === '3' && u3.den === '6' && u3.active === 'none' && uSt.typed === 0 && uSt.accepting === true && uSt.stats.miss === missBefore2 &&
+    /やくぶん/.test(await page.evaluate(() => document.getElementById('msg').textContent)), { uEv, u3, uSt });
+  await sleep(750);
+  const u4 = await fracState();
+  check('少しして枠が空に戻る（正解の文字数の枠にカーソル）', u4.den === '_' && u4.num === '_' && u4.active === 'den' && u4.bar === 'off', u4);
+  for (const k of ['2', '/', '1']) await tap(page, keySel(k));
+  const uC = await eventsOf(page, 'correct', from);
+  check('約分した形（2分の1）で正解。ミスは 0 のまま', uC.length === 1 && uC[0].misses === 0, uC);
+  await sleep(300);
+
+  // pad.hint(key)（見本の最後を解いたので結果画面になっている。プレイ画面に戻してから）
+  await show(0);
+  const hinted = await page.evaluate(() => {
+    const pad = window.__KG.debug.pad;
+    const cur = () => Array.from(document.querySelectorAll('.kg-key.kg-hint')).map((b) => b.getAttribute('data-kg-key')).join('');
+    pad.hint('4');
+    const a = cur();
+    const ring = getComputedStyle(document.querySelector('[data-kg-key="4"]'), '::after');
+    const ringOk = ring.borderTopStyle === 'solid' && ring.animationName !== 'none' && ring.pointerEvents === 'none';
+    pad.hint('/');
+    const b = cur();
+    pad.hint('x');
+    const c = cur();
+    pad.hint('9');
+    pad.hint(null);
+    return { a, b, c, d: cur(), ringOk };
+  });
+  check('pad.hint(key) は1つのキーだけを光らせ、hint(null) で消える', hinted.a === '4' && hinted.b === '/' && hinted.c === '' && hinted.d === '' && hinted.ringOk, hinted);
+
+  // ---- 高速連打：すべて取りこぼさない
+  const longKeys = '314159265358979323846264338327950288419716939937510582097494'.split('');
+  const longProblem = (keys) => page.evaluate((k) => {
+    window.__KG.debug.custom({
+      key: 'rapid', skill: 'x', text: 'rapid', symbols: [], parts: [{ t: 'n', v: '1' }, { t: 'op', v: '×' }, { t: 'n', v: '1' }],
+      answer: { type: 'int', keys: k, text: k.join(''), unit: '' }, targetMs: 99999, tier: 'easy',
+    });
+  }, keys);
+  const centers = await page.evaluate(() => {
+    const o = {};
+    document.querySelectorAll('.kg-pad [data-kg-key]').forEach((b) => {
+      const r = b.getBoundingClientRect();
+      o[b.getAttribute('data-kg-key')] = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    });
+    return o;
+  });
+
+  // (1) 1本指で間をあけずに 40 連打
+  await longProblem(longKeys.slice(0, 40));
+  await sleep(300);
+  from = await eventCount(page);
+  for (const k of longKeys.slice(0, 40)) await page.touchscreen.tap(centers[k].x, centers[k].y);
+  let got = (await eventsOf(page, 'key', from)).map((e) => e.key).join('');
+  check('1本指の連続タップ 40 回をすべて順番どおりに受け取る', got === longKeys.slice(0, 40).join(''), got);
+  check('40 けたを打ち切って正解になる', (await eventsOf(page, 'correct', from)).length === 1);
+  await sleep(300);
+
+  // (2) 2本指で交互に、前の指が離れる前に次の指が触れる（10ms 間隔）
+  const N = 60;
+  await longProblem(longKeys.slice(0, N));
+  await sleep(300);
+  from = await eventCount(page);
+  const probeFrom = await page.evaluate(() => window.__probe.rows.length);
+  const sends = [];
+  const t0 = Date.now() + 30;
+  const at = (ms, fn) => new Promise((resolve) => setTimeout(() => { sends.push(fn()); resolve(); }, Math.max(0, t0 + ms - Date.now())));
+  const timers = [];
+  for (let i = 0; i < N; i++) {
+    const me = { x: centers[longKeys[i]].x, y: centers[longKeys[i]].y, id: i % 2 };
+    const prev = i > 0 ? { x: centers[longKeys[i - 1]].x, y: centers[longKeys[i - 1]].y, id: (i - 1) % 2 } : null;
+    // i 本目が触れる（前の指はまだ押したまま）→ 5ms 後に前の指を離す。
+    // CDP の touchEnd は「離す指」を touchPoints に渡す（残る指ではない）
+    timers.push(at(i * 10, () => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: prev ? [prev, me] : [me] })));
+    if (prev) timers.push(at(i * 10 + 5, () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [prev] })));
+    if (i === N - 1) timers.push(at(i * 10 + 15, () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [me] })));
+  }
+  await Promise.all(timers);
+  await Promise.all(sends);
+  await sleep(150);
+  const keyEv = await eventsOf(page, 'key', from);
+  got = keyEv.map((e) => e.key).join('');
+  check('2本指の交互連打（10ms 間隔・指が重なる）' + N + ' 回を取りこぼさない', got === longKeys.slice(0, N).join(''), { got, want: longKeys.slice(0, N).join('') });
+  check('2本指の連打でも全部が判定され、正解まで進む', keyEv.every((e) => e.accepted) && (await eventsOf(page, 'correct', from)).length === 1);
+  const span = keyEv.length > 1 ? keyEv[keyEv.length - 1].t - keyEv[0].t : 0;
+  note(N + ' 打がページに届いた時間の幅 ' + span.toFixed(0) + 'ms（1打あたり ' + (span / (N - 1)).toFixed(1) + 'ms）');
+  const rapidRows = (await page.evaluate(() => window.__probe.rows)).slice(probeFrom);
+  check('連打中もすべて同じティックで処理される', rapidRows.length === N && rapidRows.every((r) => r.fired && r.pressed), rapidRows.filter((r) => !r.fired || !r.pressed).slice(0, 3));
+  await sleep(250);
+  check('指を全部離したら、押した見た目は残らない', (await page.evaluate(() => document.querySelectorAll('.kg-pressed').length)) === 0);
+
+  // ---- 押した見た目：押している間は付き、キャンセルでも残らない
+  await page.evaluate(() => { window.__KG.debug.show(0); });
+  await sleep(300);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: centers['1'].x, y: centers['1'].y, id: 7 }] });
+  await sleep(200);
+  const held = await page.evaluate(() => Array.from(document.querySelectorAll('.kg-key.kg-pressed')).map((b) => b.getAttribute('data-kg-key')));
+  check('押している間は押下の見た目が続く', JSON.stringify(held) === '["1"]', held);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await sleep(200);
+  check('pointercancel でも押下の見た目が残らない', (await page.evaluate(() => document.querySelectorAll('.kg-pressed').length)) === 0);
+
+  // ---- キーの境目（見た目の溝）を押しても、必ずどちらかのキーになる
+  await longProblem(['9', '9', '9', '9', '9', '9', '9', '9']);   // 何を打ってもミスになる問題（key イベントだけを見る）
+  await sleep(300);
+  const r1 = await centerOf(page, keySel('1'));
+  const r2 = await centerOf(page, keySel('2'));
+  const r4 = await centerOf(page, keySel('4'));
+  const r5 = await centerOf(page, keySel('5'));
+  from = await eventCount(page);
+  // 境目から 2px（溝の中）。ちょうど 1px 以内は、端数の座標をブラウザがどちらに丸めるかで変わるので使わない
+  await page.touchscreen.tap(r1.right - 2, r1.y);          // 1 と 2 の境目の 1 寄り（面と面のあいだの溝）
+  await page.touchscreen.tap(r2.left + 2, r2.y);           // 同じ境目の 2 寄り
+  await page.touchscreen.tap(r1.x, r1.bottom - 2);         // 1 と 4 の境目の 1 寄り
+  await page.touchscreen.tap(r4.x, r4.top + 2);            // 同じ境目の 4 寄り
+  await page.touchscreen.tap(r5.left + 2, r5.top + 2);     // 4つのキーの角が集まる所の 5 寄り
+  got = (await eventsOf(page, 'key', from)).map((e) => e.key).join('');
+  check('キーの境目（溝）を押しても必ず近いほうのキーになる（1 2 1 4 5）', got === '12145', got);
+  // テンキーのすぐ外側（14px まで）も近いキーとして拾う。それより遠くは無反応
+  const padBox = await centerOf(page, '.kg-pad');
+  const r3 = await centerOf(page, keySel('3'));
+  const spare = { left: r1.left - padBox.left, right: padBox.right - r3.right, top: r1.top - padBox.top };
+  from = await eventCount(page);
+  let expectEdge = '';
+  if (spare.left >= 12) { await page.touchscreen.tap(r1.left - 8, r1.y); expectEdge += '1'; }
+  if (spare.right >= 12) { await page.touchscreen.tap(r3.right + 8, r3.y); expectEdge += '3'; }
+  if (spare.top >= 12) { await page.touchscreen.tap(r2.x, r2.top - 8); expectEdge += '2'; }
+  if (spare.left >= 40) await page.touchscreen.tap(r1.left - 32, r1.y);
+  if (spare.right >= 40) await page.touchscreen.tap(r3.right + 32, r3.y);
+  got = (await eventsOf(page, 'key', from)).map((e) => e.key).join('');
+  check('テンキーのすぐ外側（8px）の空振りは近いキーとして拾い、遠く（32px）は無反応', got === expectEdge, { got, expectEdge, spare });
+  if (!expectEdge) note('この画面ではテンキーの外側に余白が無く、外側の空振りは試せなかった');
+  await sleep(400);
+
+  // ---- setEnabled(false)
+  await page.evaluate(() => { window.__KG.debug.show(0); window.__KG.debug.pad.setEnabled(false); });
+  await sleep(300);
+  from = await eventCount(page);
+  await tap(page, keySel('5'));
+  const disabledPressed = await page.evaluate(() => document.querySelectorAll('.kg-pressed').length);
+  check('setEnabled(false) の間は onKey が呼ばれず、見た目も沈まない', (await eventsOf(page, 'key', from)).length === 0 && disabledPressed === 0);
+  await page.evaluate(() => window.__KG.debug.pad.setEnabled(true));
+  await tap(page, keySel('5'));
+  check('setEnabled(true) で戻る', (await state(page)).typed === 1);
+
+  // ---- flash
+  const flashed = await page.evaluate(() => {
+    const pad = window.__KG.debug.pad;
+    pad.flash('7', 'ok');
+    const fx = document.querySelector('[data-kg-key="7"] .kg-key-fx');
+    const a = { bg: fx.style.background, anim: fx.getAnimations ? fx.getAnimations().length : -1 };
+    pad.flash('7', 'ng');
+    return { ok: a, ng: fx.style.background };
+  });
+  check("flash(key,'ok'|'ng') でキーの色が一瞬変わる", /--kg-ok/.test(flashed.ok.bg) && /--kg-ng/.test(flashed.ng) && flashed.ok.anim !== 0, flashed);
+
+  // ---- onTap
+  await sleep(450);
+  from = await eventCount(page);
+  await tap(page, actSel('layout'));
+  await sleep(600);              // あとから来る click を待つ
+  check('onTap: 1回のタップでハンドラは1回だけ（あとから来る click は無視）', (await eventsOf(page, 'layout', from)).length === 1, await eventsOf(page, 'layout', from));
+  const lay = await centerOf(page, actSel('layout'));
+  from = await eventCount(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: lay.x, y: lay.y, id: 3 }] });
+  await sleep(60);
+  const downFired = (await eventsOf(page, 'layout', from)).length;
+  const downPressed = await page.evaluate(() => document.querySelector('[data-kg-act="layout"]').classList.contains('kg-pressed'));
+  await sleep(900);              // 長押し
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(600);
+  check('onTap: 指が触れた瞬間（離す前）に発火し、kg-pressed が付く', downFired === 1 && downPressed);
+  check('onTap: 長押しして離しても2回目は起きない。kg-pressed も外れる', (await eventsOf(page, 'layout', from)).length === 1 &&
+    !(await page.evaluate(() => document.querySelector('[data-kg-act="layout"]').classList.contains('kg-pressed'))));
+  await sleep(300);              // 直前のタッチから 0.7 秒以内の click はタップの続きとして捨てられる
+  from = await eventCount(page);
+  await page.evaluate(() => document.querySelector('[data-kg-act="layout"]').click());
+  check('onTap: pointer を伴わない click（キーボード・VoiceOver・el.click()）でも動く', (await eventsOf(page, 'layout', from)).length === 1);
+  from = await eventCount(page);
+  await page.evaluate(() => KG.Platform.tapGuard(300));
+  await tap(page, actSel('layout'));
+  const guarded = (await eventsOf(page, 'layout', from)).length;
+  await sleep(350);
+  await tap(page, actSel('layout'));
+  check('tapGuard(ms) の間は onTap が反応しない', guarded === 0 && (await eventsOf(page, 'layout', from)).length === 1);
+
+  // ---- ゴーストクリック：pointerdown で消えたボタンの下にあるリンクが押されない
+  await sleep(700);
+  const ghost = await page.evaluate(() => {
+    const btn = document.querySelector('[data-kg-act="skip"]');
+    const r = btn.getBoundingClientRect();
+    const a = document.createElement('a');
+    a.href = '#ghost';
+    a.id = 'ghost';
+    a.style.cssText = 'position:fixed;z-index:1;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+    btn.style.zIndex = '5';                       // ボタンが上、リンクはその真下
+    btn.parentNode.appendChild(a);
+    window.__ghost = { seen: 0, reached: 0 };
+    window.addEventListener('click', (e) => { if (e.target === a) window.__ghost.seen++; }, true);   // KG.Platform より先に見る
+    a.addEventListener('click', () => { window.__ghost.reached++; });
+    KG.Platform.onTap(btn, () => { btn.style.visibility = 'hidden'; }, { sound: false });
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === btn };
+  });
+  check('（準備）リンクはボタンの真下に隠れている', ghost.top);
+  await page.touchscreen.tap(ghost.x, ghost.y);
+  await sleep(500);
+  const g = await page.evaluate(() => ({ seen: window.__ghost.seen, reached: window.__ghost.reached, hash: location.hash }));
+  const hiddenBtn = await page.evaluate(() => document.querySelector('[data-kg-act="skip"]').style.visibility === 'hidden');
+  check('pointerdown で画面を切り替えた直後のゴーストクリックを捨てる', hiddenBtn && g.reached === 0 && g.hash === '', g);
+  note(g.seen ? 'この環境ではゴーストクリックが実際に発生し、捨てられた' : 'この環境（Chromium）ではゴーストクリック自体が発生しなかった（iOS での効果は未確認）');
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ C. on:'up'（指を離したときに発火）
+
+async function checkTapUp(browser) {
+  begin("onTap { on: 'up' }（スタートボタン）");
+  const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?player=aoi');
+  const cdp = await ctx.newCDPSession(page);
+  const b = await centerOf(page, actSel('start'));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y, id: 1 }] });
+  await sleep(120);
+  const mid = await page.evaluate(() => ({ scene: window.__KG.state().scene, pressed: document.querySelector('[data-kg-act="start"]').classList.contains('kg-pressed') }));
+  check('触れただけでは発火しない（押した見た目は付く）', mid.scene === 'title' && mid.pressed, mid);
+  // 指をボタンの外へずらして離す → キャンセル
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x, y: b.y - 220, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(150);
+  check('指をボタンの外へずらして離すと発火しない', (await state(page)).scene === 'title');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y, id: 2 }] });
+  await sleep(60);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(150);
+  const st = await state(page);
+  check('指を離した瞬間に発火してゲームが始まる', st.scene === 'play' && st.problem && st.player === 'aoi', st);
+  check('window.__KG.state() の形（ARCHITECTURE 7）', st.problem && Array.isArray(st.problem.keys) && typeof st.problem.shownAt === 'number' &&
+    typeof st.problem.text === 'string' && typeof st.problem.review === 'boolean' && typeof st.problem.timed === 'boolean' && typeof st.problem.tier === 'string' &&
+    st.typed === 0 && st.accepting === true && typeof st.stats.n === 'number', st);
+  const kg = await page.evaluate(() => ({ game: window.__KG.game, ev: Array.isArray(window.__KG.events), perf: window.__KG.perf, types: Array.from(new Set(window.__KG.events.map((e) => e.type))) }));
+  check('window.__KG の game / events / perf', kg.game === 'pad-demo' && kg.ev && kg.perf.fps > 0 && kg.perf.frameMs > 0 && kg.types.indexOf('scene') >= 0 && kg.types.indexOf('problem') >= 0, kg);
+
+  // 最後まで遊んで結果画面 → もう1回
+  await sleep(400);
+  let guard = 0;
+  for (;;) {
+    const s = await state(page);
+    if (s.scene !== 'play' || guard++ > 400) break;
+    if (!s.accepting || !s.problem) { await sleep(30); continue; }
+    await tap(page, keySel(s.problem.keys[s.typed]));
+  }
+  await sleep(200);
+  const end = await state(page);
+  const resultEv = await eventsOf(page, 'result');
+  check('小2の全 13 見本をボットのように打ち切ると結果画面になる', end.scene === 'result' && resultEv.length === 1 && resultEv[0].n === 13 && resultEv[0].ok === 13 && resultEv[0].miss === 0, { end, resultEv });
+  await shot(page, '1024×768-result');
+  await sleep(400);
+  await tap(page, actSel('again'));
+  await sleep(200);
+  check('「もう1回」で最初から', (await state(page)).scene === 'play' && (await state(page)).stats.n === 0);
+
+  // 小2のテンキー：下段はどこを押しても「0」
+  const z = await centerOf(page, keySel('0'));
+  const one = await centerOf(page, keySel('1'));
+  const three = await centerOf(page, keySel('3'));
+  const from = await eventCount(page);
+  await page.touchscreen.tap(one.x, z.y);
+  await page.touchscreen.tap(three.x, z.y);
+  await page.touchscreen.tap(z.x, z.y);
+  const zeros = (await eventsOf(page, 'key', from)).map((e) => e.key).join('');
+  check('小2のテンキーは下段の左・右・中央のどこを押しても「0」', zeros === '000', zeros);
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ D. 拡大・スクロール・長押し
+
+async function checkZoomScroll(browser) {
+  begin('拡大・スクロール・長押し（1024×768）');
+  const vp = VIEWPORTS[0];
+  const { ctx, page } = await openDemo(browser, vp, '?player=aoi');
+  const cdp = await ctx.newCDPSession(page);
+  await startPlay(page);
+
+  const meta = await page.evaluate(() => document.querySelector('meta[name="viewport"]').getAttribute('content'));
+  check('viewport が契約どおり', meta === 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover', meta);
+  const css = await page.evaluate(() => {
+    const pick = (el) => { const c = getComputedStyle(el); return { ta: c.touchAction, us: c.userSelect || c.webkitUserSelect, pos: c.position, of: c.overflow, ob: c.overscrollBehaviorY, callout: c.webkitTouchCallout, hl: c.webkitTapHighlightColor }; };
+    return { html: pick(document.documentElement), body: pick(document.body), key: pick(document.querySelector('[data-kg-key="5"]')), stage: pick(document.querySelector('#problem')), scroll: pick(document.querySelector('.kg-scroll')) };
+  });
+  check('html と body は position:fixed・overflow:hidden・overscroll-behavior:none', ['html', 'body'].every((k) => css[k].pos === 'fixed' && css[k].of === 'hidden' && css[k].ob === 'none'), css);
+  check('全体が touch-action:none・user-select:none（.kg-scroll だけ pan-y）', css.body.ta === 'none' && css.key.ta === 'none' && css.stage.ta === 'none' && css.body.us === 'none' && css.key.us === 'none' && css.scroll.ta === 'pan-y', css);
+
+  const places = [await centerOf(page, '#problem'), await centerOf(page, keySel('5')), await centerOf(page, '.demo-hud'), { x: 20, y: vp.height - 12 }];
+  for (const p of places) {
+    await page.touchscreen.tap(p.x, p.y);
+    await page.touchscreen.tap(p.x, p.y);
+  }
+  await sleep(400);
+  let sc = await pageScroll(page);
+  check('ダブルタップしても拡大しない（visualViewport.scale = 1）', Math.abs(sc.scale - 1) < 0.001, sc);
+  check('ダブルタップしてもスクロールしない（scrollY = 0）', calm(sc), sc);
+
+  await pinch(cdp, 420, 380);
+  await pinch(cdp, places[1].x, places[1].y);
+  sc = await pageScroll(page);
+  check('ピンチ（2本指を広げる）しても拡大しない', Math.abs(sc.scale - 1) < 0.001, sc);
+
+  // 指でなぞる：問題の上・テンキーの上・画面の端から、上下左右に
+  const drags = [[500, 600, 500, 200], [500, 200, 500, 650], [places[1].x, places[1].y + 150, places[1].x, places[1].y - 250], [300, 400, 800, 400], [6, 400, 400, 400], [500, 760, 500, 300]];
+  let worst = await pageScroll(page);
+  for (const [x0, y0, x1, y1] of drags) {
+    const mid = await drag(cdp, x0, y0, x1, y1, () => pageScroll(page));
+    if (!calm(mid)) worst = mid;
+  }
+  await sleep(300);
+  sc = await pageScroll(page);
+  check('指でなぞっても画面がスクロール・跳ね返りしない（なぞっている最中も）', calm(sc) && calm(worst), { sc, worst });
+  check('body にはみ出しが無い', sc.overflowX <= 0 && sc.overflowY <= 0, sc);
+
+  const prevented = await page.evaluate(() => {
+    const fire = (type, target) => { const e = new Event(type, { bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };
+    const key = document.querySelector('[data-kg-key="5"]');
+    const stage = document.querySelector('#problem');
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const out = {
+      contextmenuKey: fire('contextmenu', key), contextmenuStage: fire('contextmenu', stage), selectstart: fire('selectstart', stage),
+      dblclick: fire('dblclick', stage), gesturestart: fire('gesturestart', stage), dragstart: fire('dragstart', stage),
+      inputContext: fire('contextmenu', input), inputSelect: fire('selectstart', input),
+    };
+    input.remove();
+    return out;
+  });
+  check('長押しのメニュー・選択・ドラッグ・ダブルクリック・ピンチ（gesturestart）を止める', prevented.contextmenuKey && prevented.contextmenuStage && prevented.selectstart && prevented.dblclick && prevented.gesturestart && prevented.dragstart, prevented);
+  check('文字入力欄ではメニューと選択を止めない', !prevented.inputContext && !prevented.inputSelect, prevented);
+  check('拡大・スクロールを試したあとも入力はふつうに動く', await (async () => {
+    await page.evaluate(() => { window.__KG.debug.show(0); });
+    await sleep(300);
+    await tap(page, keySel('5'));
+    return (await state(page)).typed === 1;
+  })());
+  await ctx.close();
+
+  // .kg-scroll の中だけはスクロールできる
+  const g = await openDemo(browser, vp, '?gallery=1');
+  await g.page.waitForFunction(() => window.__KG.state().scene === 'gallery');
+  await frames(g.page, 3);
+  await shot(g.page, 'gallery-1');
+  const gcdp = await g.ctx.newCDPSession(g.page);
+  const top = () => g.page.evaluate(() => { const el = document.querySelector('#gallery'); return { top: el.scrollTop, max: el.scrollHeight - el.clientHeight }; });
+  const before = await top();
+  // いちばん上でさらに下へ引っ張る（跳ね返りが起きる操作）
+  const pull = await drag(gcdp, 500, 300, 500, 650, () => pageScroll(g.page));
+  const afterPull = await top();
+  await drag(gcdp, 500, 620, 500, 200);
+  await sleep(300);
+  const after = await top();
+  const gs = await pageScroll(g.page);
+  check('.kg-scroll の中は縦にスクロールできる（ページ全体は動かない）', before.max > 0 && after.top > before.top + 50 && calm(gs), { before, after, gs });
+  check('.kg-scroll をいちばん上からさらに引っ張ってもページは動かない', afterPull.top === 0 && calm(pull), { afterPull, pull });
+  await shot(g.page, 'gallery-2');
+  // 全見本の式がカードに収まっているか
+  const gfit = await g.page.evaluate(() => Array.from(document.querySelectorAll('.demo-card')).map((card, i) => {
+    const c = card.firstElementChild.getBoundingClientRect();
+    const r = card.querySelector('.kg-problem-row').getBoundingClientRect();
+    return { i, over: Math.max(c.left - r.left, r.right - c.right, c.top - r.top, r.bottom - c.bottom) };
+  }).filter((x) => x.over > 0.5));
+  check('小さいコンテナ（幅も高さも決まったカード）でも全見本が収まる', gfit.length === 0, gfit);
+  await g.ctx.close();
+
+  // 対照：対策をしていないページでは、同じ操作でスクロール・拡大が起きる（＝この検査で検出できている）
+  const c = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const cp = await c.newPage();
+  const plain = (meta) => '<meta name="viewport" content="' + meta + '"><body style="margin:0"><div style="height:3000px;background:linear-gradient(#f00,#00f);font-size:20px">x</div></body>';
+  await cp.setContent(plain('width=device-width,initial-scale=1'));
+  const ccdp = await c.newCDPSession(cp);
+  await drag(ccdp, 500, 600, 500, 200);
+  await sleep(200);
+  const cScroll = await cp.evaluate(() => window.scrollY);
+  await pinch(ccdp, 420, 380);
+  const cScale = await cp.evaluate(() => window.visualViewport.scale);
+  check('対照ページ（対策なし）では同じなぞり方でスクロールが起きる（検査が効いている）', cScroll > 50, cScroll);
+  check('対照ページ（対策なし）では同じピンチで拡大が起きる（検査が効いている）', cScale > 1.5, cScale);
+  await cp.setContent(plain('width=980'));
+  await sleep(100);
+  const s0 = await cp.evaluate(() => window.visualViewport.scale);
+  await cp.touchscreen.tap(400, 300);
+  await cp.touchscreen.tap(400, 300);
+  await sleep(600);
+  const s1 = await cp.evaluate(() => window.visualViewport.scale);
+  note(Math.abs(s1 - s0) > 0.01
+    ? '対照ページではダブルタップで拡大が起きた（scale ' + s0.toFixed(2) + ' → ' + s1.toFixed(2) + '）'
+    : 'ダブルタップ拡大はこの Chromium では対照ページでも起きない。ダブルタップについては「起きないこと」しか見られていない（iPad 実機での確認が必要）');
+  await c.close();
+}
+
+// 指1本でなぞる。なぞっている最中に probe() を1回呼び、その結果を返す
+async function drag(cdp, x0, y0, x1, y1, probe) {
+  const steps = 16;
+  let mid;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id: 1 }] });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / steps, y: y0 + (y1 - y0) * i / steps, id: 1 }] });
+    await sleep(8);
+    if (probe && i === steps - 2) mid = await probe();
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  return mid;
+}
+
+// 指2本を左右に広げる
+async function pinch(cdp, x, y) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 30, y, id: 1 }, { x: x + 30, y, id: 2 }] });
+  for (let d = 0; d <= 200; d += 10) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 30 - d, y, id: 1 }, { x: x + 30 + d, y, id: 2 }] });
+    await sleep(8);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+}
+
+// ------------------------------------------------------------------ E. 縦向き・一時停止・ループ
+
+async function checkPortrait(browser) {
+  begin('縦向き・一時停止・ループ');
+  const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?player=aoi');
+  await startPlay(page);
+  await page.evaluate(() => { window.__KG.debug.show(0); });
+  await sleep(300);
+  const shownAt0 = (await state(page)).problem.shownAt;
+  let from = await eventCount(page);
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await sleep(500);
+  const ov = await page.evaluate(() => {
+    const el = document.querySelector('.kg-rotate');
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(384, 800);
+    return {
+      display: getComputedStyle(el).display, covers: r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight,
+      text: el.textContent.trim(), onTop: el.contains(top), cls: document.documentElement.classList.contains('kg-portrait'),
+      paused: KG.Platform.paused, vh: getComputedStyle(document.documentElement).getPropertyValue('--kg-vh').trim(),
+    };
+  });
+  check('縦向きにすると「よこむきに してね」のオーバーレイが画面全体をおおう', ov.display === 'flex' && ov.covers && ov.onTop && ov.cls && /よこむき/.test(ov.text), ov);
+  const pauseEv = await eventsOf(page, 'pause', from);
+  check('onPause が呼ばれる（reason = portrait）。KG.Platform.paused = true', ov.paused && pauseEv.length === 1 && pauseEv[0].reason === 'portrait', pauseEv);
+  check('縦向きでも --kg-vh は実際の高さに更新される', ov.vh === '1024px', ov.vh);
+  check('一時停止中は入力を受け付けない状態になる（accepting = false）', (await state(page)).accepting === false);
+  const fr1 = await page.evaluate(() => window.__KG.debug.frames);
+  await shot(page, 'portrait-overlay');
+  await sleep(600);
+  const fr2 = await page.evaluate(() => window.__KG.debug.frames);
+  check('一時停止中は loop のコールバックが呼ばれない', fr2 === fr1, { fr1, fr2 });
+  await page.touchscreen.tap(384, 900);
+  check('オーバーレイの下のテンキーは押せない', (await eventsOf(page, 'key', from)).length === 0);
+
+  await page.evaluate(() => { window.__KG.debug.dts.length = 0; });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await sleep(500);
+  const back = await page.evaluate(() => ({
+    display: getComputedStyle(document.querySelector('.kg-rotate')).display, paused: KG.Platform.paused,
+    frames: window.__KG.debug.frames, dts: window.__KG.debug.dts.slice(0, 5), maxDt: Math.max.apply(null, window.__KG.debug.dts),
+  }));
+  const resumeEv = await eventsOf(page, 'resume', from);
+  check('横向きに戻すとオーバーレイが消えて onResume が呼ばれる', back.display === 'none' && !back.paused && resumeEv.length === 1 && resumeEv[0].reason === 'portrait', { back, resumeEv });
+  check('再開後に loop が動き出す', back.frames > fr2, back.frames - fr2);
+  check('一時停止からの復帰で dt が飛ばない（最初の dt ≒ 1/60、全部 0.05 秒以下）', back.dts.length > 0 && Math.abs(back.dts[0] - 1 / 60) < 0.001 && back.maxDt <= 0.05, back);
+  const shownAt1 = (await state(page)).problem.shownAt;
+  check('止まっていた時間は考えた時間に入らない（デモ側で shownAt を進めている）', shownAt1 - shownAt0 > 900, shownAt1 - shownAt0);
+  check('戻したあともテンキーの配置は正しく、入力できる', keyProblems(await keyRects(page), VIEWPORTS[0]).length === 0 && await (async () => {
+    await tap(page, keySel('5'));
+    return (await state(page)).typed === 1;
+  })());
+
+  // dt の上限：メインスレッドを 300ms 止めても dt は 0.05 まで
+  await page.evaluate(() => new Promise((resolve) => {
+    window.__KG.debug.dts.length = 0;
+    requestAnimationFrame(() => {
+      const end = performance.now() + 300;
+      while (performance.now() < end) { /* わざと固まる */ }
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+  }));
+  const capped = await page.evaluate(() => Math.max.apply(null, window.__KG.debug.dts));
+  check('処理が 300ms 固まっても dt は 0.05 秒で頭打ち', capped === 0.05, capped);
+
+  // pause(reason)/resume(reason)：理由が全部なくなるまで再開しない
+  from = await eventCount(page);
+  const manual = await page.evaluate(async () => {
+    const P = KG.Platform;
+    const log = [];
+    const off1 = P.onPause((r) => log.push('pause:' + r));
+    const off2 = P.onResume((r) => log.push('resume:' + r));
+    P.pause('menu');
+    P.pause('other');
+    const a = P.paused;
+    P.resume('menu');
+    const b = P.paused;
+    P.resume('other');
+    const c = P.paused;
+    off1();
+    off2();
+    P.pause('x');
+    P.resume('x');
+    return { log, a, b, c };
+  });
+  check('pause/resume は理由ごと。全部なくなったときだけ再開。解除関数で購読をやめられる', JSON.stringify(manual.log) === '["pause:menu","resume:other"]' && manual.a && manual.b && !manual.c, manual);
+
+  // 非表示（別のアプリへ・画面オフ）：一時停止して保存をフラッシュ
+  const hidden = await page.evaluate(async () => {
+    const out = { flushes: 0 };
+    const orig = KG.Store.flush;
+    KG.Store.flush = function () { out.flushes++; return orig.apply(this, arguments); };
+    const set = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+    const n0 = window.__KG.events.length;
+    set('hidden');
+    out.pausedHidden = KG.Platform.paused;
+    out.flushOnHidden = out.flushes;
+    set('visible');
+    out.pausedVisible = KG.Platform.paused;
+    out.ev = window.__KG.events.slice(n0).map((e) => e.type + ':' + e.reason);
+    // 保存待ちのデータが pagehide で書かれる
+    const p = KG.Store.load('guest');
+    KG.Store.game(p, 'check', { mark: 0 }).mark = 4242;
+    KG.Store.saveSoon(p);
+    out.before = (localStorage.getItem('kg1:p:guest') || '').indexOf('4242') >= 0;
+    window.dispatchEvent(new Event('pagehide'));
+    out.after = (localStorage.getItem('kg1:p:guest') || '').indexOf('4242') >= 0;
+    out.pausedAfterHide = KG.Platform.paused;
+    window.dispatchEvent(new Event('pageshow'));
+    out.pausedAfterShow = KG.Platform.paused;
+    KG.Store.flush = orig;
+    localStorage.removeItem('kg1:p:guest');
+    localStorage.removeItem('kg1:p:guest:bak');
+    return out;
+  });
+  check('画面が非表示になると一時停止（reason = hidden）し、戻ると再開する', hidden.pausedHidden && !hidden.pausedVisible && JSON.stringify(hidden.ev) === '["pause:hidden","resume:hidden"]', hidden);
+  check('非表示になった瞬間に保存をフラッシュする', hidden.flushOnHidden >= 1, hidden);
+  check('saveSoon 待ちのデータが pagehide で即書かれる。pageshow で再開', !hidden.before && hidden.after && hidden.pausedAfterHide && !hidden.pausedAfterShow, hidden);
+  await ctx.close();
+
+  // 最初から縦向きで開いた場合
+  const p2 = await openDemo(browser, { width: 768, height: 1024 }, '?player=aoi');
+  const first = await p2.page.evaluate(() => ({ display: getComputedStyle(document.querySelector('.kg-rotate')).display, paused: KG.Platform.paused }));
+  check('最初から縦向きで開いてもオーバーレイが出て止まっている', first.display === 'flex' && first.paused, first);
+  await p2.page.setViewportSize({ width: 1180, height: 820 });
+  await sleep(400);
+  const then = await p2.page.evaluate(() => ({ display: getComputedStyle(document.querySelector('.kg-rotate')).display, paused: KG.Platform.paused }));
+  check('そこから横向きにすると遊べる状態になる', then.display === 'none' && !then.paused && keyProblems(await (async () => { await startPlay(p2.page); return keyRects(p2.page); })(), { width: 1180, height: 820 }).length === 0, then);
+  await p2.ctx.close();
+}
+
+// ------------------------------------------------------------------ F. Canvas・フォント・プレイヤー・ページ移動
+
+async function checkPlatformMisc(browser) {
+  begin('Canvas・フォント・プレイヤー・ページ移動');
+  const vp = VIEWPORTS[0];
+  const { ctx, page } = await openDemo(browser, vp, '?player=aoi');
+
+  const fonts = await page.evaluate(async () => {
+    const ok = await KG.Platform.loadFonts(['KG Round', 'KG Impact', 'KG Pop'], 3000);
+    const loaded = Array.from(document.fonts).filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')).sort();
+    const none = await KG.Platform.loadFonts(['そんなフォントはない'], 200);
+    return { ok, loaded, none, round: document.fonts.check('32px "KG Round"', 'あ1'), impact: document.fonts.check('32px "KG Impact"', 'あ1'), pop: document.fonts.check('32px "KG Pop"', 'あ1') };
+  });
+  check("フォント3つ（'KG Round' 'KG Impact' 'KG Pop'）が core.css からの相対パスで読み込める", fonts.ok && fonts.round && fonts.impact && fonts.pop && fonts.loaded.length === 3, fonts);
+  check('loadFonts は存在しないフォントでも止まらず先へ進む', fonts.none === true || fonts.none === false, fonts.none);
+  const used = await page.evaluate(() => {
+    // 実際にその字形で描かれているか：フォールバックのフォントと幅が変わるはず
+    const span = document.createElement('span');
+    span.style.cssText = 'position:fixed;left:0;top:0;font-size:100px;white-space:nowrap;visibility:hidden';
+    span.textContent = '0123456789';
+    document.body.appendChild(span);
+    const w = {};
+    for (const f of ['KG Round', 'KG Impact', 'KG Pop', 'monospace']) { span.style.fontFamily = '"' + f + '", monospace'; w[f] = span.getBoundingClientRect().width; }
+    span.remove();
+    return w;
+  });
+  check('数字がフォールバックではなく同梱フォントで描かれている（KG Round の数字は等幅 0.65em）', Math.abs(used['KG Round'] - 650) < 2 && used['KG Impact'] !== used.monospace && used['KG Pop'] !== used.monospace, used);
+
+  const canvas = await page.evaluate(() => {
+    const c = document.querySelector('#bg');
+    const r = c.getBoundingClientRect();
+    return { w: c.width, h: c.height, cssW: r.width, cssH: r.height, dpr: devicePixelRatio };
+  });
+  check('fitCanvas: 親いっぱいに広がり、内部解像度は DPR 2 ぶん', canvas.cssW === vp.width && canvas.cssH === vp.height && canvas.w === vp.width * 2 && canvas.h === vp.height * 2, canvas);
+
+  // 解像度の自動調整：本物のループを止めたうえで、フレーム時間を直接与えて確かめる
+  const quality = await page.evaluate(() => {
+    const P = KG.Platform;
+    P.pause('quality-test');                      // 実際のフレームの報告を止める
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px;visibility:hidden';
+    const c = document.createElement('canvas');
+    box.appendChild(c);
+    document.body.appendChild(box);
+    const calls = [];
+    const info = P.fitCanvas(c, { maxDpr: 2, onResize: (w, h, dpr) => calls.push([w, h, dpr]) });
+    const fixed = document.createElement('canvas');
+    box.appendChild(fixed);
+    const infoFixed = P.fitCanvas(fixed, { maxDpr: 2, auto: false });
+    const feed = (ms, seconds) => { for (let t = 0; t < seconds * 1000; t += ms) P.reportFrame(ms); };
+    const out = { start: [info.w, info.h, info.dpr, c.width, c.height], first: calls[0] };
+    feed(16.7, 3);
+    out.smooth = info.dpr;                        // 速いうちは変えない
+    feed(33.4, 2.2);
+    out.afterSlow = info.dpr;                     // 遅いのが続いたら一気に下げる
+    out.pixels = [c.width, c.height];
+    out.fixedDpr = infoFixed.dpr;                 // auto:false は下げない
+    feed(16.7, 3);
+    out.heldAfterGain = info.dpr;                 // 効果があったので下げたまま
+    const climb = () => { const d = info.dpr; for (let i = 0; i < 40 && info.dpr === d; i++) feed(16.7, 1); return info.dpr; };
+    out.climb1 = climb();                         // 速いのが続けば1段ずつ戻す
+    out.climb2 = climb();
+    feed(33.4, 3);
+    out.backOff = info.dpr;                       // 戻してすぐ遅くなった → 1段下げて、そこより上には戻さない
+    feed(16.7, 40);
+    out.noMoreClimb = info.dpr;
+    out.scale = P.perf.scale;
+    out.lastCall = calls[calls.length - 1];
+    info.destroy();
+    infoFixed.destroy();
+    box.remove();
+    P.resume('quality-test');
+    return out;
+  });
+  check('fitCanvas: {w,h,dpr} を返し、onResize(w,h,dpr) を呼ぶ', JSON.stringify(quality.start) === '[400,300,2,800,600]' && JSON.stringify(quality.first) === '[400,300,2]', quality);
+  check('解像度の自動調整: 速いうちは変えず、遅いのが続くと DPR を下げる（下限 1）', quality.smooth === 2 && quality.afterSlow === 1 && quality.pixels[0] === 400, quality);
+  check('解像度の自動調整: 下げて速くなったら保ち、速いのが続けば1段ずつ戻す', quality.heldAfterGain === 1 && quality.climb1 > 1 && quality.climb2 > quality.climb1, quality);
+  check('解像度の自動調整: 戻してすぐ遅くなったら1段下げ、そこより上には戻さない', quality.backOff === quality.climb1 && quality.noMoreClimb === quality.backOff, quality);
+  check('auto:false のキャンバスは解像度を変えない', quality.fixedDpr === 2, quality.fixedDpr);
+  await ctx.close();
+
+  // 下げても速くならない場合（低電力モードの 30fps 制限など）は元に戻して調整をやめる
+  const t = await openDemo(browser, vp, '?player=aoi');
+  const throttled = await t.page.evaluate(() => {
+    const P = KG.Platform;
+    P.pause('quality-test');
+    const c = document.querySelector('#bg');
+    const feed = (ms, seconds) => { for (let x = 0; x < seconds * 1000; x += ms) P.reportFrame(ms); };
+    const out = { start: c.width };
+    feed(33.4, 2.2);
+    out.probe = c.width;
+    feed(33.4, 3);
+    out.reverted = c.width;
+    feed(33.4, 20);
+    out.locked = c.width;
+    P.resume('quality-test');
+    return out;
+  });
+  check('解像度を下げても速くならないとき（低電力モード等）は元に戻して調整をやめる', throttled.start === 2048 && throttled.probe === 1024 && throttled.reverted === 2048 && throttled.locked === 2048, throttled);
+
+  // go(): 保存をフラッシュしてから移動（履歴は積まない）
+  const nav = await t.page.evaluate(() => {
+    const out = { flushed: 0, len: history.length };
+    const orig = KG.Store.flush;
+    KG.Store.flush = function () { out.flushed++; return orig.apply(this, arguments); };
+    KG.Platform.go('pad-demo.html?player=yuki&i=3');
+    KG.Platform.go('pad-demo.html?player=aoi');   // 二重に呼んでも最初の1回だけ
+    return out;
+  });
+  await t.page.waitForURL(/player=yuki&i=3/);
+  await t.page.waitForFunction(() => window.__KG);
+  const len2 = await t.page.evaluate(() => history.length);
+  check('go(url): 保存をフラッシュしてから移動する。履歴は増えない（replace）', nav.flushed >= 1 && len2 === nav.len, { nav, len2 });
+  await t.ctx.close();
+
+  // requirePlayer
+  const r = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const rp = await r.newPage();
+  await rp.goto(DEMO + '?require=1').catch(() => {});
+  await rp.waitForURL((u) => !/pad-demo/.test(u.pathname), { timeout: 5000 }).catch(() => {});
+  check('requirePlayer(): プレイヤー未選択ならランチャー（../index.html）へ移動する', new URL(rp.url()).pathname === '/index.html', rp.url());
+  await rp.goto(DEMO + '?require=1&player=yuki');
+  await rp.waitForFunction(() => window.__KG);
+  const who = await rp.evaluate(() => ({ player: window.__KG.state().player, current: localStorage.getItem('kg1:current'), profile: JSON.parse(localStorage.getItem('kg1:p:yuki') || 'null') }));
+  check('requirePlayer(): ?player=yuki があればそれを現在のプレイヤーにして profile を返す', who.player === 'yuki' && who.current === 'yuki' && who.profile && who.profile.grade === 5 && who.profile.name === 'ゆき', who);
+  await rp.goto(DEMO + '?require=1');
+  await rp.waitForFunction(() => window.__KG);
+  check('requirePlayer(): 選択済みなら次からは指定なしでも入れる', (await rp.evaluate(() => window.__KG.state().player)) === 'yuki');
+  await rp.goto(DEMO + '?require=1&player=nobody');
+  await rp.waitForFunction(() => window.__KG);
+  check('requirePlayer(): 知らない ?player は無視する', (await rp.evaluate(() => window.__KG.state().player)) === 'yuki');
+  await r.close();
+
+  // ?debug=1
+  const d = await openDemo(browser, vp, '?player=aoi&debug=1');
+  await sleep(700);
+  const dbg = await d.page.evaluate(() => (document.querySelector('.kg-debug') || {}).textContent || '');
+  check('?debug=1 で FPS などが表示される', /fps/.test(dbg) && /1024×768/.test(dbg), dbg);
+  check('init() は何度呼んでも安全', await d.page.evaluate(() => {
+    KG.Platform.init();
+    KG.Platform.init({ orientation: 'landscape' });
+    return document.querySelectorAll('.kg-rotate').length === 1 && document.querySelectorAll('meta[name="viewport"]').length === 1;
+  }));
+  await d.ctx.close();
+}
+
+// ------------------------------------------------------------------ G. マウス・キーボード（パソコンでの確認用）
+
+async function checkMouse(browser) {
+  begin('マウス・キーボード（タッチなしの画面）');
+  const { ctx, page } = await openDemo(browser, { width: 1280, height: 800 }, '?player=aoi', { hasTouch: false, isMobile: false, deviceScaleFactor: 1 });
+  const b = await centerOf(page, actSel('start'));
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.down();
+  const pressed = await page.evaluate(() => document.querySelector('[data-kg-act="start"]').classList.contains('kg-pressed'));
+  await page.mouse.up();
+  await sleep(450);
+  check('マウスでもスタートできる', pressed && (await state(page)).scene === 'play');
+  const k = await centerOf(page, keySel('5'));
+  await page.mouse.move(k.x, k.y);
+  await page.mouse.down();
+  const mid = await page.evaluate(() => ({ typed: window.__KG.state().typed, pressed: document.querySelector('[data-kg-key="5"]').classList.contains('kg-pressed') }));
+  await page.mouse.up();
+  await sleep(150);
+  const upPressed = await page.evaluate(() => document.querySelector('[data-kg-key="5"]').classList.contains('kg-pressed'));
+  check('マウスのボタンを押した瞬間にキーが入り、離すと見た目が戻る', mid.typed === 1 && mid.pressed && !upPressed, { mid, upPressed });
+  await page.mouse.click(k.x + 5, k.y, { button: 'right' }).catch(() => {});
+  check('右クリックでは入力されない', (await state(page)).typed === 1);
+  await page.keyboard.press('6');
+  await sleep(350);
+  check('キーボードの数字でも打てる（確認用）', (await state(page)).problem.key === '6+9');
+  await page.keyboard.press('1');
+  await page.keyboard.press('5');
+  await sleep(350);
+  check('キーボードで続けて正解できる', (await state(page)).problem.key === '13−5');
+  const from = await eventCount(page);
+  await page.keyboard.press('.');
+  check('出ていない記号キーはキーボードでも入らない', (await eventsOf(page, 'key', from)).length === 0);
+  check('1280×800・DPR 1 でも配置が正しい', keyProblems(await keyRects(page), { width: 1280, height: 800 }).length === 0);
+  await shot(page, 'desktop-1280×800');
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ I. 別視点のレビューで見つけた問題の回帰テスト
+
+function checkJudgeReview() {
+  begin('判定：分数の入力まわり（レビューで直した点）');
+  const { Judge } = require('../shared/pad.js');
+  const mk = (keys) => ({ answer: { keys } });
+  const run = (keys, typed) => {
+    const j = Judge.create(mk(keys));
+    const rs = typed.split('').map((k, i) => j.press(k, i * 10));
+    return { last: rs[rs.length - 1], all: rs.map((r) => r.status).join(' '), misses: j.misses, wrong: j.wrong };
+  };
+  // 「分の」を押し忘れて分子を続けて打った → その場でミス。次に打つべきは「分の」
+  const forgot = [run(['3', '/', '2'], '32'), run(['2', '/', '1'], '21'), run(['6', '/', '1', '3'], '61'), run(['1', '0', '/', '3'], '103'), run(['8', '/', '3'], '83')];
+  check('「分の」を押し忘れて分子を打つと、その場でミスになり expected が "/"（分母の枠に 32 と出たまま止まらない）',
+    forgot.every((r) => r.last.status === 'miss' && r.last.expected === '/' && r.misses === 1), forgot.map((r) => r.all + ' → ' + r.last.expected));
+  // 小数を分数に直したときの自然な形（375/1000）は約分わすれ。以前は 4 けたの分母を打てずミスになっていた
+  const dec = [run(['8', '/', '3'], '1000/375'), run(['4', '/', '1'], '100/25'), run(['1', '2', '5', '/', '1'], '1000/8'), run(['5', '/', '1'], '10/2'), run(['2', '0', '/', '1'], '100/5'), run(['8', '/', '1'], '1000/125')];
+  check('0.375 → 1000分の375 のような「10・100・1000 が分母」の形は unreduced（ミスにしない）', dec.every((r) => r.last.status === 'unreduced' && r.misses === 0), dec.map((r) => r.all));
+  // 分母どうしを掛けただけの形（倍率が大きい）も約分わすれ
+  const big = [run(['2', '/', '1'], '162/81'), run(['2', '/', '1'], '132/66'), run(['6', '/', '1'], '168/28'), run(['8', '/', '3'], '120/45'), run(['1', '0', '/', '3'], '100/30')];
+  check('通分・かけ算で分母が大きくなった形（81/162・66/132・28/168・45/120）も unreduced', big.every((r) => r.last.status === 'unreduced' && r.misses === 0), big.map((r) => r.all));
+  // ありえない倍率（100 倍以上）は受理し続けない
+  const far = [run(['3', '/', '2'], '32'), run(['2', '/', '1'], '200'), run(['9', '/', '1'], '90')];
+  check('正解の分母の 100 倍以上になる数は、約分前の分母として受理しない（3分の2 で 32… と打ち続けられない）', far[0].all === 'ok miss' && far[1].all === 'ok ok miss' && far[2].all === 'ok ok', far.map((r) => r.all));
+  const exact = [run(['3', '/', '2'], '3/2'), run(['1', '2', '/', '5'], '12/5'), run(['1', '0', '0', '/', '7'], '100/7')];
+  check('正しい分数はこれまでどおり通る', exact.every((r) => r.last.done === true && r.misses === 0), exact.map((r) => r.all));
+}
+
+async function checkReview(browser) {
+  const vp = VIEWPORTS[0];
+
+  // ---- 入れ子の onTap
+  begin('レビュー：入れ子の onTap（内側だけが反応する）');
+  {
+    const { ctx, page } = await openDemo(browser, vp, '?player=yuki');
+    await startPlay(page);
+    await page.evaluate(() => {
+      const outer = document.createElement('div');
+      outer.id = 'nest';
+      outer.style.cssText = 'position:fixed;left:40px;top:150px;width:520px;height:300px;background:#444;z-index:99';
+      const mkb = (id, x, cls) => { const b = document.createElement('button'); b.id = id; b.className = cls || ''; b.style.cssText = 'position:absolute;left:' + x + 'px;top:20px;width:100px;height:80px'; outer.appendChild(b); return b; };
+      const inner = mkb('nIn', 10);
+      const innerUp = mkb('nUp', 130);
+      const dis = mkb('nDis', 250, 'kg-disabled');
+      const twice = mkb('nTwice', 370);
+      document.body.appendChild(outer);
+      const n = (window.__nest = { outer: 0, inner: 0, innerUp: 0, dis: 0, a: 0, b: 0, c: 0, d: 0, padOuter: 0 });
+      const T = (el, key, o) => KG.Platform.onTap(el, () => { n[key]++; }, Object.assign({ sound: false }, o));
+      T(outer, 'outer', { on: 'up' });
+      T(inner, 'inner');
+      T(innerUp, 'innerUp', { on: 'up' });
+      T(dis, 'dis');
+      T(twice, 'a'); T(twice, 'b'); T(twice, 'c', { on: 'up' }); T(twice, 'd', { on: 'up' });
+      // テンキーを onTap の付いた要素の中に置いた場合
+      T(document.querySelector('.demo-play'), 'padOuter', { on: 'up' });
+    });
+    const snap = () => page.evaluate(() => Object.assign({}, window.__nest));
+    const tapAt = async (x, y) => { await page.touchscreen.tap(x, y); await sleep(750); return snap(); };
+    const a = await tapAt(100, 210);
+    check('内側（押した瞬間に発火）を押すと内側だけ。外側の「どこでもタップ」は発火しない', a.inner === 1 && a.outer === 0, a);
+    const b = await tapAt(220, 210);
+    check("内側が { on: 'up' } でも内側だけが発火する（以前は内側が発火せず、外側だけが発火していた）", b.innerUp === 1 && b.outer === 0, b);
+    const c = await tapAt(340, 210);
+    check('内側が無効（kg-disabled）のときは何も起きない（外側へ抜けない）', c.dis === 0 && c.outer === 0, c);
+    const d = await tapAt(460, 210);
+    check('同じ要素に付けた複数の onTap は全部呼ばれる（押した瞬間 ×2、離した瞬間 ×2）', d.a === 1 && d.b === 1 && d.c === 1 && d.d === 1 && d.outer === 0, d);
+    check('そのあと押下の見た目が残らない', (await page.evaluate(() => document.querySelectorAll('.kg-pressed').length)) === 0);
+    const e = await tapAt(300, 400);
+    check('外側だけの場所を押せば外側が発火する', e.outer === 1 && e.inner === 1 && e.innerUp === 1, e);
+    await page.evaluate(() => { document.getElementById('nest').remove(); window.__KG.debug.show(0); });
+    await sleep(450);
+    const from = await eventCount(page);
+    await tap(page, keySel('5'));
+    await sleep(200);
+    const f = await snap();
+    check('テンキーのキーを押しても、テンキーを囲む要素の onTap は発火しない', f.padOuter === 0 && (await eventsOf(page, 'key', from)).length === 1, f);
+    await ctx.close();
+  }
+
+  // ---- 音の解錠の導線
+  begin('レビュー：最初のタップで音を解錠する導線');
+  {
+    const { ctx, page } = await openDemo(browser, vp, '?player=yuki');
+    await page.waitForFunction(() => window.KG && (window.KG.Audio || window.__kgAudioGone), null, { timeout: 3000 }).catch(() => {});
+    // 本物の代わりに、呼ばれ方を記録するだけの KG.Audio に差し替える
+    await page.evaluate(() => {
+      const calls = (window.__unlock = []);
+      KG.Audio = {
+        ready: false,
+        tone() {},
+        unlock() {
+          const ev = window.event;
+          calls.push({ type: ev ? ev.type : null, active: navigator.userActivation ? navigator.userActivation.isActive : null });
+          return Promise.resolve(false);
+        },
+      };
+    });
+    const reset = () => page.evaluate(() => { window.__unlock.length = 0; });
+    const calls = () => page.evaluate(() => window.__unlock.slice());
+    const okCalls = (cs) => cs.length >= 1 && cs.every((c) => ['touchend', 'pointerup', 'click', 'keydown'].indexOf(c.type) >= 0) && cs.some((c) => c.type === 'pointerup' || c.type === 'touchend');
+    await page.touchscreen.tap(30, 30);
+    await sleep(120);
+    const bg = await calls();
+    check('何もない所をタップしても KG.Audio.unlock() が呼ばれる（指を離したイベントの中で）', okCalls(bg), bg);
+    check('呼ばれるのは touchend / pointerup / click の中だけ（iOS は pointerdown・touchstart をユーザー操作と認めない）', bg.every((c) => c.type !== 'pointerdown' && c.type !== 'touchstart'), bg);
+    if (bg.length && bg[0].active !== null) check('その時点でブラウザが「ユーザー操作中」と認めている', bg.some((c) => c.active === true), bg);
+    await reset();
+    await tap(page, actSel('start'));
+    await sleep(150);
+    const st = await calls();
+    check('スタートボタン（on:"up"）のタップでも呼ばれる', okCalls(st) && (await state(page)).scene === 'play', st);
+    await sleep(450);
+    await reset();
+    await tap(page, keySel('5'));
+    await sleep(150);
+    const key = await calls();
+    check('テンキー（touchstart の既定動作を止めている）のタップでも呼ばれる', okCalls(key), key);
+    await page.evaluate(() => { KG.Audio.ready = true; window.__unlock.length = 0; });
+    await tap(page, keySel('6'));
+    await sleep(150);
+    check('解錠できたあと（ready === true）は呼ばない', (await calls()).length === 0, await calls());
+    // 止まったら（電話・別アプリ）次のタッチと、画面に戻ったときにもう一度
+    await page.evaluate(() => { KG.Audio.ready = false; window.__unlock.length = 0; });
+    await page.touchscreen.tap(30, 30);
+    await sleep(120);
+    const again = (await calls()).length;
+    await page.evaluate(() => {
+      window.__unlock.length = 0;
+      const set = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      set('hidden');
+      set('visible');
+    });
+    check('音が止まったら（ready が false に戻ったら）次のタッチと、画面に戻ったときに自動でもう一度試みる', again >= 1 && (await calls()).length >= 1, { again, vis: await calls() });
+    await ctx.close();
+  }
+  if (fs.existsSync(path.join(ROOT, 'shared', 'audio.js'))) {
+    // 本物の KG.Audio で：ユーザー操作なしでは鳴らせないブラウザ設定にして、最初の1タップで鳴らせる状態になるか
+    const strict = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required'] });
+    try {
+      const firstTap = async (label, prepare, point) => {
+        const { ctx, page } = await openDemo(strict, vp, '?player=yuki');
+        await page.waitForFunction(() => window.KG && window.KG.Audio, null, { timeout: 5000 });
+        if (prepare) await prepare(page);
+        const before = await page.evaluate(() => KG.Audio.ready);
+        const p = await point(page);
+        await page.touchscreen.tap(p.x, p.y);
+        const ok = await page.waitForFunction(() => KG.Audio.ready === true, null, { timeout: 2000 }).then(() => true, () => false);
+        check('本物の KG.Audio：最初のタップが' + label + 'でも、その1回で鳴らせる状態になる', before === false && ok, { before, ok });
+        await ctx.close();
+      };
+      await firstTap('スタートボタン', null, (page) => centerOf(page, actSel('start')));
+      await firstTap('テンキー', async (page) => { await page.evaluate(() => { window.__KG.debug.show(0); }); await sleep(450); }, (page) => centerOf(page, keySel('5')));
+      await firstTap('何もない所', null, async () => ({ x: 30, y: 30 }));
+    } finally {
+      await strict.close();
+    }
+  } else note('shared/audio.js がまだ無いので、本物の KG.Audio での確認は省略');
+
+  // ---- 2つのページが同じ人のデータを持ったとき
+  begin('レビュー：2つのページの上書き事故・「戻る」での復元');
+  {
+    const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const open = async () => {
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+      await pg.goto(DEMO + '?player=aoi&require=1');
+      await pg.waitForFunction(() => window.__KG);
+      return pg;
+    };
+    const reloaded = (pg) => pg.waitForFunction(() => window.__KG && window.__mark === undefined, null, { timeout: 4000 }).then(() => true, () => false);
+    const mark = (pg) => pg.evaluate(() => { window.__mark = 1; });
+    const a = await open();                // ランチャー役
+    const b = await open();                // ゲーム役
+    await a.evaluate(() => { const p = KG.Store.load('aoi'); KG.Store.game(p, 'g', { lv: 1, coins: 0 }); KG.Store.save(p); });
+    await b.waitForFunction(() => window.__KG && KG.Store.load('aoi').games.g, null, { timeout: 4000 }).catch(() => {});
+    await sleep(200);
+    await b.waitForFunction(() => window.__KG);
+    await mark(a);
+    // ゲーム役が進めて保存する
+    await b.evaluate(() => { const p = KG.Store.load('aoi', { fresh: true }); KG.Store.game(p, 'g', { lv: 1, coins: 0 }).lv = 9; KG.Store.save(p); });
+    const aReloaded = await reloaded(a);
+    check('ほかのページが同じ人のデータを保存したら、見えているページは自動で読み込み直す', aReloaded);
+    const aSees = await a.evaluate(() => (KG.Store.load('aoi').games.g || {}).lv);
+    check('読み込み直したページは新しい内容を持っている', aSees === 9, aSees);
+
+    // 読み込み直しが間に合わなくても（10 秒に 1 回まで）、古い内容では上書きしない
+    await mark(a);
+    await b.waitForFunction(() => window.__KG);
+    await b.evaluate(() => { const p = KG.Store.load('aoi', { fresh: true }); KG.Store.game(p, 'g', { lv: 1, coins: 0 }).lv = 12; KG.Store.save(p); });
+    await sleep(400);
+    const second = await a.evaluate(() => {
+      const p = KG.Store.load('aoi');
+      KG.Store.game(p, 'g', { lv: 1, coins: 0 }).coins = 777;   // 古い lv のまま別の所を変えて保存しようとする
+      const out = { reloaded: window.__mark === undefined, stale: KG.Store.isStale('aoi'), save: KG.Store.save(p), err: KG.Store.lastError && KG.Store.lastError.message, soon: KG.Store.saveSoon(p) };
+      window.dispatchEvent(new Event('pagehide'));
+      out.stored = JSON.parse(localStorage.getItem('kg1:p:aoi')).games.g;
+      return out;
+    });
+    check('直後にもう一度書きかえられても、読み込み直しはくり返さない（2つの窓で同時に遊んだときのループよけ）', second.reloaded === false, second);
+    check('そのあいだ古いページは保存できない（save / saveSoon が false、pagehide でも書かない）。新しい記録が残る', second.stale === true && second.save === false && second.err === 'stale' && second.soon === false && second.stored.lv === 12 && second.stored.coins === 0, second);
+
+    // 見えていないページは、見えるようになってから読み込み直す
+    const c = await open();
+    await c.evaluate(() => {
+      sessionStorage.removeItem('kg1:reloadAt');
+      window.__mark = 1;
+      KG.Store.load('aoi');
+      window.__vis = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      window.__vis('hidden');
+    });
+    await b.evaluate(() => { const p = KG.Store.load('aoi', { fresh: true }); KG.Store.game(p, 'g', { lv: 1, coins: 0 }).lv = 20; KG.Store.save(p); });
+    await sleep(500);
+    const whileHidden = await c.evaluate(() => ({ reloaded: window.__mark === undefined, stale: KG.Store.isStale('aoi') })).catch(() => ({ reloaded: true }));
+    check('見えていないページは、その場では読み込み直さない', whileHidden.reloaded === false && whileHidden.stale === true, whileHidden);
+    await c.evaluate(() => window.__vis('visible')).catch(() => {});
+    check('見えるようになった時点で読み込み直す', await reloaded(c));
+    check('そのページも新しい内容になっている', (await c.evaluate(() => (KG.Store.load('aoi').games.g || {}).lv)) === 20);
+
+    // 「戻る」「進む」でページが丸ごと復元された（bfcache）
+    await mark(c);
+    await c.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+    check('bfcache から復元されたページ（pageshow の persisted）は読み込み直す', await reloaded(c));
+    await mark(c);
+    await c.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })); });
+    await sleep(300);
+    check('ふつうの pageshow では読み込み直さない', (await c.evaluate(() => window.__mark)) === 1);
+    await ctx.close();
+  }
+
+  // ---- 保存先が使えない環境
+  begin('レビュー：保存先が使えない環境（Cookie をすべてブロック・書き込み不可）でも遊べる');
+  for (const kind of ['setItem が例外', 'localStorage に触ると例外']) {
+    const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.addInitScript((k) => {
+      if (k === 'setItem が例外') Storage.prototype.setItem = function () { throw new DOMException('quota', 'QuotaExceededError'); };
+      else Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } });
+    }, kind);
+    await page.goto(DEMO + '?require=1&player=yuki');
+    await sleep(500);
+    const r = await page.evaluate(() => ({ path: location.pathname, kg: !!window.__KG, cur: window.KG && KG.Store.getCurrentId(), vol: window.KG && KG.Store.volatileCurrent(), can: window.KG && KG.Store.canSave(), who: window.__KG && window.__KG.state().player }));
+    check(kind + '：requirePlayer() がランチャーへ追い返さず、?player= の人で遊べる', r.kg && /pad-demo/.test(r.path) && r.who === 'yuki' && r.cur === 'yuki', r);
+    check(kind + '：canSave() が false、volatileCurrent() が今のプレイヤー', r.can === false && r.vol === 'yuki', r);
+    // ランチャーで人を選んでゲームへ移動するのを模す
+    await page.evaluate(() => { KG.Store.setCurrentId('aoi'); KG.Platform.go('pad-demo.html?require=1#top'); }).catch(() => {});
+    const carried = await page.waitForURL(/pad-demo\.html\?require=1&player=aoi#top$/, { timeout: 3000 }).then(() => true, () => false);
+    await page.waitForFunction(() => window.__KG, null, { timeout: 3000 }).catch(() => {});
+    const who = await page.evaluate(() => window.__KG && window.__KG.state().player).catch(() => null);
+    check(kind + '：go() が今のプレイヤーを ?player= で次のページへ引き継ぐ（保存できなくても行き来できる）', carried && who === 'aoi', { url: page.url(), who });
+    check(kind + '：JavaScript のエラーが出ない', errs.length === 0, errs);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await openDemo(browser, vp, '?require=1&player=yuki');
+    const r = await page.evaluate(() => ({ vol: KG.Store.volatileCurrent(), can: KG.Store.canSave() }));
+    await page.evaluate(() => KG.Platform.go('pad-demo.html?require=1'));
+    await page.waitForFunction(() => window.__KG && !/player=/.test(location.search), null, { timeout: 3000 }).catch(() => {});
+    check('ふつうに保存できる環境では URL に ?player= を足さない', r.vol === null && r.can === true && !/player=/.test(page.url()), { r, url: page.url() });
+    await ctx.close();
+  }
+
+  // ---- こまかい iPad 対策
+  begin('レビュー：こまかい iPad 対策');
+  {
+    const { ctx, page } = await openDemo(browser, vp, '?player=aoi');
+    // 文字入力中はスクロール位置を 0 に戻さない
+    const scr = await page.evaluate(() => {
+      const out = {};
+      let calls = 0;
+      const orig = window.scrollTo;
+      window.scrollTo = function () { calls++; };
+      Object.defineProperty(window, 'scrollY', { configurable: true, get: () => 80 });
+      window.dispatchEvent(new Event('scroll'));
+      out.normal = calls;
+      const input = document.createElement('input');
+      input.style.cssText = 'position:fixed;left:10px;top:10px;';
+      document.body.appendChild(input);
+      input.focus();
+      out.focused = document.activeElement === input;
+      calls = 0;
+      window.dispatchEvent(new Event('scroll'));
+      window.dispatchEvent(new Event('resize'));
+      out.editing = calls;
+      input.blur();
+      calls = 0;
+      window.dispatchEvent(new Event('scroll'));
+      out.after = calls;
+      input.remove();
+      delete window.scrollY;
+      window.scrollTo = orig;
+      return out;
+    });
+    check('ずれたスクロール位置は 0 に戻す。ただし文字入力中（キーボードが出ている間）は戻さない', scr.normal >= 1 && scr.focused && scr.editing === 0 && scr.after >= 1, scr);
+
+    // 画面を暗くしない設定：断られてもタッチのたびに頼み直さない
+    const wake = await page.evaluate(async () => {
+      let n = 0;
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request() { n++; return Promise.reject(new DOMException('no', 'NotAllowedError')); } } });
+      for (let i = 0; i < 6; i++) {
+        window.dispatchEvent(new Event('touchend'));
+        window.dispatchEvent(new Event('pointerup'));
+        window.dispatchEvent(new Event('click'));
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return n;
+    });
+    check('Wake Lock が断られたら、タッチのたびに頼み直さない（6 タップで 1 回だけ）', wake === 1, wake);
+
+    // 回転の直後、iOS はしばらく古い大きさを返す。イベントが1回しか来なくても、あとから測り直して追いつくか
+    const stale = await page.evaluate(() => new Promise((resolve) => {
+      const until = performance.now() + 350;
+      const fresh = () => performance.now() >= until;
+      const fake = { scale: 1, get width() { return fresh() ? 1180 : 1024; }, get height() { return fresh() ? 700 : 768; }, addEventListener() {} };
+      const real = Object.getOwnPropertyDescriptor(window, 'visualViewport') || Object.getOwnPropertyDescriptor(Window.prototype, 'visualViewport');
+      Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake });
+      window.dispatchEvent(new Event('orientationchange'));
+      const vh = () => getComputedStyle(document.documentElement).getPropertyValue('--kg-vh').trim();
+      const out = { right: vh() };
+      setTimeout(() => {
+        out.later = vh();
+        out.size = KG.Platform.size();
+        if (real) Object.defineProperty(window, 'visualViewport', real); else delete window.visualViewport;
+        window.dispatchEvent(new Event('resize'));
+        setTimeout(() => { out.restored = vh(); resolve(out); }, 100);
+      }, 1150);
+    }));
+    check('回転の直後に古い大きさが返ってきても（350ms 間）、あとから測り直して正しい大きさに追いつく', stale.right === '768px' && stale.later === '700px' && stale.size.w === 1180 && stale.restored === '768px', stale);
+
+    // 本体は横向きなのに表示が縦長（Split View）
+    await page.evaluate(() => { Object.defineProperty(screen, 'orientation', { configurable: true, value: { type: 'landscape-primary', angle: 90 } }); });
+    await page.setViewportSize({ width: 507, height: 768 });
+    await sleep(400);
+    const narrow = await page.evaluate(() => { const o = document.querySelector('.kg-rotate'); return { text: o.textContent.trim(), cls: o.classList.contains('kg-rotate-narrow'), display: getComputedStyle(o).display, paused: KG.Platform.paused }; });
+    check('Split View などで表示だけが縦長のときは「よこむきに してね」ではなく「がめんを ひろげてね」', narrow.display === 'flex' && narrow.paused && narrow.cls && /ひろげて/.test(narrow.text), narrow);
+    await shot(page, 'review-split-view');
+    await page.evaluate(() => { Object.defineProperty(screen, 'orientation', { configurable: true, value: { type: 'portrait-primary', angle: 0 } }); });
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await sleep(400);
+    const rot = await page.evaluate(() => { const o = document.querySelector('.kg-rotate'); return { text: o.textContent.trim(), cls: o.classList.contains('kg-rotate-narrow') }; });
+    check('本体を縦に持ったときは「よこむきに してね」', !rot.cls && /よこむき/.test(rot.text), rot);
+    await ctx.close();
+
+    // 解像度の自動調整：上げたあと「少しだけ遅い」状態に居座らない
+    const q = await openDemo(browser, vp, '?player=aoi');
+    const dead = await q.page.evaluate(() => {
+      const P = KG.Platform;
+      P.pause('quality-test');
+      const c = document.querySelector('#bg');
+      const feed = (ms, seconds) => { for (let t = 0; t < seconds * 1000; t += ms) P.reportFrame(ms); };
+      const out = { start: c.width };
+      feed(33.4, 2.2);                     // 遅い → いちばん下へ
+      feed(16.7, 4);
+      out.low = c.width;
+      for (let i = 0; i < 40 && c.width === out.low; i++) feed(16.7, 1);
+      out.climbed = c.width;               // 1段上げた
+      const hist = [];
+      for (let i = 0; i < 12; i++) { feed(19.5, 1); hist.push(c.width); }   // ときどきコマ落ち（遅いとまでは言えない）
+      out.afterJank = c.width;
+      out.changes = hist.filter((w, i) => i > 0 && w !== hist[i - 1]).length + (hist[0] !== out.climbed ? 1 : 0);
+      feed(16.7, 40);
+      out.final = c.width;
+      P.resume('quality-test');
+      return out;
+    });
+    check('解像度を1段上げたらコマ落ちが出はじめた（平均 19.5ms）とき、元の段に戻して、もう上げない（行ったり来たりしない）',
+      dead.low === 1024 && dead.climbed > dead.low && dead.afterJank === dead.low && dead.changes === 1 && dead.final === dead.low, dead);
+    await q.ctx.close();
+  }
+
+  // ---- Canvas：画面の大きさが変わったときの再確保、DPR の上限、非表示から表示
+  begin('レビュー：Canvas の再確保');
+  {
+    const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+    await page.goto(DEMO + '?player=aoi');
+    await page.waitForFunction(() => window.__KG);
+    await frames(page, 3);
+    const size = () => page.evaluate(() => { const c = document.querySelector('#bg'); return [c.width, c.height, devicePixelRatio]; });
+    const s0 = await size();
+    check('DPR 3 の画面でも、内部解像度は DPR 2 ぶんまで（maxDpr）', s0[0] === 2048 && s0[1] === 1536 && s0[2] === 3, s0);
+    await page.evaluate(() => {
+      window.__cv = { calls: [] };
+      const box = document.createElement('div');
+      box.id = 'cvbox';
+      box.style.cssText = 'position:fixed;left:0;top:0;width:50%;height:50%;display:none';
+      const c = document.createElement('canvas');
+      box.appendChild(c);
+      document.body.appendChild(box);
+      window.__cv.info = KG.Platform.fitCanvas(c, { maxDpr: 2, onResize: (w, h, dpr) => window.__cv.calls.push([w, h, dpr]) });
+    });
+    const hidden = await page.evaluate(() => ({ calls: window.__cv.calls.length, w: window.__cv.info.w }));
+    await page.evaluate(() => { document.getElementById('cvbox').style.display = 'block'; });
+    await frames(page, 3);
+    const shown = await page.evaluate(() => ({ calls: window.__cv.calls.slice(), px: [document.querySelector('#cvbox canvas').width, document.querySelector('#cvbox canvas').height] }));
+    check('非表示の親に付けたキャンバスは、表示された時点で確保される（onResize が1回）', hidden.calls === 0 && hidden.w === 0 && JSON.stringify(shown.calls) === '[[512,384,2]]' && shown.px.join() === '1024,768', { hidden, shown });
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await sleep(300);
+    const s1 = await size();
+    const r1 = await page.evaluate(() => ({ calls: window.__cv.calls.slice(), info: [window.__cv.info.w, window.__cv.info.h, window.__cv.info.dpr] }));
+    check('画面の大きさが変わると、キャンバスを新しい大きさで確保し直して onResize を呼ぶ', s1[0] === 2360 && s1[1] === 1640 && JSON.stringify(r1.calls[r1.calls.length - 1]) === '[590,410,2]' && r1.info.join() === '590,410,2', { s1, r1 });
+    const n1 = r1.calls.length;
+    await page.evaluate(() => { window.dispatchEvent(new Event('resize')); window.__cv.info.refresh(); });
+    await frames(page, 2);
+    check('大きさが変わっていなければ確保し直さない（onResize も呼ばない）', (await page.evaluate(() => window.__cv.calls.length)) === n1);
+    await page.setViewportSize({ width: 820, height: 1180 });   // 縦に回した
+    await sleep(300);
+    await page.setViewportSize({ width: 1180, height: 820 });   // 横に戻した
+    await sleep(500);
+    const s2 = await size();
+    check('縦に回して横に戻しても、キャンバスは今の画面の大きさ', s2[0] === 2360 && s2[1] === 1640, s2);
+    await ctx.close();
+  }
+
+  // ---- テンキーの置き場が「幅 38% の列」のとき（ゲームの配置）
+  begin('レビュー：幅 38% の列に置いたテンキー');
+  for (const size of [{ width: 1024, height: 768 }, { width: 1180, height: 700 }, { width: 1000, height: 560 }, { width: 683, height: 512 }]) {
+    const { ctx, page } = await openDemo(browser, size, '?player=yuki');
+    const r = await page.evaluate(() => {
+      const box = document.createElement('div');
+      // 右の列：幅 38%、式パネル（上 24%）の下ぜんぶ。下は 24px あける
+      box.style.cssText = 'position:fixed;right:0;top:24%;width:38%;bottom:24px;';
+      document.body.appendChild(box);
+      const pad = KG.Pad.mount(box, { symbols: ['.', '/'], keyboard: false });
+      const b = box.getBoundingClientRect();
+      const keys = Array.from(box.querySelectorAll('[data-kg-key]')).map((k) => k.getBoundingClientRect());
+      const faces = Array.from(box.querySelectorAll('.kg-key-face')).map((k) => k.getBoundingClientRect());
+      const out = {
+        box: [Math.round(b.width), Math.round(b.height)], n: keys.length,
+        min: Math.min.apply(null, keys.map((k) => Math.min(k.width, k.height))),
+        face: Math.min.apply(null, faces.map((k) => Math.min(k.width, k.height))),
+        outside: keys.filter((k) => k.left < b.left - 0.5 || k.right > b.right + 0.5 || k.top < b.top - 0.5 || k.bottom > b.bottom + 0.5).length,
+        digit: parseFloat(getComputedStyle(box.querySelector('.kg-key-face')).fontSize),
+      };
+      pad.destroy();
+      box.remove();
+      return out;
+    });
+    check(size.width + '×' + size.height + '：幅 38% の列（' + r.box.join('×') + 'px）でもキーは 72px 以上で、列からはみ出さない（キー ' + r.min.toFixed(0) + 'px・面 ' + r.face.toFixed(0) + 'px・数字 ' + r.digit.toFixed(0) + 'px）',
+      r.n === 12 && r.min >= 72 && r.face >= 56 && r.outside === 0 && r.digit >= 34, r);
+    await ctx.close();
+  }
+
+  // ---- 問題表示
+  begin('レビュー：問題表示（hint のマイナス・2行に折る・reveal）');
+  {
+    const { ctx, page } = await openDemo(browser, vp, '?player=yuki');
+    await startPlay(page);
+    await page.evaluate(() => { window.__KG.debug.show(6); window.__KG.debug.view.reveal(); });   // hint「1000 − 300 − 65」
+    await sleep(350);
+    const minus = await page.evaluate(() => {
+      // ＋ の横棒の高さ（ベースラインから。em）をフォントから測る
+      const S = 200;
+      const c = document.createElement('canvas');
+      c.width = c.height = 400;
+      const x = c.getContext('2d');
+      x.font = S + 'px "KG Round"';
+      x.textBaseline = 'alphabetic';
+      x.fillText('+', 50, 300);
+      const d = x.getImageData(0, 0, 400, 400).data;
+      const rows = [];
+      for (let yy = 0; yy < 400; yy++) { let n = 0; for (let xx = 0; xx < 400; xx++) if (d[(yy * 400 + xx) * 4 + 3] > 128) n++; rows.push(n); }
+      const max = Math.max.apply(null, rows);
+      const band = rows.map((n, i) => (n > max * 0.9 ? i : -1)).filter((i) => i >= 0);
+      const plus = (300 - (band[0] + band[band.length - 1]) / 2) / S;
+      // hint の中に描いたマイナスの棒の高さ
+      const hint = document.querySelector('#problem .kg-problem-hint');
+      const m = hint.querySelector('.kg-p-minus');
+      const probe = document.createElement('span');
+      probe.style.cssText = 'display:inline-block;width:0;height:0';
+      hint.insertBefore(probe, hint.firstChild);
+      const base = probe.getBoundingClientRect().bottom;
+      const fs = parseFloat(getComputedStyle(hint).fontSize);
+      const mr = m.getBoundingClientRect();
+      const cs = getComputedStyle(m, '::before');
+      const bar = (base - (mr.top + parseFloat(cs.top) + parseFloat(cs.height) / 2)) / fs;
+      probe.remove();
+      return { plus, bar, diff: bar - plus };
+    });
+    check('hint の中のマイナスの棒が ＋ の横棒と同じ高さ（以前は 0.12em 高く、上付きの「⁻」に見えた）', Math.abs(minus.diff) < 0.04, minus);
+    await shot(page, 'review-hint-minus');
+
+    // 2行に折る：ゲームの式パネルより少しせまい枠（幅 280px）と、ふつうの枠で
+    const fold = await page.evaluate(() => {
+      const n = (v) => ({ t: 'n', v: String(v) });
+      const op = (v) => ({ t: 'op', v });
+      const pa = (v) => ({ t: 'p', v });
+      const B = { t: 'b' };
+      const mk = (text, parts, keys, hint) => ({ key: text, skill: 'x', text, parts, answer: { type: 'int', keys, text: keys.join(''), unit: '' }, symbols: [], note: '', hint: hint || '' });
+      const cases = {
+        dist: mk('3.14×19+3.14×11', [n('3.14'), op('×'), n(19), op('+'), n('3.14'), op('×'), n(11)], ['9', '4', '.', '2'], '3.14×(19+11)'),
+        paren: mk('125×(24+8)−25×4×32', [n(125), op('×'), pa('('), n(24), op('+'), n(8), pa(')'), op('−'), n(25), op('×'), n(4), op('×'), n(32)], ['8', '0', '0']),
+        blank: mk('(□−4)×6×100=4200', [pa('('), B, op('−'), n(4), pa(')'), op('×'), n(6), op('×'), n(100), op('='), n(4200)], ['1', '1']),
+        short: mk('7×8', [n(7), op('×'), n(8)], ['5', '6'], 'しちは 56'),
+      };
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:280px;height:150px;visibility:hidden';
+      document.body.appendChild(box);
+      const v = KG.ProblemView.mount(box);
+      const look = () => {
+        const row = v.el.querySelector('.kg-problem-row');
+        const c = box.getBoundingClientRect();
+        let over = 0;
+        [row].concat(Array.from(row.querySelectorAll('*'))).forEach((el) => { const e = el.getBoundingClientRect(); if (!e.width && !e.height) return; over = Math.max(over, c.left - e.left, e.right - c.right, c.top - e.top, e.bottom - c.bottom); });
+        const lines = Array.from(row.querySelectorAll(':scope > .kg-p-line'));
+        const hint = row.querySelector('.kg-problem-hint');
+        return {
+          two: row.classList.contains('kg-two'), px: parseFloat(getComputedStyle(row).fontSize), over,
+          lines: lines.map((l) => Array.from(l.children).map((k) => (k.classList.contains('kg-p-minus') ? '−' : k.classList.contains('kg-ans') ? '□' : k.textContent)).join('')),
+          stacked: lines.length === 2 ? lines[0].getBoundingClientRect().bottom <= lines[1].getBoundingClientRect().top + 0.5 : null,
+          direct: Array.from(row.children).filter((k) => k !== hint).map((k) => k.className.split(' ')[0]),
+          hintBelow: hint ? hint.getBoundingClientRect().top >= row.getBoundingClientRect().bottom - 0.5 : null,
+        };
+      };
+      const out = {};
+      Object.keys(cases).forEach((k) => { v.show(cases[k], { animate: false }); v.reveal(); out[k] = look(); });
+      // 1行のときの大きさ（折らなかった場合）を知るために、高さの決まっていない枠でも測る
+      const free = document.createElement('div');
+      free.style.cssText = 'position:fixed;left:0;top:200px;width:280px;visibility:hidden';
+      document.body.appendChild(free);
+      const fv = KG.ProblemView.mount(free);
+      fv.show(cases.dist, { animate: false });
+      out.onePx = parseFloat(getComputedStyle(fv.el.querySelector('.kg-problem-row')).fontSize);
+      out.oneTwo = fv.el.querySelector('.kg-problem-row').classList.contains('kg-two');
+      // 打っても折り方は変わらない
+      v.show(cases.dist, { animate: false });
+      v.setTyped(2);
+      out.typed = look();
+      out.typedOn = Array.from(v.el.querySelectorAll('.kg-ans-ch.kg-on')).map((c) => c.textContent).join('');
+      // 枠が広がれば1行に戻る（向きを変えた・窓を広げた）
+      box.style.width = '900px';
+      box.style.height = '300px';
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        out.wide = look();
+        v.destroy(); fv.destroy(); box.remove(); free.remove();
+        resolve(out);
+      })));
+    });
+    check('幅 280px の枠では、3.14×19+3.14×11 を ＋ の前で2行に折る（1行だと ' + fold.onePx.toFixed(0) + 'px → 折ると ' + fold.dist.px.toFixed(0) + 'px）',
+      fold.dist.two && fold.dist.lines.length === 2 && fold.dist.lines[0] === '3.14×19' && /^\+3\.14×11=□$/.test(fold.dist.lines[1]) && fold.dist.stacked && fold.dist.px >= fold.onePx * 1.3 && fold.onePx < 32, fold.dist);
+    check('折っても枠に収まり、hint は式全体の下に出る', fold.dist.over <= 0.5 && fold.dist.hintBelow && fold.paren.over <= 0.5 && fold.blank.over <= 0.5, { dist: fold.dist.over, paren: fold.paren.over, blank: fold.blank.over });
+    check('かっこの中や × ÷ の前では折らない（125×(24+8) / −25×4×32=□、(□−4)×6×100 / =4200）',
+      fold.paren.two && fold.paren.lines[0] === '125×(24+8)' && /^−25×4×32=□$/.test(fold.paren.lines[1]) && fold.blank.two && fold.blank.lines[0] === '(□−4)×6×100' && fold.blank.lines[1] === '=4200', { paren: fold.paren.lines, blank: fold.blank.lines });
+    check('短い式は折らない。1行のときの DOM（トークンが行の直下）はこれまでどおり', !fold.short.two && fold.short.lines.length === 0 && fold.short.direct.join(' ') === 'kg-p-n kg-p-op kg-p-n kg-p-op kg-ans', fold.short);
+    check('高さの決まっていない枠では折らない（高さの見当がつかないため）', fold.oneTwo === false, fold.oneTwo);
+    check('打っている途中も折り方は変わらず、答えは打った順に入る', fold.typed.two && fold.typedOn === '94' && fold.typed.lines.join('|') === fold.dist.lines.join('|'), fold.typed);
+    check('枠が広がれば1行に戻る', fold.wide.two === false && fold.wide.lines.length === 0 && fold.wide.over <= 0.5, fold.wide);
+
+    // 非表示のコンテナに show() してから表示した場合も、高さに合わせて収める
+    const hiddenShow = await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:90px;display:none';
+      document.body.appendChild(box);
+      const v = KG.ProblemView.mount(box);
+      v.show({ key: 'h', skill: 'x', text: 'h', parts: [{ t: 'f', n: '5', d: '12' }, { t: 'op', v: '+' }, { t: 'f', n: '1', d: '12' }], answer: { type: 'frac', keys: ['2', '/', '1'], text: '1/2', unit: '' }, note: 'やくぶんして', hint: '6/12 を やくぶん' }, { animate: false });
+      box.style.display = 'block';
+      box.style.visibility = 'hidden';
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const c = box.getBoundingClientRect();
+        const row = v.el.querySelector('.kg-problem-row');
+        let over = 0;
+        [row].concat(Array.from(row.querySelectorAll('*'))).forEach((el) => { const e = el.getBoundingClientRect(); if (!e.width && !e.height) return; over = Math.max(over, c.left - e.left, e.right - c.right, c.top - e.top, e.bottom - c.bottom); });
+        const out = { over, px: parseFloat(getComputedStyle(row).fontSize), rowH: row.getBoundingClientRect().height };
+        v.destroy();
+        box.remove();
+        resolve(out);
+      })));
+    });
+    check('非表示のコンテナに show() して、あとから表示しても、高さ（90px）に収まるよう縮む', hiddenShow.over <= 0.5 && hiddenShow.rowH <= 90 && hiddenShow.px > 10, hiddenShow);
+
+    // パソコンのキーボード：文字入力欄で打った数字をテンキーが横取りしない
+    await page.evaluate(() => { window.__KG.debug.show(0); });
+    await sleep(350);
+    const kb = await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.style.cssText = 'position:fixed;left:10px;top:10px;';
+      document.body.appendChild(input);
+      input.focus();
+      const ev = new KeyboardEvent('keydown', { key: '5', bubbles: true, cancelable: true });
+      input.dispatchEvent(ev);
+      const out = { prevented: ev.defaultPrevented, typed: window.__KG.state().typed };
+      input.remove();
+      const ev2 = new KeyboardEvent('keydown', { key: '5', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(ev2);
+      out.typedAfter = window.__KG.state().typed;
+      return out;
+    });
+    check('キーボードの数字は、文字入力欄にフォーカスがあるときはテンキーに入らない（入力欄の外なら入る）', kb.prevented === false && kb.typed === 0 && kb.typedAfter === 1, kb);
+
+    // reveal()：約分前の分数を打ちかけのままでも、薄い答えが見える
+    await page.evaluate(() => { window.__KG.debug.show(22); });   // 1/6 + 1/3 = 1/2（keys 2 / 1）
+    await sleep(350);
+    await tap(page, keySel('6'));                                  // 約分前（6分の3）を打ちはじめる
+    const loose = await page.evaluate(() => ({ free: document.querySelector('#problem .kg-ans').classList.contains('kg-free'), count: window.__KG.debug.judge().count, expected: window.__KG.debug.judge().expected }));
+    const rev = await page.evaluate(() => {
+      window.__KG.debug.view.reveal();
+      const ans = document.querySelector('#problem .kg-ans');
+      const cells = Array.from(ans.querySelectorAll('.kg-ans-ch')).filter((c) => getComputedStyle(c).display !== 'none');
+      return {
+        free: ans.classList.contains('kg-free'), count: window.__KG.debug.judge().count, expected: window.__KG.debug.judge().expected,
+        faint: cells.map((c) => c.textContent).join(''), colors: cells.map((c) => getComputedStyle(c).color), typed: window.__KG.debug.view.typed,
+      };
+    });
+    check('（準備）約分前の分数を打ちかけると、打ったとおりの表示になり、次のキーは決まらない', loose.free && loose.count === 1 && loose.expected === null, loose);
+    check('その状態で reveal() すると、打ちかけを消して正しい答え（1 と 2）を薄く見せる。判定の入力も 0 に戻る',
+      !rev.free && rev.count === 0 && rev.typed === 0 && rev.expected === '2' && rev.faint.split('').sort().join('') === '12' && rev.colors.every((c) => c !== 'rgba(0, 0, 0, 0)'), rev);
+    const fromR = await eventCount(page);
+    for (const k of ['2', '/', '1']) await tap(page, keySel(k));
+    check('そのまま薄い答えをなぞって正解できる', (await eventsOf(page, 'correct', fromR)).length === 1);
+    await ctx.close();
+  }
+}
+
+// ------------------------------------------------------------------ J. 全トークン × 全答えタイプ、KG.Learn の全スキルを実際に打つ
+
+// いま出ている問題の DOM が problem.parts のとおりに描かれているか（ページの中で動く）
+function domReport() {
+  const p = window.__KG.debug.problem();
+  const row = document.querySelector('#problem .kg-problem-row');
+  const cont = document.querySelector('#problem').getBoundingClientRect();
+  document.getAnimations().forEach((a) => { try { a.finish(); } catch (e) { /* くり返しのアニメーション */ } });
+  const bad = [];
+  // 期待する並び
+  const want = [];
+  let hasBlank = false;
+  p.parts.forEach((t) => {
+    if (t.t === 'n') want.push('n:' + t.v);
+    else if (t.t === 'op') want.push(t.v === '−' ? 'minus' : 'op:' + t.v);
+    else if (t.t === 'f') want.push('f:' + (t.w != null ? t.w : '') + '_' + t.n + '/' + t.d);
+    else if (t.t === 'p') want.push('p:' + t.v);
+    else if (t.t === 'x') want.push('x:' + t.v);
+    else if (t.t === 'b') { want.push(hasBlank ? 'box' : 'ans'); hasBlank = true; }
+  });
+  if (!hasBlank) {
+    const last = p.parts[p.parts.length - 1];
+    if (!(last && last.t === 'op' && last.v === '=')) want.push('op:=');
+    want.push('ans');
+    if (p.answer.unit) want.push('x:' + p.answer.unit);
+  }
+  if (p.note) want.push('note:' + p.note);
+  // 実際の並び（2行に折っていれば、行の中身を順に）
+  const got = [];
+  const visit = (k) => {
+    const c = k.classList;
+    if (c.contains('kg-problem-hint')) return;
+    if (c.contains('kg-p-line')) { Array.from(k.children).forEach(visit); return; }
+    if (c.contains('kg-ans')) got.push('ans');
+    else if (c.contains('kg-ans-box')) got.push('box');
+    else if (c.contains('kg-p-minus')) got.push('minus');
+    else if (c.contains('kg-p-op')) got.push('op:' + k.textContent);
+    else if (c.contains('kg-p-n')) got.push('n:' + k.textContent);
+    else if (c.contains('kg-p-p')) got.push('p:' + k.textContent);
+    else if (c.contains('kg-p-f')) {
+      const w = k.querySelector('.kg-p-fw');
+      got.push('f:' + (w ? w.textContent : '') + '_' + k.querySelector('.kg-frac-n').textContent + '/' + k.querySelector('.kg-frac-d').textContent);
+      const f = k.querySelector('.kg-frac');
+      const kids = Array.from(f.children).map((x) => x.getBoundingClientRect());
+      if (!(kids[0].bottom <= kids[1].top + 0.5 && kids[1].bottom <= kids[2].top + 0.5)) bad.push('分数が上下に積まれていない');
+      if (w && !(w.getBoundingClientRect().right <= f.getBoundingClientRect().left + 0.5)) bad.push('帯分数の整数部が分数の左に無い');
+    } else if (c.contains('kg-p-note')) got.push('note:' + k.textContent);
+    else if (c.contains('kg-p-xs') || c.contains('kg-p-xt')) got.push('x:' + k.textContent);
+    else got.push('?' + k.className);
+  };
+  Array.from(row.children).forEach(visit);
+  if (got.join(' | ') !== want.join(' | ')) bad.push('並びが違う: ' + got.join(' ') + ' ≠ ' + want.join(' '));
+  // 左から右へ重ならずに並んでいる（行ごと）
+  const lines = row.classList.contains('kg-two') ? Array.from(row.querySelectorAll(':scope > .kg-p-line')) : [row];
+  lines.forEach((ln) => {
+    const rs = Array.from(ln.children).filter((k) => !k.classList.contains('kg-problem-hint') && !k.classList.contains('kg-p-line')).map((k) => k.getBoundingClientRect());
+    for (let i = 1; i < rs.length; i++) if (rs[i].left < rs[i - 1].right - 1.5) bad.push('トークンが重なっている（' + i + ' 番目）');
+  });
+  // 答えの枠の形
+  const ans = row.querySelector('.kg-ans');
+  const keys = p.answer.keys;
+  const slash = keys.indexOf('/');
+  const kind = ans.classList.contains('kg-ans-frac') ? 'frac' : ans.classList.contains('kg-ans-rem') ? 'rem' : 'line';
+  const wantKind = slash >= 0 ? 'frac' : p.answer.split ? 'rem' : 'line';
+  if (kind !== wantKind) bad.push('答えの枠の形が ' + kind + '（期待 ' + wantKind + '）');
+  const boxes = Array.from(ans.querySelectorAll('.kg-ans-box'));
+  const cells = (b) => Array.from(b.querySelectorAll('.kg-ans-ch:not(.kg-free-ch)')).map((c) => c.textContent).join('');
+  if (wantKind === 'frac') {
+    const num = boxes[0].getBoundingClientRect();
+    const den = boxes[1].getBoundingClientRect();
+    if (!(num.bottom <= den.top + 0.5)) bad.push('分数の答え：分子の枠が分母の枠の上に無い');
+    if (cells(boxes[0]) !== keys.slice(slash + 1).join('') || cells(boxes[1]) !== keys.slice(0, slash).join('')) bad.push('分数の答え：上が分子・下が分母になっていない');
+    if (!boxes[1].classList.contains('kg-active')) bad.push('分数の答え：最初のカーソルが分母（下の枠）に無い');
+  } else if (wantKind === 'rem') {
+    if (boxes.length !== 2 || cells(boxes[0]) !== keys.slice(0, p.answer.split).join('') || cells(boxes[1]) !== keys.slice(p.answer.split).join('')) bad.push('あまりの答え：枠の分け方が違う');
+    if (!/あまり/.test(ans.textContent)) bad.push('あまりの答え：「あまり」の字が無い');
+  } else if (boxes.length !== 1 || cells(boxes[0]) !== keys.join('')) bad.push('答えの枠の中身が違う');
+  // 収まり・大きさ
+  let over = 0;
+  [row].concat(Array.from(row.querySelectorAll('*'))).forEach((el) => {
+    const e = el.getBoundingClientRect();
+    if (!e.width && !e.height) return;
+    over = Math.max(over, cont.left - e.left, e.right - cont.right, cont.top - e.top, e.bottom - cont.bottom);
+  });
+  if (over > 0.5) bad.push('枠から ' + over.toFixed(1) + 'px はみ出し');
+  const px = parseFloat(getComputedStyle(row).fontSize);
+  const small = Array.from(row.querySelectorAll('.kg-p-xt, .kg-ans-word, .kg-p-note')).map((el) => parseFloat(getComputedStyle(el).fontSize));
+  return { bad, px, minText: small.length ? Math.min.apply(null, small) : null, two: row.classList.contains('kg-two'), text: p.text, keys: keys.slice(), skill: p.skill };
+}
+
+// いま出ている問題を実際にタッチで打ち切る。途中の表示も確かめる
+async function typeThrough(page) {
+  const info = await page.evaluate(domReport);
+  const bad = info.bad.slice();
+  const from = await eventCount(page);
+  await page.waitForFunction(() => window.__KG.state().accepting);
+  for (let i = 0; i < info.keys.length; i++) {
+    await tap(page, keySel(info.keys[i]));
+    if (i < info.keys.length - 1) {
+      const st = await page.evaluate(() => {
+        const ans = document.querySelector('#problem .kg-ans');
+        return {
+          typed: window.__KG.state().typed,
+          on: Array.from(ans.querySelectorAll('.kg-ans-ch.kg-on')).map((c) => c.textContent).sort().join(''),
+          free: ans.classList.contains('kg-free'),
+          next: ans.querySelectorAll('.kg-next').length,
+        };
+      });
+      const wantOn = info.keys.slice(0, i + 1).filter((k) => k !== '/').sort().join('');
+      if (st.typed !== i + 1) bad.push((i + 1) + ' 打目が受理されない（typed=' + st.typed + '）');
+      else if (st.on !== wantOn || st.free) bad.push((i + 1) + ' 打目の表示が違う（' + st.on + ' ≠ ' + wantOn + '）');
+      else if (st.next !== 1) bad.push((i + 1) + ' 打目のあとカーソルが ' + st.next + ' 個');
+    }
+  }
+  const ev = await eventsOf(page, 'correct', from);
+  if (!(ev.length === 1 && ev[0].misses === 0)) bad.push('正解にならない ' + JSON.stringify(ev) + ' / miss ' + JSON.stringify(await eventsOf(page, 'miss', from)));
+  return { info, bad };
+}
+
+async function checkTokenMatrix(browser) {
+  begin('全トークン（n op f 帯分数 b p x）× 全答えタイプ（int dec frac rem）');
+  const answers = {
+    int: { type: 'int', keys: ['4', '2'], text: '42', unit: '' },
+    dec: { type: 'dec', keys: ['0', '.', '7', '5'], text: '0.75', unit: '' },
+    frac: { type: 'frac', keys: ['1', '2', '/', '5'], text: '5/12', unit: '' },
+    rem: { type: 'rem', keys: ['1', '4', '2'], text: '14 あまり 2', unit: '', split: 2 },
+  };
+  const n = (v) => ({ t: 'n', v: String(v) });
+  const op = (v) => ({ t: 'op', v });
+  const f = (a, b, w) => (w == null ? { t: 'f', n: String(a), d: String(b) } : { t: 'f', n: String(a), d: String(b), w: String(w) });
+  const pa = (v) => ({ t: 'p', v });
+  const x = (v) => ({ t: 'x', v });
+  const B = { t: 'b' };
+  const layouts = {
+    '□なし（末尾に = と答え）': { parts: [pa('('), f(2, 3, 1), op('+'), f(1, 4), pa(')'), op('×'), n('1.5'), op('−'), n(7), x('%')], unit: 'cm' },
+    '□が先頭': { parts: [B, op('÷'), f(3, 8), op('='), n(24), x('分')] },
+    '□が途中（かっこの中）': { parts: [n('3.14'), op('×'), pa('('), B, op('−'), f(1, 2, 2), pa(')'), op('='), n(100), x('の'), n(5), x('%')] },
+    '□が末尾（文字のあいだ）': { parts: [x('時速'), n(72), x('km'), op('='), x('秒速'), B, x('m')] },
+    '依頼の例：(□−4)×6=42': { parts: [pa('('), B, op('−'), n(4), pa(')'), op('×'), n(6), op('='), n(42)] },
+    '依頼の例：3.14×7+3.14×3': { parts: [n('3.14'), op('×'), n(7), op('+'), n('3.14'), op('×'), n(3)] },
+    '依頼の例：12と18の最小公倍数=□': { parts: [n(12), x('と'), n(18), x('の最小公倍数'), op('='), B] },
+  };
+  for (const panel of ['', 'game']) {
+    const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?player=yuki' + (panel ? '&panel=game' : ''));
+    await startPlay(page);
+    const size = await centerOf(page, '#problem');
+    const failures = [];
+    let count = 0;
+    let minPx = 1e9;
+    let minText = 1e9;
+    let twoLines = 0;
+    let shotN = 0;
+    for (const [lname, lay] of Object.entries(layouts)) {
+      for (const [aname, ans] of Object.entries(answers)) {
+        const withNote = aname === 'dec' || aname === 'frac';
+        const problem = {
+          key: lname + '/' + aname, skill: 'matrix', text: lname + ' → ' + aname, parts: lay.parts,
+          answer: Object.assign({}, ans, { unit: lay.unit || '' }), symbols: ['.', '/'],
+          note: withNote ? (aname === 'dec' ? '小数で' : '分数で') : '', hint: aname === 'rem' ? '' : 'かんがえかた：100 − 7 × 8',
+          targetMs: 5000, tier: 'core',
+        };
+        await page.evaluate((p) => { window.__KG.debug.custom(p); }, problem);
+        await page.waitForFunction((k) => window.__KG.state().problem && window.__KG.state().problem.key === k, problem.key);
+        if (panel && (shotN++ % 4 === 1 || /依頼の例/.test(lname))) await shot(page, 'matrix-' + (panel || 'stage') + '-' + String(shotN).padStart(2, '0'));
+        const r = await typeThrough(page);
+        count++;
+        minPx = Math.min(minPx, r.info.px);
+        if (r.info.minText != null) minText = Math.min(minText, r.info.minText);
+        if (r.info.two) twoLines++;
+        r.bad.forEach((b) => failures.push(lname + ' × ' + aname + ': ' + b));
+      }
+    }
+    const where = panel ? 'ゲームの式パネルと同じ大きさの枠（' + Math.round(size.width) + '×' + Math.round(size.height) + 'px）' : 'デモの台（' + Math.round(size.width) + '×' + Math.round(size.height) + 'px）';
+    check(where + '：' + count + ' 通りすべてが parts のとおりに描かれ、収まり、実際にタッチで打って正解になる', count === 28 && failures.length === 0, failures.slice(0, 8));
+    note(where + '：数字の最小 ' + minPx.toFixed(0) + 'px、小さい文字（単位の漢字・あまり・note）の最小 ' + (minText < 1e9 ? minText.toFixed(0) + 'px' : '-') + '、2行に折った式 ' + twoLines + ' 個');
+    check(where + '：いちばん小さい数字でも ' + (panel ? 28 : 32) + 'px 以上、小さい文字（単位の漢字・あまり・note）も 15px 以上', minPx >= (panel ? 28 : 32) && minText >= 15, { minPx, minText });
+    await ctx.close();
+  }
+}
+
+async function checkAllSkills(browser) {
+  begin('KG.Learn の全スキルを実際にタッチで打つ（各スキル 5 問）');
+  if (!HAS_LEARN) { note('shared/learn.js がまだ無いので省略（見本だけで確かめている）'); return; }
+  for (const [who, panel] of [['aoi', ''], ['yuki', ''], ['yuki', 'game'], ['aoi', 'game']]) {
+    const { ctx, page } = await openDemo(browser, VIEWPORTS[0], '?src=skills&per=5&seed=' + (panel ? 31 : 7) + '&player=' + who + (panel ? '&panel=game' : ''));
+    await page.waitForFunction(() => window.KG && window.KG.Learn && window.KG.Learn.sample, null, { timeout: 8000 });
+    await startPlay(page);
+    const plan = await page.evaluate(() => {
+      const list = window.__KG.debug.list();
+      const per = {};
+      list.forEach((p) => { per[p.skill] = (per[p.skill] || 0) + 1; });
+      const grade = KG.Store.player(window.__KG.state().player).grade;
+      return { total: list.length, skills: KG.Learn.skillsFor(grade).map((s) => s.id), per, types: Array.from(new Set(list.map((p) => p.answer.type))).sort() };
+    });
+    const failures = [];
+    const done = {};
+    let minPx = { px: 1e9 };
+    let minText = { px: 1e9 };
+    let twoLines = 0;
+    let keysTotal = 0;
+    for (let i = 0; i < plan.total; i++) {
+      await page.waitForFunction((n) => window.__KG.state().problem && window.__KG.debug.problem() === window.__KG.debug.list()[n] && window.__KG.state().accepting, i, { timeout: 5000 });
+      const r = await typeThrough(page);
+      keysTotal += r.info.keys.length;
+      if (r.info.px < minPx.px) minPx = { px: r.info.px, text: r.info.text };
+      if (r.info.minText != null && r.info.minText < minText.px) minText = { px: r.info.minText, text: r.info.text };
+      if (r.info.two) twoLines++;
+      if (r.bad.length) r.bad.forEach((b) => failures.push(r.info.skill + '「' + r.info.text + '」: ' + b));
+      else done[r.info.skill] = (done[r.info.skill] || 0) + 1;
+    }
+    await page.waitForFunction(() => window.__KG.state().scene === 'result', null, { timeout: 5000 }).catch(() => {});
+    const res = await eventsOf(page, 'result');
+    const short = plan.skills.filter((id) => (done[id] || 0) < 5);
+    const where = who + (panel ? '・式パネル大の枠' : '・デモの台');
+    check(where + '：' + plan.skills.length + ' スキル × 5 問（' + plan.total + ' 問・' + keysTotal + ' 打）がすべて正しく描かれ、タッチで打って正解になる',
+      plan.total === plan.skills.length * 5 && failures.length === 0 && short.length === 0, { failures: failures.slice(0, 6), short: short.slice(0, 6) });
+    check(where + '：最後まで打ち切って結果画面（全問ノーミス）', res.length === 1 && res[0].n === plan.total && res[0].ok === plan.total && res[0].miss === 0, res);
+    note(where + '：答えの種類 ' + plan.types.join(' / ') + '、数字の最小 ' + minPx.px.toFixed(0) + 'px（' + minPx.text + '）、小さい文字の最小 ' + (minText.text ? minText.px.toFixed(0) + 'px（' + minText.text + '）' : '-') + '、2行に折った式 ' + twoLines + ' 問');
+    if (panel) check(where + '：いちばん小さい数字でも 30px 以上、小さい文字（単位の漢字・あまり・note）も 15px 以上', minPx.px >= 30 && minText.px >= 15, { minPx, minText });
+    await ctx.close();
+  }
+}
+
+// ------------------------------------------------------------------ 実行
+
+(async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const server = await startServer();
+  const browser = await chromium.launch();
+  let crashed = null;
+  try {
+    if (process.env.ONLY) {
+      // 開発用：ONLY=review,matrix,skills のように、あとから足した検査だけを走らせる
+      const only = process.env.ONLY.split(',');
+      if (only.indexOf('judge') >= 0) { checkJudge(); checkJudgeReview(); }
+      if (only.indexOf('review') >= 0) await checkReview(browser);
+      if (only.indexOf('matrix') >= 0) await checkTokenMatrix(browser);
+      if (only.indexOf('skills') >= 0) await checkAllSkills(browser);
+      throw { only: true };
+    }
+    checkJudge();
+    checkJudgeReview();
+    checkLearnKeys();
+    for (const vp of VIEWPORTS) await checkLayout(browser, vp);
+    await checkInput(browser, VIEWPORTS[0]);
+    await checkInput(browser, VIEWPORTS[3]);
+    await checkTapUp(browser);
+    await checkZoomScroll(browser);
+    await checkPortrait(browser);
+    await checkPlatformMisc(browser);
+    await checkMouse(browser);
+    await checkLearnView(browser);
+    await checkReview(browser);
+    await checkTokenMatrix(browser);
+    await checkAllSkills(browser);
+    begin('ページのエラー');
+    check('検査中に JavaScript のエラーが出ていない', errors.length === 0, errors.slice(0, 10));
+  } catch (e) {
+    if (!(e && e.only)) crashed = e;
+  } finally {
+    await browser.close();
+    if (server) server.close();
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed（全 ' + results.length + ' 件）');
+  console.log('スクリーンショット: ' + SHOTS);
+  if (failed.length) {
+    console.log('\n失敗した検査:');
+    failed.forEach((f) => console.log('  [' + f.section + '] ' + f.name + (f.detail !== undefined ? '  → ' + JSON.stringify(f.detail) : '')));
+  }
+  if (crashed) console.log('\n検査の途中で止まった: ' + (crashed.stack || crashed));
+  process.exit(failed.length || crashed ? 1 : 0);
+})();

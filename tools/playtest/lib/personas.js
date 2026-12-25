@@ -1,0 +1,224 @@
+'use strict';
+/*
+ * ペルソナ＝子どもの「考える時間・打つ速さ・間違え方」のモデル。
+ * ブラウザにも DOM にも依存しない純粋なロジック（selftest.js で何万問ぶんも回して統計を確かめられる）。
+ *
+ * 時間の定義（ここで決めたこと）：
+ * - thinkMs は「問題が出てから最初のキーを押すまで」。1問の総時間は thinkMs ＋ (キー数−1)×キー間隔。
+ *   targetMs × 係数 は thinkMs の中央値になる（対数正規ゆらぎは中央値を動かさない）。
+ *   契約（ARCHITECTURE.md 4.5）でも targetMs は「考える時間だけ」の目安なので、定義がそろっている
+ * - tier は sure / easy / core / hard。sure（いちばん確実な問題）の係数と誤答率は easy より少し良い値をここで決めた。
+ *   それ以外（review など）は core として扱う
+ * - 誤答率は「その問題の最初の答えが間違っている確率」。打ち間違い（となりのキー）は別枠で上乗せされる
+ * - onesFirst：2けた以上の整数の答えを、一の位から打ち始めてしまう確率（筆算のくせ。小2に多い）。値はここで決めた。
+ *   誤答率とは別枠（答えは合っている）。契約ではゲームがこれをミスに数えない（order）ので、その経路を通すために入れてある
+ * - スキルの学年がその子の学年より上のとき、1学年ごとに少し遅く・間違えやすくする（gradeGap）。
+ *   tier の付け方に頼らず「上の学年の問題が出すぎていないか」をボットの成績に反映させるため
+ */
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeRng(seed) {
+  const next = mulberry32(seed == null ? 1 : seed);
+  const rng = {
+    next,
+    range(a, b) { return a + (b - a) * next(); },
+    int(a, b) { return a + Math.floor(next() * (b - a + 1)); },
+    chance(p) { return next() < p; },
+    pick(arr) { return arr[Math.floor(next() * arr.length)]; },
+    normal() {   // Box–Muller
+      let u = 0;
+      while (u === 0) u = next();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * next());
+    },
+    lognormal(sigma) { return Math.exp(sigma * rng.normal()); },
+  };
+  return rng;
+}
+
+const DEFS = {
+  aoi: {
+    label: 'あおい（小2）', kind: 'solver', grade: 2,
+    keyMs: [300, 520], holdMs: [70, 130],
+    coef: { sure: 0.7, easy: 0.9, core: 1.4, hard: 2.2 },
+    err: { sure: 0.02, easy: 0.04, core: 0.14, hard: 0.30 },
+    sigma: 0.35, minThinkMs: 450,
+    rethinkMs: [1500, 3000], retryOk: 0.70,
+    distract: { p: 0.03, ms: [3000, 6000] },
+    slip: 0.012,                 // 1キーあたり、となりのキーを押してしまう確率
+    onesFirst: 0.03,             // 2けた以上の整数を、一の位から打ち始める確率
+    copyMs: [900, 1600],         // 答えが薄く見えてから写し始めるまで
+    reactMs: [150, 350],         // 打てるようになったのに気づくまで
+    menuMs: [900, 1800],         // メニューのボタンを押すまで
+    learn: { speed: 0.06, acc: 0.15, maxSpeed: 0.25, maxAcc: 0.5 },   // 同じ問題を見るたびに
+    gradeGap: { slow: 0.25, err: 0.06 },
+  },
+  yuki: {
+    label: 'ゆき（小5）', kind: 'solver', grade: 5,
+    keyMs: [200, 340], holdMs: [50, 100],
+    coef: { sure: 0.55, easy: 0.7, core: 1.2, hard: 1.8 },
+    err: { sure: 0.015, easy: 0.03, core: 0.09, hard: 0.22 },
+    sigma: 0.35, minThinkMs: 350,
+    rethinkMs: [1200, 2500], retryOk: 0.78,
+    distract: { p: 0.02, ms: [2000, 5000] },
+    slip: 0.008, onesFirst: 0.01,
+    copyMs: [700, 1200], reactMs: [120, 280], menuMs: [600, 1200],
+    learn: { speed: 0.06, acc: 0.15, maxSpeed: 0.25, maxAcc: 0.5 },
+    gradeGap: { slow: 0.25, err: 0.06 },
+  },
+  fast: {
+    label: 'とても速く正確（上限の確認）', kind: 'solver', grade: 6,
+    keyMs: [110, 160], holdMs: [35, 60],
+    coef: { sure: 0.3, easy: 0.35, core: 0.45, hard: 0.6 },
+    err: { sure: 0, easy: 0, core: 0.005, hard: 0.01 },
+    sigma: 0.15, minThinkMs: 250,
+    rethinkMs: [400, 700], retryOk: 0.98,
+    distract: { p: 0, ms: [0, 0] },
+    slip: 0, onesFirst: 0,
+    copyMs: [450, 650], reactMs: [80, 150], menuMs: [250, 400],
+    learn: { speed: 0, acc: 0, maxSpeed: 0, maxAcc: 0 },
+    gradeGap: { slow: 0, err: 0 },
+  },
+  slow: {
+    label: '遅くて間違いが多い（下限の確認）', kind: 'solver', grade: 1,
+    keyMs: [500, 900], holdMs: [100, 200],
+    coef: { sure: 1.4, easy: 1.8, core: 2.8, hard: 4.0 },
+    err: { sure: 0.08, easy: 0.12, core: 0.30, hard: 0.50 },
+    sigma: 0.45, minThinkMs: 800,
+    rethinkMs: [2500, 5000], retryOk: 0.5,
+    distract: { p: 0.08, ms: [4000, 8000] },
+    slip: 0.03, onesFirst: 0.05,
+    copyMs: [1500, 2800], reactMs: [300, 700], menuMs: [1500, 3000],
+    learn: { speed: 0.03, acc: 0.08, maxSpeed: 0.15, maxAcc: 0.3 },
+    gradeGap: { slow: 0.25, err: 0.06 },
+  },
+  mash: {
+    label: 'でたらめに連打する子', kind: 'mash', grade: 2,
+    tapMs: [90, 220], holdMs: [30, 80],
+    two: 0.10,      // 2本指で同時に押す
+    stray: 0.05,    // キー以外の場所を押す
+    dbl: 0.05,      // 同じ所をすばやく2回（ダブルタップ拡大の確認）
+    swipe: 0.03,    // 画面をなぞる（スクロール・跳ね返りの確認）
+    menuMs: [200, 500],
+  },
+  idle: {
+    label: '何もしない子（メニューは進めるが、問題は解かない）', kind: 'idle', grade: 2,
+    menuMs: [900, 1800],
+  },
+};
+
+const TIERS = ['sure', 'easy', 'core', 'hard'];
+const isDigit = (k) => k.length === 1 && k >= '0' && k <= '9';
+
+// SKILLS が読めないときの targetMs の見積もり（答えの長さと tier から）
+function estimateTargetMs(nKeys, tier) {
+  const base = 1800 + 700 * Math.max(0, nKeys - 1);
+  const mul = tier === 'hard' ? 2.2 : tier === 'easy' || tier === 'sure' ? 1 : 1.5;
+  return Math.round(base * mul);
+}
+
+/**
+ * ペルソナを作る。
+ * @param {string|object} name 'aoi' | 'yuki' | 'fast' | 'slow' | 'mash' | 'idle'、または DEFS と同じ形の定義
+ * @param {{seed?:number, memory?:object, overrides?:object}} [opts]
+ */
+function persona(name, opts) {
+  const o = opts || {};
+  const base = typeof name === 'string' ? DEFS[name] : name;
+  if (!base) throw new Error(`知らないペルソナ: ${name}（${Object.keys(DEFS).join(' / ')}）`);
+  const def = Object.assign({}, base, o.overrides || {});
+  const id = typeof name === 'string' ? name : (def.id || 'custom');
+  const seed = o.seed == null ? 1 : Number(o.seed);
+  const rng = makeRng(seed);
+  const memory = Object.assign({}, o.memory || {});   // key → 見た回数
+
+  const P = {
+    id, seed, def, rng, memory,
+    kind: def.kind, label: def.label, grade: def.grade,
+
+    tierOf(tier) { return TIERS.indexOf(tier) >= 0 ? tier : 'core'; },
+
+    /**
+     * 新しい問題を見たときの計画。
+     * info = { key, keys:[…], tier, targetMs, skillGrade?, revealed? }
+     * → { thinkMs, distractMs, pErr, attempt:{ wrongAt, wrongKey }, seen, gap }
+     */
+    startProblem(info) {
+      const tier = P.tierOf(info.tier);
+      const keys = info.keys || [];
+      const target = info.targetMs > 0 ? info.targetMs : estimateTargetMs(keys.length, tier);
+      const seen = memory[info.key] || 0;
+      const L = def.learn;
+      const speedF = 1 - Math.min(L.maxSpeed, L.speed * seen);
+      const accF = 1 - Math.min(L.maxAcc, L.acc * seen);
+      const gap = info.skillGrade != null ? Math.max(0, info.skillGrade - def.grade) : 0;
+      if (info.revealed) {
+        // 答えが見えている：写すだけ
+        return { thinkMs: rng.range(def.copyMs[0], def.copyMs[1]), distractMs: 0, pErr: 0.02, attempt: P.makeAttempt(keys, 0.02), seen, gap, target, copy: true };
+      }
+      const noise = rng.lognormal(def.sigma);
+      const thinkMs = Math.max(def.minThinkMs, target * def.coef[tier] * noise * speedF * (1 + def.gradeGap.slow * gap));
+      const distractMs = rng.chance(def.distract.p) ? rng.range(def.distract.ms[0], def.distract.ms[1]) : 0;
+      const pErr = Math.min(0.9, def.err[tier] * accF + def.gradeGap.err * gap);
+      let attempt = P.makeAttempt(keys, pErr);
+      // 答えは合っているのに、一の位から打ち始める（最初と最後の数字が同じなら、外からは区別できないので対象外）
+      if (attempt.wrongAt < 0 && def.onesFirst > 0 && keys.length >= 2 && keys.every(isDigit) && keys[keys.length - 1] !== keys[0] && rng.chance(def.onesFirst)) {
+        attempt = { wrongAt: 0, wrongKey: keys[keys.length - 1], kind: 'order' };
+      }
+      return { thinkMs, distractMs, pErr, attempt, seen, gap, target, copy: false };
+    },
+
+    // 1回ぶんの解答の中身：どこで間違えるか（wrongAt=-1 なら正しく打つ）
+    makeAttempt(keys, pErr) {
+      if (!rng.chance(pErr)) return { wrongAt: -1, wrongKey: null };
+      const digitPos = [];
+      for (let i = 0; i < keys.length; i++) if (isDigit(keys[i])) digitPos.push(i);
+      if (!digitPos.length) return { wrongAt: -1, wrongKey: null };
+      const at = rng.pick(digitPos);
+      const d = Number(keys[at]);
+      // 半分は「1ちがい」（くり上がり・九九のずれ）、残りはでたらめな数字
+      let w = rng.chance(0.5) ? (d + (rng.chance(0.5) ? 1 : 9)) % 10 : rng.int(0, 9);
+      if (w === d) w = (d + 1) % 10;
+      return { wrongAt: at, wrongKey: String(w) };
+    },
+
+    /**
+     * ミスの直後。ctx = { kind:'wrong'|'slip'|'order'|'unexpected', misses, revealed, keys }
+     * → { waitMs, attempt, copy }
+     */
+    afterMiss(ctx) {
+      if (ctx.revealed) {
+        return { waitMs: rng.range(def.copyMs[0], def.copyMs[1]), attempt: P.makeAttempt(ctx.keys, 0.02), copy: true };
+      }
+      if (ctx.kind === 'slip' || ctx.kind === 'order') {
+        // 答えは分かっている。押し直すだけ
+        return { waitMs: rng.range(500, 1000), attempt: { wrongAt: -1, wrongKey: null }, copy: false };
+      }
+      // 2回目以降のやり直しは、だんだん当たりやすくする（終わらない問題を作らない）
+      const pOk = 1 - (1 - def.retryOk) * Math.pow(0.5, Math.max(0, ctx.misses - 1));
+      return { waitMs: rng.range(def.rethinkMs[0], def.rethinkMs[1]), attempt: P.makeAttempt(ctx.keys, 1 - pOk), copy: false };
+    },
+
+    keyGap(prevKey, key) {
+      const sym = (prevKey != null && !isDigit(prevKey)) || (key != null && !isDigit(key));
+      return rng.range(def.keyMs[0], def.keyMs[1]) * (sym ? 1.15 : 1);
+    },
+    slips() { return def.slip > 0 && rng.chance(def.slip); },
+    hold() { return rng.range(def.holdMs[0], def.holdMs[1]); },
+    react() { const r = def.reactMs || [150, 350]; return rng.range(r[0], r[1]); },
+    menuDelay() { return rng.range(def.menuMs[0], def.menuMs[1]); },
+    learn(key) { memory[key] = (memory[key] || 0) + 1; },
+  };
+  return P;
+}
+
+module.exports = { persona, DEFS, makeRng, estimateTargetMs, isDigit };

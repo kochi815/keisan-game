@@ -1,0 +1,882 @@
+/*
+ * 共通CSS：フォント・iPad 対策・共通ボタン・テンキー・問題表示・縦向きオーバーレイ。
+ * 仕様は docs/ARCHITECTURE.md の 2・5・9。KG.Platform.init() とセットで使う。
+ *
+ * 色と大きさは :root の CSS 変数で決めている。各ゲームは自分の CSS で上書きする
+ * （例  :root { --kg-bg: #2a0d0d; --kg-accent: #ffd34d; }  .my-pad { --kg-key-bg: #333; }）。
+ *
+ * 大きさの単位：
+ *   --kg-vw / --kg-vh  表示領域の幅・高さ（px）。KG.Platform が入れる
+ *   --kg-u             1024×768 での 1px。画面に合わせて伸び縮みする（1180×700 で約 0.91px、1366×1024 で約 1.33px）
+ *
+ * 押した見た目は JS が付ける .kg-pressed で変える（:active は iOS で遅れるので使わない）。
+ * :hover も使わない（タッチでは指を離したあとも残るため）。
+ */
+
+/* ------------------------------------------------------------------ フォント */
+/* 太さは1種類だけ。範囲で宣言して、ブラウザが勝手に太らせる（にじむ）のを防ぐ */
+
+@font-face {
+  font-family: 'KG Round';
+  src: url('fonts/MPLUSRounded1c-ExtraBold.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'KG Impact';
+  src: url('fonts/DelaGothicOne.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'KG Pop';
+  src: url('fonts/MochiyPopOne.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ------------------------------------------------------------------ 変数 */
+
+:root {
+  --kg-vw: 100vw;
+  --kg-vh: 100vh;
+  --kg-u: 1px;
+  --kg-safe-t: env(safe-area-inset-top, 0px);
+  --kg-safe-r: env(safe-area-inset-right, 0px);
+  --kg-safe-b: env(safe-area-inset-bottom, 0px);
+  --kg-safe-l: env(safe-area-inset-left, 0px);
+
+  --kg-font: 'KG Round', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP', system-ui, sans-serif;
+  --kg-font-impact: 'KG Impact', 'KG Round', 'Hiragino Sans', sans-serif;
+  --kg-font-pop: 'KG Pop', 'KG Round', 'Hiragino Maru Gothic ProN', sans-serif;
+
+  /* 地の色と文字 */
+  --kg-bg: #1b1f4d;
+  --kg-bg-hi: #3a2f86;
+  --kg-ink: #ffffff;
+  --kg-ink-soft: rgba(255, 255, 255, 0.72);
+
+  /* 主役の色（ボタン・カーソル・光） */
+  --kg-accent: #ffc93c;
+  --kg-accent-hi: #ffe78f;
+  --kg-accent-lo: #ffab1c;
+  --kg-accent-edge: #c56f08;
+  --kg-accent-ink: #552900;
+  --kg-accent-glow: rgba(255, 214, 92, 0.8);
+  --kg-ok: #35dc86;
+  --kg-ng: #ff4f6f;
+
+  /* 控えめなボタン */
+  --kg-sub: #f4f6ff;
+  --kg-sub-hi: #ffffff;
+  --kg-sub-lo: #dbe2fa;
+  --kg-sub-edge: #8f9bd0;
+  --kg-sub-ink: #2a3063;
+
+  /* 共通ボタンの大きさ */
+  --kg-btn-size: calc(var(--kg-u) * 30);
+  --kg-btn-depth: 7px;
+  --kg-btn-radius: 999px;
+
+  /* テンキー */
+  --kg-pad-gap: 10px;          /* キーの面と面のあいだの溝の幅（見た目だけ。当たり判定にすき間は無い） */
+  --kg-key-max: 140px;         /* キー（当たり判定）の1辺の上限（px で書くこと。JS が読む） */
+  --kg-key-top: #ffffff;
+  --kg-key-bg: #f2f5ff;
+  --kg-key-lo: #dde3fa;
+  --kg-key-edge: #8d99cf;
+  --kg-key-ink: #252b5c;
+  --kg-key-pressed: #fff0b3;   /* 押している間の面の色 */
+  --kg-key-ring: #ffffff;
+  --kg-key-glow: var(--kg-accent-glow);
+  --kg-key-shadow: rgba(6, 8, 36, 0.45);
+  --kg-symkey-top: #fff3c9;    /* 記号キー（．／分の） */
+  --kg-symkey-bg: #ffe08a;
+  --kg-symkey-lo: #ffcb55;
+  --kg-symkey-edge: #c9861a;
+  --kg-symkey-ink: #5e3200;
+
+  /* 問題表示 */
+  --kg-problem-size: calc(var(--kg-u) * 88);   /* 数字の大きさ。長い式はここから自動で縮む */
+  --kg-problem-ink: var(--kg-ink);
+  --kg-slot-bg: rgba(255, 255, 255, 0.1);      /* 答えの枠 */
+  --kg-slot-bg-active: rgba(255, 255, 255, 0.18);
+  --kg-slot-line: rgba(255, 255, 255, 0.5);
+  --kg-slot-ink: var(--kg-accent);             /* 打った答えの色 */
+  --kg-reveal-ink: rgba(255, 255, 255, 0.34);  /* 薄く見せる答えの色 */
+  --kg-caret: var(--kg-accent);
+}
+
+/* ------------------------------------------------------------------ iPad 対策の基本 */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--kg-bg);
+}
+
+html,
+body {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--kg-font);
+  font-synthesis: none;
+  line-height: 1.35;
+  color: var(--kg-ink);
+  background: var(--kg-bg);
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* touch-action は継承されないので全要素に付ける（古い WebKit は祖先の指定を見ないことがある） */
+body * {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* スクロールが要るところだけ縦スクロールを許す */
+.kg-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.kg-scroll,
+.kg-scroll * {
+  touch-action: pan-y;
+}
+
+/* 文字入力など、ブラウザ本来の動作を残したい要素 */
+input,
+textarea,
+select,
+.kg-native,
+.kg-native * {
+  touch-action: manipulation;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* iOS は 16px より小さい字の入力欄にフォーカスすると、画面を勝手に拡大する */
+input,
+textarea,
+select {
+  font-size: 16px;
+  font-size: max(16px, 1em);
+}
+
+img,
+canvas,
+svg {
+  -webkit-user-drag: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* 画面いっぱいの土台。セーフエリアの内側に収める */
+.kg-app {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--kg-vw);
+  height: var(--kg-vh);
+  padding: var(--kg-safe-t) var(--kg-safe-r) var(--kg-safe-b) var(--kg-safe-l);
+  overflow: hidden;
+}
+
+.kg-hidden {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ 共通ボタン */
+
+.kg-btn {
+  --kg-btn-bg: var(--kg-accent);
+  --kg-btn-hi: var(--kg-accent-hi);
+  --kg-btn-lo: var(--kg-accent-lo);
+  --kg-btn-edge: var(--kg-accent-edge);
+  --kg-btn-ink: var(--kg-accent-ink);
+  --kg-btn-glow: var(--kg-accent-glow);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  min-width: 72px;
+  min-height: 64px;
+  margin: 0 0 var(--kg-btn-depth);
+  padding: 0.45em 1.4em 0.5em;
+  border: 0;
+  border-radius: var(--kg-btn-radius);
+  font-family: var(--kg-font);
+  font-size: var(--kg-btn-size);
+  line-height: 1.15;
+  white-space: nowrap;
+  text-align: center;
+  text-decoration: none;
+  color: var(--kg-btn-ink);
+  background: linear-gradient(180deg, var(--kg-btn-hi) 0%, var(--kg-btn-bg) 52%, var(--kg-btn-lo) 100%);
+  box-shadow:
+    0 var(--kg-btn-depth) 0 var(--kg-btn-edge),
+    0 calc(var(--kg-btn-depth) + 5px) 14px rgba(6, 8, 36, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.07);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.6), box-shadow 0.12s ease-out, filter 0.12s ease-out;
+}
+
+/* 押した瞬間：沈んで光る。沈むときは遅れなし、戻るときだけ弾む */
+.kg-btn.kg-pressed {
+  transform: translateY(calc(var(--kg-btn-depth) - 1px));
+  box-shadow:
+    0 1px 0 var(--kg-btn-edge),
+    0 2px 5px rgba(6, 8, 36, 0.4),
+    0 0 0 4px rgba(255, 255, 255, 0.85),
+    0 0 28px 6px var(--kg-btn-glow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.6);
+  filter: brightness(1.1);
+  transition: none;
+}
+
+.kg-btn-sub {
+  --kg-btn-bg: var(--kg-sub);
+  --kg-btn-hi: var(--kg-sub-hi);
+  --kg-btn-lo: var(--kg-sub-lo);
+  --kg-btn-edge: var(--kg-sub-edge);
+  --kg-btn-ink: var(--kg-sub-ink);
+  --kg-btn-glow: rgba(190, 205, 255, 0.8);
+}
+
+.kg-btn-big {
+  --kg-btn-size: calc(var(--kg-u) * 46);
+  --kg-btn-depth: 10px;
+  min-height: 88px;
+  padding: 0.5em 1.7em 0.55em;
+}
+
+.kg-btn-small {
+  --kg-btn-size: calc(var(--kg-u) * 22);
+  --kg-btn-depth: 5px;
+  min-height: 56px;
+  padding: 0.4em 1.1em 0.45em;
+}
+
+/* 丸いアイコンボタン（もどる・設定など） */
+.kg-btn-round {
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.kg-btn[disabled],
+.kg-btn.kg-disabled {
+  opacity: 0.55;
+  filter: grayscale(0.7);
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ テンキー（KG.Pad） */
+/* ボタン（当たり判定）はすき間なく敷き詰め、見た目の溝はその内側に取る。
+   指が少しずれても必ずどちらかのキーになる */
+
+.kg-pad {
+  /* コンテナの大きさに合わせて JS が入れる（下は読み込み直後の仮の値）。1つのキー＝当たり判定の大きさ */
+  --kg-key-w: 96px;
+  --kg-key-h: 96px;
+  --kg-key-s: 96px;
+  --kg-key-inset: calc(max(6px, var(--kg-pad-gap)) / 2);
+  --kg-key-depth: calc(var(--kg-key-s) * 0.075);
+  --kg-key-radius: calc(var(--kg-key-s) * 0.2);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, var(--kg-key-w));
+  grid-template-rows: repeat(4, var(--kg-key-h));
+  gap: 0;
+  justify-content: var(--kg-pad-justify, center);
+  align-content: var(--kg-pad-align, center);
+  width: 100%;
+  height: 100%;
+  font-family: var(--kg-font);
+  isolation: isolate;          /* キーの重なり順（下の z-index）をテンキーの中だけの話にする */
+  transition: opacity 0.12s ease-out;
+}
+
+/* 問題の切り替えなどの短い無効化ではちらつかせない。長く無効なときだけ薄くする */
+.kg-pad.kg-disabled {
+  opacity: 0.5;
+  transition: opacity 0.25s ease-out 0.4s;
+}
+
+.kg-key {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 72px;
+  min-height: 72px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--kg-key-ink);
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 下段：「0」は記号キーの無い側へ広がる（記号なしなら横いっぱい） */
+.kg-key-sym,
+.kg-key-zero {
+  grid-row: 4;
+}
+
+.kg-pad[data-kg-sym="none"] .kg-key-zero { grid-column: 1 / 4; }
+.kg-pad[data-kg-sym="left"] .kg-key-zero { grid-column: 2 / 4; }
+.kg-pad[data-kg-sym="right"] .kg-key-zero { grid-column: 1 / 3; }
+.kg-pad[data-kg-sym="both"] .kg-key-zero { grid-column: 2 / 3; }
+
+.kg-key-off {
+  display: none;
+}
+
+/* キーの面。まわりに溝の半分、下に --kg-key-depth ぶんの「側面」が見える */
+.kg-key-face {
+  position: absolute;
+  left: var(--kg-key-inset);
+  right: var(--kg-key-inset);
+  top: var(--kg-key-inset);
+  bottom: calc(var(--kg-key-inset) + var(--kg-key-depth));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--kg-key-radius);
+  background: linear-gradient(180deg, var(--kg-key-top) 0%, var(--kg-key-bg) 46%, var(--kg-key-lo) 100%);
+  box-shadow:
+    0 var(--kg-key-depth) 0 var(--kg-key-edge),
+    0 calc(var(--kg-key-depth) + 3px) 7px var(--kg-key-shadow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -3px 0 rgba(90, 105, 180, 0.12);
+  font-size: calc(var(--kg-key-s) * 0.5);
+  line-height: 1;
+  pointer-events: none;
+  transition: transform 0.11s cubic-bezier(0.2, 0.9, 0.3, 1.7), box-shadow 0.11s ease-out;
+}
+
+/* 押したキーの光は、となりのキーの下にもぐらせる（上に乗ると、となりの面や側面がにごって見える） */
+.kg-key.kg-pressed {
+  z-index: 0;
+}
+
+.kg-key.kg-pressed .kg-key-face {
+  transform: translateY(calc(var(--kg-key-depth) - 1px));
+  background: linear-gradient(180deg, #ffffff 0%, var(--kg-key-pressed) 100%);
+  box-shadow:
+    0 1px 0 var(--kg-key-edge),
+    0 2px 3px var(--kg-key-shadow),
+    0 0 0 3px var(--kg-key-ring),
+    0 0 calc(var(--kg-key-s) * 0.34) calc(var(--kg-key-s) * 0.06) var(--kg-key-glow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+  transition: none;
+}
+
+.kg-key-label {
+  position: relative;
+  display: block;
+}
+
+/* 記号キー（．／分の） */
+.kg-key-sym .kg-key-face {
+  background: linear-gradient(180deg, var(--kg-symkey-top) 0%, var(--kg-symkey-bg) 46%, var(--kg-symkey-lo) 100%);
+  box-shadow:
+    0 var(--kg-key-depth) 0 var(--kg-symkey-edge),
+    0 calc(var(--kg-key-depth) + 3px) 7px var(--kg-key-shadow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -3px 0 rgba(160, 100, 0, 0.12);
+  color: var(--kg-symkey-ink);
+  font-size: calc(var(--kg-key-s) * 0.27);
+}
+
+.kg-key-sym.kg-pressed .kg-key-face {
+  box-shadow:
+    0 1px 0 var(--kg-symkey-edge),
+    0 2px 3px var(--kg-key-shadow),
+    0 0 0 3px var(--kg-key-ring),
+    0 0 calc(var(--kg-key-s) * 0.34) calc(var(--kg-key-s) * 0.06) var(--kg-key-glow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* 小数点は字ではなく丸で描く（全角ピリオドは字面の左下に寄っていて中央に置けない） */
+.kg-key-dot {
+  display: block;
+  width: calc(var(--kg-key-s) * 0.16);
+  height: calc(var(--kg-key-s) * 0.16);
+  margin-top: calc(var(--kg-key-s) * 0.2);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* flash('ok'|'ng') の色。色は JS が入れる */
+.kg-key-fx {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* hint(key)：次に打つキーをやさしく光らせる枠 */
+.kg-key.kg-hint::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--kg-key-inset) - 4px);
+  top: calc(var(--kg-key-inset) - 4px);
+  right: calc(var(--kg-key-inset) - 4px);
+  bottom: calc(var(--kg-key-inset) - 4px);
+  border: 5px solid var(--kg-accent);
+  border-radius: calc(var(--kg-key-radius) + 4px);
+  box-shadow: 0 0 calc(var(--kg-key-s) * 0.2) var(--kg-accent-glow);
+  pointer-events: none;
+  animation: kg-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes kg-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.25; }
+}
+
+/* ------------------------------------------------------------------ 問題表示（KG.ProblemView） */
+/* 中の寸法はすべて em。長い式は JS が .kg-problem-row の font-size を下げて全体を縮める */
+
+.kg-problem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-family: var(--kg-font);
+  font-size: var(--kg-problem-size);
+  line-height: 1;
+  color: var(--kg-problem-ink);
+}
+
+.kg-problem-row {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.kg-problem-row > * {
+  flex: none;
+}
+
+/* 長い式を2行に折ったとき（JS が .kg-two を付け、トークンを2つの .kg-p-line に分ける） */
+.kg-problem-row.kg-two {
+  flex-direction: column;
+  align-items: center;
+}
+
+.kg-p-line {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.kg-p-line > * {
+  flex: none;
+}
+
+.kg-p-line + .kg-p-line {
+  margin-top: 0.1em;
+}
+
+.kg-p-op {
+  margin: 0 0.18em;
+}
+
+/* マイナス（U+2212）は同梱フォントに無いので、＋の横棒と同じ太さ・高さの棒を描く */
+.kg-p-minus {
+  position: relative;
+  display: inline-block;
+  width: 0.736em;
+  height: 1em;
+  /* 文の中（hint・note）に置いたとき用。箱の下端はベースラインに乗るので、そのままだと棒が ＋ の横棒より
+     0.12em 高く、上付きの「⁻」に見える。式の行（flex）の中では vertical-align は効かないので影響しない */
+  vertical-align: -0.12em;
+}
+
+.kg-p-minus::before {
+  content: '';
+  position: absolute;
+  left: 0.071em;
+  right: 0.071em;
+  top: 0.5235em;
+  height: 0.128em;
+  border-radius: 0.064em;
+  background: currentColor;
+}
+
+.kg-p-p {
+  margin: 0 0.02em;
+}
+
+/* 文字（「の」「分」など）は小さく、% などの半角記号は少しだけ小さく。
+   小さい文字（ここと「あまり」・note の札）には下限を付ける。せまい式パネルで式を縮めても 15px より小さくしない */
+.kg-p-xt {
+  margin: 0 0.3em;
+  font-size: 0.5em;
+  font-size: max(0.5em, 15px);
+}
+
+.kg-p-xs {
+  margin: 0 0.06em;
+  font-size: 0.8em;
+}
+
+.kg-p-unit {
+  margin-left: 0.25em;
+}
+
+/* 分数：上下に積む */
+.kg-p-f {
+  display: inline-flex;
+  align-items: center;
+}
+
+.kg-p-fw {
+  margin-right: 0.04em;
+}
+
+.kg-frac {
+  position: relative;
+  top: 0.07em;                 /* 横棒を ＝ や ＋ の中心の高さに合わせる */
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 0.07em;
+  font-size: 0.74em;
+}
+
+.kg-frac-n,
+.kg-frac-d {
+  display: block;
+  min-width: 0.9em;
+  padding: 0 0.1em;
+  text-align: center;
+}
+
+.kg-frac-bar {
+  display: block;
+  align-self: stretch;
+  height: 0.105em;
+  margin: 0.08em 0 0.1em;
+  border-radius: 0.06em;
+  background: currentColor;
+}
+
+/* 答えの枠 */
+.kg-ans {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0.1em;
+  color: var(--kg-slot-ink);
+}
+
+.kg-ans-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.55em;
+  height: 1.32em;
+  padding: 0 0.17em;
+  border-radius: 0.2em;
+  background: var(--kg-slot-bg);
+  box-shadow: inset 0 0 0 0.04em var(--kg-slot-line);
+}
+
+/* いま打つ枠 */
+.kg-ans-box.kg-active {
+  background: var(--kg-slot-bg-active);
+  box-shadow: inset 0 0 0 0.055em var(--kg-caret);
+}
+
+/* 答えの1文字。打つ前から場所を取っておく（打っても式が動かない） */
+.kg-ans-ch {
+  position: relative;
+  display: inline-block;
+  min-width: 0.65em;
+  text-align: center;
+  color: transparent;
+}
+
+.kg-ans-ch.kg-ans-dot {
+  min-width: 0.36em;
+}
+
+.kg-ans-ch.kg-on {
+  color: inherit;
+}
+
+/* カーソル：次に打つ場所の下線 */
+.kg-ans-ch.kg-next::after {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 0;
+  height: 0.085em;
+  border-radius: 0.05em;
+  background: var(--kg-caret);
+  animation: kg-pulse 0.55s ease-in-out infinite alternate;
+}
+
+/* reveal()：答えを薄く見せる。打ったところから濃くなる */
+.kg-problem.kg-revealed .kg-ans-ch:not(.kg-on):not(.kg-free-ch) {
+  color: var(--kg-reveal-ink);
+}
+
+/* 分数の答え：上が分子の枠、下が分母の枠。分母 →「分の」→ 分子 の順に埋まる */
+.kg-ans-frac .kg-frac {
+  margin: 0;
+}
+
+.kg-ans-frac .kg-ans-box {
+  align-self: stretch;         /* 分子と分母の枠を同じ幅にそろえる */
+  min-width: 1.5em;
+  height: 1.14em;
+  padding: 0 0.14em;
+}
+
+/* あまりの答え「□ あまり □」。枠が2つ並ぶので、1つを少し細くする */
+.kg-ans-rem .kg-ans-box {
+  min-width: 1.2em;
+}
+
+.kg-ans-word {
+  margin: 0 0.35em;
+  font-size: 0.42em;
+  font-size: max(0.42em, 15px);
+  color: var(--kg-problem-ink);
+}
+
+/* 約分前の分数を打っている間は、正解の文字を隠して打ったとおりに見せる */
+.kg-ans.kg-free .kg-ans-ch:not(.kg-free-ch) {
+  display: none;
+}
+
+/* 答え方の指定（「小数で」「分数で」など）の札 */
+.kg-p-note {
+  align-self: center;
+  margin-left: 0.7em;                /* 札の字の大きさが基準（下限つき） */
+  padding: 0.32em 0.7em 0.36em;
+  border-radius: 999px;
+  font-size: 0.3em;
+  font-size: max(0.3em, 15px);
+  line-height: 1.1;
+  color: var(--kg-note-ink, var(--kg-accent-ink));
+  background: var(--kg-note-bg, var(--kg-accent));
+}
+
+/* 考え方の1行。reveal() のときだけ式の下に出る。その場所（0.64em）は最初からあけておき、式を動かさない */
+.kg-problem-row.kg-has-hint {
+  margin-bottom: 0.64em;
+}
+
+.kg-problem-hint {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  height: 1.2em;               /* 中に描いたマイナスの棒があっても高さを変えない */
+  margin-top: 0.5em;
+  transform: translateX(-50%);
+  font-size: 0.36em;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--kg-hint-ink, var(--kg-accent-hi));
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+}
+
+.kg-problem.kg-revealed .kg-problem-hint {
+  opacity: 1;
+}
+
+.kg-ans-frac .kg-frac-bar {
+  margin: 0.11em 0;
+}
+
+/* 分数の横棒（「分の」キーにあたる）。打つまでは薄く、次に打つときは明滅する */
+.kg-ans-sep {
+  color: var(--kg-problem-ink);
+  opacity: 0.3;
+}
+
+.kg-ans-sep.kg-frac-bar {
+  background: currentColor;
+}
+
+.kg-problem.kg-revealed .kg-ans-sep {
+  opacity: 0.45;
+}
+
+.kg-ans-sep.kg-next {
+  opacity: 1;
+  color: var(--kg-caret);
+  animation: kg-pulse 0.55s ease-in-out infinite alternate;
+}
+
+.kg-ans-sep.kg-on {
+  opacity: 1;
+  color: var(--kg-slot-ink);
+}
+
+/* miss()：枠が赤くなる（震えるのは JS） */
+.kg-problem.kg-miss .kg-ans-box {
+  background: rgba(255, 79, 111, 0.28);
+  box-shadow: inset 0 0 0 0.06em var(--kg-ng);
+}
+
+/* ok()：枠が光る */
+.kg-problem.kg-ok .kg-ans-box {
+  background: rgba(53, 220, 134, 0.22);
+  box-shadow: inset 0 0 0 0.06em var(--kg-ok), 0 0 0.35em rgba(53, 220, 134, 0.6);
+}
+
+/* ------------------------------------------------------------------ 縦向きオーバーレイ */
+
+.kg-rotate {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2147483000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #ffffff;
+  background: radial-gradient(circle at 50% 40%, var(--kg-bg-hi), var(--kg-bg) 70%);
+}
+
+html.kg-portrait .kg-rotate {
+  display: flex;
+}
+
+.kg-rotate-dev {
+  position: relative;
+  width: 124px;
+  height: 172px;
+  margin: 0 auto 36px;
+  border: 9px solid #ffffff;
+  border-radius: 20px;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18), 0 10px 30px rgba(0, 0, 0, 0.35);
+  animation: kg-rotate-dev 2.4s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+
+.kg-rotate-dev i {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--kg-accent);
+}
+
+.kg-rotate-text {
+  font-family: var(--kg-font);
+  font-size: 40px;
+  letter-spacing: 0.06em;
+}
+
+/* 本体は横向きなのに表示が縦長（Split View など）：回す絵ではなく、横長の画面の絵を見せる */
+.kg-rotate-narrow .kg-rotate-dev {
+  width: 172px;
+  height: 124px;
+  animation: kg-rotate-grow 1.8s ease-in-out infinite alternate;
+}
+
+.kg-rotate-narrow .kg-rotate-dev i {
+  display: none;
+}
+
+.kg-rotate-narrow .kg-rotate-text {
+  font-size: 32px;
+}
+
+@keyframes kg-rotate-grow {
+  from { transform: scaleX(0.5); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes kg-rotate-dev {
+  0%, 18% { transform: rotate(0deg); }
+  55%, 86% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* ------------------------------------------------------------------ デバッグ表示（?debug=1） */
+
+.kg-debug {
+  position: fixed;
+  left: 4px;
+  top: 4px;
+  z-index: 2147483001;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font: 12px/1.3 ui-monospace, Menlo, monospace;
+  color: #7dff9b;
+  background: rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}

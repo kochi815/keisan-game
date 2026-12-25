@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>KG.Audio デモ</title>
+<!--
+  開発用：shared/audio.js の音を耳と目で確かめるページ（audio.js だけに依存）。
+  - window.SAMPLES … { id, tab, label, dur（描画する秒数）, play(), expect } の一覧。tools/check-audio.js もこれを使う
+  - window.GAME … ゲームの効果音の書き方の見本（key / hit / correct / customHit / explosion / fanfare / miss）と BGM の定義
+  - 各ボタンの下の絵は、同じ合成コードをオフラインで描画した波形（白）と 10ms ごとの音量（黄）
+-->
+<style>
+  html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; background: #14161c; color: #e8eaf0;
+    font: 15px/1.3 -apple-system, "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
+  #app { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 8px; box-sizing: border-box; gap: 8px; }
+  #tabs { display: flex; gap: 8px; flex: none; }
+  #tabs button { flex: 1; height: 48px; }
+  button { font: inherit; color: inherit; background: #2a2f3c; border: 2px solid #3b4254; border-radius: 12px; padding: 0; margin: 0; touch-action: none; }
+  button.on { background: #3559c7; border-color: #7f9cf5; }
+  button.pressed { background: #5b7cf0; transform: scale(0.97); }
+  .page { flex: 1; display: none; min-height: 0; }
+  .page.show { display: grid; gap: 8px; grid-template-columns: repeat(6, 1fr); grid-auto-rows: minmax(64px, 1fr); }
+  .smp { display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; overflow: hidden; }
+  button span { display: block; padding: 6px 4px 2px; font-weight: 700; }
+  button small { display: block; opacity: 0.6; font-size: 11px; padding: 0 4px 2px; }
+  .smp canvas { width: 100%; flex: 1; min-height: 24px; height: 0; display: block; background: #0c0d11; }
+  .ctl { grid-column: span 1; }
+  .wide { grid-column: span 2; }
+  .head { grid-column: 1 / -1; align-self: end; font-weight: 700; opacity: 0.75; grid-row: span 1; min-height: 0; }
+  .page.show .head { height: 22px; }
+  #bar { flex: none; min-height: 32px; font: 12px/16px ui-monospace, Menlo, monospace; overflow: hidden; opacity: 0.85; }
+  #start { position: absolute; inset: 0; background: rgba(10, 12, 18, 0.94); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #start div { font-size: 44px; font-weight: 800; padding: 40px 70px; border: 4px solid #7f9cf5; border-radius: 28px; background: #223; }
+  #start.gone { display: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="tabs"></div>
+  <div id="bar">—</div>
+</div>
+<div id="start" data-kg-act="start"><div>タップして スタート</div></div>
+
+<script src="../shared/audio.js"></script>
+<script>
+(function () {
+  'use strict';
+  var A = KG.Audio;
+  var SAMPLES = (window.SAMPLES = []);
+  var G = (window.GAME = {});
+
+  // ==================================================================
+  // ゲームの効果音の見本（各ゲームの sfx.js はこう書く）
+  // ==================================================================
+
+  // 1 けた打つたびの音。i = 何けた目か（0,1,2…）で、ド・ミ・ソと上がっていく
+  G.key = function (i) { A.key(i); };
+
+  // 正解の一撃。combo でごほうびの鐘が音階を上がり、power（0〜1。速く解いたほど大きく）で重さと長さが変わる
+  G.hit = function (combo, power) { A.hit({ kind: 'punch', combo: combo || 0, power: power == null ? 0.5 : power }); };
+
+  // 打つ → 打つ → 打つ → 一撃、をひとつながりで（答えが 3 けたのとき）
+  G.correct = function (combo, power) {
+    var step = 0.16;
+    G.key(0);
+    A.after(step, function () { G.key(1); });
+    A.after(step * 2, function () { G.key(2); });
+    A.after(step * 3, function () { G.hit(combo || 0, power); });
+  };
+
+  // 部品を自分で重ねる例。A.hit のような「ドッ＋パシッ」を、ちがう材料で組む
+  //   頭の 60ms に 150〜400Hz（芯）と 1.5kHz より上（当たり）の両方を入れると、小さなスピーカーでも「当たった」感じが出る
+  G.customHit = function (combo) {
+    var m = A.ladder(combo || 0, { root: 'C5', scale: 'pentatonic' });
+    A.tone({ type: 'sine', freq: 260, slideTo: 95, slideTime: 0.1, dur: 0.01, attack: 0.001, release: 0.16, vol: 0.44, drive: 0.4, jitter: 80 });                    // 芯の「ドッ」（毎回すこし高さがちがう）
+    A.noise({ dur: 0.03, attack: 0.002, release: 0.12, vol: 0.46, jitter: 150, filter: { type: 'bandpass', freq: 1200, slideTo: 7000, slideTime: 0.08, q: 0.8 } });   // 「シュッ」
+    A.noise({ dur: 0.01, attack: 0.0005, release: 0.1, vol: 0.36, filter: { type: 'highpass', freq: 2500 } });                                                      // 「パシッ」
+    A.note(m, { preset: 'bell', vol: 0.19, reverb: 0.2 });                                                                                                           // ごほうびの鐘
+    A.note(m + 7, { preset: 'bell', vol: 0.11, delay: 0.04, reverb: 0.2 });
+  };
+
+  G.explosion = function () {
+    A.noise({ color: 'brown', dur: 0.08, attack: 0.002, release: 0.85, vol: 0.5, drive: 0.5, filter: { type: 'lowpass', freq: 2600, slideTo: 110, slideTime: 0.75, q: 1 }, reverb: 0.25 });   // 本体の「ゴォォ」
+    A.noise({ color: 'pink', dur: 0.03, attack: 0.001, release: 0.3, vol: 0.6, filter: { type: 'bandpass', freq: 2200, slideTo: 350, slideTime: 0.28, q: 0.7 } });                          // 最初の「バン」
+    A.tone({ type: 'sine', freq: 150, slideTo: 42, slideTime: 0.4, dur: 0.05, attack: 0.002, release: 0.45, vol: 0.5, drive: 0.4 });                                                       // おなかに来る低音
+    for (var i = 0; i < 5; i++) {                                                                                                                                                          // はじける火花
+      A.noise({ delay: 0.09 + i * 0.07, dur: 0, attack: 0.0005, release: 0.035, vol: 0.14, pan: i % 2 ? 0.5 : -0.5, filter: { type: 'highpass', freq: 2400 + i * 500 }, tag: 'sp' + i });
+    }
+    A.duck(0.6, 0.5);
+  };
+
+  // レベルアップ。フレーズは phrase で 1 行（書き方は BGM の notes と同じ）。「ターン！」の頭に太鼓とシンバルを合わせる
+  G.fanfare = function () {
+    var bpm = 168, step = 60 / bpm / 4;
+    A.phrase('G4 C5 E5 C5+E5+G5+C6! - - - - -', { bpm: bpm, div: 4, inst: { preset: 'brass', attack: 0.006, vol: 0.32 }, reverb: 0.25 });   // タ・タ・タ・ターン！
+    A.after(step * 3, function () {
+      A.note('C3', { preset: 'bass', dur: 0.5, vol: 0.24 });
+      A.kick({ vol: 0.45 });
+      A.crash({ vol: 0.32 });
+      A.arp(['G6', 'C7', 'E7', 'G7', 'C8'], 0.055, { preset: 'bell', vol: 0.12, delay: 0.08, reverb: 0.4, echo: 0.2 });   // きらきら
+    });
+    A.duck(0.7, 1.2);
+  };
+
+  // まちがい。低くやわらかく下がるだけ
+  G.miss = function () { A.miss(); };
+
+  // 4小節ループの BGM。layer が小さいトラックから順に足していける
+  G.bgmDef = function () {
+    return {
+      bpm: 126, div: 4, vol: 0.42,
+      tracks: {
+        kick:  { inst: 'kick',  layer: 0, vol: 0.6, pat: 'x...x...x...x...' },
+        bass:  { inst: 'bass',  layer: 0, vol: 0.9,
+                 notes: 'C2 . C2 . C3 . C2 . C2 . C2 . C3 . G2 . | A1 . A1 . A2 . A1 . A1 . A1 . A2 . E2 . | F1 . F1 . F2 . F1 . F1 . F1 . F2 . C2 . | G1 . G1 . G2 . G1 . G1 . G2 . B1 . D2 .' },
+        hat:   { inst: 'hat',   layer: 1, vol: 1.5, pan: 0.2, pat: 'o.x.o.x.o.x.o.xo' },
+        snare: { inst: 'snare', layer: 2, vol: 0.75, pat: '....x.......x...|....x.......x..o' },
+        chord: { inst: { preset: 'pluck', vol: 0.5 }, layer: 3, stride: 2, pan: -0.2, reverb: 0.15,
+                 notes: 'C4+E4+G4 . . C4+E4+G4 . . C4+E4+G4 . | A3+C4+E4 . . A3+C4+E4 . . A3+C4+E4 . | F3+A3+C4 . . F3+A3+C4 . . F3+A3+C4 . | G3+B3+D4 . . G3+B3+D4 . . G3+B3+D4 .' },
+        lead:  { inst: { preset: 'lead', vol: 0.17 }, layer: 4, stride: 2, echo: 0.2, reverb: 0.15,
+                 notes: 'E5 G5 C6 G5 E5 G5 A5 G5 | E5 A5 C6 A5 E5 A5 B5 A5 | F5 A5 C6 A5 F5 A5 D6 C6 | D6 B5 G5 B5 D6 - G5 .' }
+      },
+      patterns: {
+        main: { len: 64 },
+        // 盛り上がるほう：キックが細かくなり、コードが Am–F–C–G になる
+        hot: { len: 64, kick: 'x..x..x.x..x..x.',
+               bass: 'A1 . A2 . A1 . A2 . A1 . A2 . A1 A2 E2 . | F1 . F2 . F1 . F2 . F1 . F2 . F1 F2 C2 . | C2 . C3 . C2 . C3 . C2 . C3 . C2 C3 G2 . | G1 . G2 . G1 . G2 . G1 . G2 . B1 . D2 .',
+               chord: { stride: 2, notes: 'A3+C4+E4 . . A3+C4+E4 . . A3+C4+E4 . | F3+A3+C4 . . F3+A3+C4 . . F3+A3+C4 . | C4+E4+G4 . . C4+E4+G4 . . C4+E4+G4 . | G3+B3+D4 . . G3+B3+D4 . . G3+B3+D4 .' },
+               lead: { stride: 2, notes: 'A5 C6 E6 C6 A5 C6 E6 C6 | A5 C6 F6 C6 A5 C6 F6 C6 | G5 C6 E6 C6 G5 C6 E6 G6 | D6 B5 G5 B5 D6 G6 - .' } }
+      }
+    };
+  };
+
+  // ==================================================================
+  // サンプル一覧
+  // ==================================================================
+  // expect：end = 音が消えるまでの秒 [最小, 最大]／rise = 最大音量の 9 割に届くまでの ms（上限）／fall = 最大から −20dB に落ちるまでの ms（上限）
+  function add(tab, id, label, dur, play, expect, note) {
+    SAMPLES.push({ tab: tab, id: id, label: label, dur: dur, play: play, expect: expect || null, note: note || '' });
+  }
+
+  // ---- 基本の音 ----
+  ['sine', 'triangle', 'square', 'sawtooth'].forEach(function (t) {
+    add('prim', 'tone_' + t, t, 0.5, function () { A.tone({ freq: 440, type: t, dur: 0.2, vol: t === 'sine' || t === 'triangle' ? 0.3 : 0.18 }); }, { end: [0.2, 0.33] });
+  });
+  ['soft', 'organ', 'bright', 'hollow', 'glass', 'pulse25', 'pulse12'].forEach(function (t) {
+    add('prim', 'wave_' + t, t, 0.5, function () { A.tone({ freq: 330, type: t, dur: 0.2, vol: 0.2 }); }, { end: [0.2, 0.33] }, 'カスタム波形');
+  });
+  add('prim', 'adsr', 'ADSR', 0.9, function () { A.tone({ freq: 392, type: 'sawtooth', attack: 0.02, decay: 0.15, sustain: 0.35, dur: 0.45, release: 0.25, vol: 0.2, filter: 2400 }); }, { end: [0.6, 0.75] }, 'decay→sustain');
+  add('prim', 'slide_up', 'スライド↑', 0.6, function () { A.tone({ freq: 220, slideTo: 880, slideTime: 0.25, dur: 0.25, type: 'square', vol: 0.15, filter: 3000 }); }, { end: [0.25, 0.4] });
+  add('prim', 'slide_down', 'スライド↓', 0.6, function () { A.tone({ freq: 880, slideTo: 110, slideTime: 0.3, dur: 0.3, type: 'triangle', vol: 0.3 }); }, { end: [0.3, 0.45] });
+  add('prim', 'bend', 'bend', 0.6, function () { A.note('A4', { type: 'pulse25', bend: -12, bendTime: 0.08, dur: 0.15, vol: 0.18 }); }, { end: [0.15, 0.3] }, '下から着地');
+  add('prim', 'vibrato', 'ビブラート', 1.0, function () { A.tone({ freq: 523.25, type: 'soft', dur: 0.6, vol: 0.28, vibrato: { rate: 6, depth: 35, delay: 0.15 } }); }, { end: [0.6, 0.75] });
+  add('prim', 'unison', 'unison ×5', 1.2, function () { A.tone({ freq: 220, type: 'sawtooth', unison: 5, spread: 18, width: 0.8, dur: 0.6, attack: 0.02, release: 0.3, vol: 0.26, filter: 3000 }); }, { end: [0.8, 1.0] }, 'ずらして重ねる');
+  add('prim', 'filter_env', 'フィルタenv', 0.8, function () { A.tone({ freq: 110, type: 'sawtooth', dur: 0.4, vol: 0.26, filter: { freq: 200, peak: 4000, attack: 0.01, decay: 0.3, q: 8 } }); }, { end: [0.4, 0.55] }, 'ビヨン');
+  add('prim', 'fm_bell', 'FM ベル', 1.0, function () { A.tone({ freq: 880, dur: 0, attack: 0.001, release: 0.7, vol: 0.3, fm: { ratio: 3.5, index: 3, decay: 0.3 } }); }, { end: [0.4, 0.75], rise: 12 });
+  add('prim', 'pan', 'パン 左→右', 0.8, function () { A.tone({ freq: 660, type: 'triangle', dur: 0.5, vol: 0.3, pan: -1, panTo: 1 }); }, { end: [0.5, 0.65] });
+  add('prim', 'reverb', 'リバーブ', 2.2, function () { A.note('E5', { preset: 'bell', reverb: 0.6 }); }, { end: [0.5, 2.0] });
+  add('prim', 'echo', 'エコー', 2.4, function () { A.note('E5', { preset: 'bell', echo: 0.6 }); }, { end: [0.9, 2.3] });
+
+  // ---- ノイズ・ドラム ----
+  add('noise', 'noise_white', 'ホワイト', 0.5, function () { A.noise({ color: 'white', dur: 0.1, release: 0.15, vol: 0.2 }); }, { end: [0.12, 0.3] });
+  add('noise', 'noise_pink', 'ピンク', 0.5, function () { A.noise({ color: 'pink', dur: 0.1, release: 0.15, vol: 0.2 }); }, { end: [0.12, 0.3] });
+  add('noise', 'noise_brown', 'ブラウン', 0.5, function () { A.noise({ color: 'brown', dur: 0.1, release: 0.15, vol: 0.2 }); }, { end: [0.12, 0.3] });
+  add('noise', 'slash', '斬撃', 0.5, function () {
+    A.noise({ dur: 0.03, attack: 0.003, release: 0.1, vol: 0.6, filter: { type: 'bandpass', freq: 700, slideTo: 8000, slideTime: 0.08, q: 1.5 }, pan: -0.4, panTo: 0.4 });
+    A.noise({ dur: 0, attack: 0.0005, release: 0.02, vol: 0.2, delay: 0.07, filter: { type: 'highpass', freq: 6000 } });
+  }, { end: [0.08, 0.2], rise: 60 }, 'シュッ');
+  add('noise', 'wind', '風切り', 0.9, function () {
+    A.noise({ color: 'pink', dur: 0.15, attack: 0.12, release: 0.35, vol: 0.8, filter: { type: 'bandpass', freq: 400, slideTo: 2600, slideTime: 0.25, q: 2.5 }, pan: -0.7, panTo: 0.7 });
+  }, { end: [0.3, 0.65] }, 'ヒュウ');
+  add('noise', 'boom', '爆発（素）', 1.4, function () {
+    A.noise({ color: 'brown', dur: 0.05, attack: 0.002, release: 0.8, vol: 0.5, filter: { type: 'lowpass', freq: 3000, slideTo: 80, slideTime: 0.7 } });
+  }, { end: [0.3, 0.95] }, 'ノイズだけ');
+  add('noise', 'boom_drive', '爆発（ひずみ）', 1.4, function () {
+    A.noise({ color: 'brown', dur: 0.05, attack: 0.002, release: 0.8, vol: 0.5, drive: 0.7, filter: { type: 'lowpass', freq: 3000, slideTo: 80, slideTime: 0.7 } });
+  }, { end: [0.3, 1.0] }, 'drive: 0.7');
+  add('noise', 'kick', 'kick', 0.5, function () { A.kick(); }, { end: [0.15, 0.32], rise: 15 });
+  add('noise', 'snare', 'snare', 0.5, function () { A.snare(); }, { end: [0.08, 0.22], rise: 15 });
+  add('noise', 'hat', 'hat', 0.3, function () { A.hat(); }, { end: [0.01, 0.08], rise: 15 });
+  add('noise', 'ohat', 'open hat', 0.6, function () { A.hat({ open: true }); }, { end: [0.1, 0.4] });
+  add('noise', 'clap', 'clap', 0.5, function () { A.clap(); }, { end: [0.08, 0.24] });
+  add('noise', 'tom', 'tom', 0.6, function () { A.tom(); }, { end: [0.15, 0.36], rise: 15 });
+  add('noise', 'crash', 'crash', 1.6, function () { A.crash(); }, { end: [0.4, 1.3] });
+  add('noise', 'drum_fill', 'ドラム', 1.6, function () {
+    var s = 0.125;
+    ['kick', 'hat', 'snare', 'hat', 'kick', 'kick', 'snare', 'clap'].forEach(function (d, i) { A[d]({ delay: i * s }); });
+    A.tom({ delay: 8 * s, freq: 180 }); A.tom({ delay: 9 * s, freq: 140 }); A.tom({ delay: 10 * s, freq: 100 });
+  }, { end: [1.3, 1.6] }, 'まとめて');
+
+  // ---- 音階・和音・プリセット ----
+  add('music', 'note', "note('C4'…)", 1.6, function () { A.arp(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'], 0.16, { preset: 'marimba' }); }, { end: [1.2, 1.6] }, 'ドレミ');
+  add('music', 'chord', 'chord', 1.2, function () { A.chord(A.chordNotes('C4', 'maj7'), { preset: 'epiano', dur: 0.5, strum: 0.03 }); }, { end: [0.6, 1.0] });
+  add('music', 'arp', 'arp', 1.2, function () { A.arp(['C5', 'E5', 'G5', 'C6', 'G5', 'E5', 'C5'], 0.09, { preset: 'pluck' }); }, { end: [0.7, 1.1] });
+  add('music', 'scale_penta', 'pentatonic', 1.8, function () { for (var i = 0; i <= 10; i++) A.note(A.degree('C4', 'pentatonic', i), { preset: 'koto', delay: i * 0.13 }); }, { end: [1.4, 1.8] });
+  add('music', 'scale_miyako', 'miyako', 1.8, function () { for (var i = 0; i <= 10; i++) A.note(A.degree('D4', 'miyako', i), { preset: 'koto', delay: i * 0.13 }); }, { end: [1.4, 1.8] });
+  Object.keys(A.PRESETS).forEach(function (p) {
+    var low = p === 'bass' || p === 'sub';
+    add('music', 'preset_' + p, p, 1.4, function () {
+      A.arp(low ? ['C2', 'G2', 'C3'] : ['C4', 'E4', 'G4'], 0.2, { preset: p, dur: 0.16 });
+      if (!low) A.chord(['C4', 'E4', 'G4', 'C5'], { preset: p, dur: 0.3, delay: 0.6 });
+    }, { end: low ? [0.55, 0.9] : [0.9, 1.4] }, 'プリセット');
+  });
+
+  // ---- ゲームの音 ----
+  // expect.feel … 「手応え」の検査をする音（立ち上がり・帯域・減り方。tools/check-audio.js の 3.2x）
+  add('game', 'key', 'キー ×3', 0.7, function () { G.key(0); A.after(0.16, function () { G.key(1); }); A.after(0.32, function () { G.key(2); }); }, { end: [0.36, 0.48] }, 'A.key(i)');
+  add('game', 'hit', '一撃（punch）', 0.9, function () { G.hit(0); }, { end: [0.25, 0.8], rise: 5, fall: 400, feel: 'full' }, "A.hit({ kind: 'punch' })");
+  add('game', 'correct', '正解（キー→一撃）', 1.4, function () { G.correct(0); }, { end: [0.75, 1.3] }, '打・打・打・ドン');
+  add('game', 'combo', 'コンボ 1→12', 3.4, function () { for (var i = 0; i < 12; i++) (function (i) { A.after(i * 0.24, function () { G.hit(i, Math.min(1, 0.3 + i * 0.06)); }); })(i); }, { end: [2.9, 3.4] }, '音階を上がり、強くなる');
+  add('game', 'hit_weak', '一撃 よわい', 0.9, function () { G.hit(0, 0); }, { end: [0.2, 0.7], rise: 5, feel: 'full' }, 'power: 0');
+  add('game', 'hit_strong', '一撃 つよい', 1.4, function () { G.hit(0, 1); }, { end: [0.4, 1.3], rise: 5, feel: 'full' }, 'power: 1');
+  add('game', 'hit_slash', '斬る', 0.9, function () { A.hit({ kind: 'slash' }); }, { end: [0.25, 0.8], rise: 5, feel: 'full' }, "kind: 'slash'");
+  add('game', 'hit_pop', 'はずむ', 0.9, function () { A.hit({ kind: 'pop' }); }, { end: [0.25, 0.8], rise: 5, feel: 'round' }, "kind: 'pop'");
+  add('game', 'hit_zap', '光線', 0.9, function () { A.hit({ kind: 'zap' }); }, { end: [0.25, 0.8], rise: 5, feel: 'full' }, "kind: 'zap'");
+  add('game', 'hit_chime', '鐘だけ', 0.9, function () { A.hit({ kind: 'chime', combo: 4 }); }, { end: [0.25, 0.8] }, "kind: 'chime'");
+  add('game', 'hit_dry', '打撃だけ', 0.5, function () { A.hit({ kind: 'punch', tone: false }); }, { end: [0.08, 0.3], rise: 5 }, 'tone: false');
+  add('game', 'custom_hit', '自作の一撃', 0.9, function () { G.customHit(0); }, { end: [0.25, 0.8], rise: 5, feel: 'full' }, '部品を重ねる例');
+  add('game', 'explosion', '爆発', 1.8, function () { G.explosion(); }, { end: [0.5, 1.7], rise: 30 });
+  add('game', 'fanfare', 'レベルアップ', 2.6, function () { G.fanfare(); }, { end: [1.0, 2.5] }, 'phrase ＋ 太鼓');
+  add('game', 'phrase', 'phrase', 1.6, function () { A.phrase('E5 G5 C6 | G5 C6 E6! - .', { bpm: 150, div: 4, inst: 'marimba' }); }, { end: [0.8, 1.4] }, 'ジングル 1 行');
+  add('game', 'run', 'run', 1.2, function () { A.run('C5', 10, 0.045, { preset: 'bell', vol: 0.2, cresc: 0.6 }); }, { end: [0.5, 1.1] }, 'かけ上がり');
+  add('game', 'miss', 'ミス', 0.6, function () { G.miss(); }, { end: [0.15, 0.3], maxPeak: 0.6 }, 'A.miss()');
+  add('game', 'ui_tap', 'ui: tap', 0.3, function () { A.ui('tap'); }, { end: [0.03, 0.12] });
+  add('game', 'ui_select', 'ui: select', 0.6, function () { A.ui('select'); }, { end: [0.15, 0.5] });
+  add('game', 'ui_ok', 'ui: ok', 0.9, function () { A.ui('ok'); }, { end: [0.35, 0.8] });
+  add('game', 'ui_ng', 'ui: ng', 0.5, function () { A.ui('ng'); }, { end: [0.12, 0.28] });
+  add('game', 'ui_back', 'ui: back', 0.4, function () { A.ui('back'); }, { end: [0.05, 0.16] });
+
+  // BGM は描画用（check-audio と波形）。画面のボタンは下の BGM タブで別に作る
+  [0, 1, 2, 3, 4].forEach(function (lv) {
+    add('bgmr', 'bgm_L' + lv, 'BGM レイヤー ' + lv, 7.7, function () { var s = A.seq(G.bgmDef()); s.setLevel(lv, 0); s.start(); }, { end: [7.3, 7.7] });
+  });
+
+  // ==================================================================
+  // 画面
+  // ==================================================================
+  var TABS = [['prim', '基本の音'], ['noise', 'ノイズ・ドラム'], ['music', '音階・プリセット'], ['game', 'ゲームの音'], ['bgm', 'BGM・全体']];
+  var app = document.getElementById('app'), tabsEl = document.getElementById('tabs'), bar = document.getElementById('bar');
+  var pages = {}, tabBtns = {}, drawn = {};
+
+  // pointerdown で即反応（click を待たない）
+  function onTap(el, fn) {
+    el.addEventListener('pointerdown', function (ev) {
+      ev.preventDefault();
+      el.classList.add('pressed');
+      fn(ev);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { el.addEventListener(t, function () { el.classList.remove('pressed'); }); });
+  }
+  function button(parent, label, sub, fn, cls) {
+    var b = document.createElement('button');
+    b.className = cls || 'ctl';
+    b.innerHTML = '<span></span>' + (sub ? '<small></small>' : '');
+    b.firstChild.textContent = label;
+    if (sub) b.lastChild.textContent = sub;
+    onTap(b, function () { fn(b); });
+    parent.appendChild(b);
+    return b;
+  }
+  function head(parent, text) { var d = document.createElement('div'); d.className = 'head'; d.textContent = text; parent.appendChild(d); }
+
+  TABS.forEach(function (t) {
+    var pg = pages[t[0]] = document.createElement('div');
+    pg.className = 'page';
+    app.insertBefore(pg, bar);
+    var tb = tabBtns[t[0]] = document.createElement('button');
+    tb.textContent = t[1];
+    tb.setAttribute('data-kg-act', 'tab-' + t[0]);
+    onTap(tb, function () { show(t[0]); });
+    tabsEl.appendChild(tb);
+  });
+  SAMPLES.forEach(function (s) {
+    if (!pages[s.tab]) return;
+    var b = document.createElement('button');
+    b.className = 'smp' + (s.id === 'correct' ? ' wide' : '');
+    b.setAttribute('data-kg-act', 'play-' + s.id);
+    b.innerHTML = '<span></span><small></small><canvas width="300" height="120"></canvas>';
+    b.children[0].textContent = s.label;
+    b.children[1].textContent = s.note || '\u00a0';
+    s.canvas = b.children[2];
+    onTap(b, function () { s.play(); });
+    pages[s.tab].appendChild(b);
+  });
+
+  // ---- BGM・全体のタブ ----
+  var bgm = null, level = 0, bpm = 126;
+  (function () {
+    var pg = pages.bgm, lvBtns = [];
+    function ensure() { if (!bgm) { bgm = A.seq(G.bgmDef()); bgm.setLevel(level, 0); } return bgm; }
+    function mark() { lvBtns.forEach(function (b, i) { b.classList.toggle('on', i === level); }); }
+    head(pg, 'BGM（4小節ループ）');
+    button(pg, '▶ スタート', '', function () { ensure().start({ fadeIn: 0.05 }); }).setAttribute('data-kg-act', 'bgm-start');
+    button(pg, '■ ストップ', 'フェード 0.6秒', function () { if (bgm) bgm.stop(0.6); }).setAttribute('data-kg-act', 'bgm-stop');
+    button(pg, '⏸ pause', '', function () { if (bgm) bgm.pause(); });
+    button(pg, '⏵ resume', '', function () { if (bgm) bgm.resume(); });
+    button(pg, 'パターン main', '小節の頭で', function () { ensure().setPattern('main', 'bar'); });
+    button(pg, 'パターン hot', '小節の頭で', function () { ensure().setPattern('hot', 'bar'); });
+    head(pg, 'レイヤー（コンボが上がると楽器が増える）');
+    ['0 キック+ベース', '1 +ハット', '2 +スネア', '3 +コード', '4 +メロディ'].forEach(function (lb, i) {
+      var b = button(pg, lb, '', function () { level = i; ensure().setLevel(i, 0.4); mark(); });
+      b.setAttribute('data-kg-act', 'bgm-level-' + i);
+      lvBtns.push(b);
+    });
+    button(pg, 'duck', '大技で一瞬下げる', function () { A.duck(0.7, 0.6); G.explosion(); });
+    mark();
+    head(pg, 'テンポ・音量');
+    button(pg, 'テンポ −12', '2秒かけて', function () { bpm = Math.max(70, bpm - 12); ensure().setBpm(bpm, 2); });
+    button(pg, 'テンポ +12', '2秒かけて', function () { bpm = Math.min(200, bpm + 12); ensure().setBpm(bpm, 2); });
+    var vs = 1, vb = 1, mu = false;
+    button(pg, '効果音 100%', '', function (b) { vs = vs === 1 ? 0.5 : vs === 0.5 ? 0 : 1; A.setVolume({ sfx: vs }); b.firstChild.textContent = '効果音 ' + vs * 100 + '%'; });
+    button(pg, 'BGM 100%', '', function (b) { vb = vb === 1 ? 0.5 : vb === 0.5 ? 0 : 1; A.setVolume({ bgm: vb }); b.firstChild.textContent = 'BGM ' + vb * 100 + '%'; });
+    button(pg, 'ミュート', '', function (b) { mu = !mu; A.mute(mu); b.classList.toggle('on', mu); });
+    button(pg, 'pauseAll / resumeAll', 'Platform の一時停止と同じ', function (b) { var on = !b.classList.contains('on'); b.classList.toggle('on', on); if (on) A.pauseAll(); else A.resumeAll(); });
+    head(pg, '負荷（割れないこと・切れ方を聞く）');
+    button(pg, 'ヒット ×30 同時', '1つにまとまる', function () { for (var i = 0; i < 30; i++) G.hit(3); });
+    button(pg, 'ばらばら ×100 同時', '上限 28 で切る', function () { for (var i = 0; i < 100; i++) A.tone({ freq: 200 + i * 37, type: i % 2 ? 'square' : 'sawtooth', dur: 0.3, vol: 0.3 }); });
+    button(pg, '連打 1秒に20回', '3秒間', function () { for (var i = 0; i < 60; i++) (function (i) { A.after(i * 0.05, function () { G.hit(i); }); })(i); });
+    button(pg, '爆発 ×8 ばらばら', '', function () { for (var i = 0; i < 8; i++) (function (i) { A.after(i * 0.07, G.explosion); })(i); });
+    button(pg, 'stopAll', '効果音を全部止める', function () { A.stopAll(0.05); });
+    button(pg, 'reset', '音が変なとき：作り直す', function () { A.reset(); }).setAttribute('data-kg-act', 'audio-reset');
+  })();
+
+  function show(id) {
+    TABS.forEach(function (t) { pages[t[0]].classList.toggle('show', t[0] === id); tabBtns[t[0]].classList.toggle('on', t[0] === id); });
+    drawTab(id);
+  }
+
+  // ---- 波形の絵（同じ合成コードをオフラインで描画したもの）----
+  function drawWave(cv, buf) {
+    var g = cv.getContext('2d'), w = cv.width, h = cv.height, d = buf.getChannelData(0), n = d.length, x, i;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#8fa3c8';
+    for (x = 0; x < w; x++) {
+      var a = Math.floor(x * n / w), b = Math.floor((x + 1) * n / w), lo = 0, hi = 0;
+      for (i = a; i < b; i++) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }
+      g.fillRect(x, h / 2 - hi * h / 2, 1, Math.max(1, (hi - lo) * h / 2));
+    }
+    // 10ms ごとの RMS
+    var win = Math.floor(buf.sampleRate * 0.01);
+    g.strokeStyle = '#ffd34d'; g.lineWidth = 2; g.beginPath();
+    for (i = 0; i + win <= n; i += win) {
+      var s = 0;
+      for (var j = i; j < i + win; j++) s += d[j] * d[j];
+      var y = h - 2 - Math.sqrt(s / win) * (h - 4) * 1.6;
+      if (i === 0) g.moveTo(0, y); else g.lineTo(i / n * w, y);
+    }
+    g.stroke();
+  }
+  function drawTab(id) {
+    if (drawn[id]) return;
+    drawn[id] = true;
+    var list = SAMPLES.filter(function (s) { return s.tab === id && s.canvas; }), i = 0;
+    (function next() {
+      if (i >= list.length) return;
+      var s = list[i++];
+      A.render({ dur: s.dur }, s.play).then(function (buf) { drawWave(s.canvas, buf); setTimeout(next, 0); }, function () { setTimeout(next, 0); });
+    })();
+  }
+
+  // ---- 状態の表示 ----
+  setInterval(function () {
+    var s = A.stats();
+    bar.textContent = 'state=' + s.state + '  sr=' + s.sampleRate + '  latency=' + Math.round(s.latency * 1000) + 'ms  voices=' + s.voices +
+      ' (同時の最大 sfx ' + s.maxSfx + ' / bgm ' + s.maxBgm + ')  nodes=' + s.nodes + '  made=' + s.made + ' freed=' + s.freed + ' stolen=' + s.stolen + ' merged=' + s.merged +
+      ' dropped=' + s.dropped + ' ignored=' + s.ignored + '  seq=' + s.seqs + '  primed=' + s.primed + ' purged=' + s.purged + ' stalls=' + s.stalls + ' kicks=' + s.kicks + ' rebuilds=' + s.rebuilds;
+  }, 250);
+
+  // ---- 最初のタップ ----
+  // unlock() の結果は待たない。同じタップの中で鳴らした音は、解除された瞬間に鳴る（エンジンが予約しておく）
+  var startEl = document.getElementById('start');
+  function begin() {
+    if (startEl.classList.contains('gone')) return;
+    startEl.classList.add('gone');
+    A.unlock();
+    A.ui('ok');
+  }
+  ['touchend', 'pointerup', 'click'].forEach(function (t) { startEl.addEventListener(t, begin); });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+
+  show('game');
+  window.DEMO = { show: show, bgm: function () { return bgm; } };
+})();
+</script>
+</body>
+</html>

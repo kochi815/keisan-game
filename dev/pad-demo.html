@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>テンキーと問題表示のデモ</title>
+<link rel="stylesheet" href="../shared/core.css">
+<!--
+  開発用の確認ページ：KG.Platform / KG.Pad / KG.Judge / KG.ProblemView を、ゲームと同じ形で動かす。
+  プレイテスト用ボットの相手役にもなる（window.__KG は docs/ARCHITECTURE.md の 7）。保存はしない。
+
+  URL の指定:
+    ?player=aoi|yuki|guest   遊ぶ人（既定は今のプレイヤー、いなければ guest）。テンキーの記号キーは学年で決まる
+    ?require=1               KG.Platform.requirePlayer() を通す（未選択ならランチャーへ飛ぶ動作の確認用）
+    ?symbols=none|dot|frac|both   記号キーを学年によらず指定する
+    ?layout=calc             7 8 9 が上段
+    ?side=left               テンキーを左に置く
+    ?i=10                    何番目の見本から始めるか
+    ?src=learn               見本のかわりに KG.Learn の問題を出す（shared/learn.js があるとき。出題エンジンまかせで 30 問）
+    ?src=skills              その学年の全スキルを順番に出す（1スキルにつき ?per=5 問。難しさは lvl 0〜3 を回す）
+    ?grade=4                 学年をその場だけ変える（テンキーの記号キーと ?src=learn / skills の出題に効く）
+    ?seed=123                ?src=skills の問題を固定する
+    ?panel=game              問題の台をゲームの式パネルと同じ大きさ（幅 38%・高さ 24%）にする（小さい枠での見え方の確認用）
+    ?gallery=1               見本を全部ならべて見る（表示の確認用）
+    ?debug=1                 FPS などを表示
+  ボタン: data-kg-act = start / again / layout / side / skip
+  テスト用: __KG.debug.show(i) / custom(problem) / samples（この人のテンキーで打てる見本）/ pad / view / judge() / problem() /
+            list()（いま回している問題の一覧）/ frames / dts
+-->
+<style>
+  .demo {
+    background: radial-gradient(120% 95% at 28% 18%, #40349a 0%, #222661 46%, #13163c 100%);
+  }
+
+  .demo-bg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .demo-scene {
+    position: absolute;
+    left: var(--kg-safe-l);
+    right: var(--kg-safe-r);
+    top: var(--kg-safe-t);
+    bottom: var(--kg-safe-b);
+    display: none;
+  }
+
+  .demo[data-scene="title"] .demo-title,
+  .demo[data-scene="result"] .demo-result {
+    display: flex;
+  }
+
+  .demo[data-scene="play"] .demo-play {
+    display: flex;
+  }
+
+  .demo[data-scene="gallery"] .demo-gallery {
+    display: grid;
+  }
+
+  /* ---- タイトル・けっか */
+  .demo-title,
+  .demo-result {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--kg-u) * 34);
+    text-align: center;
+  }
+
+  .demo-logo {
+    font-family: var(--kg-font-pop);
+    font-size: calc(var(--kg-u) * 62);
+    line-height: 1.2;
+    letter-spacing: 0.04em;
+    text-shadow: 0 5px 0 rgba(8, 10, 48, 0.55), 0 0 34px rgba(255, 214, 92, 0.35);
+  }
+
+  .demo-logo small {
+    display: block;
+    margin-top: 0.5em;
+    font-family: var(--kg-font);
+    font-size: 0.36em;
+    color: var(--kg-ink-soft);
+    text-shadow: none;
+  }
+
+  .demo-who {
+    padding: 0.3em 1.1em;
+    border-radius: 999px;
+    font-size: calc(var(--kg-u) * 24);
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .demo-score {
+    display: flex;
+    gap: calc(var(--kg-u) * 18);
+  }
+
+  .demo-score div {
+    min-width: calc(var(--kg-u) * 190);
+    padding: calc(var(--kg-u) * 16) calc(var(--kg-u) * 20);
+    border-radius: calc(var(--kg-u) * 22);
+    font-size: calc(var(--kg-u) * 22);
+    color: var(--kg-ink-soft);
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
+  }
+
+  .demo-score b {
+    display: block;
+    font-family: var(--kg-font-impact);
+    font-size: 2.3em;
+    font-weight: normal;
+    line-height: 1.2;
+    color: var(--kg-accent);
+  }
+
+  /* ---- あそぶ画面：左に問題、右にテンキー（data-side="left" で入れ替え） */
+  .demo-play {
+    flex-direction: row;
+  }
+
+  .demo[data-side="left"] .demo-play {
+    flex-direction: row-reverse;
+  }
+
+  .demo-main {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    padding: 14px 10px 14px 20px;
+  }
+
+  .demo[data-side="left"] .demo-main {
+    padding: 14px 20px 14px 10px;
+  }
+
+  /* 入りきらない札は次の行に回して隠す（となりのテンキーや画面の外にはみ出させない） */
+  .demo-hud {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 12px 6px;
+    box-sizing: border-box;
+    height: 46px;
+    padding-top: 5px;
+    overflow: hidden;
+  }
+
+  .demo-chip {
+    padding: 0 0.75em;
+    border-radius: 999px;
+    font-size: calc(var(--kg-u) * 17);
+    line-height: 36px;
+    white-space: nowrap;
+    color: var(--kg-ink-soft);
+    background: rgba(255, 255, 255, 0.11);
+  }
+
+  .demo-chip.demo-count b {
+    margin-left: 0;
+  }
+
+  .demo-chip b {
+    margin-left: 0.35em;
+    font-weight: normal;
+    color: #ffffff;
+  }
+
+  .demo-chip.demo-combo b {
+    color: var(--kg-accent);
+  }
+
+  /* 問題を置く台。中の #problem は絶対配置にして、幅と高さを確定させる */
+  .demo-stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 10px 0 6px;
+    border-radius: calc(var(--kg-u) * 30);
+    background: linear-gradient(180deg, #4a45a3 0%, #343383 55%, #2a2b6f 100%);
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.14), inset 0 3px 0 rgba(255, 255, 255, 0.12), 0 16px 40px rgba(5, 6, 30, 0.35);
+  }
+
+  .demo-stage-in {
+    position: absolute;
+    left: calc(var(--kg-u) * 26);
+    right: calc(var(--kg-u) * 26);
+    top: calc(var(--kg-u) * 14);
+    bottom: calc(var(--kg-u) * 14);
+  }
+
+  /* ?panel=game：ゲームの式パネル（右の列の上。幅 38%・高さ 24%）と同じ大きさの台にする */
+  .demo[data-panel="game"] .demo-stage {
+    flex: none;
+    align-self: flex-end;
+    width: calc(var(--kg-vw) * 0.38);
+    height: calc(var(--kg-vh) * 0.24);
+    border-radius: calc(var(--kg-u) * 18);
+  }
+
+  .demo[data-panel="game"] .demo-stage-in {
+    left: 12px;
+    right: 12px;
+    top: 8px;
+    bottom: 8px;
+  }
+
+  .demo[data-panel="game"] .demo-msg {
+    margin-top: auto;
+  }
+
+  .demo-msg {
+    flex: none;
+    height: 40px;
+    font-size: calc(var(--kg-u) * 25);
+    line-height: 40px;
+    text-align: center;
+    color: var(--kg-accent);
+  }
+
+  .demo-tools {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    gap: 10px;
+    height: 64px;
+  }
+
+  .demo-tools .kg-btn {
+    --kg-btn-size: 18px;
+    min-width: 0;
+    padding-left: 1em;
+    padding-right: 1em;
+  }
+
+  /* テンキーの置き場。下は画面の端から 24px 以上あける（下端はホームへ戻るジェスチャーと取り合いになり反応が遅れる） */
+  .demo-padbox {
+    position: relative;
+    flex: none;
+    width: clamp(308px, 35%, 486px);
+  }
+
+  .demo-padbox-in {
+    position: absolute;
+    left: 12px;
+    right: 20px;
+    top: 18px;
+    bottom: 24px;
+  }
+
+  .demo[data-side="left"] .demo-padbox-in {
+    left: 20px;
+    right: 12px;
+  }
+
+  /* ---- 見本を全部ならべる */
+  .demo-gallery {
+    grid-template-columns: repeat(3, 1fr);
+    grid-auto-rows: calc(var(--kg-u) * 122);
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .demo-card {
+    position: relative;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    --kg-problem-size: calc(var(--kg-u) * 50);
+  }
+
+  .demo-card > div {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 4px;
+    bottom: 4px;
+  }
+
+  .demo-card > span {
+    position: absolute;
+    left: 10px;
+    top: 4px;
+    font-size: 11px;
+    color: var(--kg-ink-soft);
+  }
+</style>
+</head>
+<body>
+<div class="kg-app demo" id="app" data-scene="title" data-side="right">
+  <div class="demo-bg"><canvas id="bg"></canvas></div>
+
+  <section class="demo-scene demo-title">
+    <div class="demo-logo">テンキーの れんしゅう<small>こたえを うつと すぐ つぎへ すすむよ</small></div>
+    <div class="demo-who" id="who"></div>
+    <button class="kg-btn kg-btn-big" data-kg-act="start">タップして スタート</button>
+  </section>
+
+  <section class="demo-scene demo-play">
+    <div class="demo-main">
+      <div class="demo-hud">
+        <span class="demo-chip demo-count"><b id="hudN">1</b></span>
+        <span class="demo-chip">せいかい<b id="hudOk">0</b></span>
+        <span class="demo-chip">ミス<b id="hudMiss">0</b></span>
+        <span class="demo-chip">1もん<b id="hudMs">-</b></span>
+        <span class="demo-chip demo-combo">れんぞく<b id="hudCombo">0</b></span>
+      </div>
+      <div class="demo-stage"><div class="demo-stage-in" id="problem"></div></div>
+      <div class="demo-msg" id="msg"></div>
+      <div class="demo-tools">
+        <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="layout">ならび 123</button>
+        <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="side">テンキー みぎ</button>
+        <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="skip">とばす</button>
+      </div>
+    </div>
+    <div class="demo-padbox"><div class="demo-padbox-in" id="pad"></div></div>
+  </section>
+
+  <section class="demo-scene demo-result">
+    <div class="demo-logo">おつかれさま！</div>
+    <div class="demo-score">
+      <div>せいかい<b id="resOk">0</b></div>
+      <div>1もん あたり<b id="resMs">-</b></div>
+      <div>ミス<b id="resMiss">0</b></div>
+    </div>
+    <button class="kg-btn kg-btn-big" data-kg-act="again">もう1回</button>
+  </section>
+
+  <section class="demo-scene demo-gallery kg-scroll" id="gallery"></section>
+</div>
+
+<script src="../shared/store.js"></script>
+<script src="../shared/platform.js"></script>
+<script src="../shared/pad.js"></script>
+<script>
+(function () {
+  'use strict';
+  var KG = window.KG;
+  var P = KG.Platform;
+  var S = KG.Store;
+  var q = P.query;
+  var $ = function (id) { return document.getElementById(id); };
+
+  P.init({ orientation: 'landscape' });
+
+  // ------------------------------------------------------------ だれが遊ぶか（保存はしない）
+  var playerId;
+  if (q('require') === '1') {
+    var prof = P.requirePlayer('../index.html');
+    if (!prof) return;                       // ランチャーへ移動中
+    playerId = prof.id;
+  } else {
+    playerId = S.player(q('player')) ? q('player') : S.getCurrentId() || 'guest';
+  }
+  var player = S.player(playerId);
+  var grade = parseInt(q('grade'), 10);
+  if (!(grade >= 1 && grade <= 6)) grade = player.grade;
+  $('who').textContent = player.name + '（' + grade + '年生）';
+
+  // 記号キーは人ごとに固定（小2は数字だけ、小5は ． と 分の）。問題ごとには変えない
+  var SYMBOL_SETS = { none: [], dot: ['.'], frac: ['/'], both: ['.', '/'] };
+  var symbols = SYMBOL_SETS[q('symbols')] || KG.Pad.symbolsFor({ grade: grade });
+
+  // ------------------------------------------------------------ 見本の問題（形は docs/ARCHITECTURE.md の 4.1）
+  function N(v) { return { t: 'n', v: String(v) }; }
+  function O(v) { return { t: 'op', v: v }; }
+  function F(n, d, w) { var o = { t: 'f', n: String(n), d: String(d) }; if (w != null) o.w = String(w); return o; }
+  function Pa(v) { return { t: 'p', v: v }; }
+  function X(v) { return { t: 'x', v: v }; }
+  var B = { t: 'b' };
+
+  function mk(key, skill, parts, text, type, keys, o) {
+    o = o || {};
+    var answer = { type: type, keys: keys, text: keys.join(''), unit: o.unit || '' };
+    if (o.split) answer.split = o.split;
+    return {
+      key: key, skill: skill, parts: parts, text: text, answer: answer,
+      symbols: o.symbols || [], note: o.note || '', hint: o.hint || '',
+      targetMs: 3000, recall: !!o.recall, tier: 'core', review: null, chain: null,
+    };
+  }
+
+  var ALL = [
+    mk('7×8', 'mul_7', [N(7), O('×'), N(8)], '7 × 8', 'int', ['5', '6'], { hint: 'しちは 56', recall: true }),
+    mk('6+9', 'add_1', [N(6), O('+'), N(9)], '6 + 9', 'int', ['1', '5'], { recall: true }),
+    mk('13−5', 'sub_1', [N(13), O('−'), N(5)], '13 − 5', 'int', ['8'], { recall: true }),
+    mk('48÷6', 'div_6', [N(48), O('÷'), N(6)], '48 ÷ 6', 'int', ['8'], { recall: true }),
+    mk('□+7=15', 'add_blank', [B, O('+'), N(7), O('='), N(15)], '□ + 7 = 15', 'int', ['8']),
+    mk('9×□=63', 'mul_blank', [N(9), O('×'), B, O('='), N(63)], '9 × □ = 63', 'int', ['7']),
+    mk('1000−365', 'sub_3', [N(1000), O('−'), N(365)], '1000 − 365', 'int', ['6', '3', '5'], { hint: '1000 − 300 − 65' }),
+    mk('17÷5', 'div_rem', [N(17), O('÷'), N(5)], '17 ÷ 5', 'rem', ['3', '2'], { split: 1 }),
+    mk('50÷8', 'div_rem', [N(50), O('÷'), N(8)], '50 ÷ 8', 'rem', ['6', '2'], { split: 1, hint: 'はちろく 48' }),
+    mk('100÷7', 'div_rem', [N(100), O('÷'), N(7)], '100 ÷ 7', 'rem', ['1', '4', '2'], { split: 2 }),
+    mk('(18+6)÷4−2', 'mixed', [Pa('('), N(18), O('+'), N(6), Pa(')'), O('÷'), N(4), O('−'), N(2)], '(18 + 6) ÷ 4 − 2', 'int', ['4']),
+    mk('200の15%', 'percent', [N(200), X('の'), N(15), X('%')], '200 の 15%', 'int', ['3', '0']),
+    mk('2時間30分=□分', 'time', [N(2), X('時間'), N(30), X('分'), O('='), B, X('分')], '2時間30分 = □分', 'int', ['1', '5', '0']),
+    mk('0.25×3', 'dec_mul', [N('0.25'), O('×'), N(3)], '0.25 × 3', 'dec', ['0', '.', '7', '5'], { symbols: ['.'], note: '小数で' }),
+    mk('3.6+1.4', 'dec_add', [N('3.6'), O('+'), N('1.4')], '3.6 + 1.4', 'int', ['5'], { symbols: ['.'] }),
+    mk('3.14×20', 'dec_mul', [N('3.14'), O('×'), N(20)], '3.14 × 20', 'dec', ['6', '2', '.', '8'], { symbols: ['.'], unit: 'cm', hint: '3.14 × 2 = 6.28 の 10ばい' }),
+    mk('1/3+1/3', 'frac_add', [F(1, 3), O('+'), F(1, 3)], '1/3 + 1/3', 'frac', ['3', '/', '2'], { symbols: ['/'] }),
+    mk('2/3×3/4', 'frac_mul', [F(2, 3), O('×'), F(3, 4)], '2/3 × 3/4', 'frac', ['2', '/', '1'], { symbols: ['/'], note: 'やくぶんして' }),
+    mk('1_1/2+2/3', 'frac_add', [F(1, 2, 1), O('+'), F(2, 3)], '1 1/2 + 2/3', 'frac', ['6', '/', '1', '3'], { symbols: ['/'], note: '分数で' }),
+    mk('3/4−□=1/2', 'frac_blank', [F(3, 4), O('−'), B, O('='), F(1, 2)], '3/4 − □ = 1/2', 'frac', ['4', '/', '1'], { symbols: ['/'] }),
+    mk('12.5×0.8+37.5×0.8', 'kufu', [N('12.5'), O('×'), N('0.8'), O('+'), N('37.5'), O('×'), N('0.8')], '12.5 × 0.8 + 37.5 × 0.8', 'int', ['4', '0'], { symbols: ['.'], hint: '(12.5 + 37.5) × 0.8' }),
+    mk('1/2+1/3+1/6+3/4', 'frac_add', [F(1, 2), O('+'), F(1, 3), O('+'), F(1, 6), O('+'), F(3, 4)], '1/2 + 1/3 + 1/6 + 3/4', 'frac', ['4', '/', '7'], { symbols: ['/'] }),
+    mk('1/6+1/3', 'frac_add', [F(1, 6), O('+'), F(1, 3)], '1/6 + 1/3', 'frac', ['2', '/', '1'], { symbols: ['/'], note: 'やくぶんして', hint: '6分の3 を やくぶん' }),
+  ];
+  // この人のテンキーで打てる問題だけを出す
+  var SAMPLES = ALL.filter(function (p) {
+    return p.symbols.every(function (k) { return symbols.indexOf(k) >= 0; });
+  });
+
+  // ------------------------------------------------------------ 部品
+  var app = $('app');
+  var layout = q('layout') === 'calc' ? 'calc' : 'phone';
+  var side = q('side') === 'left' ? 'left' : 'right';
+  var pad = KG.Pad.mount($('pad'), { layout: layout, symbols: symbols });
+  var view = KG.ProblemView.mount($('problem'));
+
+  var scene = 'title';
+  var list = SAMPLES;
+  var idx = 0;
+  var problem = null;
+  var judge = null;
+  var accepting = false;
+  var shownAt = 0;
+  var firstKeyAt = null;
+  var pausedAt = 0;
+  var pausedInProblem = false;
+  var revealed = false;
+  var learnState = null;
+  var shown = 0;                 // 問題を出すたびに増える（古いタイマーが別の問題を進めないように）
+  var stats = newStats();
+  var NEXT_DELAY = 120;          // 正解から次の問題が読めるまで（0.15 秒以内）
+  var LEARN_COUNT = 30;
+
+  function newStats() { return { n: 0, ok: 0, miss: 0, combo: 0, best: 0, score: 0, sumMs: 0, timed: 0 }; }
+  function avgMs() { return stats.timed ? stats.sumMs / stats.timed : null; }
+  function sec(ms) { return ms == null ? '-' : (ms / 1000).toFixed(1) + 'びょう'; }
+
+  // ------------------------------------------------------------ window.__KG（テスト用のフック）
+  var events = [];
+  function log(type, extra) {
+    var e = extra || {};
+    e.t = performance.now();
+    e.type = type;
+    events.push(e);
+    if (events.length > 2000) events.splice(0, 200);
+  }
+
+  window.__KG = {
+    game: 'pad-demo',
+    state: function () {
+      return {
+        scene: scene,
+        player: playerId,
+        problem: problem ? {
+          key: problem.key, text: problem.text, keys: problem.answer.keys.slice(), tier: problem.tier,
+          review: !!problem.review, skill: problem.skill, revealed: revealed, shownAt: shownAt, timed: false,
+        } : null,
+        typed: judge ? judge.count : 0,
+        // ミス直後の 350ms は打っても無視されるので、その間は false にしておく
+        accepting: !!problem && !!judge && accepting && !P.paused && performance.now() >= judge.ignoreUntil,
+        stats: { n: stats.n, ok: stats.ok, miss: stats.miss, combo: stats.combo, score: stats.score, avgMs: avgMs() },
+      };
+    },
+    events: events,
+    perf: P.perf,
+    debug: {
+      samples: SAMPLES,
+      pad: pad,
+      view: view,
+      judge: function () { return judge; },
+      problem: function () { return problem; },
+      list: function () { return list; },
+      frames: 0,
+      dts: [],
+      show: function (i) { idx = i; setScene('play'); present(list[i]); return list[i].text; },
+      custom: function (p) { setScene('play'); present(p); },
+    },
+  };
+
+  // ------------------------------------------------------------ 音（KG.Audio があるときだけ）
+  function sfx(kind, i) {
+    var A = KG.Audio;
+    if (!A || !A.ready || typeof A.tone !== 'function') return;
+    try {
+      if (kind === 'key') A.tone({ freq: 520 * Math.pow(2, (i || 0) * 2 / 12), type: 'triangle', dur: 0.05, vol: 0.2, attack: 0.002, release: 0.04 });
+      else if (kind === 'ok') {
+        A.tone({ freq: 880, type: 'sine', dur: 0.09, vol: 0.25, attack: 0.002, release: 0.08 });
+        A.tone({ freq: 1320, type: 'sine', dur: 0.16, vol: 0.25, attack: 0.002, release: 0.14, delay: 0.07 });
+      } else A.tone({ freq: 150, type: 'sine', dur: 0.12, vol: 0.25, attack: 0.002, release: 0.1, slideTo: 90, slideTime: 0.1 });
+    } catch (e) { /* 音が出なくても続行 */ }
+  }
+
+  // ------------------------------------------------------------ 画面
+  function setScene(name) {
+    if (scene === name) return;
+    scene = name;
+    app.setAttribute('data-scene', name);
+    P.tapGuard(350);             // 切り替え直後に、同じ場所へ出たボタンを押してしまわないように
+    log('scene', { scene: name });
+  }
+
+  var msgWarn = false;           // いま出ているのがミスや注意の言葉か
+  function msg(text, warn) {
+    $('msg').textContent = text || '';
+    msgWarn = !!warn;
+  }
+
+  function hud() {
+    $('hudN').textContent = (idx + 1) + ' / ' + (learnState ? LEARN_COUNT : list.length);
+    $('hudOk').textContent = stats.ok;
+    $('hudMiss').textContent = stats.miss;
+    $('hudMs').textContent = sec(avgMs());
+    $('hudCombo').textContent = stats.combo;
+  }
+
+  function present(p) {
+    shown++;
+    if (msgWarn) msg('');        // ミスの言葉は次の問題に持ち越さない（「せいかい！」は少し残す）
+    problem = p;
+    judge = KG.Judge.create(p);
+    revealed = false;
+    firstKeyAt = null;
+    pausedInProblem = false;
+    pad.hint(null);
+    view.show(p);
+    shownAt = performance.now();
+    accepting = true;
+    hud();
+    log('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill });
+  }
+
+  function nextProblem() {
+    if (learnState) {
+      if (idx >= LEARN_COUNT) return null;
+      return KG.Learn.next(learnState, { tier: 'auto', now: Date.now() });
+    }
+    return idx < list.length ? list[idx] : null;
+  }
+
+  function advance() {
+    idx++;
+    var p = nextProblem();
+    if (p) { present(p); return; }
+    problem = null;
+    judge = null;
+    accepting = false;
+    view.clear();
+    $('resOk').textContent = stats.ok + ' / ' + stats.n;
+    $('resMs').textContent = sec(avgMs());
+    $('resMiss').textContent = stats.miss;
+    log('result', { n: stats.n, ok: stats.ok, miss: stats.miss, avgMs: avgMs(), score: stats.score });
+    if (learnState && KG.Learn.endSession) {
+      try { KG.Learn.endSession(learnState, Date.now()); } catch (e) { console.warn('KG.Learn.endSession に失敗', e); }
+    }
+    setScene('result');
+  }
+
+  // その学年の全スキルを順番に：1スキルにつき per 問、難しさ（lvl 0〜3）を回す
+  function skillProblems() {
+    var L = KG.Learn;
+    var per = Math.max(1, Math.min(20, parseInt(q('per'), 10) || 5));
+    var seed = parseInt(q('seed'), 10);
+    var rng = isNaN(seed) ? Math.random : function () {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    var out = [];
+    L.skillsFor(grade).forEach(function (sk) {
+      for (var n = 0; n < per; n++) {
+        var p = L.sample(sk.id, { lvl: n % 4, rng: rng });
+        if (p) out.push(p);
+      }
+    });
+    return out;
+  }
+
+  function start() {
+    stats = newStats();
+    list = SAMPLES;
+    learnState = null;
+    if (q('src') === 'skills' && KG.Learn && KG.Learn.sample) {
+      try { list = skillProblems(); } catch (e) { list = SAMPLES; console.warn('KG.Learn が使えない', e); }
+    }
+    idx = Math.max(0, Math.min(list.length - 1, parseInt(q('i'), 10) || 0));
+    if (q('src') === 'learn' && KG.Learn) {
+      try {
+        learnState = KG.Learn.create(grade);
+        if (KG.Learn.startSession) KG.Learn.startSession(learnState, Date.now());
+        idx = 0;
+      } catch (e) { learnState = null; console.warn('KG.Learn が使えない', e); }
+    }
+    msg('');
+    setScene('play');
+    present(nextProblem());
+  }
+
+  function correct(t) {
+    var ms = t - shownAt;
+    accepting = false;
+    stats.n++;
+    if (judge.misses === 0) {
+      stats.ok++;
+      stats.combo++;
+      stats.best = Math.max(stats.best, stats.combo);
+      stats.sumMs += ms;
+      stats.timed++;
+      stats.score += 100 + Math.max(0, Math.round((problem.targetMs - ms) / 20)) + stats.combo * 10;
+      msg('せいかい！ ' + sec(ms));
+    } else {
+      msg(revealed ? 'つぎは じぶんで とこう' : 'できた！');
+    }
+    pad.hint(null);
+    view.ok();
+    burst();
+    sfx('ok');
+    log('correct', { key: problem.key, ms: Math.round(ms), misses: judge.misses, revealed: revealed, quickFix: judge.quickFix });
+    if (learnState) {
+      try {
+        KG.Learn.report(learnState, problem, {
+          ms: ms, firstKeyMs: firstKeyAt - shownAt, misses: judge.misses, revealed: revealed, assisted: false,
+          quickFix: judge.quickFix, noTime: pausedInProblem || stats.n === 1, wrong: judge.wrong, now: Date.now(),
+        });
+      } catch (e) { console.warn('KG.Learn.report に失敗', e); }
+    }
+    hud();
+    var token = shown;
+    setTimeout(function () { if (token === shown && scene === 'play') advance(); }, NEXT_DELAY);
+  }
+
+  // 計算の入力：キーを押したその場で判定して画面に出す
+  pad.onKey(function (key) {
+    var open = accepting && !!judge && !P.paused;
+    log('key', { key: key, accepted: open });
+    if (!open) return;
+    var t = performance.now();
+    if (firstKeyAt == null) firstKeyAt = t;
+    var r = judge.press(key, t);
+    switch (r.status) {
+      case 'ok':
+        view.setTyped(judge.count);
+        sfx('key', r.index);
+        if (revealed) pad.hint(judge.expected);
+        if (r.done) correct(t);
+        break;
+      case 'miss':
+        stats.miss++;
+        stats.combo = 0;
+        view.setTyped(0);
+        view.miss();
+        pad.flash(key, 'ng');
+        sfx('ng');
+        log('miss', { key: key, expected: r.expected, misses: judge.misses });
+        if (judge.misses >= 2 && !revealed) {
+          // 2回ミスしたら答え（と考え方）を薄く見せて、なぞって打ってもらう
+          revealed = true;
+          view.reveal();
+          log('reveal', { key: problem.key });
+        }
+        msg(revealed ? 'みて おぼえよう' : 'おしい！ もう1回', true);
+        if (revealed) pad.hint(judge.expected);
+        hud();
+        break;
+      case 'order':
+        // 一の位から打った：ミスにせず、打つ順だけ教える
+        view.setTyped(0);
+        msg('大きい くらいから うってね', true);
+        log('order', { key: key });
+        break;
+      case 'unreduced':
+        // 約分わすれ：打った分数を少しだけ見せてから消す。ミスにはしない
+        view.setTyped(r.entered);
+        msg('やくぶん！', true);
+        log('unreduced', { entered: r.entered.join('') });
+        (function (token, j) {
+          setTimeout(function () { if (token === shown && j.count === 0) view.setTyped(0); }, 600);
+        })(shown, judge);
+        break;
+      default:                    // 'ignored'（ミス直後の 350ms など）
+        break;
+    }
+  });
+
+  // ------------------------------------------------------------ ボタン
+  function act(name) { return document.querySelector('[data-kg-act="' + name + '"]'); }
+
+  function applyOptions() {
+    pad.setLayout(layout);
+    app.setAttribute('data-side', side);
+    act('layout').textContent = 'ならび ' + (layout === 'phone' ? '123' : '789');
+    act('side').textContent = 'テンキー ' + (side === 'right' ? 'みぎ' : 'ひだり');
+  }
+
+  // スタートは指を離したときに発火させる（iOS が音を鳴らしてよいと認めるのは指を離した瞬間から）
+  P.onTap(act('start'), start, { on: 'up' });
+  P.onTap(act('again'), start, { on: 'up' });
+  P.onTap(act('layout'), function () {
+    layout = layout === 'phone' ? 'calc' : 'phone';
+    applyOptions();
+    log('layout', { layout: layout });
+  });
+  P.onTap(act('side'), function () {
+    side = side === 'right' ? 'left' : 'right';
+    applyOptions();
+    log('side', { side: side });
+  });
+  P.onTap(act('skip'), function () {
+    if (scene !== 'play' || !accepting) return;
+    log('skip', { key: problem.key });
+    msg('');
+    advance();
+  });
+  applyOptions();
+
+  // ------------------------------------------------------------ 一時停止（考えた時間に入れない）
+  P.onPause(function (reason) {
+    pausedAt = performance.now();
+    log('pause', { reason: reason });
+  });
+  P.onResume(function (reason) {
+    if (pausedAt) {
+      shownAt += performance.now() - pausedAt;
+      pausedInProblem = true;    // この問題の時間は記録に使わない（report の noTime）
+    }
+    pausedAt = 0;
+    log('resume', { reason: reason });
+  });
+
+  // ------------------------------------------------------------ 背景（fitCanvas と loop の確認をかねる）
+  var canvas = $('bg');
+  var ctx = canvas.getContext('2d');
+  var fit = P.fitCanvas(canvas, { maxDpr: 2 });
+  var dot = document.createElement('canvas');   // 光の粒は最初に1回だけ描いて使い回す
+  (function () {
+    dot.width = dot.height = 64;
+    var c = dot.getContext('2d');
+    var g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,236,170,0.55)');
+    g.addColorStop(1, 'rgba(255,214,92,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 64, 64);
+  })();
+  var stars = [];
+  var sparks = [];
+  for (var i = 0; i < 36; i++) {
+    stars.push({ x: Math.random(), y: Math.random(), r: 3 + Math.random() * 9, v: 0.004 + Math.random() * 0.012, a: 0.1 + Math.random() * 0.25 });
+  }
+
+  // 正解の光は式の台の外（上）へ飛ばす。式の上にはエフェクトを重ねない
+  function burst() {
+    var r = $('problem').getBoundingClientRect();
+    var a = view.answerRect();
+    if (!a) return;
+    var cx = a.left + a.width / 2;
+    for (var k = 0; k < 26; k++) {
+      var ang = -Math.PI * (0.15 + Math.random() * 0.7);
+      var sp = 260 + Math.random() * 520;
+      sparks.push({ x: cx + (Math.random() - 0.5) * a.width, y: r.top - 6, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 0.3 + Math.random() * 0.3, t: 0, r: 8 + Math.random() * 16 });
+    }
+    if (sparks.length > 200) sparks.splice(0, sparks.length - 200);
+  }
+
+  P.loop(function (dt) {
+    var dbg = window.__KG.debug;
+    dbg.frames++;
+    if (dbg.dts.length < 600) dbg.dts.push(dt);
+    var w = fit.w;
+    var h = fit.h;
+    if (!w) return;
+    ctx.setTransform(fit.dpr, 0, 0, fit.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    for (var a = 0; a < stars.length; a++) {
+      var s = stars[a];
+      s.y -= s.v * dt;
+      if (s.y < -0.05) { s.y = 1.05; s.x = Math.random(); }
+      ctx.globalAlpha = s.a;
+      ctx.drawImage(dot, s.x * w - s.r, s.y * h - s.r, s.r * 2, s.r * 2);
+    }
+    for (var b = sparks.length - 1; b >= 0; b--) {
+      var p = sparks[b];
+      p.t += dt;
+      if (p.t >= p.life) { sparks.splice(b, 1); continue; }
+      p.vy += 900 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      ctx.globalAlpha = 1 - p.t / p.life;
+      ctx.drawImage(dot, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+    }
+    ctx.globalAlpha = 1;
+  });
+
+  // ------------------------------------------------------------ 見本を全部ならべる（?gallery=1）
+  function gallery() {
+    var box = $('gallery');
+    ALL.forEach(function (p, n) {
+      var card = document.createElement('div');
+      card.className = 'demo-card';
+      var holder = document.createElement('div');
+      var tag = document.createElement('span');
+      tag.textContent = n + ' ' + p.answer.type;
+      card.appendChild(holder);
+      card.appendChild(tag);
+      box.appendChild(card);
+      var v = KG.ProblemView.mount(holder);
+      v.show(p, { animate: false });
+      // 状態もいろいろにする：何も打っていない／途中／全部／薄く見せる
+      var len = p.answer.keys.length;
+      if (n % 4 === 1) v.setTyped(Math.ceil(len / 2));
+      if (n % 4 === 2) v.setTyped(len);
+      if (n % 4 === 3) { v.reveal(); v.setTyped(1); }
+      if (p.key === '1/6+1/3') v.setTyped(['6', '/']);       // 約分前の分数を打っている途中
+    });
+    setScene('gallery');
+  }
+
+  // ------------------------------------------------------------ 起動
+  function optionalScript(src) {
+    var s = document.createElement('script');
+    s.src = src;
+    s.onerror = function () { /* まだ無いファイルは無しで動く */ };
+    document.head.appendChild(s);
+  }
+  optionalScript('../shared/audio.js');
+  if (q('src') === 'learn' || q('src') === 'skills') optionalScript('../shared/learn.js');
+  if (q('panel') === 'game') app.setAttribute('data-panel', 'game');
+
+  P.loadFonts(['KG Round', 'KG Pop', 'KG Impact'], 2500).then(function (ok) {
+    log('fonts', { ok: ok });
+    if (q('gallery') === '1') gallery();
+  });
+  log('scene', { scene: 'title' });
+})();
+</script>
+</body>
+</html>

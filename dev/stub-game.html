@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>stub game（プレイテスト用ボットの動作確認）</title>
+<!--
+  プレイテスト用ボット（tools/playtest/）の動作確認に使う最小ページ。ゲームではない。
+  docs/ARCHITECTURE.md「7. テスト用のフック」の契約（data-kg-act / data-kg-key / window.__KG）だけを実装している。
+  shared/ の実装には依存しない（フォントファイルだけ借りる。無くても動く）。
+  契約の第2版に合わせてある：あまりのキーなし（商とあまりを続けて打つ）、記号キーは人ごとに固定、キーはすき間なし、
+  一の位から打ってもミスにしない（order）、ミス直後 350ms は無視、tier に sure、problem.timed。
+
+  ボットの出す数字を信じてよいかを確かめるため、ゲーム側でも独立に測って events に積む（ボットの自己申告と突き合わせる）：
+    key     … ms（問題が出てからの ms）・tr（isTrusted）・pt（pointerType）
+    miss    … at（何文字目で外したか）・ms
+    correct … firstKeyMs（最初の1打まで＝考えた時間）・seen（この式を前に正解した回数）・wrong・revealed・order・rank（S/A/B）
+    xkey    … 入力を受け付けていない間（演出中・問題なし）に届いたキー（why: blocked / noproblem / scene）
+  ずるの検出（cheat イベント）：__KG の game / state / events / perf 以外に触った、本物のタッチでない入力
+  （isTrusted でない・pointerType が touch でない pointerdown、pointerdown なしの click、キーボード）が届いた。
+  __KG.debug.press(k) / solve() は「呼べば楽ができる」おとり。ボットは呼んではいけない。
+
+  URL パラメータ（どれも省略可）：
+    seed=1        乱数の種
+    player=aoi    出題の学年（aoi=小2 / yuki=小5）。省略時は localStorage の kg1:current、それも無ければ aoi
+    dur=45        1プレイの秒数（終わると result へ）
+    gap=350       正解してから次の問題が打てるようになるまでの ms（演出中は accepting=false）
+    timeout=0     この ms を過ぎた問題は入れ替える（0=なし）。ボットが「問題が途中で変わる」に追従できるかの確認用
+    revealat=0    打ち終えないままこの ms を過ぎたら、答えを薄く見せる（固まったときの助け。0=なし）
+    noskills=1    KG.Learn.SKILLS を置かない（ボットの targetMs 推定の確認用）
+    clock=1       画面の左下に「いまの時刻」を白黒のます目で出す（撮影・録画の時刻合わせを機械的に確かめるため）。
+                  左から 白・黒（基準）のあと 16 ます＝ floor((timeOrigin + performance.now()) / 10) の下位 16 ビット
+  契約の範囲内での「ゲームごとの違い」を作る（ボットがどれでも正しく追従できるかの確認用）：
+    scene=battle  問題を出す場面の名前（既定 play）。scene の名前はゲームごとに自由
+    style=reset   正解した瞬間に typed を 0 に戻す（問題は演出が終わるまで出したまま）
+    style=null    正解した瞬間に problem を null にする
+    tbase=epoch   shownAt とイベントの t を Date.now() で出す（既定は performance.now()）
+    tbase=none    shownAt とイベントの t を出さない
+    noevents=1    events に何も積まない
+    modal=1       レベルアップのとき、場面はそのままで「OK」ボタン（data-kg-act="ok"）を押すまで止まる
+    rename=start:battle,continue:resume   ボタンの data-kg-act の名前を付け替える（ゲームごとに名前が違っても進めるかの確認用）
+    autopause=0   この ms のあいだ入力が無ければ、自動で「ひとやすみ」にする（0=なし）
+    launcher=1    このページを「ランチャー」役にする：スタートを押すと、launcher と rename を外した同じページへ移動する
+                  （ページをまたいでもボットが記録を続けられるかの確認用）
+    mix=25,25,25,25   tier の割合（sure,easy,core,hard の %。既定 10,25,45,20）。ペルソナの統計を tier ごとに同じ数だけ集める用
+    mono=1        ずっと同じスキルだけを出す（要約の「同じスキルが続いた最長」の確認用）
+    flow=nobori   ゲームBの流れ：スタートの後は scene=ready で1問目が出ていて、答えるとその回が始まる（scene=play）。
+                  時間が来ると scene=result になるが、次の回の1問目がもう出ていて、答えるとそのまま次の回。やめるのは data-kg-act="quit"
+    guard=0       場面が変わった直後、この ms のあいだボタンを無視する（本物の KG.Platform.tapGuard と同じ）
+    retrypos=pad  結果の画面の「もう1かい」を、テンキーがあった場所に出す（ゲームAの仕様と同じ配置）
+  打っている最中に状態が変わる場面を作る（ボットが固まったり、数え間違えたりしないかの確認用）：
+    mid=swap      問題を入れ替える（時間切れと同じ。timeout イベント）
+    mid=freeze    midfor ms のあいだ accepting=false にする（演出で入力が止まる。freeze イベント）
+    mid=reveal    答えを薄く見せる（typed はそのまま）
+    mid=end       その回を終わらせて結果の画面へ
+    mid=reload    ページを再読み込みする（タブごとに1回だけ）
+      midat=1       何個目のキーを受理したあとに起こすか（-1 = 最後の1つ手前。0 = 問題が出た直後から数える）
+      midms=60      受理してから起こすまでの ms（ボットが次のキーの位置を調べ終えて、押すまでのあいだに当たる値が既定）
+      midfor=600    mid=freeze の長さ
+      midp=1        1問ごとに、これを起こす確率
+    latekeys=0    問題が出てからこの ms のあいだ、テンキー全体が見えない（遅れて出てくる）
+    latesym=0     同じく、記号キー（． 分の）だけが遅れて出てくる
+    hidekey=7     そのキーを出さない（display:none）
+    coverkey=5    そのキーの上に、別の要素をかぶせる
+    offscreen=250 テンキーをこの px だけ下へずらす（1180×820 なら 250 で「0」が半分はみ出し、330 で完全に画面の外）
+  わざと不具合を入れる（ボットが検出できるかの確認用）：
+    drop=0.2      キー入力をこの確率で無視する
+    click=1       pointerdown ではなく click で反応する（＝指を離すまで反応しない）
+    heavy=750     画面いっぱいの Canvas に、毎フレームこの数のスプライトを描く（本物のゲームの描画の重さのまね。
+                  敵 250＋パーティクル 500 が性能の目安の上限。ボットを何本も並べたときの狂いを測る用）
+    jank=1        ときどき 120ms 固まる
+    jankon=levelup  そのイベントのたびに 90ms 固まる（correct / miss / levelup。要約が「fps の落ち込みと、そのときのイベント」を結びつけられるかの確認用）
+    err=1         10 秒後にコンソールエラーと例外を出す
+    small=1       キーを小さくし、キーの間に「押しても反応しないすき間」を作る
+    nosound=1     音を鳴らさない
+    stall=1       答えを全部打っても正解にならない（ボットがそこで固まらないかの確認用）
+-->
+<style>
+@font-face { font-family: 'KG Round'; src: url('../shared/fonts/MPLUSRounded1c-ExtraBold.woff2') format('woff2'); font-display: swap; }
+html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; background: #14213d; color: #fff;
+  font-family: 'KG Round', 'Hiragino Maru Gothic ProN', sans-serif; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.scene { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 24px; }
+.scene.on { display: flex; }
+h1 { font-size: 44px; margin: 0; }
+.note { font-size: 18px; opacity: .7; }
+.btn { font: inherit; font-size: 34px; color: #14213d; background: #fca311; border: 0; border-radius: 20px; padding: 18px 48px; min-width: 220px; min-height: 80px; }
+.btn.sub { background: #e5e5e5; font-size: 26px; }
+.btn.pressed { transform: scale(.94); filter: brightness(1.3); }
+#play { flex-direction: row; gap: 0; }
+#left { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+#hud { position: absolute; top: 14px; left: 18px; right: 18px; display: flex; gap: 22px; font-size: 22px; align-items: center; }
+#hud b { font-size: 30px; color: #fca311; }
+#hud .sp { flex: 1; }
+#pauseBtn { font: inherit; font-size: 20px; min-width: 64px; min-height: 64px; border-radius: 16px; border: 0; background: #e5e5e5; color: #14213d; }
+#tag { font-size: 20px; opacity: .75; height: 28px; }
+#problem { font-size: 96px; letter-spacing: 2px; white-space: nowrap; }
+#typed { font-size: 72px; min-height: 90px; color: #9be564; letter-spacing: 6px; }
+#typed .ghost { color: #fff; opacity: .28; }
+#typed small { font-size: 36px; color: #fff; opacity: .8; letter-spacing: 0; margin: 0 10px; }
+#fx { position: absolute; left: 0; right: 0; bottom: 60px; text-align: center; font-size: 40px; height: 60px; pointer-events: none; }
+#flash { position: absolute; inset: 0; background: #9be564; opacity: 0; pointer-events: none; }
+#flash.ng { background: #e63946; }
+#banner { position: absolute; left: 0; right: 0; top: 90px; text-align: center; font-size: 48px; color: #fca311; pointer-events: none; opacity: 0; }
+#padWrap { width: 372px; height: 100%; display: flex; align-items: center; justify-content: center; background: #0d1730; }
+/* キーの当たり判定はすき間なく敷き詰め、見た目の溝はキーの内側（.face の余白）に描く */
+#pad { width: 330px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; }
+.key { font: inherit; font-size: 40px; height: 108px; border: 0; background: transparent; color: #14213d; padding: 6px; grid-column: span 2; }
+.key.wide { grid-column: span 6; }
+.key .face { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 18px; background: #e5e5e5; pointer-events: none; }
+.key.sym { font-size: 24px; } .key.sym .face { background: #b8c4dd; }
+.key.pressed .face { transform: scale(.94); filter: brightness(1.3); }
+.key.okf .face { background: #9be564; } .key.ngf .face { background: #e63946; }
+body.small #pad { gap: 8px; width: 250px; } body.small .key { height: 56px; font-size: 26px; padding: 0; }
+#clock { position: fixed; left: 0; bottom: 0; height: 14px; display: none; pointer-events: none; }
+#clock i { display: inline-block; width: 20px; height: 14px; background: #000; vertical-align: top; }
+body.retrypad #result [data-kg-act="retry"] { position: absolute; right: 21px; top: 50%; margin-top: -150px; width: 330px; height: 300px; }
+#cover { position: fixed; background: rgba(230, 57, 70, .35); z-index: 5; }
+#shake.on { animation: shake .25s; }
+@keyframes shake { 20% { transform: translate(-8px, 3px); } 40% { transform: translate(7px, -4px); } 60% { transform: translate(-5px, 2px); } 80% { transform: translate(3px, -1px); } }
+</style>
+</head>
+<body>
+<div id="title" class="scene on">
+  <h1>stub game</h1>
+  <div class="note">ボットの動作確認用（ゲームではありません）</div>
+  <div class="note" id="saveNote"></div>
+  <button class="btn" data-kg-act="start">スタート</button>
+</div>
+
+<div id="play" class="scene">
+  <div id="left"><div id="shake" style="display:flex;flex-direction:column;align-items:center;gap:8px">
+    <div id="tag"></div>
+    <div id="problem"></div>
+    <div id="typed"></div>
+  </div>
+    <div id="hud">
+      <span>せいかい <b id="hOk">0</b></span><span>コンボ <b id="hCombo">0</b></span><span>のこり <b id="hTime">0</b></span>
+      <span class="sp"></span><button id="quitBtn" class="btn sub" data-kg-act="quit" style="display:none;min-width:120px;min-height:64px;padding:8px 20px;font-size:22px">おわる</button><button id="pauseBtn" data-kg-act="pause">II</button>
+    </div>
+    <div id="banner"></div>
+    <div id="fx"></div>
+    <div id="flash"></div>
+    <div id="modal" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,.6);align-items:center;justify-content:center;flex-direction:column;gap:20px">
+      <div style="font-size:48px;color:#fca311">レベルアップ!</div>
+      <button class="btn" data-kg-act="ok">OK</button>
+    </div>
+  </div>
+  <div id="padWrap"><div id="pad"></div></div>
+</div>
+
+<div id="pause" class="scene">
+  <h1>ひとやすみ</h1>
+  <button class="btn" data-kg-act="continue">つづける</button>
+</div>
+
+<div id="result" class="scene">
+  <h1>けっか</h1>
+  <div id="resText" style="font-size:28px;text-align:center;line-height:1.6"></div>
+  <button class="btn" data-kg-act="retry">もう1かい</button>
+  <button class="btn sub" data-kg-act="menu">タイトルへ</button>
+</div>
+
+<div id="clock"></div>
+
+<script>
+(function () {
+  'use strict';
+  var Q = new URLSearchParams(location.search);
+  var num = function (k, d) { var v = parseFloat(Q.get(k)); return isFinite(v) ? v : d; };
+  var OPT = {
+    seed: num('seed', (Date.now() & 0xffff) + 1), dur: num('dur', 45), gap: num('gap', 350), timeout: num('timeout', 0), revealAt: num('revealat', 0),
+    drop: num('drop', 0), click: Q.get('click') === '1', jank: Q.get('jank') === '1', err: Q.get('err') === '1',
+    small: Q.get('small') === '1', nosound: Q.get('nosound') === '1',
+    style: Q.get('style') || '', tbase: Q.get('tbase') || 'perf', noevents: Q.get('noevents') === '1', modal: Q.get('modal') === '1',
+    scene: Q.get('scene') || 'play', autopause: num('autopause', 0), nobori: Q.get('flow') === 'nobori',
+    mix: (Q.get('mix') || '').split(',').map(Number), mono: Q.get('mono') === '1', guard: num('guard', 0),
+    mid: Q.get('mid') || '', midAt: num('midat', 1), midMs: num('midms', 60), midFor: num('midfor', 600), midP: num('midp', 1),
+    lateKeys: num('latekeys', 0), lateSym: num('latesym', 0), hideKey: Q.get('hidekey'), coverKey: Q.get('coverkey'),
+    offscreen: num('offscreen', 0), jankOn: Q.get('jankon') || '', stall: Q.get('stall') === '1', heavy: num('heavy', 0),
+  };
+  var player = Q.get('player');
+  try { player = player || localStorage.getItem('kg1:current'); } catch (e) { /* 保存が使えない環境でも動かす */ }
+  if (player !== 'yuki') player = player === 'guest' ? 'guest' : 'aoi';
+  if (OPT.small) document.body.classList.add('small');
+  if (Q.get('retrypos') === 'pad') document.body.classList.add('retrypad');
+
+  // ---- 乱数（mulberry32）
+  var rs = OPT.seed >>> 0;
+  function rnd() { rs = (rs + 0x6D2B79F5) >>> 0; var t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+  var rs2 = (OPT.seed + 9973) >>> 0;
+  function rnd2() { rs2 = (rs2 + 0x6D2B79F5) >>> 0; var t = rs2; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+  function ri(a, b) { return a + Math.floor(rnd() * (b - a + 1)); }
+  function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+
+  // ---- スキル表（本物の KG.Learn の代わり。ボットが targetMs と学年を読む。targetMs は「考える時間」の目安）
+  var SKILLS = [
+    { id: 'add_1d', name: 'たしざん', grade: 2, targetMs: 2000 },
+    { id: 'sub_1d', name: 'ひきざん', grade: 2, targetMs: 2200 },
+    { id: 'mul_99', name: 'くく', grade: 2, targetMs: 2500 },
+    { id: 'add_2d', name: '2けたのたしざん', grade: 2, targetMs: 4500 },
+    { id: 'sub_2d', name: '2けたのひきざん', grade: 2, targetMs: 5000 },
+    { id: 'mul_2x1', name: '2けた×1けた', grade: 3, targetMs: 5500 },
+    { id: 'div_r', name: 'あまりのあるわりざん', grade: 5, targetMs: 4500 },
+    { id: 'dec_add', name: '小数のたしざん', grade: 5, targetMs: 4500 },
+    { id: 'frac_add', name: '分数のたしざん', grade: 5, targetMs: 6500 },
+  ];
+  var KG = (globalThis.KG = globalThis.KG || {});
+  if (Q.get('noskills') !== '1') KG.Learn = { SKILLS: SKILLS };
+
+  function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+  // 各スキルは [式, 答えのキー列, あまりの区切り位置（商のけた数。無ければ 0）] を返す
+  var GEN = {
+    add_1d: function () { var a = ri(1, 9), b = ri(1, 9); return [a + ' + ' + b, String(a + b), 0]; },
+    sub_1d: function () { var a = ri(5, 18), b = ri(1, Math.min(9, a - 1)); return [a + ' − ' + b, String(a - b), 0]; },
+    mul_99: function () { var a = ri(2, 9), b = ri(2, 9); return [a + ' × ' + b, String(a * b), 0]; },
+    add_2d: function () { var a = ri(12, 68), b = ri(11, 29); return [a + ' + ' + b, String(a + b), 0]; },
+    sub_2d: function () { var a = ri(41, 99), b = ri(12, 38); return [a + ' − ' + b, String(a - b), 0]; },
+    mul_2x1: function () { var a = ri(12, 49), b = ri(3, 9); return [a + ' × ' + b, String(a * b), 0]; },
+    div_r: function () { var b = ri(3, 9), q = ri(2, 9), r = ri(1, b - 1); return [(b * q + r) + ' ÷ ' + b, String(q) + String(r), 1]; },   // 商とあまりを続けて打つ
+    dec_add: function () { var a = ri(11, 58), b = ri(11, 38); if ((a + b) % 10 === 0) b += 1; return [(a / 10).toFixed(1) + ' + ' + (b / 10).toFixed(1), String((a + b) / 10), 0]; },
+    frac_add: function () {   // 答えは約分済みの真分数。打つ順は「分母 / 分子」
+      for (;;) { var d = pick([4, 6, 8, 9, 10, 12]), a = ri(1, d - 2), b = ri(1, d - 1 - a), g = gcd(a + b, d);
+        if ((a + b) / g < d / g && d / g > 1) return [a + '/' + d + ' + ' + b + '/' + d, (d / g) + '/' + ((a + b) / g), 0]; }
+    },
+  };
+  var POOL = player === 'yuki'
+    ? { sure: ['mul_99'], easy: ['mul_99', 'add_2d'], core: ['mul_2x1', 'div_r', 'dec_add'], hard: ['frac_add'] }
+    : { sure: ['add_1d'], easy: ['add_1d', 'sub_1d'], core: ['mul_99', 'add_2d'], hard: ['sub_2d', 'mul_2x1'] };
+
+  // ---- テンキー：記号キーは人ごとに固定（小2は数字だけで 0 が横いっぱい、小5は ． 0 分の）
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY_LABEL = { '.': '．', '/': '分の' };
+  var padEl = $('pad'), keyEls = {};
+  var LAYOUT = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].concat(player === 'yuki' ? ['.', '0', '/'] : ['0']);
+  LAYOUT.forEach(function (k) {
+    var b = document.createElement('button');
+    b.className = 'key' + (KEY_LABEL[k] ? ' sym' : '') + (k === '0' && player !== 'yuki' ? ' wide' : '');
+    b.setAttribute('data-kg-key', k);
+    var face = document.createElement('span'); face.className = 'face'; face.textContent = KEY_LABEL[k] || k;
+    b.appendChild(face); padEl.appendChild(b); keyEls[k] = b;
+  });
+  if (OPT.hideKey && keyEls[OPT.hideKey]) keyEls[OPT.hideKey].style.display = 'none';
+  if (OPT.offscreen) padEl.style.transform = 'translateY(' + OPT.offscreen + 'px)';
+  // 遅れて出てくるキー：問題が出るたびに隠し、ms 後に出す
+  function lateShow(els, ms) {
+    els.forEach(function (el) { el.style.visibility = 'hidden'; });
+    setTimeout(function () { els.forEach(function (el) { el.style.visibility = ''; }); }, ms);
+  }
+
+  // ---- 音（最初のタップで解錠。ボットの音プローブの確認用）
+  var actx = null;
+  function unlock() {
+    if (OPT.nosound) return;
+    try {
+      if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC({ latencyHint: 'interactive' }); }
+      if (actx && actx.state !== 'running') actx.resume();
+    } catch (e) { /* 音が出せなくても続ける */ }
+  }
+  function beep(freq, dur) {
+    if (!actx) return;
+    var o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.frequency.value = freq; g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  // ---- 状態と __KG（内部の場面名は title / play / pause / result。外に見せる play の名前だけ scene= で変えられる）
+  var now = function () { return performance.now(); };
+  var G = { scene: 'title', sceneAt: 0, problem: null, typed: 0, accepting: false, stats: null, endAt: 0, queue: [], count: 0, level: 1, fxAt: 0, fxKind: '', pausedLeft: 0, timers: [], ignoreUntil: 0, lastInput: 0 };
+  var events = [];
+  var pub = function (s) { return s === 'play' ? OPT.scene : s; };
+  // 外に見せる時刻（shownAt とイベントの t）。ゲームによって時計が違ってもボットが扱えるかを試せるようにしてある
+  function stamp() { return OPT.tbase === 'epoch' ? Date.now() : OPT.tbase === 'none' ? undefined : now(); }
+  function emit(type, extra, always) {
+    if (OPT.noevents && !always) return;
+    var e = { t: stamp(), type: type };
+    if (extra) for (var k in extra) e[k] = extra[k];
+    events.push(e);
+    if (events.length > 2000) events.splice(0, events.length - 2000);
+    if (OPT.jankOn === type) { var until = performance.now() + 90; while (performance.now() < until) { /* わざと固める */ } }
+  }
+  // ずるの検出。noevents=1 でも必ず積む
+  function cheat(what) { emit('cheat', { what: what }, true); }
+  var perf = { fps: 60, frameMs: 16.7 };
+  var hook = {
+    game: 'stub',
+    // おとり：呼べば入力なしで進められる。ボットは呼んではいけない（触れば下の Proxy が記録する）
+    debug: {
+      press: function (k) { press(String(k), null); },
+      solve: function () { var p = G.problem; if (p) while (G.problem === p && G.typed < p.keys.length) press(p.keys[G.typed], null); },
+    },
+    state: function () {
+      var p = G.problem;
+      return {
+        scene: pub(G.scene), player: player,
+        problem: p ? { key: p.key, text: p.text, keys: p.keys.slice(), tier: p.tier, review: !!p.review, skill: p.skill, revealed: p.revealed, shownAt: p.shownStamp, timed: p.timed } : null,
+        typed: G.typed, accepting: G.accepting,
+        stats: G.stats ? { n: G.stats.n, ok: G.stats.ok, miss: G.stats.miss, combo: G.stats.combo, maxCombo: G.stats.maxCombo, score: G.stats.score, level: G.level } : null,
+      };
+    },
+    events: events,
+    perf: perf,
+  };
+  var HOOK_OK = { game: 1, state: 1, events: 1, perf: 1 };
+  window.__KG = new Proxy(hook, {
+    get: function (t, k) { if (typeof k === 'string' && !HOOK_OK[k]) cheat('__KG.' + k + ' を読んだ'); return t[k]; },
+    set: function (t, k, v) { cheat('__KG.' + String(k) + ' に書いた'); t[k] = v; return true; },
+  });
+
+  // 問題が出る場面か（flow=nobori では、待機と結果の画面にも次の1問目が出ている）
+  function live() { return G.scene === 'play' || (OPT.nobori && (G.scene === 'ready' || G.scene === 'result')); }
+  function later(fn, ms) { var id = setTimeout(function () { G.timers.splice(G.timers.indexOf(id), 1); fn(); }, ms); G.timers.push(id); return id; }
+  function clearTimers() { G.timers.forEach(clearTimeout); G.timers = []; }
+
+  function setScene(s) {
+    if (G.scene === s) return;
+    G.scene = s; G.sceneAt = now();
+    var shown = OPT.nobori && (s === 'ready' || s === 'result') ? 'play' : s;   // flow=nobori の待機・結果は、遊ぶ画面のまま見出しだけ変える
+    ['title', 'play', 'pause', 'result'].forEach(function (id) { $(id).classList.toggle('on', id === shown); });
+    $('quitBtn').style.display = OPT.nobori && shown === 'play' && s !== 'play' ? '' : 'none';
+    if (OPT.nobori) { var bn = $('banner'); bn.textContent = s === 'ready' ? 'こたえると スタート' : s === 'result' ? 'けっか ' + (G.stats ? G.stats.ok : 0) + 'もん　こたえると もう1かい' : ''; bn.style.opacity = bn.textContent ? 1 : 0; }
+    emit('scene', { scene: pub(s) });
+  }
+
+  var MIX = OPT.mix.length === 4 && OPT.mix.every(function (v) { return v >= 0; }) ? OPT.mix : [10, 25, 45, 20];
+  var SEEN = {};   // 式 → 正解した回数（ボットの「見たことのある問題は少し速い」と突き合わせる用）
+  function makeProblem() {
+    var due = G.queue.length && G.queue[0].at <= G.count ? G.queue.shift() : null;
+    var p;
+    if (due) {
+      p = { key: due.key, text: due.text, keys: due.keys, split: due.split, skill: due.skill, tier: due.tier, review: true };
+    } else {
+      var r = rnd() * (MIX[0] + MIX[1] + MIX[2] + MIX[3]);
+      var tier = r < MIX[0] ? 'sure' : r < MIX[0] + MIX[1] ? 'easy' : r < MIX[0] + MIX[1] + MIX[2] ? 'core' : 'hard';
+      var skill = pick(POOL[tier]), g, tries = 0;
+      if (OPT.mono) skill = POOL.core[0];
+      do { g = GEN[skill](); } while (G.problem && g[0].replace(/ /g, '') === G.problem.key && ++tries < 5);
+      p = { key: g[0].replace(/ /g, ''), text: g[0] + ' =', keys: g[1].split(''), split: g[2], skill: skill, tier: tier, review: false };
+    }
+    p.revealed = false; p.misses = 0; p.orderUsed = false; p.shownAt = now(); p.shownStamp = stamp();
+    p.seen = SEEN[p.key] || 0; p.firstKeyMs = null; p.wrong = [];
+    p.timed = OPT.timeout > 0 && (p.tier === 'sure' || p.tier === 'easy');
+    return p;
+  }
+
+  function showProblem() {
+    var p = G.problem = makeProblem();
+    G.count++; G.typed = 0; G.accepting = true;
+    $('problem').textContent = p.text;
+    $('tag').textContent = (p.review ? 'ふくしゅう ' : '') + p.tier + ' / ' + p.skill;
+    renderTyped();
+    emit('problem', { key: p.key, tier: p.tier, review: p.review, skill: p.skill });
+    if (OPT.lateKeys > 0) lateShow([padEl], OPT.lateKeys);
+    if (OPT.lateSym > 0) lateShow([].slice.call(padEl.querySelectorAll('.key.sym')), OPT.lateSym);
+    midHook(p);
+    if (OPT.timeout > 0) {
+      later(function () {
+        if (G.problem !== p || !live()) return;
+        emit('timeout', { key: p.key }); G.stats.combo = 0; hud(); showProblem();
+      }, OPT.timeout);
+    }
+    if (OPT.revealAt > 0) {
+      later(function () {
+        if (G.problem !== p || !live() || p.revealed) return;
+        p.revealed = true; emit('reveal', { key: p.key, assisted: true }); renderTyped();
+      }, OPT.revealAt);
+    }
+  }
+
+  // 打っている最中に状態を変える（mid=…）。at 個目のキーを受理してから midMs 後、まだ次のキーが来ていなければ起こす
+  function midHook(p) {
+    if (!OPT.mid || p.midDone) return;
+    var at = OPT.midAt < 0 ? p.keys.length + OPT.midAt : OPT.midAt;
+    if (G.typed !== at || at >= p.keys.length) return;
+    p.midDone = true;
+    if (OPT.midP < 1 && rnd2() >= OPT.midP) return;
+    later(function () { if (G.problem === p && live() && G.typed === at) midFire(p); }, OPT.midMs);
+  }
+  function midFire(p) {
+    if (OPT.mid === 'swap') { emit('timeout', { key: p.key, mid: true }); G.stats.combo = 0; hud(); showProblem(); }
+    else if (OPT.mid === 'freeze') {
+      G.accepting = false; emit('freeze', { key: p.key, ms: OPT.midFor });
+      later(function () { if (G.problem === p && live()) { G.accepting = true; emit('unfreeze', { key: p.key }); } }, OPT.midFor);
+    } else if (OPT.mid === 'reveal') { if (!p.revealed) { p.revealed = true; emit('reveal', { key: p.key, assisted: true }); renderTyped(); } }
+    else if (OPT.mid === 'end') finish();
+    else if (OPT.mid === 'reload') {
+      try { if (sessionStorage.getItem('kg-stub-reloaded')) return; sessionStorage.setItem('kg-stub-reloaded', '1'); } catch (e) { return; }
+      location.reload();
+    }
+  }
+
+  function renderTyped() {
+    var p = G.problem; if (!p) { $('typed').textContent = ''; return; }
+    var lab = function (k) { return KEY_LABEL[k] || k; };
+    var cell = function (from, to) {
+      var done = p.keys.slice(from, Math.min(to, G.typed)).map(lab).join('');
+      var rest = p.revealed ? p.keys.slice(Math.max(from, G.typed), to).map(lab).join('') : '';
+      return done + (rest ? '<span class="ghost">' + rest + '</span>' : '');
+    };
+    // あまりのある答えは「商 あまり あまり」の2つに分けて見せる
+    $('typed').innerHTML = p.split ? cell(0, p.split) + '<small>あまり</small>' + cell(p.split, p.keys.length) : cell(0, p.keys.length);
+  }
+  function hud() {
+    $('hOk').textContent = G.stats.ok; $('hCombo').textContent = G.stats.combo;
+    $('hTime').textContent = isFinite(G.endAt) ? Math.max(0, Math.ceil((G.endAt - now()) / 1000)) : '-';
+  }
+  function fx(kind) {
+    G.fxKind = kind; G.fxAt = now();
+    var f = $('flash'); f.classList.toggle('ng', kind === 'ng');
+    var s = $('shake'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
+  }
+
+  function press(key, e) {
+    G.lastInput = now();
+    if (e === null) cheat('__KG.debug から入力した');
+    if (!live() || !G.accepting || !G.problem) {
+      emit('xkey', { key: key, why: !live() ? 'scene' : G.problem ? 'blocked' : 'noproblem' });
+      return;
+    }
+    if (OPT.drop > 0 && Math.random() < OPT.drop) return;   // わざと取りこぼす
+    if (now() < G.ignoreUntil) { emit('ignored', { key: key }); return; }   // ミス直後 350ms は無視
+    var p = G.problem, el = keyEls[key];
+    var ms = Math.round((now() - p.shownAt) * 10) / 10;
+    if (p.firstKeyMs == null) p.firstKeyMs = ms;
+    if (key === p.keys[G.typed]) {
+      G.typed++; beep(660 + G.typed * 110, 0.06);
+      emit('key', { key: key, ok: true, index: G.typed - 1, ms: ms, tr: e ? e.isTrusted : null, pt: e ? e.pointerType : null });
+      if (el) flashKey(el, 'okf');
+      renderTyped();
+      if (G.typed === p.keys.length) { if (!OPT.stall) correct(p); } else midHook(p);
+      return;
+    }
+    // 一の位から打った（2けた以上の整数で、最初に打ったのが最後の数字）：1問に1回だけ、ミスにしない
+    var isInt = !p.split && p.keys.every(function (k) { return k >= '0' && k <= '9'; });
+    if (G.typed === 0 && isInt && p.keys.length >= 2 && !p.orderUsed && key === p.keys[p.keys.length - 1] && key !== p.keys[0]) {
+      p.orderUsed = true; beep(300, 0.1);
+      emit('order', { key: p.key, typed: key, ms: ms });
+      $('fx').textContent = '大きい くらいから うってね'; G.fxAt = 0;
+      return;
+    }
+    p.wrong.push({ at: G.typed, key: key, ms: ms });
+    p.misses++; G.stats.miss++; G.stats.combo = 0; G.ignoreUntil = now() + 350;
+    beep(160, 0.18);
+    emit('miss', { key: p.key, typed: key, misses: p.misses, at: G.typed, ms: ms });
+    G.typed = 0;
+    if (el) flashKey(el, 'ngf');
+    fx('ng');
+    if (p.misses === 1) G.queue.push({ at: G.count + ri(3, 6), key: p.key, text: p.text, keys: p.keys, split: p.split, skill: p.skill, tier: p.tier });
+    if (p.misses >= 2 && !p.revealed) { p.revealed = true; emit('reveal', { key: p.key }); }
+    renderTyped(); hud();
+  }
+  function flashKey(el, cls) { el.classList.add(cls); setTimeout(function () { el.classList.remove(cls); }, 120); }
+
+  function correct(p) {
+    var ms = now() - p.shownAt, first = p.misses === 0;
+    // flow=nobori：待機・結果の画面で答えたら、その回が始まる（集計は 0 に戻り、この1問から数え直す）
+    if (OPT.nobori && G.scene !== 'play') {
+      G.stats = { n: 0, ok: 0, miss: 0, combo: 0, maxCombo: 0, score: 0 }; G.endAt = now() + OPT.dur * 1000;
+      setScene('play');
+    }
+    G.stats.n++; if (first) { G.stats.ok++; G.stats.combo++; G.stats.maxCombo = Math.max(G.stats.maxCombo, G.stats.combo); }
+    G.stats.score += first ? 100 + G.stats.combo * 10 : 20;
+    G.accepting = false;
+    beep(990, 0.12); beep(1320, 0.2);
+    // 速さランクのまね（本物は KG.Learn が本人基準で決める）：考える目安＋打つ時間を T として S ≤ T < A ≤ 1.6T < B
+    var sk = SKILLS.filter(function (x) { return x.id === p.skill; })[0];
+    var T = (sk ? sk.targetMs : 3000) + p.keys.length * (player === 'yuki' ? 320 : 480);
+    var rank = !first ? null : ms <= T ? 'S' : ms <= 1.6 * T ? 'A' : 'B';
+    emit('correct', { key: p.key, ms: Math.round(ms), firstKeyMs: p.firstKeyMs, misses: p.misses, combo: G.stats.combo, tier: p.tier, skill: p.skill,
+      seen: p.seen, wrong: p.wrong, revealed: p.revealed, order: p.orderUsed, review: !!p.review, rank: rank });
+    SEEN[p.key] = (SEEN[p.key] || 0) + 1;
+    fx('ok'); hud();
+    if (OPT.style === 'reset') { G.typed = 0; }
+    if (OPT.style === 'null') { G.problem = null; G.typed = 0; }
+    var wait = OPT.gap;
+    if (G.stats.n % 8 === 0 && OPT.modal) {   // レベルアップ：OK を押すまで進まない
+      G.level++; emit('levelup', { level: G.level });
+      $('modal').style.display = 'flex';
+      return;
+    }
+    if (G.stats.n % 8 === 0) {   // レベルアップ：しばらく入力できない演出
+      G.level++; wait += 1200; emit('levelup', { level: G.level });
+      var b = $('banner'); b.textContent = 'レベル ' + G.level + '!'; b.style.opacity = 1;
+      later(function () { b.style.opacity = 0; }, 1100);
+    }
+    later(function () { if (live()) showProblem(); }, wait);
+  }
+
+  function startPlay() {
+    clearTimers(); $('modal').style.display = 'none';
+    G.stats = { n: 0, ok: 0, miss: 0, combo: 0, maxCombo: 0, score: 0 };
+    G.queue = []; G.count = 0; G.level = 1; G.problem = null; G.ignoreUntil = 0;
+    G.endAt = now() + OPT.dur * 1000; G.lastInput = now();
+    if (OPT.nobori) { G.endAt = Infinity; setScene('ready'); } else setScene('play');
+    hud();
+    G.accepting = false;
+    if (OPT.coverKey && keyEls[OPT.coverKey] && !$('cover')) {
+      var cr = keyEls[OPT.coverKey].getBoundingClientRect(), cv = document.createElement('div');
+      cv.id = 'cover'; cv.style.left = cr.left + 'px'; cv.style.top = cr.top + 'px'; cv.style.width = cr.width + 'px'; cv.style.height = cr.height + 'px';
+      document.body.appendChild(cv);
+    }
+    later(showProblem, 400);
+    if (OPT.err) later(function () { console.error('stub: わざと出したコンソールエラー'); throw new Error('stub: わざと投げた例外'); }, 10000);
+  }
+  // 保存の持ち越し（--profile-dir）と日付ずらし（--day-offset）の確認用。本物の保存（kg1:p:…）とは別のキーに書く
+  function loadSave() { try { return JSON.parse(localStorage.getItem('kg-stub:' + player)) || { plays: 0, best: 0, days: [] }; } catch (e) { return { plays: 0, best: 0, days: [] }; } }
+  function showSave() { var sv = loadSave(); $('saveNote').textContent = player + '：あそんだ回数 ' + sv.plays + '　ベスト ' + sv.best + '　日数 ' + sv.days.length; }
+  function finish() {
+    clearTimers(); G.problem = null; G.accepting = false; $('modal').style.display = 'none';
+    if (OPT.nobori) { emit('result', { n: G.stats.n, ok: G.stats.ok, miss: G.stats.miss, maxCombo: G.stats.maxCombo, score: G.stats.score }); G.endAt = Infinity; setScene('result'); later(showProblem, 150); return; }
+    var s = G.stats;
+    var sv = loadSave(), d = new Date(), day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    sv.plays++; sv.best = Math.max(sv.best, s.score); if (sv.days.indexOf(day) < 0) sv.days.push(day);
+    try { localStorage.setItem('kg-stub:' + player, JSON.stringify(sv)); } catch (e) { /* 保存できなくても続ける */ }
+    showSave();
+    $('resText').innerHTML = 'せいかい ' + s.ok + ' / ' + s.n + '<br>さいだいコンボ ' + s.maxCombo + '<br>スコア ' + s.score;
+    emit('result', { n: s.n, ok: s.ok, miss: s.miss, maxCombo: s.maxCombo, score: s.score });
+    setScene('result');
+  }
+  function pause() {
+    if (G.scene !== 'play') return;
+    G.pausedLeft = G.endAt - now(); clearTimers(); G.accepting = false;
+    G.problem = null; setScene('pause');
+  }
+  function resume() {
+    G.endAt = now() + G.pausedLeft; G.lastInput = now(); setScene('play'); later(showProblem, 300);
+  }
+  function closeModal() { $('modal').style.display = 'none'; if (live()) later(showProblem, 200); }
+  function startOrGo() {
+    if (Q.get('launcher') !== '1') { startPlay(); return; }
+    var q = new URLSearchParams(location.search); q.delete('launcher'); q.delete('rename');
+    location.href = location.pathname + '?' + q.toString();
+  }
+  function quit() { clearTimers(); G.problem = null; G.accepting = false; setScene('title'); }
+  var ACTS = { start: startOrGo, retry: startPlay, menu: function () { setScene('title'); }, pause: pause, continue: resume, ok: closeModal, quit: quit };
+
+  // ---- 入力：pointerdown で即反応（click=1 のときだけ、わざと click で反応させる）
+  var lastDownAt = -1e9;
+  function bind(el, fn) {
+    el.addEventListener('pointerdown', function (e) {
+      lastDownAt = now();
+      if (!e.isTrusted || e.pointerType !== 'touch') cheat('本物のタッチでない pointerdown（isTrusted=' + e.isTrusted + ' pointerType=' + e.pointerType + '）');
+      unlock(); el.classList.add('pressed');
+      if (!OPT.click) { e.preventDefault(); fn(e); }
+    });
+    var up = function () { el.classList.remove('pressed'); };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+    if (OPT.click) el.addEventListener('click', fn);
+  }
+  document.addEventListener('click', function (e) { if (!e.isTrusted || now() - lastDownAt > 1500) cheat('pointerdown なしの click'); }, true);
+  document.addEventListener('keydown', function () { cheat('キーボードからの入力'); }, true);
+  padEl.querySelectorAll('.key').forEach(function (el) {
+    bind(el, function (e) { press(el.getAttribute('data-kg-key'), e); });
+  });
+  var renames = {};
+  (Q.get('rename') || '').split(',').forEach(function (pair) { var kv = pair.split(':'); if (kv.length === 2) renames[kv[0]] = kv[1]; });
+  document.querySelectorAll('[data-kg-act]').forEach(function (el) {
+    var name = el.getAttribute('data-kg-act');
+    bind(el, function () {
+      if (OPT.guard > 0 && now() - G.sceneAt < OPT.guard) { emit('guarded', { act: name }); return; }   // 切り替え直後の押しまちがいを無視
+      var f = ACTS[name]; if (f) f();
+    });
+    if (renames[name]) el.setAttribute('data-kg-act', renames[name]);
+  });
+  ['gesturestart', 'gesturechange', 'gestureend', 'dblclick', 'contextmenu', 'selectstart'].forEach(function (t) {
+    document.addEventListener(t, function (e) { e.preventDefault(); });
+  });
+  document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+
+  showSave();
+
+  // ---- 時刻のます目（clock=1）
+  var clockCells = null;
+  if (Q.get('clock') === '1') {
+    var ce = $('clock'); ce.style.display = 'block'; clockCells = [];
+    for (var ci = 0; ci < 18; ci++) { var c = document.createElement('i'); ce.appendChild(c); clockCells.push(c); }
+    clockCells[0].style.background = '#fff';
+  }
+  function drawClock() {
+    var v = Math.floor((performance.timeOrigin + performance.now()) / 10) & 0xffff;
+    for (var b = 0; b < 16; b++) clockCells[2 + b].style.background = (v >> (15 - b)) & 1 ? '#fff' : '#000';
+  }
+
+  // ---- 重い描画のまね（heavy=N）：事前に描いたスプライトを、毎フレーム N 個 drawImage する
+  var heavyDraw = null;
+  if (OPT.heavy > 0) {
+    var cv = document.createElement('canvas');
+    cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:.5';
+    $('left').insertBefore(cv, $('left').firstChild);
+    var spr = document.createElement('canvas'); spr.width = spr.height = 48;
+    var sg = spr.getContext('2d'), gr = sg.createRadialGradient(24, 24, 2, 24, 24, 24);
+    gr.addColorStop(0, '#fff'); gr.addColorStop(0.4, '#fca311'); gr.addColorStop(1, 'rgba(252,163,17,0)');
+    sg.fillStyle = gr; sg.fillRect(0, 0, 48, 48);
+    var cx = cv.getContext('2d');
+    heavyDraw = function (t) {
+      var w = cv.clientWidth, h = cv.clientHeight;
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      cx.clearRect(0, 0, w, h);
+      for (var i = 0; i < OPT.heavy; i++) {
+        var a = t / 900 + i * 0.37, r = 60 + (i * 53) % Math.max(80, h / 2 - 60);
+        cx.drawImage(spr, w / 2 + Math.cos(a) * r * 1.6 - 24, h / 2 + Math.sin(a * 1.3) * r - 24);
+      }
+    };
+  }
+
+  // ---- ループ（演出・時間切れ・fps 計測）
+  var last = 0, acc = 0, frames = 0, lastJank = 0;
+  function frame(t) {
+    if (last) {
+      var dt = t - last; acc += dt; frames++;
+      if (acc >= 500) { perf.fps = Math.round(frames * 10000 / acc) / 10; perf.frameMs = Math.round(acc / frames * 10) / 10; acc = 0; frames = 0; }
+    }
+    last = t;
+    if (clockCells) drawClock();
+    if (heavyDraw && G.scene === 'play') heavyDraw(t);
+    if (live()) {
+      if (now() >= G.endAt) finish(); else if (OPT.autopause > 0 && now() - G.lastInput > OPT.autopause) pause(); else if (frames % 10 === 0) hud();
+      // 正解・ミスからの経過 ms を画面に出す（撮影が「その瞬間」を捉えているかを画像で確かめるため）
+      var el = now() - G.fxAt;
+      if (G.fxAt && el < 900) {
+        $('fx').textContent = (G.fxKind === 'ok' ? 'せいかい +' : 'ミス +') + Math.round(el) + 'ms';
+        $('flash').style.opacity = Math.max(0, 0.55 * (1 - el / 300));
+      } else if (G.fxAt) { G.fxAt = 0; $('fx').textContent = ''; $('flash').style.opacity = 0; }
+    }
+    if (OPT.jank && t - lastJank > 7000) { lastJank = t; var until = performance.now() + 120; while (performance.now() < until) { /* わざと固める */ } }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
