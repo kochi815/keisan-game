@@ -7,6 +7,13 @@
  * - ページ側の時刻は performance.timeOrigin + performance.now()。ページ移動をまたいでも連続する
  * - 2つの時計のずれは poll のたびに測り、往復がいちばん短かった測定を採用する（NTP と同じ考え方）
  * これで「問題が出た時刻（ページの時計）＋考える時間」にタップを届ける、という予定が立てられる。
+ *
+ * 終わり方（ページをまたぐ実行でも、時間切れ・集計・後始末が確実に動くように）：
+ * - stopAt：この時刻（T）を過ぎたら、遊ぶのをやめる（play.js の playProblems / playDefault が見る）。
+ *   stopAfter({ ms, plays }) で決める。plays は「ゲームの result イベントがこの回数に届いたら、少し眺めて（linger）終わる」
+ * - ページへの問い合わせ（状態の読み取り・タッチ・撮影）は、返事が来ないまま待ち続けない（within()）。
+ *   ページの移動や再読み込みの最中は、ブラウザが返事をしないことがある。そのときは「読めなかった／送れなかった」として先へ進む
+ * - finish() の各段も時間を区切る。どこかが止まっても、そこまでの記録で run を返す
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,6 +36,18 @@ const tick = () => new Promise((r) => setImmediate(r));
 
 const sessions = new WeakMap();
 const POLL_FN = (q) => (window.__kgBot ? window.__kgBot.poll(q) : null);
+
+const POLL_TIMEOUT = 4000;    // 状態の読み取りの返事を待つ上限
+const TOUCH_TIMEOUT = 3000;   // タッチの送信の返事を待つ上限
+const SHOT_TIMEOUT = 6000;    // 撮影の返事を待つ上限
+const LINGER_MS = 2500;       // --plays の回数に届いてから、結果の画面を眺めて終わるまで
+
+// 約束が ms 以内に片づかなければ reject する（もとの約束は放っておく。あとで片づいても何も起きない）
+function within(promise, ms, what) {
+  let timer = null;
+  const guard = new Promise((_, reject) => { timer = setTimeout(() => { const e = new Error(`${what} の返事が ${ms}ms 来ない`); e.timedOut = true; reject(e); }, ms); });
+  return Promise.race([Promise.resolve(promise), guard]).finally(() => clearTimeout(timer));
+}
 
 // 既定で連写する場面：最初の数回と、その後は一定回数ごと
 const BURST_PLAN = {
@@ -77,9 +96,21 @@ class Touch {
   }
 
   _send(type, points) {
-    return this.S.cdp.send('Input.dispatchTouchEvent', {
+    return this._guard(this.S.cdp.send('Input.dispatchTouchEvent', {
       type,
       touchPoints: points.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), id: p.id })),
+    }), type);
+  }
+
+  // タッチの送信は、ページが受け取った返事を待つ。ページの移動と重なると返事が来ないことがあるので、待つ時間を区切る。
+  // 返事が来なかったら、押しっぱなしの指は無かったことにして例外を投げる（呼び出し側が、次の周で状況を見直す）
+  _guard(promise, what) {
+    const S = this.S;
+    S.op = { what: 'touch ' + what, T: S.T() };
+    return within(promise, TOUCH_TIMEOUT, 'タッチ（' + what + '）').then((v) => { S.op = null; return v; }, (e) => {
+      S.op = null;
+      if (e && e.timedOut) { this.active = []; S.stall('touch', what); }
+      throw e;
     });
   }
 
@@ -99,7 +130,7 @@ class Touch {
       const hold = holdMs > 0 || this.active.length > 0;
       const callT = S.T();
       if (!hold) {
-        await S.page.touchscreen.tap(px, py);
+        await this._guard(S.page.touchscreen.tap(px, py), 'tap');
         return { callT, x: px, y: py, hold: 0, rollover: false };
       }
       const rollover = this.active.length > 0;
@@ -193,6 +224,12 @@ class Session {
     this.burstCount = {};
     this.bursting = false;
     this.pending = new Set();
+    this.stopAt = Infinity;     // この時刻（T）を過ぎたら、遊ぶのをやめる
+    this.limit = { plays: 0, lingerMs: LINGER_MS };
+    this.playCount = 0;         // ゲームの result イベントの数（＝終わったプレイの数）
+    this.playsReached = false;  // --plays の回数に届いたか（届いたら、play.js はもう打たない・押さない）
+    this.op = null;             // いま返事を待っているページへの問い合わせ（時間切れのとき、どこで止まったかを残す）
+    this.stalls = {};           // 返事が来なかった回数（種類ごと）
     this.rec = {
       events: [], eventCounts: {}, evLost: 0,
       taps: [], problems: [], observed: [], scenes: [], inputs: [], samples: [],
@@ -231,6 +268,27 @@ class Session {
 
   hookIssue(msg) {
     this.rec.hook[msg] = (this.rec.hook[msg] || 0) + 1;
+  }
+
+  /**
+   * いつ終わるかを決める。ms：いまから何 ms 遊ぶか。plays：ゲームの result イベントがこの回数に届いたら終わる（どちらか早いほう）。
+   * lingerMs：回数に届いてから、結果の画面を眺めて終わるまで（既定 2500）
+   */
+  stopAfter(o) {
+    const c = o || {};
+    if (c.ms != null) this.stopAt = this.T() + c.ms;
+    if (c.plays != null) this.limit.plays = Math.max(0, Math.round(c.plays));
+    if (c.lingerMs != null) this.limit.lingerMs = c.lingerMs;
+    return this;
+  }
+
+  /** 残り時間（ms）。stopAfter() していなければ Infinity */
+  timeLeft() { return Math.max(0, this.stopAt - this.T()); }
+
+  // ページへの問い合わせの返事が来なかった（数えておく。最初の1回だけ記録に残す）
+  stall(kind, what) {
+    this.stalls[kind] = (this.stalls[kind] || 0) + 1;
+    if (this.stalls[kind] === 1) this.log(`! ページから返事が来ない（${kind}${what ? ' ' + what : ''}）。読めなかった／送れなかったものとして先へ進む`);
   }
 
   _wire() {
@@ -290,7 +348,7 @@ class Session {
     // 最初の数回の撮影は遅い（80ms 前後かかる）。本番の連写が遅れないよう、ここで空撮りして温めておく
     if (this.out && !this._warmed) {
       this._warmed = true;
-      for (let i = 0; i < 3; i++) await this.cdpShot.send('Page.captureScreenshot', { format: 'jpeg', quality: 50, optimizeForSpeed: true }).catch(() => {});
+      for (let i = 0; i < 3; i++) await within(this.cdpShot.send('Page.captureScreenshot', { format: 'jpeg', quality: 50, optimizeForSpeed: true }), SHOT_TIMEOUT, '撮影').catch(() => {});
     }
     await this.poll();
   }
@@ -301,9 +359,13 @@ class Session {
     const a = nowAbs();
     let r = null;
     try {
-      r = await this.page.evaluate(POLL_FN, q || null);
+      this.op = { what: 'poll', T: this.T() };
+      r = await within(this.page.evaluate(POLL_FN, q || null), POLL_TIMEOUT, '状態の読み取り');
+      this.op = null;
     } catch (e) {
-      // ページ移動の最中は評価に失敗する。次の poll で読めればよい
+      // ページ移動の最中は評価に失敗する（返事が来ないまま、のこともある）。次の poll で読めればよい
+      this.op = null;
+      if (e && e.timedOut) this.stall('poll');
       return { st: null, T: this.T(), failed: true };
     }
     const b = nowAbs();
@@ -359,6 +421,7 @@ class Session {
         this.rec.eventCounts[type] = (this.rec.eventCounts[type] || 0) + 1;
         if (this.rec.events.length < 20000) this.rec.events.push(ev);
         if (type === 'problem') this.obs.seq++;
+        if (type === 'result') this._onResult();
         if (type === 'key' && ev._t != null) this._matchKeyEvent(ev);
         if (!BURST_SKIP[type]) this.maybeBurst(type, { T0: ev._t != null ? ev._t : r.T });
       }
@@ -369,6 +432,17 @@ class Session {
     this.lastIngestT = r.T;
     this.last = r;
     this._observe(r);
+  }
+
+  // ゲームが result イベントを積んだ（＝1プレイ終わった）。決めた回数に届いたら、結果の画面を少し眺めて終わる
+  _onResult() {
+    this.playCount++;
+    const L = this.limit;
+    if (L.plays > 0 && this.playCount >= L.plays && !this.playsReached) {
+      this.playsReached = true;
+      this.stopAt = Math.min(this.stopAt, this.T() + L.lingerMs);
+      this.log(`${this.playCount} プレイ終わった（--plays ${L.plays}）：あと ${(L.lingerMs / 1000).toFixed(1)} 秒で終わる`);
+    }
   }
 
   // イベントの t（ゲームの好きな時計）→ ボットの時刻。時計が分からなければ null
@@ -624,12 +698,13 @@ class Session {
       // clip を付けないと、dpr 2 でも等倍（CSS px）の画像になる（速い）。dpr を上げたときは見せる用なので、実解像度で撮る
       const dpr = this.opts.dpr || 1;
       if (dpr > 1) params.clip = { x: 0, y: 0, width: this.viewport.width, height: this.viewport.height, scale: dpr };
-      const r = await this.cdpShot.send('Page.captureScreenshot', params);
+      const r = await within(this.cdpShot.send('Page.captureScreenshot', params), SHOT_TIMEOUT, '撮影');
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
       if (!o.quiet) this.rec.shots.push({ T: Math.round(T + this.shotLag()), file: path.relative(this.out, file), scene: this.obs.scene });
       return file;
     } catch (e) {
+      if (e && e.timedOut) this.stall('shot');
       return null;
     }
   }
@@ -676,14 +751,18 @@ class Session {
   async finish(extra) {
     if (this.closed) return this.run;
     const endT = this.T();
-    try { await this.sample(); } catch (e) { /* 閉じかけ */ }
+    // どの段も時間を区切る：ページが返事をしなくなっていても、ここまでの記録で集計まで進む
+    const step = async (what, ms, fn) => {
+      try { return await within(Promise.resolve().then(fn), ms, '終了処理（' + what + '）'); } catch (e) { if (e && e.timedOut) this.stall('finish', what); return null; }
+    };
+    await step('最後の記録', 6000, () => this.sample());
     let storage = null;
-    try { const r = await this.poll({ storage: true }); storage = r && r.storage ? r.storage : null; } catch (e) { /* 同上 */ }
-    try { await this.audit().then((a) => { if (a && this.obs.scene && !this.rec.audits[this.obs.scene]) this.rec.audits[this.obs.scene] = a; }); } catch (e) { /* 同上 */ }
-    if (this.out && !this.pageClosed) await this.shot('final');
+    await step('保存データの読み取り', 6000, async () => { const r = await this.poll({ storage: true }); storage = r && r.storage ? r.storage : null; });
+    await step('監査', 6000, () => this.audit().then((a) => { if (a && this.obs.scene && !this.rec.audits[this.obs.scene]) this.rec.audits[this.obs.scene] = a; }));
+    if (this.out && !this.pageClosed) await step('最後の撮影', SHOT_TIMEOUT + 1000, () => this.shot('final'));
     clearInterval(this.ticker);
-    await Promise.all(Array.from(this.pending));
-    await this.touch.idle().catch(() => {});
+    await step('撮影・連写の残り', 12000, () => Promise.all(Array.from(this.pending)));
+    await step('指を離す', TOUCH_TIMEOUT + 1000, () => this.touch.idle());
     const O = this.obs;
     const T = this.T();
     if (O.scene != null) this.rec.scenes.push({ scene: O.scene, from: Math.round(O.sceneFrom), to: Math.round(T) });
@@ -701,12 +780,12 @@ class Session {
     });
 
     const video = this.page.video ? this.page.video() : null;
-    try { await this.context.close(); } catch (e) { /* もう閉じている */ }
+    await step('ページを閉じる', 15000, () => this.context.close().catch(() => {}));
     let videoFile = null;
     let videoMeta = null;
     if (video && this.out) {
       try {
-        const src = await video.path();
+        const src = await within(video.path(), 20000, '録画の取り出し');
         videoFile = path.join(this.out, 'video.webm');
         fs.renameSync(src, videoFile);
         fs.rmSync(path.join(this.out, '.video-tmp'), { recursive: true, force: true });
@@ -717,7 +796,7 @@ class Session {
         videoFile = null;
       }
     }
-    try { await this.browser.close(); } catch (e) { /* 同上 */ }
+    await step('ブラウザを閉じる', 15000, () => this.browser.close().catch(() => {}));
 
     const C = this.clock;
     this.run = Object.assign({
@@ -729,7 +808,8 @@ class Session {
       out: this.out || null,
       video: videoFile ? { file: 'video.webm', duration: videoMeta && videoMeta.duration, sync: this.videoSync || null } : null,
       storage, env: this.env || null, totals: O.totals,
-      bot: { tapLatMs: Math.round(this.tapLat * 10) / 10, pollRttMs: C.rttN ? Math.round(C.rttSum / C.rttN * 100) / 100 : null, taps: this.touch.count, rollovers: this.touch.rollovers, t0: this.t0, clockOff: C.off },
+      bot: { tapLatMs: Math.round(this.tapLat * 10) / 10, pollRttMs: C.rttN ? Math.round(C.rttSum / C.rttN * 100) / 100 : null, taps: this.touch.count, rollovers: this.touch.rollovers, t0: this.t0, clockOff: C.off, stalls: this.stalls },
+      plays: this.playCount, limit: { plays: this.limit.plays || null },
       crashed: !!this.crashed,
     }, this.rec, extra || {});
     if (this.out) await this._makeSheets(this.run, videoFile, videoMeta);
@@ -917,4 +997,4 @@ async function launch(o) {
   return S;
 }
 
-module.exports = { launch, Session, VIEWPORTS, IPAD_UA, sleep, BURST_OFFSETS };
+module.exports = { launch, Session, VIEWPORTS, IPAD_UA, sleep, BURST_OFFSETS, within };

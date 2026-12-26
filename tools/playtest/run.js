@@ -4,9 +4,13 @@
  * プレイテストの CLI。
  *
  *   node tools/playtest/run.js --url <ゲームのURL> --persona aoi --player aoi --minutes 3 \
- *        --viewport ipad --seed 1 --out <dir> [--video] [--script <ナビゲーション.js>]
+ *        --viewport ipad --seed 1 --out <dir> [--video] [--script <ナビゲーション.js>] [--plays <回>]
  *
  * 詳しくは README.md。
+ *
+ * 終わり方：制限時間（--minutes / --seconds）か --plays の回数の早いほうで、進め方（--script・既定）が戻り、集計する。
+ * 進め方が制限時間の 15 秒後になっても戻らなければ、ページを閉じて、そこまでの記録で要約を書く（終了コード 1）。
+ * ページへの問い合わせと終了処理の各段にも時間切れがある（lib/session.js の冒頭）。どの場合も summary.txt と run.json は書く。
  */
 const fs = require('fs');
 const os = require('os');
@@ -16,9 +20,14 @@ const bot = require('./bot');
 const HELP = `使い方: node tools/playtest/run.js --url <URL> [オプション]
 
   --url <URL>          ゲームのページ（必須）
-  --persona <名前>     aoi | yuki | fast | slow | mash | idle（既定 aoi）
-  --player <id>        aoi | yuki | guest。localStorage の kg1:current に入れる（既定：persona が aoi/yuki ならそれ、ほかは guest）
+  --persona <名前>     aoi | yuki | aoi_slow | yuki_slow | fast | slow | mash | idle（既定 aoi）
+                       aoi_slow / yuki_slow は、同じ子で「流暢の目安より遅い」場合。調整は速い子・遅い子の両方で確かめる
+  --player <id>        aoi | yuki | guest。localStorage の kg1:current に入れる
+                       （既定：persona が aoi / aoi_slow なら aoi、yuki / yuki_slow なら yuki、ほかは guest）
   --minutes <分>       遊ぶ時間（既定 3）。--seconds でも指定できる
+  --plays <回>         ゲームの result イベントがこの回数に届いたら終わる（同じ子が N プレイ。結果の画面を --linger ms 眺めてから）。
+                       --minutes / --seconds と、どちらか早いほうで終わる。プレイごとの表は summary.txt の「プレイごと」と plays.txt
+  --linger <ms>        --plays の回数に届いてから終わるまで（既定 2500）
   --viewport <名前>    ipad(1180x820) | ipad-old(1024x768) | ipad-safari(1180x700) | ipad-pro(1366x1024) | ipad-mini(1133x744) | 幅x高さ
   --seed <数>          ペルソナの乱数の種（既定 1）
   --out <dir>          出力先（既定は一時フォルダ <tmp>/kg-playtest/<日時>-<persona>。リポジトリの中には作らない）
@@ -70,6 +79,10 @@ const numArg = (v, d) => (v == null || v === true ? d : Number(v));
 
 let current = null;    // 実行中のセッション（中断されたとき、ここまでの結果をまとめるため）
 let stopping = false;
+// 進め方（--script・既定）が、制限時間を過ぎても戻ってこないときの見張り：GRACE 待ってページを閉じ、さらに ABANDON 待っても
+// 戻らなければ、待つのをやめて集計へ進む（ページをまたぐ実行でも、必ず要約まで出して終わる）
+const GRACE_MS = 15000;
+const ABANDON_MS = 8000;
 
 /** 1回ぶん遊ぶ。→ { run, rep, failure } */
 async function runOnce(c) {
@@ -87,12 +100,14 @@ async function runOnce(c) {
   });
   current = s;
   const log = (m) => s.log(String(m));
-  const endT = s.T() + c.ms;
+  // いつ終わるか：c.ms たったら。--plays があれば、result イベントがその回数に届いたときも（どちらか早いほう）
+  s.stopAfter({ ms: c.ms, plays: c.plays, lingerMs: c.linger });
   let failure = null;
+  let overrun = null;     // 制限時間を過ぎても進め方が戻らなかったときの記録
   let scriptName = `既定（問題が出ていれば解く。出ていなければ ${(c.prefer || []).concat(['start', 'play', 'next', 'retry', 'ok', 'continue', 'resume', 'battle']).join(' / ')} の順に押す）`;
-  try {
+  const body = (async () => {
     await s.goto(c.url);
-    const timeLeft = () => Math.max(0, endT - s.T());
+    const timeLeft = () => s.timeLeft();
     const playDefault = (o) => bot.playDefault(s.page, persona, Object.assign({ ms: timeLeft(), hold: c.hold, rollover: c.rollover, player: c.player, prefer: c.prefer }, o || {}));
     if (c.script) {
       const file = path.resolve(c.script);
@@ -103,16 +118,30 @@ async function runOnce(c) {
     } else {
       await playDefault();
     }
-  } catch (e) {
+  })().catch((e) => {
     failure = e;
-    if (!stopping) s.log(`実行中のエラー: ${e && e.stack ? e.stack : e}`);
+    if (!stopping && !overrun) s.log(`実行中のエラー: ${e && e.stack ? e.stack : e}`);
+  });
+  // 見張り：制限時間（plays で早まることもある）を過ぎて GRACE たっても戻らなければ、ページを閉じて集計へ進む
+  let settled = false;
+  body.then(() => { settled = true; });
+  while (!settled) {
+    await Promise.race([body, bot.sleep(250)]);
+    if (settled || s.T() < s.stopAt + GRACE_MS) continue;
+    overrun = { T: Math.round(s.T()), over: Math.round(s.T() - s.stopAt), scene: s.obs.scene, op: s.op ? `${s.op.what}（${Math.round(s.T() - s.op.T)}ms 前から返事待ち）` : null };
+    s.log(`! 制限時間を ${(overrun.over / 1000).toFixed(1)} 秒過ぎても進め方が戻ってこない（場面 ${overrun.scene}${overrun.op ? '、' + overrun.op : ''}）。ページを閉じて集計する`);
+    s.page.close().catch(() => {});
+    await Promise.race([body, bot.sleep(ABANDON_MS)]);
+    if (!settled) s.log('! ページを閉じても進め方が戻らない。待つのをやめて集計する');
+    break;
   }
 
   // ゲームが保存を書き終えるのを少し待つ（saveSoon は1秒後）
   if (!s.pageClosed) await bot.sleep(1300);
-  const run = await s.finish({ persona: bot.describe(persona), script: scriptName, args: { hold: c.hold, rollover: c.rollover, minutes: c.ms / 60000 } });
+  const run = await s.finish({ persona: bot.describe(persona), script: scriptName, args: { hold: c.hold, rollover: c.rollover, minutes: c.ms / 60000, plays: c.plays || null } });
   current = null;
-  if (failure && !stopping) run.errors.push({ T: run.durationMs, kind: 'ボットの実行エラー', text: String(failure && failure.message ? failure.message : failure), scene: null });
+  if (overrun) run.errors.push({ T: overrun.T, kind: 'ボットの時間切れ', text: `制限時間を過ぎても進め方（${scriptName}）が戻らなかったので、ページを閉じて集計した${overrun.op ? '：' + overrun.op : ''}`, scene: overrun.scene });
+  else if (failure && !stopping) run.errors.push({ T: run.durationMs, kind: 'ボットの実行エラー', text: String(failure && failure.message ? failure.message : failure), scene: null });
   const rep = bot.report(run, { out: c.out });
 
   if (c.profileDir) {
@@ -124,7 +153,7 @@ async function runOnce(c) {
     hist.push({ at: run.startedAt, dayOffset: c.dayOffset, persona: c.personaName, seed: c.seed, url: run.url, minutes: c.ms / 60000, solved: A.solved, acc: A.acc, avgMs: A.time.mean, perMin: A.perMin, comboMax: A.combo.max, out: c.out });
     fs.writeFileSync(path.join(c.profileDir, 'history.json'), JSON.stringify(hist, null, 1));
   }
-  return { run, rep, failure: failure && !stopping ? failure : null };
+  return { run, rep, failure: overrun ? new Error('時間切れ') : failure && !stopping ? failure : null };
 }
 
 // 何回も遊んだときの推移（1回1行）
@@ -138,6 +167,13 @@ function seriesTable(rows) {
     L.push(`${String(r.i).padStart(2)}  +${f(r.dayOffset, 1).padStart(4)}  ${String(A.solved).padStart(5)}  ${f(A.perMin, 1).padStart(8)}  ${(A.acc == null ? '-' : Math.round(A.acc * 100) + '%').padStart(7)}  ${f(A.time.mean / 1000, 1).padStart(6)}   ${`${n('sure')}/${n('easy')}/${n('core')}/${n('hard')}`.padStart(18)}  ${String(A.review).padStart(4)}  ${String(A.combo.max).padStart(8)}  ${(A.playMs ? Math.round(A.blocked.total / A.playMs * 100) + '%' : '-').padStart(7)}  ${String(r.errors).padStart(5)}  ${r.dir}`);
   }
   return L.join('\n') + '\n';
+}
+
+// 何回も遊んだときの、プレイごとの表（ゲームの result イベント1つが1行。回をまたいで通し番号）
+function seriesPlays(rows) {
+  const all = [];
+  for (const r of rows) for (const p of (r.A.plays || [])) all.push(Object.assign({ session: r.i, dayOffset: r.dayOffset }, p));
+  return all.length ? '\nプレイごと（ゲームの result イベントから。回＝上の表の回）\n' + bot.playsTable(all, { session: true }) : '';
 }
 
 async function main() {
@@ -163,7 +199,9 @@ async function main() {
   const base = {
     url: String(args.url), personaName, ms, args,
     seed: numArg(args.seed, 1),
-    player: str(args.player, personaName === 'aoi' || personaName === 'yuki' ? personaName : 'guest'),
+    player: str(args.player, bot.playerOf(personaName)),
+    plays: args.plays != null && args.plays !== true ? Math.max(1, Math.round(Number(args.plays))) : 0,
+    linger: args.linger != null && args.linger !== true ? Number(args.linger) : undefined,
     viewport: str(args.viewport, 'ipad'), dpr: numArg(args.dpr, 1),
     video: !!args.video, script: str(args.script, null),
     prefer: args.prefer && args.prefer !== true ? String(args.prefer).split(',').map((x) => x.trim()).filter(Boolean) : [],
@@ -182,6 +220,10 @@ async function main() {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
 
+  // 最後の砦：集計や録画の変換まで止まっても、プロセスが残り続けないようにする（ふつうは届かない）
+  const hard = setTimeout(() => { console.error('プレイテストが終わらないので、強制終了します'); process.exit(3); }, sessions * (ms + 240000));
+  if (hard.unref) hard.unref();
+
   let failed = false;
   if (sessions === 1) {
     const r = await runOnce(Object.assign({}, base, { out }));
@@ -193,6 +235,7 @@ async function main() {
     console.log(`  ${path.join(out, 'problems.txt')}  1問1行の一覧`);
     console.log(`  ${path.join(out, 'timeline.txt')}  起きたことを時刻順に`);
     console.log(`  ${path.join(out, 'run.json')}      すべての記録`);
+    if (r.rep.analysis.plays && r.rep.analysis.plays.length) console.log(`  ${path.join(out, 'plays.txt')}     プレイごとの表（result イベント ${r.rep.analysis.plays.filter((x) => x.done).length} 回）`);
   } else {
     const rows = [];
     const dayStep = numArg(args.dayStep, 0);
@@ -203,10 +246,10 @@ async function main() {
       const r = await runOnce(c);
       if (r.failure) failed = true;
       rows.push({ i: i + 1, dayOffset: c.dayOffset, dir, A: r.rep.analysis, errors: r.run.errors.length + Object.keys(r.run.hook).length });
-      fs.writeFileSync(path.join(out, 'series.txt'), seriesTable(rows));
+      fs.writeFileSync(path.join(out, 'series.txt'), seriesTable(rows) + seriesPlays(rows));
     }
     console.log('');
-    console.log(seriesTable(rows));
+    console.log(seriesTable(rows) + seriesPlays(rows));
     console.log(`出力: ${out}`);
     console.log(`  ${path.join(out, 'series.txt')}   各回の要約は sNN/summary.txt`);
   }

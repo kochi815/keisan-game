@@ -1706,6 +1706,575 @@ section('レビューで足した性質：連鎖・時計・こわれた入力',
   }
 });
 
+// ------------------------------------------------------------ 仕様書 12 章で足した機能
+// しばらく遊んだ状態（ときどきまちがえるので、復習待ちの問題もたまっている）
+function grown(grade, seed, days) {
+  const { st, rng } = placed(grade, 'fast', seed);
+  let now = T0 + DAY;
+  for (let d = 0; d < (days || 10); d++) {
+    L.startSession(st, now);
+    for (let i = 0; i < 50; i++) {
+      const p = L.next(st, { tier: ['auto', 'core', 'easy', 'auto', 'sure'][i % 5], rng, now });
+      if (!p) continue;
+      answer(st, p, rng() < 0.12 ? 'miss2' : rng() < 0.5 ? 'fast' : 'ok', now); now += 4000;
+    }
+    L.endSession(st, now);
+    now += DAY - 200000;
+  }
+  L.startSession(st, now);
+  return { st, rng, now };
+}
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+section('par：std と w（状態によらない）・ゆるい目安は はじめの8問だけ', () => {
+  for (const g of [2, 5]) {
+    const fresh = L.create(g, { rng: mulberry32(3) });
+    const fast = placed(g, 'fast', 31 + g).st, slow = placed(g, 'slowok', 32 + g).st, old = grown(g, 33 + g, 8).st;
+    const rng = mulberry32(700 + g);
+    let n = 0;
+    for (const sk of L.skillsFor(g)) {
+      for (let i = 0; i < 12; i++) {
+        const p = L.sample(sk.id, { rng, lvl: i % 3 });
+        const k = p.answer.keys.length, std = Math.round(sk.targetMs + 350 * (k - 1));
+        const ps = [fresh, fast, slow, old].map((st) => L.par(st, p));
+        ok(ps.every((x) => x.std === std), `[${sk.id}] std はスキルの流暢の目安＋350ms×(キー数−1)（${p.text}: ${ps.map((x) => x.std).join('/')}、期待 ${std}）`);
+        ok(ps.every((x) => x.w === clamp(std / 3000, 0.6, 3)), `[${sk.id}] w = clamp(std÷3000, 0.6, 3.0)（${ps.map((x) => x.w).join('/')}）`);
+        ok(ps.every((x) => x.T > 0 && x.assistAt > 0 && x.revealAt > x.assistAt), `[${sk.id}] T・assistAt・revealAt がそろっている`);
+        n++;
+      }
+    }
+    ok(n > 300, `小${g} ${n} 問で確かめた`);
+    // 打鍵の速さを変えても std / w は変わらない（T は変わる）
+    {
+      const p = L.sample(g === 2 ? 'add_2d2d_nc' : 'mul_2d1d', { rng }), a = clone(fast), b = clone(fast);
+      a.keyMs = 250; b.keyMs = 800;
+      eq(L.par(a, p).std, L.par(b, p).std, 'std は打鍵の速さによらない');
+      ok(L.par(a, p).T < L.par(b, p).T, 'T は打鍵の速さで変わる');
+    }
+    // 連鎖のつなぎ・息つぎは短い固定値（小2 2.2秒・小5 1.5秒 ＋ 350ms×(キー数−1)）
+    {
+      const st = clone(old); let seen = 0, from = null;
+      for (let i = 0; i < 400 && seen < 12; i++) {
+        const p = L.nextChain(st, { from, tier: 'easy', rng, now: T0 + 40 * DAY });
+        if (!p) { from = null; continue; }
+        if (p.chain.bridge || p.chain.light) {
+          seen++;
+          const k = p.answer.keys.length, e = (g === 2 ? 2200 : 1500) + 350 * (k - 1), q = clone(st);
+          q.keyMs = 900;
+          eq(L.par(st, p).std, e, `つなぎ・息つぎの std は固定（${p.text}）`);
+          eq(L.par(q, p).std, e, 'つなぎ・息つぎの std は打鍵の速さによらない');
+          eq(L.par(fresh, p).std, e, 'つなぎ・息つぎの std は状態によらない');
+          eq(L.par(st, p).T, Math.round((g === 2 ? 2200 : 1500) + st.keyMs * (k - 1)), 'つなぎ・息つぎの T は、短い固定値＋その子の打鍵');
+          eq(p.quick, true, 'つなぎ・息つぎの手は quick');
+        }
+        from = i % 6 === 5 ? null : p.answer.text; st.out = [];
+      }
+      ok(seen >= 5, `小${g} つなぎ・息つぎの手を ${seen} 回確かめた`);
+    }
+    // ゆるい目安（流暢の目安の 1.6 倍ほど）は、はじめの8問（st.pn < 8）だけ。そのあとは記録の無いスキルでも、その子の速さから目安を出す
+    {
+      const id = g === 2 ? 'mul_2d1d_easy' : 'mul_teens', p = L.sample(id, { rng }), d = L.skill(id), k = p.answer.keys.length;
+      ok(!(fast.skills[id] && fast.skills[id].c > 0), '記録の無いスキルで確かめる');
+      ok((fresh.pn | 0) < 8 && fast.pn >= 8 && slow.pn >= 8, 'pn：まっさらは 8 未満、腕だめしのあとは 8 以上');
+      const T0f = L.par(fresh, p).T, Tf = L.par(fast, p).T, Ts = L.par(slow, p).T;
+      ok(T0f >= d.targetMs * 1.5, `まっさらな子の目安はゆるい（${T0f} ≥ ${d.targetMs}×1.5）`);
+      ok(Tf < T0f, `8問をこえたら、速い子の目安はゆるくない（${Tf} < ${T0f}）`);
+      ok(Tf >= d.targetMs + Math.round(fast.keyMs * (k - 1)) - 1, `目安の下限は流暢の目安＋打鍵（${Tf}）`);
+      ok(Ts >= Tf, `ゆっくりな子の目安は速い子より短くならない（${Ts} ≥ ${Tf}）`);
+      // 助けを出す時刻は、ゆるいまま（pn だけ 0 にもどした状態と同じ）
+      for (const st of [fast, slow, old]) {
+        const z = clone(st); z.pn = 0;
+        const a = L.par(st, p), b = L.par(z, p);
+        eq(a.assistAt, b.assistAt, 'assistAt は今までどおり（ゆるい目安から）');
+        eq(a.revealAt, b.revealAt, 'revealAt は今までどおり');
+        ok(a.T <= b.T, 'T だけが短くなる');
+      }
+    }
+  }
+});
+
+section('problem.quick と next({ quick: true })', () => {
+  // どの問題にも quick が付く。即答型 ＝ 覚える型のスキルか、考える目安が 3.3 秒以下のスキルで、答えが 5 キー以下
+  {
+    const rng = mulberry32(81); let q = 0, nq = 0;
+    for (const sk of L.SKILLS) for (let i = 0; i < 20; i++) {
+      const p = L.sample(sk.id, { rng, lvl: i % 3 });
+      const e = (sk.recall || sk.targetMs <= 3300) && p.answer.keys.length <= 5;
+      eq(p.quick, e, `[${sk.id}] quick の定義（${p.text}）`);
+      if (p.quick) q++; else nq++;
+      eq(L.problemFromKey(sk.id, p.key, p.parts.some((t) => t.t === 'b' || t.t === 'x') ? p.answer.text : undefined).quick, e, 'key から作り直しても同じ quick');
+    }
+    ok(q > 200 && nq > 200, `即答型 ${q} 問・手順型 ${nq} 問`);
+    for (const id of ['add_10', 'mul_7', 'div_basic', 'add_tens', 'mul_mix_5', 'div_basic_5', 'dec_shift', 'sq', 'pi_mul', 'frac_dec']) ok(L.sample(id, { rng: mulberry32(1) }).quick, `${id} は即答型`);
+    for (const id of ['add_2d2d_c', 'sub_2d2d_b', 'mul_2d1d', 'frac_add_diff', 'dec_div', 'ratio', 'mixed_ops']) ok(!L.sample(id, { rng: mulberry32(1) }).quick, `${id} は手順型`);
+  }
+  for (const g of [2, 5]) {
+    // まっさら（腕だめし中）・腕だめしのあと・しばらく遊んだあと。どの状態・どの層の頼み方でも null を返さず、即答型だけ・復習なし
+    const states = { 'まっさら': () => ({ st: L.create(g, { rng: mulberry32(5) }), now: T0 }), '腕だめしのあと': () => { const o = placed(g, 'slowok', 61 + g); return { st: o.st, now: o.now }; }, 'しばらく遊んだあと': () => grown(g, 62 + g, 21) };
+    for (const name in states) for (const tier of ['sure', 'easy', 'auto', 'core']) {
+      const { st, now: n0 } = states[name](), rng = mulberry32(90 + g); let now = n0 + (name === 'しばらく遊んだあと' ? 3 * DAY : 0);
+      L.startSession(st, now);
+      const due0 = L.peekDue(st, now), texts = new Set(), skills = {};
+      let nul = 0, notQuick = 0, rev = 0, badTier = 0, maxRun = 0, run = 0, last = '';
+      for (let i = 0; i < 60; i++) {
+        const p = L.next(st, { tier, quick: true, rng, now });
+        if (!p) { nul++; continue; }
+        if (!p.quick) notQuick++;
+        if (p.review) rev++;
+        if (p.tier !== 'sure' && p.tier !== 'easy') badTier++;
+        if (i < 12) texts.add(p.text);
+        skills[p.skill] = (skills[p.skill] || 0) + 1;
+        run = p.skill === last ? run + 1 : 1; last = p.skill; maxRun = Math.max(maxRun, run);
+        answer(st, p, i % 9 === 4 ? 'miss2' : 'ok', now); now += 2500;     // まちがいが続いて「ひと息」に入っても即答型
+      }
+      const tag = `小${g}・${name}・${tier}`;
+      eq(nul, 0, `[${tag}] quick は null を返さない`);
+      eq(notQuick, 0, `[${tag}] quick は即答型だけ`);
+      eq(rev, 0, `[${tag}] quick は復習を返さない`);
+      eq(badTier, 0, `[${tag}] quick の問題の層は sure か easy`);
+      ok(texts.size >= 8, `[${tag}] はじめの12問に 8 種類以上の式（${texts.size}）`);
+      if (Object.keys(skills).length >= 3) ok(maxRun <= 3, `[${tag}] 同じスキルが続くのは3問まで（${maxRun}）`);
+      if (g === 5 && name === 'しばらく遊んだあと') {
+        const other = Object.keys(skills).filter((id) => id !== 'mul_mix_5');
+        ok(other.length >= 3 && (skills.mul_mix_5 || 0) <= 36, `[${tag}] 九九だけにならない（${JSON.stringify(skills)}）`);
+        ok(other.some((id) => ['dec_shift', 'sq', 'pi_mul', 'frac_dec'].includes(id)), `[${tag}] 小数点うつし・平方数・3.14・分数小数も混ざる`);
+      }
+      if (name === 'まっさら') {
+        // 腕だめしの進みをくるわせない：このあと core で頼めば、腕だめしは終わる
+        let k = 0;
+        while (L.pools(st).placing && k < 250) { const p = L.next(st, { tier: 'core', rng, now }); answer(st, p, 'fast', now); now += 3000; k++; }
+        ok(!L.pools(st).placing, `[${tag}] quick をはさんでも腕だめしは終わる（あと ${k} 問）`);
+      } else if (tier === 'sure') {
+        // 復習の数え方をくるわせない：quick では期限の来た復習が減りも増えもしない（まちがえた問題の分をのぞく）
+        ok(L.peekDue(st, now) >= due0, `[${tag}] quick は期限の来た復習を使わない（${due0} → ${L.peekDue(st, now)}）`);
+      }
+    }
+    // maxKeys を守る／ひと息の直後も即答型
+    {
+      const { st, rng, now } = grown(g, 64 + g, 6);
+      for (let i = 0; i < 40; i++) { const p = L.next(st, { tier: 'easy', quick: true, maxKeys: 1, rng, now }); ok(p && p.answer.keys.length === 1 && p.quick, `小${g} quick も maxKeys を守る（${p && p.text}）`); st.out = []; }
+      st.mr = 3; st.bq = 0;
+      const p = L.next(st, { tier: 'core', quick: true, rng, now });
+      ok(p && p.quick && !p.review && p.tier === 'easy', `小${g} ひと息の直後でも即答型（${p && p.text}、tier ${p && p.tier}）`);
+      eq(st.bq, 1, 'ひと息の数え方は進む');
+    }
+  }
+});
+
+section('discard：出したが使わなかった問題の取り消し', () => {
+  const snapOf = (st) => JSON.stringify(st);
+  // 状態が控えと同じか（ちがうときは、ちがう項目の名前だけを出す）
+  const same = (st, snap, msg) => {
+    const a = JSON.parse(JSON.stringify(st)), b = JSON.parse(snap), diff = [];
+    for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) diff.push(`${k}: ${JSON.stringify(b[k]).slice(0, 90)} → ${JSON.stringify(a[k]).slice(0, 90)}`);
+    return ok(!diff.length, `${msg}（ちがい ${diff.join(' ｜ ')}）`);
+  };
+  for (const g of [2, 5]) {
+    for (const mk of ['grown', 'fresh', 'placed']) {
+      const o = mk === 'grown' ? grown(g, 71 + g, 8) : mk === 'placed' ? placed(g, 'fast', 72 + g) : { st: L.create(g, { rng: mulberry32(9) }), rng: mulberry32(10), now: T0 };
+      const st = o.st, rng = o.rng, now = o.now + (mk === 'grown' ? 3 * DAY : 0);
+      L.startSession(st, now);
+      // いちど出して取り消す（touch や腕だめしの解放など、1回目だけ起きる変化を先にすませる）
+      for (const opt of [{ tier: 'auto' }, { tier: 'core' }, { tier: 'easy' }, { tier: 'sure', quick: true }, { tier: 'review' }]) {
+        const o1 = Object.assign({ rng, now }, opt);
+        let p = L.next(st, o1); if (p) ok(L.discard(st, p), 'discard は true');
+        const a = snapOf(st);
+        for (let i = 0; i < 6; i++) {
+          p = L.next(st, o1);
+          if (!p) break;
+          ok(st.out.includes(p.key), '出した問題は出しっぱなしの一覧に入る');
+          eq(L.discard(st, p), true, 'discard は true');
+          same(st, a, `小${g}(${mk}) next(${JSON.stringify(opt)}) → discard で状態が元どおり`);
+          eq(L.discard(st, p), false, '2回目の discard は false');
+        }
+      }
+      // 連鎖：2手出して、うしろから取り消す
+      {
+        let p0 = L.nextChain(st, { from: null, tier: 'easy', rng, now }); L.discard(st, p0);
+        const a = snapOf(st);
+        const p1 = L.nextChain(st, { from: null, tier: 'easy', rng, now });
+        const b = snapOf(st);
+        const p2 = L.nextChain(st, { from: p1.answer.text, tier: 'sure', rng, now });
+        ok(p2, '2手目が出る');
+        eq(L.discard(st, p2), true, '連鎖の手の discard');
+        same(st, b, `小${g}(${mk}) 連鎖の2手目を取り消すと、1手目を出した直後にもどる`);
+        eq(L.discard(st, p1), true, '1手目の discard');
+        same(st, a, `小${g}(${mk}) 連鎖を2手とも取り消すと、出す前にもどる`);
+        // 先まで作った連鎖を、まるごと取り消す（うしろから）
+        const made = []; let from = null;
+        for (let k = 0; k < 6; k++) { const p = L.nextChain(st, { from, tier: k % 2 ? 'easy' : 'sure', rng, now }); if (!p) break; made.push(p); from = p.answer.text; }
+        ok(made.length >= 3, `連鎖を ${made.length} 手作った`);
+        while (made.length) eq(L.discard(st, made.pop()), true, 'うしろから取り消す');
+        same(st, a, `小${g}(${mk}) 作った連鎖をまるごと取り消すと元どおり`);
+        // 同じ数から頼み直すと、前の手は取り消されて、ちがう手が出る（選び直し）
+        const q1 = L.nextChain(st, { from: null, tier: 'easy', rng, now }), c = snapOf(st);
+        const q2 = L.nextChain(st, { from: q1.answer.text, tier: 'easy', rng, now });
+        const q3 = L.nextChain(st, { from: q1.answer.text, tier: 'easy', rng, now });
+        ok(q2 && q3 && q3.key !== q2.key, `選び直しは別の手（${q2 && q2.text} → ${q3 && q3.text}）`);
+        ok(!st.out.includes(q2.key) && st.out.includes(q3.key), '選び直す前の手は、出しっぱなしの一覧から外れる');
+        eq(st.out.filter((k) => k === q1.key).length, 1, '1手目は残る');
+        L.discard(st, q3);
+        same(st, c, `小${g}(${mk}) 選び直した手も取り消せば、1手目の直後にもどる`);
+        L.discard(st, q1);
+        same(st, a, '全部取り消せば元どおり');
+      }
+      // 途中の問題だけを取り消す・答えた問題は取り消せない
+      {
+        const p1 = L.next(st, { tier: 'easy', rng, now }), p2 = L.next(st, { tier: 'core', rng, now }), p3 = L.next(st, { tier: 'easy', rng, now });
+        const sk0 = clone(st.sk), ls0 = st.ls.slice();
+        eq(L.discard(st, p2), true, '途中の問題の discard');
+        ok(!st.out.includes(p2.key) && st.out.includes(p1.key) && st.out.includes(p3.key), '取り消した問題だけが一覧から外れる');
+        eq((st.sk[p2.skill] || 0), (sk0[p2.skill] || 0) - 1, 'そのスキルの出題数が1つ減る');
+        ok(st.ls.length <= ls0.length && st.ls.length >= ls0.length - 1, '直近のスキルの並びからも外れる（押し出されていた古い要素はもどる）');
+        eq(st.ls[st.ls.length - 1], p3.skill, '最後に出した問題はそのまま');
+        ok(st.a0r >= 0 && st.a0r <= 1, 'のびる問題の割合は範囲内');
+        answer(st, p1, 'ok', now);
+        eq(L.discard(st, p1), false, '答えた問題は取り消せない');
+        eq(L.discard(st, { key: 'nope', skill: 'nope' }), false, '出していない問題は false');
+        eq(L.discard(st, null), false, 'こわれた入力は false');
+        answer(st, p3, 'ok', now);
+        eq(st.un.length, 0, '答えたら控えも消える');
+      }
+    }
+  }
+  // 古い保存データ（un が無い・こわれている）でも動く
+  {
+    const { st, rng, now } = grown(2, 77, 3);
+    const p = L.next(st, { tier: 'easy', rng, now });
+    delete st.un;
+    eq(L.discard(st, p), true, 'un が無くても、一覧からは外せる');
+    st.un = 'x'; st.out = ['1+1'];
+    L.migrate(st);
+    ok(Array.isArray(st.un) && st.un.length === 0, 'migrate で un は配列になる');
+    ok(L.next(st, { tier: 'easy', rng, now }) !== null, 'そのあとも出題できる');
+    ok(JSON.stringify(st).length < 60000, `状態の大きさ ${JSON.stringify(st).length} 文字`);
+  }
+});
+
+section('連鎖の質（nextChain の maxMs・通った数・つなぎ・きたない手）', () => {
+  for (const g of [2, 5]) {
+    const bases = { 'まっさら': { st: L.create(g, { rng: mulberry32(4) }), now: T0 }, '腕だめしのあと': placed(g, 'ok', 83 + g), 'しばらく遊んだあと': grown(g, 84 + g, 15) };
+    for (const name in bases) {
+      const base = bases[name];
+      L.startSession(base.st, base.now + DAY);
+      let cut = 0, steps = 0, light = 0, revisit = 0, lightRun = 0, firstLight = 0, over = 0, overKeys = 0, dirty = 0, alt = 0, deadEnd1 = 0;
+      const N = 120, ops = {};
+      for (let n = 0; n < N; n++) {
+        // ゲームと同じ頼み方：先まで作る（答えを聞く前に次の手を頼む）
+        const st = clone(base.st), rng = mulberry32(5000 + n * 7 + g), seen = [];
+        let from = null, prevLight = false, len = 0, hist = [];
+        for (let k = 0; k < 6; k++) {
+          const p = L.nextChain(st, { from, tier: k % 2 ? 'easy' : 'sure', maxKeys: g === 2 ? 2 : 4, maxMs: 6500, rng, now: base.now + DAY });
+          if (!p) break;
+          const v = Number(p.answer.text), lt = !!(p.chain.bridge || p.chain.light);
+          if (!len) seen.push(Number(p.chain.from));
+          if (seen.includes(v)) revisit++;
+          seen.push(v);
+          if (lt && prevLight) lightRun++;
+          if (lt && !len) firstLight++;
+          if (lt) light++;
+          if (L.par(st, p).std > 6500) over++;
+          if (p.answer.keys.length > (g === 2 ? 2 : 4)) overKeys++;
+          // きたない数：10 より大きい小数は □.5 だけ。小数第2位は 0.25 のなかまだけ
+          if (v % 1 !== 0 && ((v > 10 && Math.round(v * 100) % 50 !== 0) || (Math.round(v * 100) % 10 !== 0 && Math.round(v * 100) % 25 !== 0))) dirty++;
+          if (hist.length >= 3 && lt && hist[hist.length - 1] === X && hist[hist.length - 2] === 'L' && hist[hist.length - 3] === X) alt++;
+          hist.push(lt ? 'L' : p.chain.op);
+          ops[p.chain.op] = (ops[p.chain.op] || 0) + 1;
+          prevLight = lt; from = p.answer.text; len++; steps++;
+        }
+        if (len < 6) cut++;
+        if (len === 1) deadEnd1++;
+      }
+      const tag = `小${g}・${name}`;
+      ok(cut / N < 0.1, `[${tag}] 6手に届かず切れる連鎖は 1割未満（${cut}/${N}）`);
+      eq(deadEnd1, 0, `[${tag}] 1手で行き止まりになる連鎖はない`);
+      eq(revisit, 0, `[${tag}] 通った数にもどらない`);
+      eq(lightRun, 0, `[${tag}] つなぎ・息つぎは続かない`);
+      eq(firstLight, 0, `[${tag}] 1手目はつなぎ・息つぎにしない`);
+      ok(light / steps <= 0.25, `[${tag}] つなぎ・息つぎは 25% まで（${(100 * light / steps).toFixed(1)}%）`);
+      eq(over, 0, `[${tag}] 1手の重さ（std）は maxMs まで`);
+      eq(overKeys, 0, `[${tag}] maxKeys を守る`);
+      eq(dirty, 0, `[${tag}] きたない小数を通らない`);
+      eq(alt, 0, `[${tag}] 「×」と「−何十」の交互にならない`);
+      if (g === 5) ok(ops[X] > 30 && ops[D] > 15, `[${tag}] 小5は × ÷ も出る（息つぎばかりにならない）${JSON.stringify(ops)}`);
+    }
+  }
+  // maxMs を小さくすれば、そのぶん軽い手だけになる
+  {
+    const { st, rng, now } = grown(5, 88, 10);
+    let from = null, n = 0;
+    for (let i = 0; i < 300; i++) {
+      const p = L.nextChain(st, { from, tier: 'easy', maxMs: 4000, rng, now });
+      if (!p) { from = null; continue; }
+      n++; ok(L.par(st, p).std <= 4000, `maxMs 4000 を守る（${p.text} std ${L.par(st, p).std}）`);
+      from = i % 6 === 5 ? null : p.answer.text; st.out = [];
+    }
+    ok(n > 200, `maxMs 4000 でも連鎖は続く（${n}/300）`);
+  }
+  // きたない手の例は、連鎖の手として帰属しても出ない（候補から外れる）
+  {
+    const { st, rng, now } = grown(5, 89, 12);
+    for (const [from, bad] of [['18.5', ['18.5×0.5']], ['94', ['94×9']], ['26.5', ['26.5−0.1']], ['32.3', ['32.3×3']]]) {
+      for (let i = 0; i < 40; i++) {
+        const s2 = clone(st), p = L.nextChain(s2, { from, tier: i % 2 ? 'easy' : 'core', rng, now });
+        if (p) ok(!bad.includes(p.key), `きたない手を出さない（${p.key}）`);
+      }
+    }
+  }
+});
+
+section('baseMs・のびポイント・成長ノート用の集計（summary）', () => {
+  // baseMs：きれいな正解が5回たまり、通算16問をこえた時点の「考えた時間の中央値」。そのあとは動かない
+  {
+    const { st, now } = placed(2, 'slowok', 91);
+    const id = 'mul_6', d = L.skill(id);
+    st.skills[id] = Object.assign(clone(st.skills.add_10), { u: 1, n: 0, c: 0, ms: 0, recent: [], stars: 0, b0: 0, best: 0, acc: 0.8 });
+    const times = [4000, 3600, 3800, 3000, 3400, 2000, 1800, 1600, 1500, 1400, 1300, 1200];
+    let b = 0;
+    times.forEach((t, i) => {
+      L.report(st, L.problemFromKey(id, `6×${2 + (i % 8)}`), { ms: t + 300, firstKeyMs: t, misses: 0, now: now + i * 5000 });
+      const s = st.skills[id];
+      if (i < 4) eq(s.b0, 0, `きれいな正解が5回たまるまで baseMs は決めない（${i + 1} 回目）`);
+      if (i === 4) { b = s.b0; ok(b >= 3000 && b <= 4000, `5回目で baseMs が決まる（${b}。5回の中央値 3600 あたり）`); }
+      if (i > 4) eq(s.b0, b, 'baseMs は動かない');
+    });
+    const sm = L.summary(st, now + 100000), row = sm.skills.find((x) => x.id === id);
+    eq(row.baseMs, b, 'summary().skills[].baseMs');
+    eq(row.tk, d.tk, 'summary().skills[].tk');
+    ok(row.ms < b, `速くなった（${b} → ${row.ms}）`);
+    eq(row.pt, Math.max(0, Math.round((b / row.ms - 1) * 100)), 'pt = max(0, round((baseMs ÷ ms − 1) × 100))');
+    eq(L.nobiPt(b, row.ms), row.pt, 'KG.Learn.nobiPt');
+    eq(L.nobiPt(1000, 2000), 0, '遅くなっても 0 より下がらない');
+    eq(L.nobiPt(0, 2000), 0, 'baseMs が無ければ 0');
+    ok(sm.nobi && sm.nobi.total === sm.skills.reduce((a, x) => a + (x.pt || 0), 0), `nobi.total はスキルごとの pt の合計（${sm.nobi.total}）`);
+    ok(sm.nobi.top.length >= 1 && sm.nobi.top.length <= 5 && sm.nobi.top[0].id === id, 'nobi.top の先頭は、いちばん伸びたスキル');
+    ok(sm.nobi.top.every((x, i, a) => x.pt > 0 && (!i || a[i - 1].pt >= x.pt) && x.short && x.baseMs > 0 && x.ms > 0), 'nobi.top は pt の大きい順・項目がそろっている');
+  }
+  // 通算16問より前（はじめの数問）は、まだ baseMs を決めない
+  {
+    const st = L.create(2, { rng: mulberry32(2) });
+    for (let i = 0; i < 9; i++) L.report(st, L.problemFromKey('add_10', `${1 + (i % 5)}+${2 + (i % 4)}`), { ms: 2300, firstKeyMs: 2000, misses: 0, now: T0 + i * 4000 });
+    eq(st.skills.add_10.b0, 0, '通算16問より前は baseMs を決めない');
+    for (let i = 0; i < 9; i++) L.report(st, L.problemFromKey('add_10', `${1 + (i % 4)}+${1 + (i % 5)}`), { ms: 2300, firstKeyMs: 2000, misses: 0, now: T0 + 60000 + i * 4000 });
+    ok(st.skills.add_10.b0 > 0, `16問をこえたら決まる（${st.skills.add_10.b0}）`);
+  }
+  for (const g of [2, 5]) {
+    const { st, now } = grown(g, 92 + g, 14);
+    // 古い保存データ（b0・un が無い）：migrate で、いまの速さを baseMs にする
+    const old = clone(st);
+    for (const id in old.skills) delete old.skills[id].b0;
+    delete old.un;
+    L.migrate(old);
+    let nb = 0;
+    for (const id in old.skills) { const s = old.skills[id]; if (s.c >= 5 && s.ms > 0) { eq(s.b0, Math.round(s.ms), `[${id}] 古いデータの baseMs は、いまの速さ`); nb++; } else eq(s.b0 || 0, 0, `[${id}] 記録の少ないスキルは baseMs なし`); }
+    ok(nb >= 3, `小${g} baseMs を補ったスキル ${nb} 個`);
+    eq(L.summary(old, now).nobi.total, 0, '古いデータは のびポイント 0 から始まる');
+    const sm = L.summary(st, now), smOld = L.summary(old, now);
+    ok(sm.skills.every((x) => typeof x.tk === 'number' && x.tk === L.skill(x.id).tk && (x.baseMs === null || x.baseMs > 0) && typeof x.pt === 'number' && (x.baseMs !== null || x.pt === 0)), 'skills[] に tk・baseMs（まだ決まっていなければ null）・pt');
+    ok(sm.skills.some((x) => x.baseMs > 0), 'baseMs の決まったスキルがある');
+    // にがて（復習待ち）の全一覧
+    ok(Array.isArray(sm.weakAll) && sm.weakAll.length === sm.weakCount.total && sm.weakCount.total === sm.weakCount.practice + sm.weakCount.near, `weakAll と weakCount（${JSON.stringify(sm.weakCount)}）`);
+    ok(sm.weakAll.length > 0, 'にがてが1つはある');
+    eq(sm.weakAll.length, st.srs.filter((it) => L.skill(it.s).track === g && !it.lt).length, 'weakAll はその学年の復習待ちぜんぶ（1回ミスして自分で直しただけの軽い出し直しは、weak と同じく入れない）');
+    ok(sm.weakAll.every((x) => x.key && x.text && Array.isArray(x.parts) && x.answer && (x.stage === 'practice') === (x.box < 3) && (x.stage === 'near') === (x.box >= 3)), 'weakAll の各項目（box 3 未満は practice、3 以上は near）');
+    eq(JSON.stringify(sm.weak), JSON.stringify(sm.weakAll.slice(0, 12).map((x) => ({ key: x.key, text: x.text, box: x.box, misses: x.misses, skill: x.skill }))), 'weak は今までどおり先頭12件');
+    // 小5の表（3.14・平方数・分数と小数）
+    if (g === 5) {
+      eq(sm.tables.map((t) => t.id).join(','), 'pi,sq,fd', 'tables は 3.14・平方数・分数小数');
+      for (const t of sm.tables) {
+        const facts = L._.FACTS[t.skill === 'pi_mul' ? 'pi_mul' : t.skill === 'sq' ? 'sq' : 'frac_dec'];
+        eq(t.cells.length, facts.length, `[${t.id}] 表のマスの数`);
+        ok(t.name && t.targetMs > 0, `[${t.id}] name・targetMs`);
+        for (const c of t.cells) {
+          const fs = L.factStat(st, c.key);
+          ok(c.text && c.answer && c.keys >= 1 && Array.isArray(c.parts), `[${t.id}] マスの項目（${c.key}）`);
+          eq(c.n, fs ? fs.n : 0, `[${t.id}] ${c.key} の回数は factStat と同じ`);
+          ok(fs ? c.ms === fs.ms && c.acc === fs.acc : c.ms === null && c.acc === null, `[${t.id}] ${c.key} の速さ・正答率`);
+        }
+      }
+      ok(sm.tables.some((t) => t.cells.some((c) => c.n > 0)), 'どれかのマスに記録がある');
+    } else eq(sm.tables.length, 0, '小2は tables なし');
+    eq(JSON.stringify(L.factStat(st, 'nope')), JSON.stringify({ n: 0, ms: null, acc: null }), '記録の無い事実は n=0・ms=null・acc=null');
+    ok(JSON.stringify(smOld.weakAll) === JSON.stringify(sm.weakAll), '古いデータでも weakAll は同じ');
+  }
+});
+
+section('むずかしい型（hard）に、やさしすぎる問題を出さない', () => {
+  const rng = mulberry32(123);
+  const never = {
+    trick_dist: (p) => /^\d+×\d+$/.test(p.key) && Math.min(...p.key.split(X).map(Number)) <= 4,         // 2×98・99×3
+    pi_mul: (p) => /×(10|20|2)$/.test(p.key),                                                            // 3.14×10
+    sq: (p) => p.key === '11×11' || p.key === '20×20',
+    sub_100: (p) => /−(\d0|9\d|[1-9]|10)$/.test(p.key),                                                   // 100−50・100−99
+    add_tens: (p) => Number(p.answer.text) < 100,
+    sub_tens: (p) => Number(p.key.split(M)[0]) <= 100,
+    add_hundreds: (p) => /^\d00\+\d00$/.test(p.key),                                                      // 200+100
+    mul_2d1d: (p) => /×2$|^2×/.test(p.key),                                                               // 49×2
+    sub_1000: (p) => Number(p.key.split(M)[1]) < 100,                                                     // 1000−52
+    dec_shift: (p) => /^\d+×10+$/.test(p.key),                                                            // 618×10
+    mul_teens: (p) => /(^|×)11($|×)/.test(p.key),                                                         // 12×11
+    mixed_ops: (p) => p.parts.filter((t) => t.t === 'op').length < 3,                                     // 20−(9+3)
+    frac_mul_int: (p) => /(^|×)1\/\d+/.test(p.key),                                                       // 6×1/2
+    percent: (p) => /小数で$|=□%$/.test(p.key),                                                            // 45%（小数で）
+    mul_mix: (p) => /(^|×)1($|×)/.test(p.key), mul_7: (p) => /×1$/.test(p.key), div_basic: (p) => /÷1$/.test(p.key),
+    add_10: (p) => /(^|\+)1($|\+)/.test(p.key), sub_10: (p) => /−1$/.test(p.key),
+  };
+  for (const id in never) {
+    let bad = 0, ex = '';
+    const keys = new Set();
+    for (let i = 0; i < 400; i++) { const p = L.sample(id, { rng, lvl: 2 }); keys.add(p.key); if (never[id](p)) { bad++; ex = p.text; } }
+    eq(bad, 0, `[${id}] むずかしい型に、やさしすぎる問題が出た（例 ${ex}）`);
+    ok(keys.size >= (L.skill(id).recall ? 4 : 12), `[${id}] むずかしい型の種類が細りすぎていない（${keys.size} 種類）`);
+  }
+  // ヒント：一の位が 0 の数のたし算で「2+0=2」と言わない
+  ok(!/\+0=/.test(L.problemFromKey('add_2d2d_100', '62+60').hint), `62+60 のヒント「${L.problemFromKey('add_2d2d_100', '62+60').hint}」`);
+  ok(/60\+60=120/.test(L.problemFromKey('add_2d2d_100', '62+60').hint), 'ヒントは 60+60=120 から');
+});
+
+// ------------------------------------------------------------ 検証（別の担当者の目）で見つけて直した所
+// ゆっくりで、ときどきまちがえる子（正答率がゆれて「9割以上」を行ったり来たりする）
+function slowKid(grade, seed, days) {
+  const { st, rng } = placed(grade, 'slowok', seed);
+  let now = T0 + DAY;
+  for (let d = 0; d < (days || 8); d++) {
+    L.startSession(st, now);
+    for (let i = 0; i < 40; i++) {
+      const p = L.next(st, { tier: ['auto', 'core', 'easy', 'auto', 'easy'][i % 5], rng, now });
+      if (!p) continue;
+      const u = rng();
+      answer(st, p, u < 0.14 ? 'miss1' : u < 0.55 ? 'vslow' : 'slowok', now); now += 9000;
+    }
+    L.endSession(st, now); now += DAY - 400000;
+  }
+  L.startSession(st, now);
+  return { st, rng, now };
+}
+
+section('検証で直した所：quick のかたより・つなぎの T・連鎖の同じ手・ヒント・こわれた baseMs', () => {
+  // --- quick：ゆっくりな子でも、1つのスキル・同じ式ばかりにならない（直す前は 小5 で同じスキルが 60問つづいた）
+  for (const g of [2, 5]) for (const tier of ['sure', 'easy']) {
+    let minSkills = 99, maxRun = 0, dup = 0, bad = 0;
+    for (const seed of [91, 92, 93, 94]) {
+      const { st, rng, now } = slowKid(g, seed + g);
+      const skills = new Set(), keys = [];
+      let run = 0, last = '', t = now;
+      for (let i = 0; i < 60; i++) {
+        const p = L.next(st, { tier, quick: true, rng, now: t });
+        if (!p || !p.quick || p.review) { bad++; continue; }
+        skills.add(p.skill);
+        if (keys.slice(-5).includes(p.key)) dup++;
+        keys.push(p.key);
+        run = p.skill === last ? run + 1 : 1; last = p.skill; maxRun = Math.max(maxRun, run);
+        answer(st, p, rng() < 0.1 ? 'miss1' : 'slowok', t); t += 5000;
+      }
+      minSkills = Math.min(minSkills, skills.size);
+    }
+    eq(bad, 0, `小${g} ${tier} quick：null・即答型でない・復習 が出ない`);
+    ok(minSkills >= (g === 2 ? 3 : 2), `小${g} ${tier} quick：ゆっくりな子でも1つのスキルだけにならない（少ない子で ${minSkills} 種類）`);
+    ok(maxRun <= 6, `小${g} ${tier} quick：同じスキルが続きすぎない（最長 ${maxRun}）`);
+    eq(dup, 0, `小${g} ${tier} quick：直前の5問と同じ式を出さない`);
+  }
+  // --- 連鎖のつなぎ・息つぎ：T はゆっくりな子には長く（S が取れる）、std・w は同じ、助けは早くならない
+  for (const g of [2, 5]) {
+    const slow = slowKid(g, 71 + g).st, fast = placed(g, 'fast', 72 + g).st, base = placed(g, 'fast', 73 + g);
+    let found = null;
+    for (let n = 0; n < 200 && !found; n++) {
+      const st = clone(base.st), rng = mulberry32(900 + n);
+      let from = null;
+      for (let k = 0; k < 6; k++) {
+        const p = L.nextChain(st, { from, tier: k % 2 ? 'easy' : 'sure', maxKeys: g === 2 ? 2 : 4, rng, now: base.now + DAY });
+        if (!p) break;
+        if (p.chain.bridge || p.chain.light) { found = p; break; }
+        from = p.answer.text;
+      }
+    }
+    if (!ok(!!found, `小${g} つなぎ・息つぎの手が出る`)) continue;
+    const ps = L.par(slow, found), pf = L.par(fast, found), nk = found.answer.keys.length, step = { 2: 2200, 5: 1500 }[g];
+    ok(ps.std === pf.std && ps.std === step + 350 * (nk - 1) && ps.w === pf.w, `小${g} つなぎの std・w は子によらない（${found.text}：${ps.std}）`);
+    ok(Math.abs(pf.T - (step + fast.keyMs * (nk - 1))) <= 1, `小${g} 速い子の つなぎの T は固定値のまま（${pf.T}）`);
+    ok(ps.T >= pf.T * 1.3, `小${g} ゆっくりな子の つなぎの T は長い（${ps.T} / 速い子 ${pf.T}）`);
+    ok(ps.assistAt >= pf.assistAt && ps.revealAt >= pf.revealAt, `小${g} つなぎの助けは早くならない`);
+  }
+  // --- 連鎖：直前と同じ「演算＋数」を続けない・小5の 2けた＋何十 は息つぎ・読むだけのたし算や何十±何十を続けない
+  const disjoint = (a, b) => { while (a > 0 && b > 0) { if (a % 10 && b % 10) return false; a = Math.floor(a / 10); b = Math.floor(b / 10); } return true; };
+  for (const g of [2, 5]) {
+    const base = placed(g, 'ok', 83 + g);
+    let same = 0, steps = 0, ro2 = 0, add35 = 0, add35light = 0, tens3 = 0, ex = '';
+    for (let n = 0; n < 300; n++) {
+      const st = clone(base.st), rng = mulberry32(7000 + n * 3 + g);
+      let from = null, prev = null, prevRo = false, tensRun = 0;
+      for (let k = 0; k < 6; k++) {
+        const p = L.nextChain(st, { from, tier: k % 2 ? 'easy' : 'sure', maxKeys: g === 2 ? 2 : 4, maxMs: 6500, rng, now: base.now + DAY });
+        if (!p) break;
+        steps++;
+        const m = /^(\S+) ([+\u2212\u00d7\u00f7]) (\S+)$/.exec(p.text), sig = m ? m[2] + m[3] : p.text, lt = !!(p.chain.bridge || p.chain.light);
+        if (prev === sig) { same++; ex = p.text; }
+        prev = sig;
+        const a = m ? +m[1] : NaN, b = m ? +m[3] : NaN;
+        const isRo = !!m && m[2] === '+' && Number.isInteger(a) && Number.isInteger(b) && !lt && disjoint(a, b);
+        if (isRo && prevRo) ro2++;
+        prevRo = isRo;
+        if (g === 5 && m && m[2] === '+' && a >= 10 && b >= 10 && a + b < 100 && (a % 10 === 0) !== (b % 10 === 0)) { add35++; if (p.chain.light) add35light++; }
+        const tens = g === 2 && !!m && (m[2] === '+' || m[2] === M) && a % 10 === 0 && b % 10 === 0 && a >= 10 && b >= 10;
+        tensRun = tens ? tensRun + 1 : 0;
+        if (tensRun >= 3) tens3++;
+        from = p.answer.text; answer(st, p, 'ok', base.now + DAY);
+      }
+    }
+    eq(same, 0, `小${g} 連鎖：直前と同じ「演算＋数」が続いた（例 ${ex}）`);
+    if (g === 5) eq(add35light, add35, '小5 連鎖：2けた＋何十（和が100未満。35+30）は息つぎ');
+    if (g === 5) ok(ro2 <= steps * 0.004, `小5 連鎖：読むだけのたし算（200+20 など）が続かない（${ro2}/${steps}）`);
+    if (g === 2) ok(tens3 <= steps * 0.004, `小2 連鎖：何十±何十が3手続かない（${tens3}/${steps}）`);
+  }
+  // --- 事実えらび（pickFact）：ほかの式がぜんぶ復習待ちでも、avoid で止めた式は返さない（重みの番号がずれていた）
+  for (const [g, id] of [[2, 'add_10'], [5, 'mul_mix_5']]) {
+    const keys = L._.FACTS[L._.DEF[id].gen].map((x) => (typeof x === 'string' ? x : x[0]));
+    const st = L.create(g, { rng: mulberry32(8) }), avoid = keys.slice(0, 6);
+    let now = T0, hit = 0, n = 0;
+    L.startSession(st, now);
+    for (const k of keys.slice(6)) {
+      const p = L.problemFromKey(id, k);
+      for (let j = 0; j < 4; j++) { L.report(st, p, { ms: 1500, firstKeyMs: 1200, misses: 0, now }); now += 3000; }
+      L.report(st, p, { ms: 9000, firstKeyMs: 8000, misses: 2, revealed: true, now }); now += 10000;
+      L.report(st, L.problemFromKey(id, keys[0]), { ms: 1500, firstKeyMs: 1200, misses: 0, now }); now += 3000;   // まちがいを続けない（ひと息にしない）
+    }
+    for (let t = 0; t < 120; t++) {
+      const p = L.next(clone(st), { tier: 'sure', avoid, rng: mulberry32(100 + t), now: now + 1000 });
+      if (p.skill !== id) continue;
+      n++; if (avoid.includes(p.key)) hit++;
+    }
+    ok(n >= 60, `[${id}] 事実えらびの確認に足りる数が出た（${n}）`);
+    eq(hit, 0, `[${id}] avoid で止めた式が返った`);
+  }
+  // --- ヒント・問題
+  const h = (id, key) => L.problemFromKey(id, key).hint;
+  ok(!/約分/.test(h('frac_dec', '0.7|分数で')), `0.7（分数で）は約分できない。ヒント「${h('frac_dec', '0.7|分数で')}」`);
+  ok(/15\/100 を 約分/.test(h('frac_dec', '0.15|分数で')), '0.15（分数で）のヒントは「15/100 を 約分」');
+  ok(!/約分/.test(h('frac_mul', '5/7' + X + '2/3')) && /約分/.test(h('frac_mul', '1/4' + X + '6/7')), '分数×分数：約分できる組があるときだけ「かける前に 約分」');
+  ok(/300\+200=500、500\+50=550/.test(h('add_hundreds', '250+300')), `250+300 のヒント「${h('add_hundreds', '250+300')}」`);
+  ok(/5\+3=8 だから 800/.test(h('add_hundreds', '300+500')) && /25\+3=28 だから 280/.test(h('add_hundreds', '250+30')), '300+500・250+30 のヒントは今までどおり');
+  {
+    const rng = mulberry32(55);
+    let twin = 0, ex = '';
+    for (let i = 0; i < 4000; i++) {
+      const p = L.sample('trick_dist', { rng, lvl: i % 3 }), m = /^(\S+) \u00d7 (\S+) [+\u2212] (\S+) \u00d7 (\S+)$/.exec(p.text);
+      if (m && m[1] === m[3] && m[2] === m[4]) { twin++; ex = p.text; }
+    }
+    eq(twin, 0, `計算のくふう：同じ項を2つ並べた問題が出た（例 ${ex}）`);
+  }
+  // --- こわれた baseMs（とても大きい数）は入れ直す。のびポイントが何億にもならない
+  {
+    const { st } = slowKid(2, 61), id = Object.keys(st.skills).find((k) => st.skills[k].b0 > 0);
+    ok(!!id, 'baseMs の入ったスキルがある');
+    const broken = clone(st);
+    broken.skills[id].b0 = 1e12;
+    const fixed = L.migrate(broken), s = L.summary(fixed, T0 + 30 * DAY);
+    ok(fixed.skills[id].b0 > 0 && fixed.skills[id].b0 <= 120000, `こわれた baseMs は いまの速さから入れ直す（${fixed.skills[id].b0}）`);
+    ok(s.nobi.total < 5000 && s.skills.every((x) => x.pt < 1000), `のびポイントが けたちがいにならない（${s.nobi.total}）`);
+    eq(JSON.stringify(L.migrate(clone(fixed))), JSON.stringify(fixed), 'migrate は2回かけても同じ');
+  }
+});
+
 // ------------------------------------------------------------ 結果
 console.log('');
 if (failed) {

@@ -3,7 +3,7 @@
 2本のゲームとランチャーが共有する土台の仕様。実装者はここに書かれた契約（API・データ形式・iPad対策）を守る。
 ゲームの中身（世界観・ルール・演出）は `docs/design.md` を見る。
 
-> **第4版**。土台（`shared/`）は実装・検証ずみ。**ゲームを作る人は、まず末尾の「12. 第4版の決定」と「11. 第3版：確定事項」を読むこと。**
+> **第4版（13章まで）**。土台（`shared/`）は実装・検証ずみ。**ゲームを作る人は、まず末尾の「13. 確定した API」「12. 第4版の決定」「11. 第3版：確定事項」を読むこと。**
 > 細部は各 `shared/*.js` 冒頭のコメントが正。第2版での変更点は「10」にある。
 
 ## 1. 全体構成
@@ -503,8 +503,8 @@ iPad（第9世代相当）で 60fps。1フレームに描く敵は 250 体まで
 
 - 試作のボットでは S が 8〜9 割出た。原因は2つ：(a) 記録の無いスキルの目安が 1.6 倍にゆるい（はじめの数プレイは何をしても S）、
   (b) あおい役・ゆき役は、かんたんな問題を流暢の目安より速く解く設定なので、しんそくラインの下限（流暢の目安）に当たって S が続く。
-- (a) はエンジンを直す：**ゆるい目安は、生まれてはじめての 8 問だけ**。そのあとは、記録の無いスキルでも「その子ぜんたいの速さ」から目安を出す。
-  助け（`assistAt` / `revealAt`）の時刻は今までどおり、ゆっくり待つ。
+- (a) はエンジンを直す：**ゆるい目安は、その子の速さが測れるまで**（時間の使えた記録が 8 つたまるまで。実際は通算 16〜20 問ほど）。
+  そのあとは、記録の無いスキルでも「その子ぜんたいの速さ」から目安を出す。助け（`assistAt` / `revealAt`）の時刻は今までどおり、ゆっくり待つ。
 - (b) は仕様：流暢の目安より速く解ける問題は S が続いてよい（これ以上急がせない）。本人基準の問題（まだ目安より遅いスキル）では S が 3〜4 割。
 - だからゲームは **「S ＝ 毎回同じ最大の演出」にしない**。演出の段は、問題の重さ（`w`）・連続・ギア／いきおいを合わせて決める。
   S が続いたらスタンプの言葉と絵を変える（「しんそく！」→「れんぞく しんそく ×3！」など）。
@@ -541,7 +541,144 @@ iPad（第9世代相当）で 60fps。1フレームに描く敵は 250 体まで
 - **のびポイント ＝ Σ（スキルごとに、baseMs ÷ ms − 1 を 100 倍して 0 以上に切ったもの）**。同じ計算どうしの比較だけを足すので、
   新しい計算が増えても下がらない。「7のだん：はじめ 6.2びょう → いま 3.1びょう」の積み重ねがそのまま数字になる。
 - 成長の主役は今までどおり「スキルごとの まえ → いま」と、うでだめし（タイムアタック）。のびポイントは、その合計として見せる。
+- **見せ方の決まり（実装して分かったこと）**：0 で切って足すので、速さが変わらない子でも測りのゆれが足される（1スキル 8〜10、28日で合計 300 前後。
+  本当に速くなった子は 600〜870）。だから成長ノートは、(a) **10 ポイント以上のびたスキルだけ**を数え、(b) 合計は「これまでの最高」を
+  ランチャー側で覚えて見せる（下がって見えない）。(c) 根拠として必ず「まえ ○びょう → いま ○びょう」を横に出す。おうちの人ページには今の実測をそのまま出す。
 
 ### 12.7 きょうだいを比べない
 
 - 「だれが あそぶ？」の画面に、2人の問題数・日数を並べて出さない（きょう遊んだ印だけ）。数字は、選んだあとのホームと成長ノートにだけ出す。
+
+## 13. 第4版の実装で確定したこと（12 章の決定を入れたあとの API）
+
+12 章の決定を土台に入れ、別の担当が検証した。**ゲームを作る人は、この章の書き方をそのまま使う。**
+
+### 13.1 出題エンジン（`shared/learn.js`）
+
+**`par(st, p)` → `{ T, typeMs, assistAt, revealAt, std, w }`**
+
+- `std`（ms）＝スキルの流暢の目安 ＋ 350 ×（答えのキー数 − 1）。連鎖のつなぎ・息つぎは 小2 2200・小5 1500 ＋ 350 ×（キー数 − 1）。子・記録・打鍵によらず同じ。
+- `w` ＝ clamp(std ÷ 3000, 0.6, 3.0)。**進み（高度・ダメージ・星）は `w` で決める。`T` で重みを付けない。**
+  hard 層は `w` が 3.0 に張りつきやすい（小2 78%・小5 55%）。「むずかしい問題＝3倍」という単純な決まりとして、そのままにする。
+- `T`（しんそくライン）：ゆるい目安（1.6 倍）は、その子の速さが測れるまで。そのあとは「その子の速さ × 係数 × 目安」（下限は目安）と実測をまぜる。
+  つなぎ・息つぎの手の `T` も、はじめの数問のあとは本人の速さに合わせる（`std`・`w`・助けの時刻は固定値のまま）。
+- `assistAt` / `revealAt` は第3版と同じ。
+
+```js
+var par = KG.Learn.par(st, p);
+score += BASE * par.w * speedMul[rank] * comboMul;   // rank は report() の戻り値（本人基準）
+```
+
+**`problem.quick` と `next(st, { tier, quick: true })`**
+
+- `problem.quick` ＝即答型（覚える型、または考える目安が 3.3 秒以下のスキルで、答えが 5 キー以下）。連鎖のつなぎ・息つぎも true。
+- `next({ quick: true })` は null を返さない。復習・うでだめしの関門を出さない。`tier` は `'sure'` か `'easy'`。直前 5 問と同じ式は出さない。
+- 時間の圧をかけてよいかの判定は `p.quick` だけでよい（`par.T <= 6000` の判定は要らない）。
+
+**`nextChain(st, { from, tier, maxKeys, maxMs, avoid, now, rng })`**
+
+- `maxMs` ＝1手の重さ（`std`）の上限。こえる手は出さない。続けられないときは null（そこで連鎖を切る）。
+- エンジンが守るので、**ゲームは選び直さない・`par.T` でことわらない**：通った数にもどらない／打ち消し・答えが見える手を出さない／
+  つなぎ・息つぎは 3 手に 1 回まで・1 手目に使わない／行き止まりを先読みで避ける／同じ「演算＋数」をくり返さない／
+  小2 は同じ十の位で行き来しない／小5 はきたない数・筆算になる手・読むだけのたし算の連続を出さない。
+- 同じ `from` でもう一度頼むと、直前の手を取り消して別の手を出す。
+- 連鎖だけを続けると、★0 に落ちたスキルが連鎖にもどれない。**かならず単発の問題（ふみきり星など、core 層）をはさむ。**
+
+**`discard(st, problem)` → true / false**
+
+- 出したが使わなかった問題（先読みの残り・切った連鎖の残り）の取り消し。うしろから順に取り消せば、出さなかったのと同じになる。
+- 答えたあと・出していない問題・13 問より前に出した問題は false。
+
+```js
+for (var i = queue.length - 1; i >= 0; i--) KG.Learn.discard(st, queue[i].p);
+```
+
+**`baseMs` と のびポイント**
+
+- `baseMs` ＝そのスキルのきれいな正解が 5 回たまり、通算 16 問をこえた時点の、考えた時間の中央値。一度決まったら動かない。
+  古い保存データと、こわれた値（120 秒超）は、今の速さを入れる（のびポイントは 0 から）。
+- `pt` ＝ max(0, round((baseMs ÷ ms − 1) × 100))。`KG.Learn.nobiPt(baseMs, ms)` でも出せる。見せ方は 12.6 の決まり。
+
+**成長ノート用の公開の集計**（`_.DEF`・`state.facts`・`state.srs` を直接読まない）
+
+```js
+var s = KG.Learn.summary(st, now);
+s.skills[i]   // 今までの項目 ＋ tk（典型的なキー数）, baseMs（まだなら null）, pt
+s.nobi        // { total, top: [{ id, short, baseMs, ms, pt }] 大きい順に 5 つまで }
+s.tables      // 小5だけ。[{ id: 'pi'|'sq'|'fd', skill, name, targetMs, cells: [{ key, text, parts, note, answer, keys, n, ms, acc, pair }] }]
+s.weakAll     // 復習待ちの全項目 [{ key, text, box, misses, skill, stage: 'practice'|'near', parts, note, answer }]
+s.weakCount   // { total, practice, near }
+KG.Learn.factStat(st, '7×8')   // { n, ms, acc }
+KG.Learn.skill(id).tk          // 典型的なキー数
+```
+
+**検査**：`node tools/test-learn.js`（34 万件）、`node tools/audit-learn.js`（`--only chain --chains N` で連鎖の一覧）、
+`node tools/sim-learn.js --quiet`（`--steady` で「同じ速さで解き続ける子」だけ）。
+sim の「箱0 が 3〜6 問あと 98% 以上」は、ひと息・うでだめしで待たされた分をのぞいて数える。
+
+### 13.2 テンキー・判定（`shared/pad.js`）
+
+- `form` の戻り値：`{ status: 'form', reason: 'swap'|'slash'|'decimal', light, expected, got, entered }`。**光らせるのは `r.light` だけ**（`r.expected` は互換用）。
+  - 「分の」ぬけ → `'/'`。正しい分子を打ち終えてからの入れ替え → 正解の分母の1文字目。
+  - 約分前の分数を分子から打ちきった → その子が打った約分前の分母の1文字目（案内の文の「下の数」と同じ数。約分した答えは教えない）。
+  - 「分の」・0・小数点から打ち始めた → null（案内の文だけ）。
+- 「分の」の2度押し → `{ status: 'ignored', reason: 'repeat' }`。
+- `judge.assist(now)` → `{ key, cleared }`。押せば必ず受理されるキーを返す。行き止まりの打ちかけは消す（`cleared`）。`pad.hint()` にそのまま渡せる。
+- `judge.nudge(now)`：分母を打ち終えて 1.2 秒止まっていたら `'/'`。
+
+**ゲーム側の決まり**
+
+- 光らせたキー（form・nudge・assist）は、**次に受理されたキーで消す**。光らせ続けるのは、答えを見せている間だけ。
+- `form` / `unreduced` / `ignored` は、コンボ・ミス・無視時間に影響させない。**助けまでの時計（止まっている時間）も戻さない**（戻すのは受理されたキーとミスだけ）。
+
+```js
+var r = judge.press(key, now);
+switch (r.status) {
+  case 'ok':
+    view.setTyped(judge.count); idleFrom = now; nudged = false;
+    pad.hint(revealed && !r.done ? judge.assist(now) : null);
+    if (r.done) correct();
+    break;
+  case 'form':
+    view.setTyped(judge.count);
+    pad.hint(r.light);                      // null なら消える
+    nudged = true;
+    msg(r.reason === 'decimal' ? '分数で：下の数 →「分の」→ 上の数' : '下の数 →「分の」→ 上の数');
+    break;
+  case 'unreduced': /* 「やくぶん！」。ミスにしない */ break;
+  case 'miss':
+    idleFrom = now; /* ミスの処理 */
+    if (revealed) pad.hint(judge.assist(now));
+    break;
+  default: break;                           // 'ignored'
+}
+// 毎フレーム
+if (!nudged && !revealed) { var k = judge.nudge(now); if (k) { nudged = true; pad.hint(k); } }
+if (!assisted && !revealed && idle >= par.assistAt) { assisted = true; nudged = true; pad.hint(judge.assist(now)); }
+if (!revealed && idle >= par.revealAt) { revealed = true; view.reveal(); pad.hint(judge.assist(now)); }
+```
+
+**分かっている限界**：分子が 1 の答え（分数の出題の約 2 割）は「1 →「分の」」で分母の1文字目が光る／
+小数を 0.8 秒より遅く打つと、続きの数字が分母の枠に入る／式の幅いっぱいの問題（45分 = □時間）は台との余白が 0.8px しかない。
+
+**検査**：`PORT=0 node tools/check-platform.js`（`ONLY=judge|layout|input|misc|form|assist|review|matrix|skills`）。
+
+### 13.3 音（`shared/audio.js`）
+
+- `KG.Audio.muffle(amount = 1, { attack: 0.04, hold: 0.4, release: 0.25, bus: 'all'|'bgm'|'sfx' })`：高い音を閉じてこもらせる。
+  `hold: Infinity` なら `unmuffle` まで。`KG.Audio.unmuffle(sec = 0.12, bus)`（`unmuffle('bgm')` でもよい）。
+- ゲームBの使い方：ミスで `muffle(0.85, { bus: 'bgm', hold: 3, release: 0.6 })`、次の正解で `unmuffle(0.05)`。
+  `bus: 'all'` は、同時に鳴らす正解の一撃の頭までこもるので使わない。
+- シーケンサのドラムに高さを書ける：`inst: { drum: 'tom', freq: 250, dur: 0.09, vol: 0.2 }`、`notes: 'E3 . C3 . A2'`。`hat` に低い音名は書かない。
+- 同時発音の上限（効果音 28 ＋ BGM 20）を 1 つ超えることがあった不具合を直した。
+- 検査：`node tools/check-audio.js`（159 項目。4 分に収めるなら `--only 1,2,3,9` と `--only 4,5,6,7,8` の 2 回に分ける）。
+
+### 13.4 ボット（`tools/playtest`）
+
+- ペルソナ `aoi_slow` / `yuki_slow`：流暢の目安より遅い子（考える時間の係数 1.25 / 1.5 / 2.0 / 2.8 と 1.15 / 1.4 / 1.9 / 2.6、キー間隔・誤答率は 1.3 倍）。
+  **調整は、速い子（`aoi` / `yuki`）と遅い子の両方で見る。**
+- `yuki` / `yuki_slow` は分数の打ち方のまちがい（分子から 4%・「分の」ぬけ 4%）をする。率は `bot.persona(name, { overrides: { fracForm: {...} } })` で上げられる。
+- `--plays N`：result イベントが N 回に届いたら眺めて終わる（次の回を始めない）。`summary.txt` と `plays.txt` にプレイごとの表が出る。
+- 終了処理に約 8 秒かかる。4 分の枠に入れるなら `--seconds` は 215 まで。ゲームBの1プレイは約 105 秒、ゲームAの1戦は 85 秒以上。
+- 自己テスト：`node tools/playtest/selftest.js --only offline|serve|trust|live|faults|races|pad|report|audio|form|nav`（`pad` は約 230 秒）。
+

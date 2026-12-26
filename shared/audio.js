@@ -37,8 +37,9 @@
  *   ui('tap'|'select'|'ok'|'ng'|'back')    ランチャーなどで使う汎用の小さな音
  *   phrase('G4 C5 E5 | C5+E5+G5+C6! - - .', { bpm:150, div:4, inst:'brass' }) → { dur（秒）, stop() }
  *       短いフレーズ（ジングル）を 1 回だけ鳴らす。書き方は下の BGM の notes / pat と同じ。
- *       o = { bpm:120, div:2（1拍を何ステップに割るか）, inst（ドラム名／プリセット名／tone のオプション／関数）, vol:1, gate:0.9,
+ *       o = { bpm:120, div:2（1拍を何ステップに割るか）, inst（ドラム名／{ drum:… }／プリセット名／tone のオプション／関数）, vol:1, gate:0.9,
  *             stride, swing, transpose, delay, at, pan, reverb, echo, bus, priority:0.5 }
+ *       太鼓のフィルも 1 行：phrase('E3 E3 C3 A2!', { bpm:200, inst:'tom' })（音名がそのまま tom の高さになる。下の「ドラムの高さ」）
  *   run('C5', 8, 0.05, { preset:'bell', scale:'pentatonic', cresc:0.5 })   音階をかけ上がる（個数が負ならかけ下りる）
  *   手応えの条件（tools/check-audio.js の [3] が数字で確かめる）：立ち上がり 5ms 以内／頭の 60ms に「ドッ」（150〜400Hz）と
  *   「パシッ」（1.5kHz より上）の両方／0.12〜0.4 秒で −20dB。自作するときもこの形にすると、小さなスピーカーでも手応えが出る
@@ -63,7 +64,10 @@
  *   note(名前|MIDI番号, o|'プリセット名')      'C4' 'F#3' 'Bb2'。C4 = 60
  *   chord([音…], o)   同時に鳴らす（o.strum で少しずつずらす）。音量は音数で自動調整
  *   arp([音…], stepSec, o)   順に鳴らす（o.cresc:0〜1 でだんだん大きく）
- *   kick(o) snare(o) hat(o) clap(o) tom(o) crash(o)    ドラム。o = { vol, freq, dur, open（hat）, delay, pan, … }
+ *       note / chord / arp / run は o.transpose（半音）で移調できる（自分で音の番号に足さなくてよい）
+ *   kick(o) snare(o) hat(o) clap(o) tom(o) crash(o)    ドラム。o = { vol, freq, dur, open（hat）, to（kick の行き先）, delay, pan, … }
+ *       freq の意味と既定：kick = 打ち始めの高さ 200（→ 55 へ下がる）／tom = 180（→ 0.55 倍へ）／snare = 胴の音 230／
+ *       hat = ノイズを通す下限 7200。clap と crash は高さを持たない
  *   after(sec, fn)    fn の中で鳴らす音をまとめて sec 秒後へずらす（fn はその場ですぐ呼ばれる。タイマーではない）
  *   プリセット：pluck koto bell chime marimba epiano chip lead bass sub pad organ brass strings flute
  *
@@ -82,8 +86,15 @@
  *       bass:  { inst: 'bass',  notes: 'C2 . C2 . | G1 - - .', layer: 1 },   音名／.=休み／-=前の音をのばす／C4+E4+G4=和音／C4!=強く C4?=弱く
  *       chord: { inst: { preset:'pad', vol:0.2 }, notes: 'C4+E4+G4 A3+C4+E4', stride: 16, layer: 2 },  stride=1つが何ステップぶんか
  *       lead:  { inst: function (ev) { KG.Audio.tone({ freq: ev.freq, dur: ev.dur, vol: 0.2 * ev.vel }); }, notes: '…' },
- *     },                 inst = ドラム名（kick snare hat ohat clap tom crash）／プリセット名／tone のオプション／関数
+ *     },                 inst = ドラム名（kick snare hat ohat clap tom crash）／{ drum:'tom', freq:250, dur:0.09, vol:0.2 }（ドラム＋その
+ *                               オプション。上の kick(o) … に渡すものと同じ）／プリセット名／tone のオプション／関数
  *                        トラックの共通項目：vol, pan, layer, mute, gate:0.9（音の長さの割合）, reverb, echo, transpose, note（pat 用の高さ）
+ *     ドラムの高さ：ドラムのトラックを音名で書くと、その高さがドラムの freq になる（'A2' の tom = tom({ freq: 110 })）。
+ *         toms: { inst: 'tom', notes: 'E3 . C3 . A2 - . .' }     x と音名は混ぜてよい（'x . E3 .'。x はそのドラムのふつうの高さ）
+ *         ka:   { inst: 'tom', pat: '..o...o.', note: 'B3' }     pat のまま、トラック全体の高さを note で決める
+ *       目安：tom は C3〜C4、kick は G3 前後、snare は A3 前後。x / o だけで書いて note も無いトラックは、今までどおりの高さ。
+ *       hat は freq が「ノイズを通す下限」なので、低い音名を書くとザーッという音になる（ふつうは x で書く）。
+ *       音名で書いた高さは、ほかの楽器と同じく transpose / setTranspose で動く（note で決めた高さは動かない）
  *     patterns: { main: { len: 64, next: 'main', bass: '…' }, boss: { kick: 'x.x.x.x.' } },   省略可。書かなかったトラックは tracks の定義を使う
  *     onBeat: function (beat, time) {}, onBar, onStep, onLoop           スケジュール時（最大 0.2 秒早い）に呼ばれる。time は ctx 時刻
  *   });
@@ -95,22 +106,37 @@
  *   bgm.position() → { step, bar, beat, phase(0〜1), pattern, bpm }      絵を拍に合わせる
  *   bgm.nextTime(bgm.div) → 次の拍の頭の ctx 時刻。KG.Audio.note('C5', { at: … }) で音を拍に乗せられる
  *   inst が関数のとき、その中の tone/noise は自動でそのトラックへつながり、時刻も ev.time が基準になる
- *   ev = { time, midi, freq, dur, vel, step, bar, n（和音の音数）, i（何番目か）, track }
+ *   ev = { time, midi, freq, dur, vel, step, bar, n（和音の音数）, i（何番目か）, track, pitched（高さが書かれているか＝音名か note） }
  *   解除前に start() しておくと、解除された瞬間に鳴り始める
  *
  * ■ 全体
  *   setVolume({ sfx, bgm })（0〜1。profile.settings をそのまま渡せる）／mute(bool)／duck(amount=0.6, timeSec=0.4)／stopAll(fadeSec)
+ *   muffle(amount=1, { attack:0.04, hold:0.4, release:0.25, bus:'all' })   音をこもらせる（ローパスが閉じる。ミスのとき「流れが一瞬しぼむ」）
+ *       amount 0〜1：1 で 700Hz、0.5 で約 3.7kHz、0.25 で約 8.6kHz まで閉じる。attack 秒で閉じ、hold 秒そのまま、release 秒で自動で開く。
+ *       hold: Infinity なら unmuffle() まで閉じたまま。途中で呼び直すと、いまの閉じぐあいから続けて動く（音は飛ばない）。
+ *       bus：'all' = 全部（既定）／'bgm' = BGM だけ（効果音ははっきり聞こえる）／'sfx' = 効果音だけ。リバーブ・エコーの余韻もいっしょにこもる
+ *   unmuffle(sec=0.12, bus)   sec 秒で開く（bus を省くと 3 つとも。unmuffle('bgm') と口の名前だけでもよい）。
+ *       「ミスでこもり、次の正解でぱっと開く」の書き方：
+ *       ミス … KG.Audio.muffle(0.85, { bus: 'bgm', hold: 3, release: 0.6 });       正解 … KG.Audio.unmuffle(0.05);
+ *       この演出は bus:'bgm' で（キーと一撃ははっきり聞こえたまま、BGM だけがしぼむ）。'all' だと正解の一撃の頭までこもる：
+ *       一撃と同時に unmuffle(0.05) → 頭 60ms の 1.5kHz 以上が −6dB（実測。「パシッ」が欠ける）。'all' で使うなら unmuffle(0.005)
+ *       pauseAll / resumeAll / reset()・画面にもどってきたときは、開いた状態にもどる（こもったまま残らない）。
+ *       鳴らせないとき（解除前・中断中・時刻が止まっている）に頼んだ muffle は、ほかの音と同じく捨てる（unmuffle はいつでも効く）。
+ *       開いているあいだの出力は、この口が無いときと同じ（音量・音色とも変わらない）
  *   pauseAll() / resumeAll()   すべての BGM を止める・戻す（効果音は鳴らせる）。つなぎ方：
  *       KG.Platform.onPause(KG.Audio.pauseAll);  KG.Platform.onResume(KG.Audio.resumeAll);   ← カウントダウンのあとで戻すなら自分で呼ぶ
  *   onReady(cb)／ready（running のときだけ true）／state／now()／setFx({ reverb:{time,level}, echo:{time,feedback,tone} })／setMaxVoices(sfx, bgm)
  *   stats() → { state, voices, active（いま鳴っている声）, maxSfx / maxBgm（同時に鳴った声の最大）, nodes, made, freed,
  *               stolen（途中で止めた数）, merged（まとめた数）, dropped, ignored（鳴らせずに捨てた呼び出し）, seqs, latency,
+ *               muffle: { all, bgm, sfx }（いまの閉じぐあい 0〜1）,
  *               primed（解除待ちで予約した声）, purged（そのうち捨てた数）, stalls, kicks, rebuilds }
  *   preset(name, opts)／wave(name, [倍音の強さ…])   自作のプリセット・波形を登録
  *
  * ■ 耳で確かめられないとき（開発・テスト用）
- *   render({ dur, sampleRate, dry, stats, step, onStep }, fn) → Promise<AudioBuffer>
- *       fn の中の KG.Audio.* 呼び出しを、同じ合成コードのままオフラインで描画する。
+ *   render({ dur, sampleRate, dry, stats, step, onStep, muffle }, fn) → Promise<AudioBuffer>
+ *       fn の中の KG.Audio.* 呼び出しを、同じ合成コードのままオフラインで描画する（muffle / unmuffle / duck も同じように効く。
+ *       時刻の順に呼ぶこと：after(1, …muffle…) のあとに after(0.5, …) で別の muffle を呼ぶと、先の予約は消える）。
+ *       dry:true = リミッタなしの素の和／muffle:false = こもらせる口なし（どちらも検査用）
  *       fn の中の now() は 0 から始まらない（先頭に助走があり、結果からは切り落とす）。時刻は delay か now() からの相対で書く。
  *       step（秒）を付けると、step 秒ごとに描画を止めて onStep(はじめからの秒) を呼ぶ。その中で鳴らした音は「その時点のいま」に
  *       鳴り、鳴り終わった声は実機と同じように片づく。長い描画（1 プレイぶんの負荷の確認など）はこちらで。
@@ -124,14 +150,23 @@
  *
  * ■ 契約（ARCHITECTURE.md 6章）に無い細部で決めたこと
  * - AudioContext は unlock()（または最初のタッチ、または指が触れた直後に頼まれた最初の音）で初めて作る。それまでは何も作らない
- * - 経路：声 → バス(sfx / bgm) → 直流カット → コンプレッサ → ソフトクリップ（絶対に ±1 を超えない）→ ミュート → 出力
+ * - 経路：声 → バス(sfx / bgm) →［口 sfx / bgm］→ 直流カット →［口 all］→ コンプレッサ → ソフトクリップ（絶対に ±1 を超えない）→ ミュート → 出力
  *   リバーブとエコーはバスごとの send で、1つずつを共有する（バスの音量・フェードは send にも効く）
+ * - こもらせる口（muffle）は「素通しの道」と「ローパス（12dB/oct・山なし）を通る道」の 2 本を並べて、音量で乗りかえる。
+ *   開いているあいだは素通しの道だけなので、口が無いときと出力が変わらない（ローパスを置きっぱなしにはしていない）。
+ *   リミッタより前に置いてある（後ろだと、ローパスの波打ちで頭打ちを超えうる）。高い音が減るぶんコンプレッサがゆるむので、
+ *   こもっている間の低い音は少し大きくなる。bus:'bgm' / 'sfx' の口は、リバーブ・エコーへ送る道にも同じものを置いてある。
+ *   口のローパスは、いつも 2 チャンネルで動かす（channelCountMode:'explicit'）。入力まかせだと、パンつきの声の出入りでバスが
+ *   モノラル ⇔ ステレオと切りかわるたびにブラウザがフィルタを作り直し、こもっている間プチプチ言う。
+ *   そのぶん出口（直流カットから先）も、モノラルの音だけのときまでステレオで計算される（左右に同じ音。聞こえ方は変わらない）
  * - 鳴らすまでの遅れ：頼まれたその場（同じティック）で予約する。タイマーも Promise もはさまない。エンジンの中で足されるのは
  *   「3ms 先に置く」ぶん（LEAD。アタックの頭を欠けさせないため）と、コンプレッサの先読み 6ms の合わせて 9ms
  * - コンプレッサは小さい音を約 1.45 倍に持ち上げ、素の和が 0.4 を超えるあたりから頭を押さえる（出力はおよそ 0.8〜0.9 で頭打ち）。
  *   一撃が鳴った瞬間に BGM が 5〜7dB 下がり、0.1 秒ほどで戻る（実測）
  * - 同時発音は 効果音 28 ＋ BGM 20 を別枠で数える（効果音の連打で BGM が欠けないように）。
- *   あふれたら priority が低く古い声から 12ms でフェードして止める。delay つきで予約した声は、鳴り始める時点の数で数える
+ *   あふれたら priority が低く古い声から 12ms でフェードして止める。delay つきで予約した声は、鳴り始める時点の数で数える。
+ *   鳴り始めの時点で止めてよい声（priority が自分以下）が無いときは、新しい声をあきらめる（stats().dropped）。
+ *   鳴っている途中で、予約ずみの大事な声が鳴り始めて上限いっぱいになるときは、新しい声のほうをそこで止める
  * - 同じ音を同じ瞬間（20ms 以内）に重ねて頼まれたら、声を増やさず 1 つにまとめて少しだけ大きくする
  *   （30 体を同時に倒しても 30 倍の音にならない）。わざと重ねたいときは dedupe:false か tag を変える
  * - 画面が隠れたら ctx.suspend()、戻ったら resume()。予約済みの音は時刻ごと止まるので、復帰時にまとめて鳴らない。
@@ -313,6 +348,7 @@
     this.eng = eng; this.t0 = t0; this.end = t0; this.prio = prio; this.sig = sig;
     this.nodes = []; this.srcs = []; this.out = null; this.route = null;
     this.n = 1; this.boost = 1; this.dead = false; this.killAt = 0; this.freed = false;
+    this.cutAt = 0;                 // > 0：この時刻に止める（上限いっぱいの時点にかかる声。makeRoom が決め、作り終えたら cutShort で止める）
   }
   Voice.prototype.stop = function (fadeSec) {
     if (!this.freed) this.eng.kill(this, this.eng.now(), Math.max(0.005, num(fadeSec, 0.03)));
@@ -320,34 +356,49 @@
 
   // 音量を段差なしで動かす係。予約した折れ線を自分で覚えておき、「いまの値」は param.value を読まずに計算する
   // （動いている最中の値を value で読めるかはブラウザの版による。読みちがえた値から動かすとプチッと言う）
-  function Line(param, v) { this.p = [param]; this.pts = [0, v]; hold(param, v); }      // pts = [時刻, 値, 時刻, 値, …]
+  // exp = true なら、点と点のあいだを「比」でつなぐ（周波数用。値は正の数だけ）。param はあとから add() で足してもよい
+  function Line(param, v, exp) { this.p = param ? [param] : []; this.pts = [0, v]; this.exp = !!exp; this.clock = null; if (param) hold(param, v); }      // pts = [時刻, 値, 時刻, 値, …]
   function hold(param, v) {
     param.value = v;
     try { param.cancelScheduledValues(0); param.setValueAtTime(v, 0); } catch (e) {}      // いつも「前の予約」がある状態にしておく（下の go がそこから線を引く）
   }
+  function rampTo(param, v, t, exp) { if (exp) param.exponentialRampToValueAtTime(v, t); else param.linearRampToValueAtTime(v, t); }
   Line.prototype.valueAt = function (t) {
     var a = this.pts, i;
     if (t <= a[0]) return a[1];
-    for (i = 2; i < a.length; i += 2) if (t < a[i]) return a[i - 1] + (a[i + 1] - a[i - 1]) * (t - a[i - 2]) / (a[i] - a[i - 2]);
+    for (i = 2; i < a.length; i += 2) if (t < a[i]) {
+      return this.exp ? a[i - 1] * Math.pow(a[i + 1] / a[i - 1], (t - a[i - 2]) / (a[i] - a[i - 2]))
+        : a[i - 1] + (a[i + 1] - a[i - 1]) * (t - a[i - 2]) / (a[i] - a[i - 2]);
+    }
     return a[a.length - 1];
   };
+  // t の時点で、予約がすべて終わっているか（＝これから先は最後の値のまま）
+  Line.prototype.settled = function (t) { return t >= this.pts[this.pts.length - 2]; };
   // t の時点の値から始めて、(かける秒, 行き先の値) の組を順にたどる。例：go(t, 0.03, 0)／go(t, 0.015, 0.4, 0.2, 0.4, 0.5, 1)
   // t は「いま」より少し先を渡す（Engine#soon）。動いている最中の線は t まで今のまま延ばし、そこから曲げる。
   // （「いま」ちょうどで曲げると、予約が描画に 1 区切り遅れて届いたとき、前の線との間に段差ができる）
   Line.prototype.go = function (t) {
-    var a = [t, this.valueAt(t)], tt = t, i, k, p;
+    var a = [t, this.valueAt(t)], tt = t, x = this.exp, i, k, p;
     for (i = 1; i + 1 < arguments.length; i += 2) { tt += Math.max(0.001, arguments[i]); a.push(tt, arguments[i + 1]); }
-    this.pts = a;
+    this.pts = this.clock ? this.past(t, a) : a;
     for (k = 0; k < this.p.length; k++) {
       p = this.p[k];
       try {
         // 動いている最中の線を t で切る。cancelAndHoldAtTime は「t まで今の線のまま」を 1 回の呼び出しでやってくれる。
         // 無いブラウザでは、消してから同じ線を引きなおす（2 回の呼び出しの間に描画が入ると 1 区切りだけ値が戻るが、まず起きない）
         if (p.cancelAndHoldAtTime) { p.cancelAndHoldAtTime(t); p.setValueAtTime(a[1], t); }
-        else { p.cancelScheduledValues(t); p.linearRampToValueAtTime(a[1], t); }
-        for (i = 2; i < a.length; i += 2) p.linearRampToValueAtTime(a[i + 1], a[i]);
+        else { p.cancelScheduledValues(t); rampTo(p, a[1], t, x); }
+        for (i = 2; i < a.length; i += 2) rampTo(p, a[i + 1], a[i], x);
       } catch (e) { hold(p, a[a.length - 1]); }
     }
+  };
+  // clock（「いま」を返す関数）を持つ線は、t より前の動きも覚えておく（「いま」より前は直前の 1 点だけ）。
+  // 先の時刻に予約したあとで add() された param が、そこまでの動きを同じようにたどれるようにするため（after() の中・オフライン描画）
+  Line.prototype.past = function (t, a) {
+    var old = this.pts, now = this.clock(), h = [], i;
+    for (i = 0; i < old.length && old[i] < t; i += 2) h.push(old[i], old[i + 1]);
+    while (h.length >= 4 && h[2] <= now) h.splice(0, 2);
+    return h.length ? h.concat(a) : a;
   };
   Line.prototype.jump = function (v) {
     this.pts = [0, v];
@@ -360,13 +411,15 @@
     hold(param, this.valueAt(t));
     try {
       param.setValueAtTime(this.valueAt(t), t);
-      for (i = 2; i < a.length; i += 2) if (a[i] > t) param.linearRampToValueAtTime(a[i + 1], a[i]);
+      if (a[0] > t) param.setValueAtTime(a[1], a[0]);      // 線がまだ始まっていない（先の時刻に予約してある）→ 始まりまでは今の値のまま
+      for (i = 2; i < a.length; i += 2) if (a[i] > t) rampTo(param, a[i + 1], a[i], this.exp);
     } catch (e) { hold(param, a[a.length - 1]); }
   };
 
   // 音量つきの合流点。リバーブ／エコーへの send も同じ音量で追従させる
   function Route(eng, parent, level) {
     this.eng = eng; this.parent = parent; this.level = level; this.sends = null;
+    this.mf = null;     // バスの出口の「こもらせる口」（sfx / bgm のいちばん上の Route だけが持つ）
     this.dry = eng.ctx.createGain();
     this.line = new Line(this.dry.gain, level);
     if (parent) this.dry.connect(parent.dry);
@@ -376,7 +429,9 @@
     if (!s[kind]) {
       var g = s[kind] = this.eng.ctx.createGain();
       this.line.add(g.gain, this.eng.now());
-      g.connect(this.parent ? this.parent.send(kind) : this.eng.fxIn(kind));
+      if (this.parent) g.connect(this.parent.send(kind));
+      else if (this.mf) this.mf.insert(g, this.eng.fxIn(kind));
+      else g.connect(this.eng.fxIn(kind));
     }
     return s[kind];
   };
@@ -391,12 +446,70 @@
     this.sends = null;
   };
 
-  function Engine(ctx, offline, duration, dry) {
+  // こもらせる口（muffle）。道を 2 本ならべて音量で切りかえる： src → dry → dst（素通し）／ src → wet → ローパス → dst（こもった音）
+  // 開いているあいだは dry = 1・wet = 0 ちょうどなので、出力は口が無いときと 1 サンプルも変わらない（ローパスを置きっぱなしにすると、
+  // 20kHz に開いていても高い音の位相が回る）。wet をローパスの手前に置いてあるので、開いているあいだローパスには無音しか来ない
+  // （ブラウザは無音のノードの計算をほぼ省く）。閉じるときは、まだ開いているローパスの側へ 12ms で乗りかえてから絞る。
+  // 開くときは、ローパスが開ききってから素通しへ戻る。どの線も「いまの値」から続けて引くので、途中で呼び直しても段差が出ない
+  var MF_LOW = 700;                 // amount = 1 のときのカットオフ(Hz)
+  var MF_Q = -3.01;                 // 山のないローパス（この型の Q は dB）。山を付けると、そこだけ大きくなってリミッタが余計に働く
+  var MF_XF = 0.012;                // 素通し ⇔ ローパス側 の乗りかえ時間
+  function Muffler(eng) {
+    this.eng = eng;
+    this.f = new Line(null, eng.mfOpen, true);
+    this.wet = new Line(null, 0);
+    this.dry = new Line(null, 1);
+    this.f.clock = this.wet.clock = this.dry.clock = function () { return eng.now(); };
+  }
+  // src と dst のあいだに口を 1 つ置く（同じ Muffler の口は、いくつあってもいっしょに動く）
+  Muffler.prototype.insert = function (src, dst, dst2) {
+    var e = this.eng, c = e.ctx, t = e.now(), lp = c.createBiquadFilter(), w = c.createGain(), d = c.createGain();
+    lp.type = 'lowpass'; lp.Q.value = MF_Q;
+    // ローパスはいつも 2 チャンネルで動かす。入力のチャンネル数まかせ（既定）だと、パンつきの声が鳴り始める・鳴り終わるたびに
+    // バスがモノラル ⇔ ステレオと切りかわり、そのたびにブラウザがフィルタを作り直す（中の状態が 0 にもどる）ので、
+    // こもっている間「プチッ」と言う（実測：150Hz のサインで、となりあうサンプルの差が 0.006 → 0.29）
+    try { lp.channelCount = 2; lp.channelCountMode = 'explicit'; } catch (err) {}
+    this.f.add(lp.frequency, t); this.wet.add(w.gain, t); this.dry.add(d.gain, t);
+    src.connect(d); src.connect(w); w.connect(lp);
+    d.connect(dst); lp.connect(dst);
+    if (dst2) { d.connect(dst2); lp.connect(dst2); }
+  };
+  // t から attack 秒で fc まで閉じ、hold 秒そのまま、release 秒で開く（hold が Infinity なら閉じたまま）
+  Muffler.prototype.close = function (t, fc, attack, hold, release) {
+    var open = this.eng.mfOpen, xf = Math.min(MF_XF, attack);
+    if (hold === Infinity) {
+      this.f.go(t, attack, fc);
+      this.wet.go(t, xf, 1);
+      this.dry.go(t, xf, 0);
+      return;
+    }
+    var rest = attack + hold + release - xf;
+    this.f.go(t, attack, fc, hold, fc, release, open);
+    this.wet.go(t, xf, 1, rest, 1, MF_XF, 0);
+    this.dry.go(t, xf, 0, rest, 0, MF_XF, 1);
+  };
+  // t から sec 秒で開く。もう開いていれば何もしない
+  Muffler.prototype.open = function (t, sec) {
+    if (this.isOpen(t)) return;
+    this.f.go(t, sec, this.eng.mfOpen);
+    this.wet.go(t, sec, this.wet.valueAt(t), MF_XF, 0);
+    this.dry.go(t, sec, this.dry.valueAt(t), MF_XF, 1);
+  };
+  Muffler.prototype.isOpen = function (t) { return this.wet.settled(t) && this.wet.valueAt(t) === 0; };
+  // いまの閉じぐあい（0 = 開いている 〜 1 = 700Hz）
+  Muffler.prototype.amount = function (t) {
+    if (this.isOpen(t)) return 0;
+    var open = this.eng.mfOpen;
+    return clamp(Math.log(open / this.f.valueAt(t)) / Math.log(open / MF_LOW), 0, 1);
+  };
+
+  // dry = リミッタなし／noMuffle = こもらせる口なし（どちらもテスト用。オフライン描画でだけ使う）
+  function Engine(ctx, offline, duration, dry, noMuffle) {
     var e = this;
     e.ctx = ctx; e.offline = !!offline; e.duration = duration || 0;
     e.pre = offline ? PREROLL : 0;
     e.rnd = offline ? prng(20261225) : Math.random;
-    e.voices = []; e.pool = []; e.max = offline ? { sfx: MAX_SFX, bgm: MAX_BGM } : limits;
+    e.voices = []; e.pool = []; e.cut = []; e.cutAt = 0; e.max = offline ? { sfx: MAX_SFX, bgm: MAX_BGM } : limits;
     e.waves = {}; e.noises = {}; e.fx = {};
     e.base = null;      // 相対時刻の基準（null なら「いま」）。シーケンサと after() が差し替える
     e.route = null;     // 既定の出力先。シーケンサがトラックへ差し替える
@@ -413,7 +526,8 @@
     var R = 1 - 2 * Math.PI * 25 / ctx.sampleRate;
     if (ctx.createIIRFilter) e.sum = ctx.createIIRFilter([1, -1], [1, -R]);
     else { e.sum = ctx.createBiquadFilter(); e.sum.type = 'highpass'; e.sum.frequency.value = 25; e.sum.Q.value = 0.707; }
-    if (dry) e.sum.connect(e.master);        // dry：リミッタを通さない素の合成結果（テスト用）
+    var heads = [];       // 直流カットの出口をつなぐ先
+    if (dry) heads.push(e.master);            // dry：リミッタを通さない素の合成結果（テスト用）
     else {
       // リミッタ寄りのコンプレッサ。このノードは設定に応じた持ち上げ（約 +3dB）を自動でかける
       var comp = e.comp = ctx.createDynamicsCompressor();
@@ -424,22 +538,34 @@
       pre.gain.value = 0.5;
       shaper.curve = clipCurve();
       e.compOut = ctx.createGain();
-      e.sum.connect(comp); comp.connect(e.compOut); e.compOut.connect(pre); pre.connect(shaper); shaper.connect(e.master);
+      heads.push(comp); comp.connect(e.compOut); e.compOut.connect(pre); pre.connect(shaper); shaper.connect(e.master);
       if (!offline) {
         // このコンプレッサは動き始めの約 0.15 秒だけ音を絞ってしまう（中の検出器が 0 から始まるため）。
         // 実機では最初だけ同じ持ち上げ量の素通しを使い、warm() でコンプレッサ側へ切り替える（最初の 1 音を弱くしない）
         e.bypass = ctx.createGain();
         e.bypass.gain.value = MAKEUP; e.compOut.gain.value = 0;
-        e.sum.connect(e.bypass); e.bypass.connect(pre);
+        heads.push(e.bypass); e.bypass.connect(pre);
       }
     }
     e.sfx = new Route(e, null, 1);
     e.bgm = new Route(e, null, 1);
     e.duckG = ctx.createGain();
     e.duckLine = new Line(e.duckG.gain, 1);
-    e.sfx.dry.connect(e.sum);
     e.bgm.dry.connect(e.duckG);
-    e.duckG.connect(e.sum);
+    // こもらせる口は 3 つ：all = 直流カットのあと・リミッタの手前（BGM も効果音も余韻も通る）、sfx / bgm = それぞれのバスの出口。
+    // リミッタより前に置く：後ろに置くと、ローパスの波打ちで頭打ち（±0.97）を超えることがある
+    e.mfOpen = Math.min(20000, ctx.sampleRate * 0.45);
+    e.mf = noMuffle ? null : { all: new Muffler(e), sfx: new Muffler(e), bgm: new Muffler(e) };
+    if (e.mf) {
+      e.sfx.mf = e.mf.sfx; e.bgm.mf = e.mf.bgm;        // リバーブ／エコーへ送る道にも、同じ口を置く（Route#send）
+      e.mf.sfx.insert(e.sfx.dry, e.sum);
+      e.mf.bgm.insert(e.duckG, e.sum);
+      e.mf.all.insert(e.sum, heads[0], heads[1]);
+    } else {
+      e.sfx.dry.connect(e.sum);
+      e.duckG.connect(e.sum);
+      for (var i = 0; i < heads.length; i++) e.sum.connect(heads[i]);
+    }
   }
 
   var clipTable = null;
@@ -600,19 +726,32 @@
     if (n0 > max) n0 = max;
     if (bgm) { if (n0 > e.stat.maxBgm) e.stat.maxBgm = n0; } else if (n0 > e.stat.maxSfx) e.stat.maxSfx = n0;      // 鳴り始めの時点で同時に鳴っている数（新しい声を含む）
     var ok = true;
+    e.cutAt = 0;
     if (pool.length >= max) {                                            // ふつうは重なる声が少なく、ここに入らない
-      ok = e.trim(pool, t0, max - 1, prio);                              // 自分より大事な声ばかりなら、新しい声をあきらめる
+      // 先に「どの声をいつ止めるか」だけを決め（cut）、あとでまとめて止める。
+      // ・新しい声の鳴り始めで空けられない（鳴っているのが自分より大事な声ばかり）→ 何も止めずに、新しい声をあきらめる
+      // ・そのあと、予約ずみの声が鳴り始める時点で空けられない → 新しい声のほうを、その時点で止める（cutAt。そこまでは鳴る）
+      //   （前はそのまま鳴らし続けていたので、次の声が頼まれるまで上限を 1 つ超えることがあった）
+      var cut = e.cut, n;
+      cut.length = 0;
+      ok = e.trim(pool, t0, max - 1, prio, cut);
       if (ok && fut) {
         if (fut.length > 1) fut.sort(asc);
-        for (i = 0; i < fut.length; i++) if (!i || fut[i] > fut[i - 1] + EPS) e.trim(pool, fut[i], max - 1, prio);
+        for (i = 0; i < fut.length; i++) {
+          if (i && fut[i] <= fut[i - 1] + EPS) continue;
+          n = cut.length;
+          if (!e.trim(pool, fut[i], max - 1, prio, cut)) { cut.length = n; e.cutAt = fut[i]; break; }
+        }
       }
+      if (ok) for (i = 0; i < cut.length; i += 2) e.kill(cut[i], cut[i + 1], STEAL_FADE);
+      cut.length = 0;
     }
     pool.length = 0;
     return ok;
   };
-  // u の時点で鳴っている声が limit を超えるぶんを、priority が低いもの → 古いものの順に u で止める。
-  // 止めてよい声（priority が prio 以下）が足りなければ false
-  EP.trim = function (pool, u, limit, prio) {
+  // u の時点で鳴っている声が limit を超えるぶんを、priority が低いもの → 古いものの順に選び、cut に（声, 止める時刻）を足す。
+  // 止めてよい声（priority が prio 以下）が足りなければ false。ここでは止めない（止めるのは makeRoom）
+  EP.trim = function (pool, u, limit, prio, cut) {
     for (;;) {
       var n = 0, k = -1, vic = null, v, i;
       for (i = 0; i < pool.length; i++) {
@@ -623,8 +762,8 @@
       }
       if (n <= limit) return true;
       if (!vic || vic.prio > prio) return false;
-      this.kill(vic, u, STEAL_FADE);
-      pool[k] = pool[pool.length - 1]; pool.length--;                    // 止めた声はもう数えない（必ず 1 つずつ減るので、ループは終わる）
+      cut.push(vic, u);
+      pool[k] = pool[pool.length - 1]; pool.length--;                    // 止めると決めた声はもう数えない（必ず 1 つずつ減るので、ループは終わる）
     }
   };
   function asc(a, b) { return a - b; }
@@ -636,6 +775,7 @@
     if (!e.makeRoom(t0, tEnd, now, prio)) { e.stat.dropped++; return null; }
     var v = new Voice(e, t0, prio, sig);
     v.end = tEnd;
+    v.cutAt = e.cutAt;
     var route = v.route = e.route || (o.bus === 'bgm' ? e.bgm : e.sfx);
     v.out = e.node(v, e.ctx.createGain());
     v.out.connect(route.dry);
@@ -671,6 +811,9 @@
     for (i = 0; i < v.srcs.length; i++) { try { v.srcs[i].stop(t + fade + 0.005); } catch (err) {} }
     if (t + fade < v.end) v.end = t + fade;
   };
+
+  // 作り終えた声を、makeRoom が決めた時刻（cutAt）で止める。音源を全部つないでから呼ぶ（kill は音源も止めるので）
+  EP.cutShort = function (v) { var t = v.cutAt; v.cutAt = 0; this.kill(v, t, STEAL_FADE); };
 
   // 鳴り終わった声のノードを外す（外さないと長時間あそぶうちにたまっていく）
   EP.free = function (v) {
@@ -821,6 +964,7 @@
       }
       for (i = 0; i < aux.length; i++) v.srcs.push(aux[i]);
       v.srcs[0].onended = function () { e.free(v); };
+      if (v.cutAt) e.cutShort(v);
     } catch (err) { e.free(v); throw err; }
     return v;
   };
@@ -854,6 +998,7 @@
       src.stop(tE + 0.02);
       v.srcs.push(src);
       src.onended = function () { e.free(v); };
+      if (v.cutAt) e.cutShort(v);
     } catch (err) { e.free(v); throw err; }
     return v;
   };
@@ -1138,19 +1283,23 @@
   }
 
   var DRUM_VOL = { kick: 0.8, snare: 0.5, hat: 0.25, ohat: 0.25, clap: 0.45, tom: 0.6, crash: 0.3 };
-  // 楽器の指定（ドラム名／プリセット名／tone のオプション／関数）を「1音鳴らす関数 (ev, エンジン)」にそろえる。
+  // 楽器の指定（ドラム名／{ drum:'tom', … }／プリセット名／tone のオプション／関数）を「1音鳴らす関数 (ev, エンジン)」にそろえる。
   // tr = { pan, reverb, echo, bus, priority }（トラックやフレーズ全体にかける値）
   function makeInst(inst, tr) {
     if (typeof inst === 'function') return inst;
-    if (typeof inst === 'string' && DRUMS[inst]) {
-      var d = DRUMS[inst], dv = DRUM_VOL[inst];
+    // ドラム：'tom' か、ドラムのオプションつきの { drum:'tom', freq:250, dur:0.09, vol:0.2 }（kick(o) / tom(o) … に渡すものと同じ）
+    var dn = typeof inst === 'string' ? inst : inst && typeof inst === 'object' && typeof inst.drum === 'string' ? inst.drum : '';
+    if (dn && DRUMS.hasOwnProperty(dn)) {
+      var d = DRUMS[dn], db = typeof inst === 'object' ? inst : null, dv = num(db && db.vol, DRUM_VOL[dn]);
       return function (ev, e) {
-        var o = { vol: dv * ev.vel };
-        if (tr.pan) o.pan = tr.pan;
-        if (tr.reverb) o.reverb = tr.reverb;
-        if (tr.echo) o.echo = tr.echo;
-        if (tr.bus) o.bus = tr.bus;
-        if (tr.priority != null) o.priority = tr.priority;
+        var o = db ? copy(db) : {};
+        o.vol = dv * ev.vel;
+        if (ev.pitched) o.freq = ev.freq;         // 音名で書かれたドラムは、その高さがドラムの freq になる（'A2' の tom = tom({ freq: 110 })）
+        if (tr.pan && o.pan == null) o.pan = tr.pan;
+        if (tr.reverb && o.reverb == null) o.reverb = tr.reverb;
+        if (tr.echo && o.echo == null) o.echo = tr.echo;
+        if (tr.bus && o.bus == null) o.bus = tr.bus;
+        if (tr.priority != null && o.priority == null) o.priority = tr.priority;
         d(e, o);
       };
     }
@@ -1187,6 +1336,7 @@
         if (!(x = c.ev[i])) continue;
         e.base = ev.time = t0 + i * d + (sw && (i & 1) ? sw * d : 0);
         ev.step = i; ev.dur = Math.max(0.01, x.len * d * gate); ev.vel = x.vel * V; ev.n = x.m ? x.m.length : 1;
+        ev.pitched = !!x.m;
         for (j = 0; j < ev.n; j++) {
           ev.i = j;
           ev.midi = (x.m ? x.m[j] : 60) + tp;
@@ -1238,7 +1388,7 @@
     s.step = 0; s.abs = 0; s.loops = 0; s.next = 0; s.skipped = 0;
     s.run = null; s.log = null;
     s.marks = []; s.mi = 0;
-    s.ev = { time: 0, midi: 60, freq: 261.63, dur: 0.1, vel: 1, step: 0, bar: 0, n: 1, i: 0, track: '', seq: s };
+    s.ev = { time: 0, midi: 60, freq: 261.63, dur: 0.1, vel: 1, step: 0, bar: 0, n: 1, i: 0, track: '', pitched: false, seq: s };
     if (def.level != null) s.setLevel(def.level, 0);
     if (s.eng) s.eng.seqs.push(s);
   }
@@ -1249,7 +1399,7 @@
     var tr = {
       name: name, vol: num(d.vol, 1), pan: num(d.pan, 0), layer: num(d.layer, 0), gate: num(d.gate, 0.9),
       stride: Math.max(1, Math.round(num(d.stride, 1))), transpose: num(d.transpose, 0),
-      note: d.note != null ? midi(d.note) : 60, reverb: num(d.reverb, 0), echo: num(d.echo, 0),
+      note: d.note != null ? midi(d.note) : 60, tuned: d.note != null, reverb: num(d.reverb, 0), echo: num(d.echo, 0),
       mix: d.mute ? 0 : 1, off: d.mute ? 0 : null, route: null, fn: null, failed: false
     };
     tr.base = compile(d.notes != null ? d.notes : d.pat, tr.stride);
@@ -1300,6 +1450,7 @@
         e.route = tr.route;
         ev.time = tt; ev.step = st; ev.bar = (st / s.bar) | 0; ev.track = tr.name;
         ev.dur = Math.max(0.01, x.len * d * tr.gate); ev.vel = x.vel; ev.n = x.m ? x.m.length : 1;
+        ev.pitched = !!x.m || tr.tuned;           // 高さが書かれているか（音名で書いた・トラックに note を付けた）。ドラムはこれが true のときだけ高さを変える
         for (j = 0; j < ev.n; j++) {
           ev.i = j;
           ev.midi = x.m ? x.m[j] + s.transpose + p.transpose + tr.transpose : tr.note;
@@ -1488,12 +1639,14 @@
     var f = typeof fadeSec === 'number' ? fadeSec : 0.06, i;
     for (i = 0; i < liveSeqs.length; i++) liveSeqs[i].pause(f, 2);
     for (i = 0; i < waitSeqs.length; i++) waitSeqs[i].pauseBits |= 2;
+    openMuffle(rt, f);        // 止めている間・再開したあとに、こもったままにしない
   }
   function resumeAll(fadeSec) {
     allPaused = false;
     var f = typeof fadeSec === 'number' ? fadeSec : 0.06, i;
     for (i = 0; i < liveSeqs.length; i++) liveSeqs[i].resume(f, 2);
     for (i = 0; i < waitSeqs.length; i++) waitSeqs[i].pauseBits &= ~2;
+    openMuffle(rt, f);
   }
 
   // ====================================================================
@@ -1720,6 +1873,7 @@
     hiding = false;
     if (!rt) return;
     seenT = -1; stalledNow = false;
+    openMuffle(rt, 0.05);     // もどってきたときは開いた状態から（止まった時計の少し先に予約される。動きだしたらすぐ開く）
     try { if (rt.ctx.state !== 'running' && rt.ctx.state !== 'closed') { var p = rt.ctx.resume(); if (p && p.then) p.then(onState, noop); } } catch (e) {}
     if (everRan) heal();
     playbackSession();
@@ -1763,6 +1917,42 @@
     var t = Math.max(e.soon(), e.base != null ? e.base : 0);
     e.duckLine.go(t, 0.015, 1 - a, sec * 0.3, 1 - a, sec * 0.7, 1);      // すばやく下げて、少し保って、ゆっくり戻す
   }
+  // 音をこもらせる。amount 0〜1（1 で 700Hz、0.5 で約 3.7kHz まで閉じる。0 は「開く」）。
+  //   o = { attack:0.04（閉じるまで）, hold:0.4（閉じている時間。Infinity なら unmuffle まで）, release:0.25（開くまで）, bus:'all'|'bgm'|'sfx' }
+  // 時刻は ctx の時計で予約する（タイマーなし）。画面が隠れて時計が止まれば、こもりも止まる
+  function muffle(amount, o) {
+    var e = cur || rt;
+    if (!e || !e.mf) return;
+    if (amount && typeof amount === 'object') { o = amount; amount = o.amount; }
+    o = o || EMPTY;
+    var a = clamp(num(amount, 1), 0, 1), m = o.bus === 'bgm' ? e.mf.bgm : o.bus === 'sfx' ? e.mf.sfx : e.mf.all;
+    var t = Math.max(e.soon(), e.base != null ? e.base : 0), at = Math.max(0.005, num(o.attack, 0.04));
+    try {
+      if (!(a > 0)) { m.open(t, at); return; }
+      // 鳴らせないとき（解除前・中断中・running なのに時刻が止まっている）は、ほかの音と同じく捨てる。
+      // 止まった時計に予約すると、動きだした瞬間（ずっとあと）にこもる
+      if (!e.offline && (e.ctx.state !== 'running' || stalled(e))) return;
+      var hd = o.hold === Infinity ? Infinity : Math.max(0.001, num(o.hold, 0.4));
+      m.close(t, e.mfOpen * Math.pow(MF_LOW / e.mfOpen, a), at, hd, Math.max(0.005, num(o.release, 0.25)));
+    } catch (err) { warn('muffle', err); }
+  }
+  // sec 秒で開く。bus を省くと 3 つの口（all / bgm / sfx）を全部開く。unmuffle('bgm') のように口の名前だけでもよい
+  function unmuffle(sec, bus) {
+    var e = cur || rt;
+    if (!e || !e.mf) return;
+    if (typeof sec === 'string') { bus = sec; sec = undefined; }
+    var t = Math.max(e.soon(), e.base != null ? e.base : 0), s = Math.max(0.005, num(sec, 0.12)), k;
+    try {
+      if (bus === 'all' || bus === 'bgm' || bus === 'sfx') e.mf[bus].open(t, s);
+      else for (k in e.mf) e.mf[k].open(t, s);
+    } catch (err) { warn('unmuffle', err); }
+  }
+  // 中断（一時停止・画面が隠れた）のあとは、開いた状態にもどす
+  function openMuffle(e, sec) {
+    if (!e || !e.mf) return;
+    var t = e.soon(), s = Math.max(0.005, num(sec, 0.05)), k;
+    try { for (k in e.mf) e.mf[k].open(t, s); } catch (err) { warn('muffle', err); }
+  }
   function stopAll(fadeSec) {
     var e = cur || rt;
     if (!e) return;
@@ -1797,6 +1987,8 @@
       maxSfx: s.maxSfx || 0, maxBgm: s.maxBgm || 0,          // 同時に鳴った声の最大（効果音／BGM）
       made: s.made || 0, freed: s.freed || 0, stolen: s.stolen || 0, merged: s.merged || 0,
       dropped: (s.dropped || 0), ignored: droppedBeforeReady, seqs: liveSeqs.length,
+      // muffle = いまの閉じぐあい（0 = 開いている 〜 1 = 700Hz）
+      muffle: { all: e && e.mf ? e.mf.all.amount(now) : 0, bgm: e && e.mf ? e.mf.bgm.amount(now) : 0, sfx: e && e.mf ? e.mf.sfx.amount(now) : 0 },
       // primed = 解除待ちで予約した声の数、purged = そのうち解除されずに捨てた数、stalls = 時刻が止まっていた回数、
       // kicks = suspend → resume でやり直した回数、rebuilds = コンテキストを作り直した回数
       primed: counts.primed, purged: counts.purged, stalls: counts.stalls, kicks: counts.kicks, rebuilds: counts.rebuilds
@@ -1812,7 +2004,7 @@
     var sr = opts.sampleRate || 44100, dur = Math.max(0.01, num(opts.dur, 1));
     var skip = Math.round(PREROLL * sr), len = Math.ceil(dur * sr), nch = opts.channels || 2;
     var ctx = new OAC(nch, skip + len, sr);
-    var eng = new Engine(ctx, true, dur, !!opts.dry), prev = cur, failed = null;
+    var eng = new Engine(ctx, true, dur, !!opts.dry, opts.muffle === false), prev = cur, failed = null;
     var step = opts.step > 0 && ctx.suspend ? Math.max(256 / sr, opts.step) : 0, jsMs = 0;
     if (opts.maxVoices) eng.max = { sfx: opts.maxVoices, bgm: opts.maxVoices };
     eng.step = step;
@@ -1894,7 +2086,7 @@
     hit: hit, key: key, miss: miss, reset: rebuild,
     kick: drum('kick'), snare: drum('snare'), hat: drum('hat'), clap: drum('clap'), tom: drum('tom'), crash: drum('crash'),
     seq: seq, pauseAll: pauseAll, resumeAll: resumeAll,
-    setVolume: setVolume, mute: mute, duck: duck, stopAll: stopAll, setFx: setFx, setMaxVoices: setMaxVoices,
+    setVolume: setVolume, mute: mute, duck: duck, muffle: muffle, unmuffle: unmuffle, stopAll: stopAll, setFx: setFx, setMaxVoices: setMaxVoices,
     midi: midi, freq: freq, degree: degree, ladder: ladder, chordNotes: chordNotes,
     SCALES: SCALES, PRESETS: PRESETS, preset: preset, wave: wave,
     render: render, measure: measure, stats: stats,

@@ -7,7 +7,7 @@
 <!--
   開発用：shared/audio.js の音を耳と目で確かめるページ（audio.js だけに依存）。
   - window.SAMPLES … { id, tab, label, dur（描画する秒数）, play(), expect } の一覧。tools/check-audio.js もこれを使う
-  - window.GAME … ゲームの効果音の書き方の見本（key / hit / correct / customHit / explosion / fanfare / miss）と BGM の定義
+  - window.GAME … ゲームの効果音の書き方の見本（key / hit / correct / customHit / explosion / fanfare / miss / missThenCorrect）と BGM の定義
   - 各ボタンの下の絵は、同じ合成コードをオフラインで描画した波形（白）と 10ms ごとの音量（黄）
 -->
 <style>
@@ -30,6 +30,10 @@
   .wide { grid-column: span 2; }
   .head { grid-column: 1 / -1; align-self: end; font-weight: 700; opacity: 0.75; grid-row: span 1; min-height: 0; }
   .page.show .head { height: 22px; }
+  /* ボタンの多いタブ（BGM・全体）：行を画面いっぱいに引きのばさず、見出しの行は低く、ボタンの行は 64px。
+     引きのばすと見出しの行もボタンと同じ高さを取り、高さ 768px 以下の画面（iPad の Safari）で下の行がはみ出す */
+  .page.dense.show { grid-auto-rows: auto; align-content: start; }
+  .page.dense .ctl { min-height: 64px; }
   #bar { flex: none; min-height: 32px; font: 12px/16px ui-monospace, Menlo, monospace; overflow: hidden; opacity: 0.85; }
   #start { position: absolute; inset: 0; background: rgba(10, 12, 18, 0.94); display: flex; align-items: center; justify-content: center; z-index: 10; }
   #start div { font-size: 44px; font-weight: 800; padding: 40px 70px; border: 4px solid #7f9cf5; border-radius: 28px; background: #223; }
@@ -106,6 +110,37 @@
 
   // まちがい。低くやわらかく下がるだけ
   G.miss = function () { A.miss(); };
+
+  // ミスで音がこもり、次の正解でぱっと開く（責めずに、流れが一瞬しぼむ感じ）。
+  //   こもらせるのは BGM だけ（bus:'bgm'）。キーと一撃ははっきり聞こえるまま。hold は「次の正解が来なくても、そのうち開く」ための上限
+  G.missThenCorrect = function () {
+    A.miss();
+    A.muffle(0.85, { bus: 'bgm', attack: 0.04, hold: 3, release: 0.6 });
+    A.after(0.6, function () { G.key(0); });
+    A.after(0.76, function () { G.key(1); });
+    A.after(0.92, function () { A.unmuffle(0.05); G.hit(3, 0.7); });
+  };
+  // 全体をこもらせる版（キーの音もこもる）。開くのは一撃より先に・短く（一撃の頭の「パシッ」をこもらせない）
+  G.missThenCorrectAll = function () {
+    A.miss();
+    A.muffle(0.85, { attack: 0.04, hold: 3, release: 0.6 });
+    A.after(0.6, function () { G.key(0); });
+    A.after(0.76, function () { G.key(1); });
+    A.after(0.9, function () { A.unmuffle(0.02); });
+    A.after(0.92, function () { G.hit(3, 0.7); });
+  };
+
+  // 太鼓の合いの手（BGM のトラックの書き方の見本）。ドラムにオプションを付ける／音名で高さを書く
+  G.taikoDef = function () {
+    return {
+      bpm: 126, div: 4, vol: 0.5,
+      tracks: {
+        don:  { inst: 'kick', vol: 0.62, pat: 'x...x...x..x..x.' },
+        ka:   { inst: { drum: 'tom', freq: 250, dur: 0.09, vol: 0.2 }, pan: 0.25, pat: '..o...o...o...o.' },    // ドラム＋オプション（関数を書かなくてよい）
+        toms: { inst: 'tom', vol: 0.7, notes: '. . . . . . . . . . . . E3 . C3 A2 | . . . . . . . . E3 E3 . C3 . C3 A2 A2!' }   // 音名がそのまま tom の高さになる
+      }
+    };
+  };
 
   // 4小節ループの BGM。layer が小さいトラックから順に足していける
   G.bgmDef = function () {
@@ -189,6 +224,7 @@
     ['kick', 'hat', 'snare', 'hat', 'kick', 'kick', 'snare', 'clap'].forEach(function (d, i) { A[d]({ delay: i * s }); });
     A.tom({ delay: 8 * s, freq: 180 }); A.tom({ delay: 9 * s, freq: 140 }); A.tom({ delay: 10 * s, freq: 100 });
   }, { end: [1.3, 1.6] }, 'まとめて');
+  add('noise', 'tom_fill', 'tom のフィル', 1.2, function () { A.phrase('E3 E3 C3 A2!', { bpm: 200, div: 2, inst: 'tom' }); }, { end: [0.55, 1.0], rise: 15 }, "phrase('E3 E3 C3 A2!')");
 
   // ---- 音階・和音・プリセット ----
   add('music', 'note', "note('C4'…)", 1.6, function () { A.arp(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'], 0.16, { preset: 'marimba' }); }, { end: [1.2, 1.6] }, 'ドレミ');
@@ -223,6 +259,8 @@
   add('game', 'phrase', 'phrase', 1.6, function () { A.phrase('E5 G5 C6 | G5 C6 E6! - .', { bpm: 150, div: 4, inst: 'marimba' }); }, { end: [0.8, 1.4] }, 'ジングル 1 行');
   add('game', 'run', 'run', 1.2, function () { A.run('C5', 10, 0.045, { preset: 'bell', vol: 0.2, cresc: 0.6 }); }, { end: [0.5, 1.1] }, 'かけ上がり');
   add('game', 'miss', 'ミス', 0.6, function () { G.miss(); }, { end: [0.15, 0.3], maxPeak: 0.6 }, 'A.miss()');
+  add('game', 'miss_correct', 'ミス → 正解', 2.0, function () { G.missThenCorrect(); }, { end: [1.1, 1.9] }, "BGM がこもる → 開く（bus:'bgm'）");
+  add('game', 'miss_correct_all', 'ミス → 正解（全体）', 2.0, function () { G.missThenCorrectAll(); }, { end: [1.1, 1.9] }, 'キーの音もこもる');
   add('game', 'ui_tap', 'ui: tap', 0.3, function () { A.ui('tap'); }, { end: [0.03, 0.12] });
   add('game', 'ui_select', 'ui: select', 0.6, function () { A.ui('select'); }, { end: [0.15, 0.5] });
   add('game', 'ui_ok', 'ui: ok', 0.9, function () { A.ui('ok'); }, { end: [0.35, 0.8] });
@@ -233,6 +271,9 @@
   [0, 1, 2, 3, 4].forEach(function (lv) {
     add('bgmr', 'bgm_L' + lv, 'BGM レイヤー ' + lv, 7.7, function () { var s = A.seq(G.bgmDef()); s.setLevel(lv, 0); s.start(); }, { end: [7.3, 7.7] });
   });
+  add('bgmr', 'bgm_taiko', '太鼓（ドラムの高さ）', 3.9, function () { A.seq(G.taikoDef()).start(); }, { end: [3.5, 3.9] });
+  // BGM を鳴らしたまま、2 秒目にミス → こもる → 正解で開く
+  add('bgmr', 'bgm_muffle', 'BGM ＋ ミス → 正解', 5, function () { var s = A.seq(G.bgmDef()); s.setLevel(4, 0); s.start(); A.after(2, G.missThenCorrect); }, { end: [4.6, 5] });
 
   // ==================================================================
   // 画面
@@ -289,13 +330,20 @@
   var bgm = null, level = 0, bpm = 126;
   (function () {
     var pg = pages.bgm, lvBtns = [];
+    pg.classList.add('dense');
     function ensure() { if (!bgm) { bgm = A.seq(G.bgmDef()); bgm.setLevel(level, 0); } return bgm; }
     function mark() { lvBtns.forEach(function (b, i) { b.classList.toggle('on', i === level); }); }
     head(pg, 'BGM（4小節ループ）');
     button(pg, '▶ スタート', '', function () { ensure().start({ fadeIn: 0.05 }); }).setAttribute('data-kg-act', 'bgm-start');
     button(pg, '■ ストップ', 'フェード 0.6秒', function () { if (bgm) bgm.stop(0.6); }).setAttribute('data-kg-act', 'bgm-stop');
-    button(pg, '⏸ pause', '', function () { if (bgm) bgm.pause(); });
-    button(pg, '⏵ resume', '', function () { if (bgm) bgm.resume(); });
+    button(pg, '⏸ pause / resume', '', function (b) { if (!bgm) return; if (bgm.paused) bgm.resume(); else bgm.pause(); b.classList.toggle('on', bgm.paused); });
+    // 太鼓だけの BGM（モノラルのドン＋パンつきのカッ）。バスがモノラル ⇔ ステレオと切りかわり続けるので、
+    // 「こもる（BGM だけ）」を押してプチプチ言わないかを耳で確かめるのに使う
+    var taiko = null;
+    button(pg, '太鼓だけの BGM', 'モノラル＋パンつき', function (b) {
+      if (taiko) { taiko.stop(0.2); taiko = null; } else { taiko = A.seq(G.taikoDef()); taiko.start({ fadeIn: 0.05 }); }
+      b.classList.toggle('on', !!taiko);
+    }).setAttribute('data-kg-act', 'bgm-taiko');
     button(pg, 'パターン main', '小節の頭で', function () { ensure().setPattern('main', 'bar'); });
     button(pg, 'パターン hot', '小節の頭で', function () { ensure().setPattern('hot', 'bar'); });
     head(pg, 'レイヤー（コンボが上がると楽器が増える）');
@@ -306,6 +354,13 @@
     });
     button(pg, 'duck', '大技で一瞬下げる', function () { A.duck(0.7, 0.6); G.explosion(); });
     mark();
+    head(pg, 'こもらせる（muffle）— BGM を鳴らしてから押す');
+    button(pg, 'こもる（全体）', '0.4 秒で自動で開く', function () { A.muffle(1); }).setAttribute('data-kg-act', 'muffle-all');
+    button(pg, 'こもる（BGM だけ）', "bus:'bgm'・2 秒", function () { A.muffle(1, { bus: 'bgm', hold: 2, release: 0.5 }); }).setAttribute('data-kg-act', 'muffle-bgm');
+    button(pg, 'こもる（半分）', 'amount 0.5・2 秒', function () { A.muffle(0.5, { hold: 2, release: 0.5 }); });
+    button(pg, 'こもる（開くまで）', 'hold: Infinity', function () { A.muffle(1, { hold: Infinity }); }).setAttribute('data-kg-act', 'muffle-hold');
+    button(pg, 'ひらく', 'unmuffle(0.05)', function () { A.unmuffle(0.05); }).setAttribute('data-kg-act', 'unmuffle');
+    button(pg, 'ミス → 正解', 'こもる → ぱっと開く', function () { G.missThenCorrect(); }).setAttribute('data-kg-act', 'muffle-game');
     head(pg, 'テンポ・音量');
     button(pg, 'テンポ −12', '2秒かけて', function () { bpm = Math.max(70, bpm - 12); ensure().setBpm(bpm, 2); });
     button(pg, 'テンポ +12', '2秒かけて', function () { bpm = Math.min(200, bpm + 12); ensure().setBpm(bpm, 2); });
@@ -363,7 +418,8 @@
   // ---- 状態の表示 ----
   setInterval(function () {
     var s = A.stats();
-    bar.textContent = 'state=' + s.state + '  sr=' + s.sampleRate + '  latency=' + Math.round(s.latency * 1000) + 'ms  voices=' + s.voices +
+    var mf = s.muffle || {};
+    bar.textContent = 'state=' + s.state + '  sr=' + s.sampleRate + '  latency=' + Math.round(s.latency * 1000) + 'ms  muffle=' + [mf.all, mf.bgm, mf.sfx].map(function (v) { return (v || 0).toFixed(2); }).join('/') + '  voices=' + s.voices +
       ' (同時の最大 sfx ' + s.maxSfx + ' / bgm ' + s.maxBgm + ')  nodes=' + s.nodes + '  made=' + s.made + ' freed=' + s.freed + ' stolen=' + s.stolen + ' merged=' + s.merged +
       ' dropped=' + s.dropped + ' ignored=' + s.ignored + '  seq=' + s.seqs + '  primed=' + s.primed + ' purged=' + s.purged + ' stalls=' + s.stalls + ' kicks=' + s.kicks + ' rebuilds=' + s.rebuilds;
   }, 250);

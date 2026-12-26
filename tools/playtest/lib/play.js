@@ -11,7 +11,17 @@
  * - 打つ位置は常に state().typed に合わせる（ゲームが入力をリセットしたら、こちらも最初から打ち直す）
  * - タップのあと、ゲームの状態が変わったかを見て「受理／ミス／取りこぼし」を判定する。
  *   取りこぼし（押したのに何も起きない）は子どもと同じように押し直し、異常として記録する
- * - 違うキーを押したのにゲームがミスに数えなかった場合（一の位から打った＝order など）は「数えないミス」(soft) として別に記録する
+ * - 違うキーを押したのにゲームがミスに数えなかった場合（一の位から打った＝order など）は「数えないミス」(soft) として別に記録する。
+ *   分数の打ち方のまちがい（ゲームの form イベント。分子から打った・「分の」を押し忘れた）も同じ扱い：「取りこぼし」「ミス」には数えない。
+ *   ゲームが order / unreduced / form のイベントを積んでいれば、押したキーが何であっても（わざとでなくても）soft と判定する
+ * - ペルソナの「分数の打ち方のまちがい」（attempt.form）：numFirst は分子の数字と「分の」を、noSlash は分母のあと分子の1文字目を押す。
+ *   ゲームが form を返したら（soft）、案内を読んでから正しい順で打ち直す。ミスにされたら 'form' のミスとして数える（rec.formErr）
+ * - 分数の答えでは、ちがう数字が「約分前の分母の途中」として受理されることがある（契約どおり。異常にしない）。
+ *   そのまま続きを打ち、あとで出るミス・form は、もとの間違い（誤答・打ち間違い）のものとして数える。
+ *   入力を残したまま案内（form）が出たら、案内に一度だけ従う（「分の」→ 分子）。それでも進まない行き止まりは、
+ *   ゲームの助けが入力を消すのを待つ（dead-end として記録）。答えが表示されたのに入力が残っていれば、答えを最初から写しはじめる
+ * - --plays の回数に届いたら（S.playsReached）、playProblems / playDefault はもう打たない・押さない。終わりの時刻まで結果の画面を眺めて戻る
+ *   （次の回を始めてしまうと、プレイごとの表に「途中」の行が付き、最後の画面も結果の画面でなくなる）
  * - ミスの直後は最低 420ms 待つ（契約：ミス直後 350ms の入力は無視される。無視を「取りこぼし」と取り違えないため）
  * - キーの真ん中ではなく、少しばらつかせた位置を押す（指はいつも真ん中には当たらない）。画面からはみ出たキーは、見えている部分を押す
  * - 押すキーの位置は、押す 0.13 秒前までに調べる（描画の重いページでは、タップが届くまでの遅れのぶん早くなる）。そのあとの変化（問題の入れ替わり・演出の開始・場面の切り替わり）には、
@@ -26,12 +36,14 @@
  *   同じ問題で 2 回あきらめたら playProblems は 'stuck' で戻る
  */
 const { Session, sleep } = require('./session');
+const { fractionKeys } = require('./personas');
 
 const POLL_FAST = 16;        // 問題が出るのを待つ間の見張り間隔
 const OBSERVE_MS = 220;      // タップの結果が出るのを待つ上限
 const AFTER_MISS_MIN = 420;  // ミスの直後に次を押すまでの最短
 const KEY_WAIT_MAX = 5000;   // 押すべきキーが出てくるのを待つ上限
 const CONFIRM_MAX = 3000;    // 全部打ったのに、ゲームが正解にしないまま待つ上限
+const DEADEND_MAX = 25000;   // ちがう数字が受理されたまま行き止まりになったとき、ゲームの助け（入力を消す・答えを見せる）を待つ上限
 // 既定で押すボタンの優先順。resume（一時停止から戻る）と battle（ゲームAの「出陣」）は、実際のゲームの仕様に合わせて足した
 const ACT_PRIORITY = ['start', 'play', 'next', 'retry', 'ok', 'continue', 'resume', 'battle'];
 // 当てずっぽうでは押さないボタン（消す・設定・やめる・戻る・人の切り替え など）
@@ -104,7 +116,9 @@ async function playProblems(page, persona, opts) {
   async function check(p) {
     const st = p && p.st;
     if (S.closed || S.pageClosed || S.crashed) return { reason: 'closed' };
+    if (S.playsReached) await lookOn(S);                    // --plays の回数に届いた：もう打たない。結果の画面を眺めて終わる
     const T = S.T();
+    if (T >= S.stopAt) return { reason: 'time' };           // セッションの打ち切り（--plays の回数に届いた・制限時間）
     if (U.ms != null && T - startT >= U.ms) return { reason: 'time' };
     if (U.problems != null && ctl.solved >= U.problems) return { reason: 'problems' };
     if (U.fn && U.fn(st || null, S)) return { reason: 'until' };
@@ -128,7 +142,9 @@ async function playProblems(page, persona, opts) {
   // 答えられる問題が出るのを少し待つ（「スタート」を押した直後に呼ばれることが多い）
   const waitPlay = o.waitPlayMs == null ? 4000 : o.waitPlayMs;
   for (;;) {
+    if (S.playsReached) await lookOn(S);
     const p = await S.poll();
+    if (S.T() >= S.stopAt) return done({ reason: 'time' }, p);
     if (answerable(p.st)) break;
     if (S.closed || S.pageClosed) return done({ reason: 'closed' }, p);
     if (U.scene != null && p.st && p.st.scene === U.scene) return done({ reason: 'scene' }, p);
@@ -229,6 +245,11 @@ async function solveLoop(S, persona, ctl, check, done) {
       planned: true,          // nextAt が「予定どおりの時刻」か（遅れ・待ちが入ったら false）
       firstTapT: null, lastTapT: null, lastKey: null, typedLocal: 0, blockedFrom: null,
       dropStreak: 0, missingFrom: null, fullFrom: null, gapNext: null,
+      isFrac: !!fractionKeys(keys),
+      pendingKind: null,      // ちがうキーが受理されたまま進んでいる間の、もとの間違いの種類（'wrong' | 'slip' | 'form'）
+      guided: null,           // そのあいだに案内（form）が出たとき、案内に従って押すキーの並び { seq, step }
+      restartTried: false,
+      lastTyped: 0,
     };
     if (carry && carry.pid === p.pid) {
       // この問題が出た直後に、前の問題の答えを打ってしまっていた。ミスになっていれば、この問題のミスとして数える
@@ -312,7 +333,7 @@ async function solveLoop(S, persona, ctl, check, done) {
     // 途中で答えが表示された（ゲーム側の判断）→ 写すモードへ
     if (pr.revealed && !cur.copying) {
       cur.copying = true;
-      cur.rec.revealed = true;
+      cur.rec.revealed = true;   // pendingKind は残す：受理されたままの入力は、ゲームが消すか、次のキーでミスになるまで続く
       const a = persona.afterMiss({ kind: 'wrong', misses: cur.rec.misses, revealed: true, keys });
       cur.attempt = a.attempt;
       cur.nextAt = Math.max((cur.lastTapT || 0) + Math.max(a.waitMs, AFTER_MISS_MIN), p.T + a.waitMs);
@@ -320,10 +341,39 @@ async function solveLoop(S, persona, ctl, check, done) {
     }
 
     const typed = typeof st.typed === 'number' ? st.typed : cur.typedLocal;
-    if (typed >= keys.length) {
+    if (cur.pendingKind && typed === 0 && cur.lastTyped > 0) {
+      // ちがう数字が受理されたまま進んでいたが、ゲームが入力を消した（固まったときの助け）。気づいてから、正しく打ち直す
+      cur.pendingKind = null;
+      cur.guided = null;
+      cur.attempt = { wrongAt: -1, wrongKey: null };
+      cur.nextAt = S.T() + persona.react();
+      cur.planned = false;
+    }
+    cur.lastTyped = typed;
+    // ちがう数字が受理されたまま、もう打つものが無い（全部打った／案内に従っても進まなかった）
+    const guiding = !!cur.pendingKind && !!cur.guided && cur.guided.step < cur.guided.seq.length;   // 案内に従って押すキーが残っている
+    const deadEnd = !!cur.pendingKind && !guiding && (typed >= keys.length || !!cur.guided);
+    if ((typed >= keys.length && !guiding) || deadEnd) {
       // 全部打った。ゲームの確定待ち。いつまでも確定しないなら、あきらめる（ここで固まらない）
       if (cur.fullFrom == null) cur.fullFrom = p.T;
-      if (p.T - cur.fullFrom > CONFIRM_MAX) {
+      if (cur.pendingKind) {
+        // ちがう数字が受理されたままの行き止まり（約分前の途中に見える入力）：ゲームの助けが入力を消すのを待つ
+        if (!cur.deadEnd) { cur.deadEnd = true; if (cur.rec.deadEndFrom == null) S.anomaly('dead-end', { problem: pr.key, keys: keys.join(''), kind: cur.pendingKind }); cur.rec.deadEndFrom = Math.round(p.T); }
+        if (cur.copying && !cur.restartTried && p.T - cur.fullFrom > 1200) {
+          // 答えが表示されたのに、入力は残ったまま：見えている答えを、最初の1文字から写しはじめる（ゲームが消していれば、ここには来ない）
+          cur.restartTried = true;
+          cur.guided = { seq: [keys[0]], step: 0 };
+          cur.fullFrom = null;
+          cur.nextAt = S.T() + persona.react();
+          cur.planned = false;
+          continue;
+        }
+        if (p.T - cur.fullFrom > DEADEND_MAX) {
+          if (giveUp(cur, p.T, 'dead-end')) return done({ reason: 'stuck', key: pr.key }, p);
+          cur = null;
+          continue;
+        }
+      } else if (p.T - cur.fullFrom > CONFIRM_MAX) {
         S.anomaly('no-confirm', { problem: pr.key, keys: keys.join(''), typed });
         if (giveUp(cur, p.T, 'no-confirm')) return done({ reason: 'stuck', key: pr.key }, p);
         cur = null;
@@ -332,6 +382,7 @@ async function solveLoop(S, persona, ctl, check, done) {
       await sleep(POLL_FAST);
       continue;
     }
+    if (cur.deadEnd) { cur.rec.deadEndMs = (cur.rec.deadEndMs || 0) + Math.round(p.T - cur.rec.deadEndFrom); cur.deadEnd = false; }
     cur.fullFrom = null;
     cur.pending = null;   // 入力が戻された（打ち直し）：前の「確定待ち」は捨てる
 
@@ -359,9 +410,22 @@ async function solveLoop(S, persona, ctl, check, done) {
     const idx = typed;
     let key = keys[idx];
     let intent = 'ok';
-    if (cur.attempt.wrongAt === idx) {
-      key = cur.attempt.wrongKey;
-      intent = cur.attempt.kind === 'order' ? 'order' : 'wrong';
+    const att = cur.attempt;
+    if (att.form && !cur.copying && att.step == null) att.step = 0;
+    if (cur.pendingKind && cur.guided) {
+      // ちがう数字が受理されたままの入力に、案内が出た：案内に従う（「分の」→ 分子）。または、表示された答えを最初から写す
+      key = cur.guided.seq[cur.guided.step];
+      intent = 'guided';
+    } else if (att.form && !cur.copying && att.step < att.seq.length && idx === att.from + att.step) {
+      // 分数の打ち方をまちがえている最中（分子から打つ／「分の」を押し忘れる）
+      key = att.seq[att.step];
+      intent = 'form';
+    } else if (att.form && att.step > 0) {
+      // 途中でゲームが入力を戻した：打ち方のまちがいはここまで。正しい順で打つ
+      cur.attempt = { wrongAt: -1, wrongKey: null };
+    } else if (att.wrongAt === idx) {
+      key = att.wrongKey;
+      intent = att.kind === 'order' ? 'order' : 'wrong';
     } else if (persona.slips()) {
       intent = 'slip';
     }
@@ -399,7 +463,8 @@ async function solveLoop(S, persona, ctl, check, done) {
 
     const pt = aim(target, rng, vp);
     const isLast = intent === 'ok' && idx === keys.length - 1;
-    const nextGap = isLast ? null : persona.keyGap(key, keys[idx + 1]);
+    const nextKey = intent === 'guided' ? (cur.guided.seq[cur.guided.step + 1] || key) : keys[idx + 1] != null ? keys[idx + 1] : key;
+    const nextGap = isLast ? null : persona.keyGap(key, nextKey);
     let hold = 0;
     if (intent === 'ok' && !isLast && ctl.rollover > 0 && rng.chance(ctl.rollover)) {
       hold = nextGap + rng.range(40, 90);   // 次のキーを押すまで離さない
@@ -427,7 +492,8 @@ async function solveLoop(S, persona, ctl, check, done) {
     cur.rec.taps++;
     // 正解・ミスになるはずのタップは、結果を確かめる前に連写を始める（確かめてからでは最初の1枚が遅れる）。
     // 押す前から撮り始めることはしない：撮影がタッチの到達を 20ms ほど遅らせてしまうため
-    const expect = intent !== 'ok' ? 'miss' : isLast ? 'correct' : null;
+    // 打ち方のまちがい（form）・案内に従うキーは、ミスにならないはずなので撮らない（ゲームが form イベントを積めば、そちらで撮れる）
+    const expect = intent === 'form' || intent === 'guided' ? null : intent !== 'ok' ? 'miss' : isLast ? 'correct' : null;
     const ref = {};
     if (expect) S.maybeBurst(expect, { T0: call.callT + S.tapLat, note: `${pr.text || pr.key}`, ref });
 
@@ -462,10 +528,24 @@ async function solveLoop(S, persona, ctl, check, done) {
     if (res.out === 'accepted') {
       cur.dropStreak = 0;
       cur.typedLocal = idx + 1;
+      cur.lastTyped = idx + 1;
       cur.nextAt = tapT + nextGap;
       cur.planned = true;
-      if (intent !== 'ok') { S.anomaly('wrong-key-accepted', { key, expected: keys[idx], problem: pr.key }); cur.attempt = { wrongAt: -1, wrongKey: null }; }
+      if (intent === 'guided') {
+        cur.guided.step++;
+      } else if (intent === 'form') {
+        // 分子から打っている途中の数字は受理される（契約どおり）。最後まで受理されたら、あとの結果を 'form' のものとして数える
+        att.step++;
+        if (att.step >= att.seq.length) { cur.pendingKind = 'form'; cur.formKind = att.form; cur.attempt = { wrongAt: -1, wrongKey: null }; }
+      } else if (intent !== 'ok') {
+        // 分数の答えでは、ちがう数字が「約分前の分母の途中」として受理されることがある。子どもは気づかずに続きを打つ
+        if (cur.isFrac) cur.pendingKind = intent;
+        else S.anomaly('wrong-key-accepted', { key, expected: keys[idx], problem: pr.key });
+        cur.attempt = { wrongAt: -1, wrongKey: null };
+      }
     } else if (res.out === 'done') {
+      // ちがう数字が受理されたまま正解になった：判定がまちがった答えを通している
+      if (cur.pendingKind && cur.pendingKind !== 'form') S.anomaly('wrong-key-accepted', { problem: pr.key, keys: keys.join(''), kind: cur.pendingKind, note: 'ちがう数字が受理されたまま正解になった' });
       solvedNow(cur, tapT);
       cur = null;
     } else if (res.out === 'pending') {
@@ -473,19 +553,35 @@ async function solveLoop(S, persona, ctl, check, done) {
       cur.typedLocal = keys.length;
       cur.pending = { stats0, evFrom, tapT };
     } else if (res.out === 'miss' || res.out === 'soft') {
-      const kind = intent === 'ok' ? 'unexpected' : intent;
-      // soft＝違うキーを押したが、ゲームはミスに数えなかった（一の位から打った、など）。子どもの側は同じように考え直す
+      // 正しいキーを押したのにミス・form になったとき：その前に、ちがう数字が受理されたまま進んでいたなら、そのまちがいの続き
+      const derailed = !!cur.pendingKind && (intent === 'ok' || intent === 'guided');
+      const kind = intent === 'ok' || intent === 'guided' ? (cur.pendingKind || 'unexpected') : intent;
+      // soft＝違うキーを押したが、ゲームはミスに数えなかった（一の位から打った、分数の打ち方、など）。子どもの側は同じように考え直す
       if (res.out === 'soft') cur.rec.softMisses++; else cur.rec.misses++;
       cur.rec.missKinds.push(res.out === 'soft' ? 'soft' : kind);
       cur.rec.missT.push(Math.round(tapT));
       if (intent === 'order') cur.rec.onesFirst = res.out === 'soft' ? 'forgiven' : 'counted';
-      cur.typedLocal = 0;
+      if (kind === 'form') cur.rec.formErr = { kind: intent === 'form' ? att.form : cur.formKind, result: res.out === 'soft' ? 'forgiven' : 'counted' };
+      // form の「分の」ぬけ（slash）は、分母が残る。ゲームの typed に合わせる
+      cur.typedLocal = res.st && typeof res.st.typed === 'number' && res.st.problem && S.problemId(res.st.problem) === cur.id ? res.st.typed : 0;
+      cur.lastTyped = cur.typedLocal;
       cur.dropStreak = 0;
-      if (kind === 'unexpected') S.anomaly('unexpected-miss', { key, idx, problem: pr.key, keys: keys.join('') });
+      if (derailed && res.out === 'soft' && cur.typedLocal > 0) {
+        // ゲームは入力を残したまま、打ち方の案内を出した（約分前の分母に見えている）。案内に一度だけ従う：「分の」→ 分子。
+        // それでも進まなければ、もう打つものが無い（ゲームの助けが入力を消すのを待つ）
+        const fr = fractionKeys(keys);
+        if (!cur.guided && fr) { cur.guided = { seq: ['/'].concat(fr.num), step: 0 }; cur.rec.guided = (cur.rec.guided || 0) + 1; }
+        else if (cur.guided) cur.guided.step = cur.guided.seq.length;
+        else cur.guided = { seq: [], step: 0 };
+      } else {
+        cur.pendingKind = null;
+        cur.guided = null;
+      }
+      if (kind === 'unexpected') S.anomaly(res.out === 'soft' ? 'unexpected-soft' : 'unexpected-miss', { key, idx, problem: pr.key, keys: keys.join('') });
       const revealed = !!(res.st && res.st.problem && res.st.problem.revealed);
       if (revealed) { cur.copying = true; cur.rec.revealed = true; }
-      const a = persona.afterMiss({ kind, misses: cur.rec.misses + cur.rec.softMisses, revealed, keys });
-      cur.attempt = a.attempt;
+      const a = persona.afterMiss({ kind: cur.guided ? 'form' : kind, misses: cur.rec.misses + cur.rec.softMisses, revealed, keys });
+      cur.attempt = cur.guided ? { wrongAt: -1, wrongKey: null } : a.attempt;
       cur.nextAt = tapT + Math.max(a.waitMs, AFTER_MISS_MIN);
       cur.planned = true;
     } else if (res.out === 'stale') {
@@ -547,9 +643,17 @@ function neighbour(all, key, rng) {
   return near.length ? rng.pick(near) : null;
 }
 
+// --plays の回数に届いたあと：何も押さずに、終わりの時刻（S.stopAt）まで画面を眺める（記録は続ける）
+async function lookOn(S) {
+  while (S.T() < S.stopAt && !S.closed && !S.pageClosed && !S.crashed) {
+    await sleep(Math.min(120, Math.max(0, S.stopAt - S.T())));
+    await S.poll();
+  }
+}
+
 /*
  * タップの結果を見る。→ { out, tap, st, extra }
- *   out: 'accepted' 受理／'done' 正解／'miss' ミス／'soft' 数えないミス／'dropped' 反応なし／
+ *   out: 'accepted' 受理／'done' 正解／'miss' ミス／'soft' 数えないミス（order・unreduced・form）／'dropped' 反応なし／
  *        'stale' 押した時には次の問題に入れ替わっていた／'blocked' 押した時には accepting=false だった／
  *        'ignored' ゲームが無視したと知らせてきた／'changed' 問題が消えた・場面が変わった／
  *        'pending' 最後のキーまで受理されたが、正解の合図がまだ無い
@@ -592,7 +696,7 @@ async function observe(S, cur, idx, intent, call, ctx) {
       for (let i = ctx.evFrom; i < S.rec.events.length; i++) {
         const e = S.rec.events[i];
         if (e.type === 'miss' || (e.type === 'key' && e.ok === false)) evMiss = true;
-        else if (e.type === 'order' || e.type === 'unreduced') evSoft = true;
+        else if (e.type === 'order' || e.type === 'unreduced' || e.type === 'form') evSoft = true;
         else if (e.type === 'ignored') { ignored = true; continue; }
         else if (e.type === 'correct') evCorrect = true;
         else if (e.type === 'key') evKey = true;
@@ -614,8 +718,12 @@ async function observe(S, cur, idx, intent, call, ctx) {
         out = 'stale';
         extra = { pid: p.pid, into: pr.key, miss: missSig, accepted: !missSig && typed != null && typed > 0, afterMs: Math.round(tap.T - newShown) };
       } else if (intent !== 'ok') {
-        if (missSig || (same && typed === 0 && idx > 0) || (same && pr.revealed && !cur.copying)) out = 'miss';
+        // ゲームが「ミスには数えない」と知らせてきたら（order / unreduced / form）、入力が消されていても soft
+        if (missSig || (same && pr.revealed && !cur.copying)) out = 'miss';
         else if ((evSoft || ignored) && same) out = 'soft';
+        // 打ち方のまちがい（form）で入力を戻されたが、ゲームの申告するミスは増えていない：イベントを積まないゲームでも soft
+        else if ((intent === 'form' || intent === 'guided') && same && typed != null && typed !== idx + 1 && typed !== idx && ctx.stats0.miss != null) out = 'soft';
+        else if (same && typed === 0 && idx > 0) out = 'miss';
         else if (okSig) out = 'done';
         else if (same && typed === idx + 1) out = 'accepted';
         else if (!same) out = 'changed';
@@ -623,13 +731,16 @@ async function observe(S, cur, idx, intent, call, ctx) {
         // 最後のキー：正解の合図を最優先（正解と同時に typed を 0 に戻すゲームを、ミスと取り違えないため）
         if (okSig) out = 'done';
         else if (missSig) out = 'miss';
+        else if (evSoft && same) out = 'soft';
         // 全部受理された。正解を知らせてくるゲームなら、その合図を待つ（合図が無いまま「解けた」とは数えない）
         else if (same && typed === len) { if (canSignal) full = true; else out = 'done'; }
         // 問題が替わった・消えたのに、正解の合図が無い。合図を出せるゲームなら、解けていない（時間切れ・場面の終わりと重なった）
         else if (!same) out = canSignal ? 'changed' : 'done';
         else if (typed === 0 && idx > 0) out = st.accepting ? 'miss' : 'done';
       } else {
-        if (missSig || (same && typed === 0 && idx > 0)) out = 'miss';
+        if (missSig) out = 'miss';
+        else if (evSoft && same) out = 'soft';
+        else if (same && typed === 0 && idx > 0) out = 'miss';
         else if (same && (typed === idx + 1 || (typed == null && evKey))) out = 'accepted';
         else if (!same) out = okSig ? 'done' : 'changed';
       }
@@ -653,7 +764,8 @@ async function observe(S, cur, idx, intent, call, ctx) {
   if (blocked) return { out: 'blocked', tap, st: last };
   // 何も変わらなかった。わざと違うキーを押して、それがキーに届いていたなら、ゲームが「ミスに数えない」と判断した
   // （一の位から打った＝order、ミス直後の無視、など）とみなす
-  if (intent !== 'ok' && idx === 0 && tap.key === ctx.expectKey) return { out: 'soft', tap, st: last };
+  // 打ち方のまちがい（form）の「分の」ぬけは、分母が残ったまま（typed が変わらない）なので、位置を問わない
+  if (intent !== 'ok' && (idx === 0 || intent === 'form' || intent === 'guided') && tap.key === ctx.expectKey) return { out: 'soft', tap, st: last };
   if (ignored) return { out: 'ignored', tap, st: last };
   return { out: 'dropped', tap, st: last };
 }
@@ -717,7 +829,10 @@ async function waitScene(page, scene, timeout) {
 async function playDefault(page, persona, opts) {
   const S = Session.of(page);
   const o = opts || {};
-  const endT = S.T() + o.ms;
+  const endAt = S.T() + o.ms;
+  // セッションの打ち切り（--plays の回数に届いた・制限時間）が先に来たら、そこで終わる
+  const over = () => S.T() >= Math.min(endAt, S.stopAt);
+  const left = () => Math.max(0, Math.min(endAt, S.stopAt) - S.T());
   const priority = (o.prefer || []).concat(o.priority || ACT_PRIORITY);
   const player = o.player || S.opts.player || null;
   const others = ['aoi', 'yuki', 'guest'].filter((x) => x !== player);
@@ -727,11 +842,13 @@ async function playDefault(page, persona, opts) {
   let stuckNoted = null;
   let idleSince = S.T();
   let noHookWarned = false;
-  while (S.T() < endT && !S.closed && !S.pageClosed && !S.crashed) {
+  while (!over() && !S.closed && !S.pageClosed && !S.crashed) {
+    // --plays の回数に届いた：次の回を始めない（ボタンも押さない・問題も解かない）。結果の画面を眺めて終わる
+    if (S.playsReached) { await lookOn(S); break; }
     const p = await S.poll();
     const st = p.st;
     if (answerable(st)) {
-      const r = await playProblems(page, persona, { until: { ms: endT - S.T() }, hold: o.hold, rollover: o.rollover, waitPlayMs: 0, stallActs: priority });
+      const r = await playProblems(page, persona, { until: { ms: left() }, hold: o.hold, rollover: o.rollover, waitPlayMs: 0, stallActs: priority });
       idleSince = S.T();
       lastAct = null; sameCount = 0;
       if (r.reason === 'time' || r.reason === 'closed') break;
@@ -739,14 +856,14 @@ async function playDefault(page, persona, opts) {
         // 同じ問題で進めなくなった。その問題が出ているあいだは待つしかない（子どもも同じ）。問題が替わったら続きを解く
         const sid = S.obs.id;
         if (stuckNoted !== sid) { stuckNoted = sid; S.anomaly('stuck', { problem: r.key, why: S.stuck ? S.stuck.why : null }); }
-        while (S.T() < endT && !S.closed && !S.pageClosed && S.obs.id === sid) { await sleep(200); await S.poll(); }
+        while (!over() && !S.closed && !S.pageClosed && S.obs.id === sid) { await sleep(200); await S.poll(); }
         continue;
       }
       if (r.reason === 'stalled') {
         // 打てないまま止まっていて、押せるボタンがある（結果の画面、レベルアップの確認など）：優先順に1つ押す
         const name = priority.find((n) => r.acts.indexOf(n) >= 0) || r.acts[0];
-        await sleep(Math.min(persona.menuDelay(), Math.max(0, endT - S.T())));
-        if (S.T() < endT) await tapAct(page, name);
+        await sleep(Math.min(persona.menuDelay(), left()));
+        if (!over()) await tapAct(page, name);
         await sleep(300);
       }
       continue;
@@ -779,14 +896,14 @@ async function playDefault(page, persona, opts) {
     lastAct = pickAct.name + '@' + (st ? st.scene : '');
     if (sameCount === 6) S.anomaly('nav-stuck', { scene: st ? st.scene : null, act: pickAct.name, note: '同じボタンを押し続けても場面が変わらない' });
     // 子どもがボタンを見つけて押すまでの間。その間に問題が出たら、押すのをやめて解く
-    const pressAt = Math.min(S.T() + persona.menuDelay(), endT);
+    const pressAt = S.T() + Math.min(persona.menuDelay(), left());
     let cancelled = false;
     while (S.T() < pressAt) {
       await sleep(Math.min(80, Math.max(0, pressAt - S.T())));
       const q = await S.poll();
       if (answerable(q.st)) { cancelled = true; break; }
     }
-    if (cancelled || S.T() >= endT) continue;
+    if (cancelled || over()) continue;
     const sceneBefore = st ? st.scene : null;
     if (!(await tapAct(page, pickAct.name))) continue;
     // 押した結果（場面が変わる／ボタンが消える／問題が出る）を少し待つ

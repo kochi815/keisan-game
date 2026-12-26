@@ -12,6 +12,8 @@
  *   node tools/playtest/selftest.js --only pad      本物のテンキー（dev/pad-demo.html）で全部の答えの形を打てるか
  *   node tools/playtest/selftest.js --only report   要約の指標（連続正解・同じスキルの連続・ランク・入力できない時間の内訳・fps の落ち込み）
  *   node tools/playtest/selftest.js --only audio    音の観測だけ（report にも入っている。解除待ちで予約した音を「鳴っていない」と数えないか）
+ *   node tools/playtest/selftest.js --only form     分数の打ち方のまちがい（分子から・「分の」ぬけ）を、本物の判定が form で受け、ボットが「数えないミス」に数えるか
+ *   node tools/playtest/selftest.js --only nav      終わり方：--plays・プレイごとの表・ページをまたぐ実行の時間切れ・返事の来ない撮影・戻らない進め方
  *   --seconds 60   live の1回の長さ      --out <dir>  出力先（既定は一時フォルダ。--keep で残す）
  *   --port 8113    サーバのポート（既定は空きポート）
  *
@@ -20,6 +22,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawn } = require('child_process');
 const bot = require('./bot');
 const serve = require('../serve');
 const sheets = require('./lib/sheets');
@@ -45,7 +48,7 @@ function offline() {
   console.log('\n# ペルソナの統計（各 40000 問）');
   const N = 40000;
   const target = 3000;
-  for (const id of ['aoi', 'yuki', 'fast', 'slow']) {
+  for (const id of ['aoi', 'yuki', 'aoi_slow', 'yuki_slow', 'fast', 'slow']) {
     const d = DEFS[id];
     for (const tier of ['sure', 'easy', 'core', 'hard']) {
       const p = makePersona(id, { seed: 7 });
@@ -131,6 +134,46 @@ function offline() {
       near(o2 / N, of * (1 - e), 0.004) && near(w2 / N, e, 0.004) && bad === 0 && o1 === 0 && oSame === 0 && oFrac === 0,
       `実測 ${(o2 / N * 100).toFixed(2)}%  誤答 ${(w2 / N * 100).toFixed(2)}%  1けた ${o1} ぞろ目 ${oSame} 分数 ${oFrac}`);
   }
+  // 目安より遅い子（12.2）：係数は決めた値、キー間隔と誤答率は 1.3 倍、ほかは もとの子と同じ
+  {
+    const WANT = { aoi_slow: { base: 'aoi', coef: { sure: 1.25, easy: 1.5, core: 2.0, hard: 2.8 } }, yuki_slow: { base: 'yuki', coef: { sure: 1.15, easy: 1.4, core: 1.9, hard: 2.6 } } };
+    for (const id of Object.keys(WANT)) {
+      const d = DEFS[id], b = DEFS[WANT[id].base];
+      const tiers = ['sure', 'easy', 'core', 'hard'];
+      const rest = Object.keys(b).filter((k) => ['label', 'coef', 'keyMs', 'err'].indexOf(k) < 0);
+      check('offline', `${id}：係数 ${tiers.map((t) => WANT[id].coef[t]).join(' / ')}、キー間隔と誤答率は ${WANT[id].base} の 1.3 倍、ほかは同じ。既定のプレイヤーは ${WANT[id].base}`,
+        !!d && tiers.every((t) => d.coef[t] === WANT[id].coef[t] && near(d.err[t], b.err[t] * 1.3, 1e-4)) && d.keyMs.every((v, i) => v === Math.round(b.keyMs[i] * 1.3))
+        && rest.every((k) => JSON.stringify(d[k]) === JSON.stringify(b[k])) && bot.playerOf(id) === WANT[id].base,
+        d ? `係数 ${tiers.map((t) => d.coef[t]).join('/')}  キー ${d.keyMs.join('〜')}ms（もと ${b.keyMs.join('〜')}）  誤答 ${tiers.map((t) => (d.err[t] * 100).toFixed(2)).join('/')}%  player ${bot.playerOf(id)}` : '定義なし');
+    }
+    check('offline', '既定のプレイヤー：aoi / yuki はその子、fast / slow / mash / idle は guest', ['aoi', 'yuki', 'fast', 'slow', 'mash', 'idle', 'nobody'].map(bot.playerOf).join() === 'aoi,yuki,guest,guest,guest,guest,guest', ['aoi', 'yuki', 'fast', 'slow', 'mash', 'idle'].map(bot.playerOf).join());
+  }
+  // 分数の打ち方のまちがい（答えは合っている）：分数の答えのときだけ、誤答とは別枠で起きる
+  for (const id of ['yuki', 'yuki_slow']) {
+    const d = DEFS[id];
+    const p = makePersona(id, { seed: 17 });
+    const keys = ['1', '2', '/', '7'];   // 12分の7
+    let nf = 0, ns = 0, wrong = 0, bad = 0, onInt = 0, onCopy = 0;
+    for (let i = 0; i < N; i++) {
+      const a = p.startProblem({ key: 'f' + i, keys, tier: 'easy', targetMs: target }).attempt;
+      if (a.form === 'numFirst') { nf++; if (a.kind !== 'form' || a.wrongAt !== -1 || a.from !== 0 || a.seq.join('') !== '7/') bad++; }
+      else if (a.form === 'noSlash') { ns++; if (a.kind !== 'form' || a.wrongAt !== -1 || a.from !== 2 || a.seq.join('') !== '7') bad++; }
+      else if (a.wrongAt >= 0) wrong++;
+      if (p.startProblem({ key: 'g' + i, keys: ['4', '2'], tier: 'easy', targetMs: target }).attempt.form) onInt++;
+      if (p.afterMiss({ kind: 'wrong', misses: 2, revealed: true, keys }).attempt.form) onCopy++;
+    }
+    const e = d.err.easy, ff = d.fracForm;
+    const tol = (q) => 3.5 * Math.sqrt(q * (1 - q) / N) + 0.0005;
+    check('offline', `${id} 分数の打ち方のまちがい：分子から ${(ff.numFirst * 100).toFixed(0)}%・「分の」ぬけ ${(ff.noSlash * 100).toFixed(0)}%（小5 で各 3〜5%。誤答率は変えない。整数の答え・答えを写すときは 0）`,
+      ff.numFirst >= 0.03 && ff.numFirst <= 0.05 && ff.noSlash >= 0.03 && ff.noSlash <= 0.05
+      && near(nf / N, ff.numFirst * (1 - e), tol(ff.numFirst)) && near(ns / N, ff.noSlash * (1 - e), tol(ff.noSlash)) && near(wrong / N, e, tol(e)) && bad === 0 && onInt === 0 && onCopy === 0,
+      `実測 分子から ${(nf / N * 100).toFixed(2)}%  「分の」ぬけ ${(ns / N * 100).toFixed(2)}%  誤答 ${(wrong / N * 100).toFixed(2)}%  形の違反 ${bad}  整数 ${onInt}  写すとき ${onCopy}`);
+  }
+  {
+    // 分数でない問題の計画は、打ち方のまちがいの確率を変えても 1 つも変わらない（乱数の並びを変えていない）
+    const plan = (ov) => { const p = makePersona('yuki', { seed: 23, overrides: ov }); const o = []; for (let i = 0; i < 300; i++) { const pl = p.startProblem({ key: 'k' + i, keys: i % 3 ? ['1', '2'] : ['0', '.', '5'], tier: 'core', targetMs: 4000 }); o.push(Math.round(pl.thinkMs), pl.attempt.wrongAt, pl.attempt.kind || ''); } return o.join(','); };
+    check('offline', '分数でない答えの計画は、分数の打ち方の確率を変えても変わらない', plan(null) === plan({ fracForm: { numFirst: 0.5, noSlash: 0.5 } }));
+  }
   // 種で再現できる
   {
     const seq = (seed) => { const p = makePersona('yuki', { seed }); const o = []; for (let i = 0; i < 50; i++) { const pl = p.startProblem({ key: 'k' + i, keys: ['1', '2'], tier: 'core', targetMs: 4000 }); o.push(Math.round(pl.thinkMs), pl.attempt.wrongAt, Math.round(p.keyGap('1', '2'))); } return o.join(','); };
@@ -150,8 +193,11 @@ function offline() {
 // ---------------------------------------------------------------- stub を相手に遊ぶ
 async function play(base, o) {
   const persona = bot.persona(o.persona, { seed: o.seed || 1, overrides: o.overrides });
-  const s = await bot.launch({ viewport: o.viewport || 'ipad', out: o.out, video: !!o.video, player: o.player || (o.persona === 'yuki' ? 'yuki' : 'aoi'), dayOffset: o.dayOffset, storage: o.storage, bursts: o.bursts });
+  // --player を省いたときと同じ決め方（yuki / yuki_slow → yuki。stub は guest を特別扱いしないので、ほかは aoi）
+  const s = await bot.launch({ viewport: o.viewport || 'ipad', out: o.out, video: !!o.video, player: o.player || (bot.playerOf(o.persona) === 'yuki' ? 'yuki' : 'aoi'), dayOffset: o.dayOffset, storage: o.storage, bursts: o.bursts });
   await s.goto(base + (o.page || 'dev/stub-game.html') + '?' + (o.query || ''));
+  if (o.plays) s.stopAfter({ ms: o.seconds * 1000, plays: o.plays, lingerMs: o.linger });
+  if (o.before) await o.before(s);
   await bot.playDefault(s.page, persona, { ms: o.seconds * 1000, hold: o.hold, rollover: o.rollover, prefer: o.prefer });
   await bot.sleep(300);
   const run = await s.finish({ persona: bot.describe(persona) });
@@ -159,7 +205,7 @@ async function play(base, o) {
   return { run, A: rep.analysis, text: rep.text, persona };
 }
 
-const BAD = ['dropped', 'mis-hit', 'unexpected-miss', 'wrong-key-accepted', 'tap-lost', 'key-missing', 'key-covered', 'no-keys', 'zoomed', 'scrolled', 'overflow', 'no-hook', 'nav-guess', 'nav-blind-tap', 'nav-stuck'];
+const BAD = ['dropped', 'mis-hit', 'unexpected-miss', 'unexpected-soft', 'wrong-key-accepted', 'tap-lost', 'key-missing', 'key-covered', 'no-keys', 'zoomed', 'scrolled', 'overflow', 'no-hook', 'nav-guess', 'nav-blind-tap', 'nav-stuck'];
 
 // stub の clock=1 のます目を画像から読む（撮影・録画に付けた時刻が正しいかを確かめる）
 async function readClock(file) {
@@ -731,6 +777,69 @@ async function reportChecks(base, outRoot) {
     const pt = fs.existsSync(files[1]) ? fs.readFileSync(files[1], 'utf8') : '';
     check('report', 'problems.txt（1問1行）と timeline.txt（起きたことを時刻順）を書く', files.every((x) => fs.existsSync(x)) && pt.trim().split('\n').length === 21 && /levelup/.test(tl) && /長いフレーム 95ms/.test(tl) && /場面 result/.test(tl), `problems ${pt.trim().split('\n').length - 1} 行  timeline ${tl.trim().split('\n').length} 行`);
   }
+  // 速さランク S の気づき：流暢の目安より遅い子（考えた時間÷目安の中央値 > 1.0）なのに S が 55% を超える／20% を切る、のときだけ出す
+  {
+    const reS = /速さランク S が/;
+    const mk = (targetMs, nS) => {
+      const run = syntheticRun();
+      for (const p of run.problems) p.targetMs = targetMs;
+      let k = 0;
+      for (const e of run.events) if (e.type === 'correct' && e.rank != null) e.rank = k++ < nS ? 'S' : 'A';
+      const rep = bot.report(run, {});
+      return { ratio: rep.analysis.ratio, share: rep.analysis.ranks.counts.S ? rep.analysis.ranks.counts.S / rep.analysis.ranks.ranked : 0, hint: rep.analysis.hints.filter((h) => reS.test(h)), text: rep.text };
+    };
+    const fastMany = mk(2000, 15), slowMany = mk(1200, 12), slowMid = mk(1200, 9), slowOk = mk(1200, 6), slowFew = mk(1200, 2), fastFew = mk(2000, 2), edge = mk(1800, 15);
+    const show = (x) => `÷目安 ${f(x.ratio)} で S ${Math.round(x.share * 100)}% → ${x.hint.length ? '出る' : '出ない'}`;
+    check('report', 'S の気づき：目安より速い子（÷目安 0.9）は、S が 88% でも 12% でも出さない（速く解ける問題は S が続いてよい）', fastMany.hint.length === 0 && fastFew.hint.length === 0 && near(fastMany.ratio, 0.9, 1e-9), `${show(fastMany)} / ${show(fastFew)}`);
+    check('report', 'S の気づき：目安より遅い子（÷目安 1.5）で S が 55% を超えると出る（71%）。53%・35% では出ない', slowMany.hint.length === 1 && /55% を超えている/.test(slowMany.hint[0]) && /1\.50 倍/.test(slowMany.hint[0]) && slowMid.hint.length === 0 && slowOk.hint.length === 0,
+      `${show(slowMany)} / ${show(slowMid)} / ${show(slowOk)}  ${slowMany.hint[0] || ''}`);
+    check('report', 'S の気づき：目安より遅い子で S が 20% を切ると出る（12%）。÷目安がちょうど 1.0 のときは出さない', slowFew.hint.length === 1 && /20% を切っている/.test(slowFew.hint[0]) && edge.hint.length === 0 && near(edge.ratio, 1.0, 1e-9), `${show(slowFew)} / ${show(edge)}  ${slowFew.hint[0] || ''}`);
+    check('report', 'S の行の説明は「流暢の目安より遅い問題では 3〜4 割。速く解ける問題は続いてよい」', /流暢の目安より遅い問題では S が 3〜4 割/.test(fastMany.text) && !/設計の目安は 3〜4 割/.test(slowMany.text + slowMany.hint.join()));
+  }
+  // プレイごとの表（result イベント）・分数の打ち方のまちがい・音の primed の行
+  {
+    const run = syntheticRun();
+    // 20 問を 2 プレイに分ける：10 問目のあとと、最後。3 プレイ目は途中で終わった
+    const endOf = (i) => run.problems[i].endT + 100;
+    const T1 = endOf(9), T2 = endOf(19);
+    run.events.push({ type: 'result', n: 10, ok: 10, miss: 0, stars: 800, avgMs: 2260, sec: 26, _t: T1 }, { type: 'result', n: 10, ok: 8, miss: 2, score: 950, avgMs: 2400, _t: T2 });
+    run.problems.push(Object.assign({}, run.problems[0], { key: 'late', shownT: T2 + 400, endT: T2 + 900, outcome: 'open', totalMs: null }));
+    run.observed.push({ key: 'late', text: 'late', tier: 'easy', skill: 's1', review: false, nKeys: 2, timed: false, shownT: T2 + 400, seenT: T2 + 405, scene: 'play' });
+    run.problems[1].formErr = { kind: 'numFirst', result: 'forgiven' }; run.problems[1].softMisses = 1; run.problems[1].missKinds = ['soft'];
+    run.problems[2].formErr = { kind: 'noSlash', result: 'forgiven' }; run.problems[2].softMisses = 1; run.problems[2].missKinds = ['soft'];
+    run.taps = [{ T: 500, key: null, act: 'start', snd: 180 }, { T: 3000, key: '5', act: null, snd: 12 }, { T: 3400, key: '6', act: null, snd: 9 }];
+    run.samples = [{ T: 5000, scene: 'play', stats: null, perf: null, frames: null, scale: 1, scroll: 0, audio: { starts: 40, notRunning: 0, primed: 3, pending: 0, states: ['running'], engine: { state: 'running', primed: 2, purged: 0, ignored: 0 } } }];
+    const out = path.join(outRoot, 'plays');
+    const rep = bot.report(run, { out });
+    const A = rep.analysis, P = A.plays || [];
+    check('report', 'プレイごと：result イベント1つが1行。問題数・正答率・スコア・1問の秒数はゲームの申告、S の割合はその回の correct の rank、長さは1問目から result まで',
+      P.length === 3 && P[0].done && P[0].n === 10 && P[0].ok === 10 && P[0].acc === 1 && P[0].score === 800 && P[0].avgMs === 2260 && P[0].s === 10 && P[0].ranked === 10 && near(P[0].lenMs, T1 - run.problems[0].shownT, 1)
+      && P[1].n === 10 && near(P[1].acc, 0.8, 1e-9) && P[1].score === 950 && P[1].s === 0 && P[1].ranked === 7 && near(P[1].lenMs, T2 - run.problems[10].shownT, 1) && P[2].done === false && P[2].n === 1 && P[2].score === null && near(P[2].lenMs, run.durationMs - (T2 + 400), 1),
+      P.map((r) => `${r.done ? '' : '途中 '}${r.n}問 ${r.acc != null ? Math.round(r.acc * 100) + '%' : '-'} S ${r.s}/${r.ranked} ${r.avgMs != null ? Math.round(r.avgMs) : '-'}ms スコア ${r.score} 長さ ${r.lenMs != null ? Math.round(r.lenMs) : '-'}ms`).join(' | '));
+    const pf = path.join(out, 'plays.txt');
+    const table = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : '';
+    check('report', 'プレイごとの表を summary.txt（「プレイごと」の節）と plays.txt に書く', /--- プレイごと/.test(rep.text) && /#1\s+10\s+100%（10\/10）\s+100%（10\/10）\s+2\.26s\s+800\s/.test(rep.text) && /#2\s+10\s+80%（8\/10）\s+0%（0\/7）\s+2\.40s\s+950\s/.test(table) && /途中\s+1\s/.test(table) && !/Infinity|NaN/.test(table) && table.trim().split('\n').length === 5,
+      table.trim().split('\n').slice(1, 4).map((l) => l.trim().replace(/\s+/g, ' ')).join(' | '));
+    {
+      // 最後の result のあとに問題は出ているが（ゲームBは結果の画面に次の回の1問目を出す）、ボットは1問も取り組んでいない：「途中」の行にしない
+      const run3 = syntheticRun();
+      const Tend = run3.problems[19].endT + 100;
+      run3.events.push({ type: 'result', n: 20, ok: 18, miss: 2, score: 1200, avgMs: 2300, _t: Tend });
+      run3.observed.push({ key: 'next-first', text: 'next', tier: 'sure', skill: 's1', review: false, nKeys: 2, timed: false, shownT: Tend + 300, seenT: Tend + 305, scene: 'result' });
+      const P3 = bot.analyze(run3).plays || [];
+      check('report', 'プレイごと：最後の result のあとに問題が出ているだけ（ボットは取り組んでいない）なら、0 問の「途中」の行を付けない', P3.length === 1 && P3[0].done && P3[0].n === 20, P3.map((r) => `${r.done ? '' : '途中 '}${r.n}問`).join(' | '));
+    }
+    check('report', '分数の打ち方のまちがいは「数えないミス」。要約に「ミスにされなかった／された」の行が出て、初回正答率は下がらない', A.formErr.forgiven === 2 && A.formErr.counted === 0 && A.formErr.numFirst === 1 && A.formErr.noSlash === 1 && A.softMisses === 2 && A.misses === 2 && A.firstTry === 17
+      && /分数の打ち方をまちがえた 2 問（分子から打った 1 \/ 「分の」を押し忘れた 1）: ミスにされなかった 2 \/ ミスにされた 0/.test(rep.text) && !A.hints.some((h) => /分数の打ち方のまちがい/.test(h)),
+      `forgiven ${A.formErr.forgiven} counted ${A.formErr.counted}  数えないミス ${A.softMisses}  ミス ${A.misses}  初回正解 ${A.firstTry}`);
+    run.problems[2].formErr = { kind: 'noSlash', result: 'counted' };
+    const rep2 = bot.report(run, {});
+    check('report', '分数の打ち方のまちがいがミスに数えられたら、! の気づきに出る', rep2.analysis.formErr.counted === 1 && rep2.analysis.hints.some((h) => /^!.*分数の打ち方のまちがい.*ミスに数えられた 1 問/.test(h)), rep2.analysis.hints.filter((h) => /分数の打ち方/.test(h)).join(' / '));
+    check('report', '音：要約に「解除の瞬間に鳴った数（primed）」の行と、「最初のタップの発音までの時間は解除待ちを含む」の説明が出る',
+      A.audio.primed === 3 && /解除の瞬間に鳴った数（primed）: 3 回/.test(rep.text) && /KG\.Audio の申告: 予約 2 声 \/ 捨てた 0 声/.test(rep.text) && A.audio.firstSnd && A.audio.firstSnd.ms === 180
+      && /最初に音が出たタップ（t=0\.5s、ボタン start）: 押してから 180\.0ms/.test(rep.text) && /最初のタップの発音までの時間は、音の解除待ち（指が離れるまで）を含む/.test(rep.text),
+      (rep.text.split('\n').filter((l) => /primed|最初に音が出た/.test(l)).map((l) => l.trim().slice(0, 90)).join(' | ')));
+  }
   // 実走：同じスキルだけを出し、レベルアップのたびに 90ms 固まる stub
   {
     const r = await play(base, { persona: 'fast', player: 'aoi', seed: 95, seconds: 40, out: path.join(outRoot, 'mono'), query: 'dur=100000&seed=61&gap=150&mono=1&jankon=levelup', bursts: false });
@@ -839,6 +948,178 @@ async function audioProbeChecks(base, outRoot) {
 }
 
 // ---------------------------------------------------------------- サーバ
+// ---------------------------------------------------------------- 分数の打ち方のまちがい（本物の判定で）
+// 相手は dev/pad-demo.html（本物の KG.Judge）。ボットが「分子から打つ」「『分の』を押し忘れる」と、判定は 'form'（ミスに数えない）を返す。
+// ボットがそれを「数えないミス」に数え、「取りこぼし」「想定外のミス」にしないこと、ゲームの数と合うことを確かめる
+async function formChecks(base, outRoot) {
+  console.log('\n# 分数の打ち方のまちがい（本物の判定：dev/pad-demo.html）');
+  const root = path.join(__dirname, '..', '..');
+  if (!fs.existsSync(path.join(root, 'dev/pad-demo.html')) || !fs.existsSync(path.join(root, 'shared/pad.js'))) {
+    console.log('  (dev/pad-demo.html か shared/pad.js が無いので飛ばす)');
+    return;
+  }
+  const page = 'dev/pad-demo.html';
+  const noErr = { err: { sure: 0, easy: 0, core: 0, hard: 0 }, slip: 0, onesFirst: 0, distract: { p: 0, ms: [0, 0] } };
+  const anom = (r) => Object.keys(r.A.anomalies).map((k) => `${k}×${r.A.anomalies[k]}`).join(' ') || 'なし';
+  const badOf = (r) => BAD.concat(['no-confirm', 'stuck']).filter((k) => r.A.anomalies[k]);
+  // 1) 答えは必ず合っていて、打ち方だけを 4 割ずつまちがえる子。分数ばかりの5問（?set=form）をくり返す
+  const [a, b, c] = await Promise.all([
+    play(base, { page, persona: 'yuki', player: 'yuki', seed: 31, seconds: 50, out: path.join(outRoot, 'form'), query: 'player=yuki&set=form', bursts: false, prefer: ['again'],
+      overrides: Object.assign({}, noErr, { coef: { sure: 0.3, easy: 0.3, core: 0.3, hard: 0.3 }, fracForm: { numFirst: 0.4, noSlash: 0.4 } }) }),
+    // 2) 誤答もする子（分数の答えでは、ちがう数字が「約分前の分母の途中」として受理されることがある）。固まったときの助けつき
+    play(base, { page, persona: 'yuki', player: 'yuki', seed: 32, seconds: 55, out: path.join(outRoot, 'form-err'), query: 'player=yuki&set=form&assist=2500&reveal=6000', bursts: false, prefer: ['again'],
+      overrides: { coef: { sure: 0.3, easy: 0.3, core: 0.3, hard: 0.3 }, err: { sure: 0.45, easy: 0.45, core: 0.45, hard: 0.45 }, slip: 0.04, onesFirst: 0, distract: { p: 0, ms: [0, 0] }, fracForm: { numFirst: 0.15, noSlash: 0.15 } } }),
+    // 3) 指がすべる子（となりのキーを押す。「分の」のかわりに数字を押すと、約分前の2けたの分母に見えて受理される → 案内「分の」に従う）
+    play(base, { page, persona: 'yuki', player: 'yuki', seed: 32, seconds: 55, out: path.join(outRoot, 'form-slip'), query: 'player=yuki&set=form&assist=2500&reveal=6000', bursts: false, prefer: ['again'],
+      overrides: { coef: { sure: 0.3, easy: 0.3, core: 0.3, hard: 0.3 }, err: { sure: 0.3, easy: 0.3, core: 0.3, hard: 0.3 }, slip: 0.12, onesFirst: 0, distract: { p: 0, ms: [0, 0] }, fracForm: { numFirst: 0.1, noSlash: 0.1 } } }),
+  ]);
+  {
+    const formEv = a.run.events.filter((e) => e.type === 'form');
+    const by = (re) => formEv.filter((e) => re.test(e.reason)).length;
+    const F = a.A.formErr;
+    const cor = a.run.events.filter((e) => e.type === 'correct');
+    check('form', '打ち方だけまちがえる子：分子から（swap）と「分の」ぬけ（slash）の両方を通り、どちらも「数えないミス」。ミス・取りこぼし・想定外は 0',
+      F.numFirst >= 2 && F.noSlash >= 2 && F.counted === 0 && F.forgiven === F.numFirst + F.noSlash && a.A.misses === 0 && (a.run.totals.miss || 0) === 0 && badOf(a).length === 0,
+      `分子から ${F.numFirst}  「分の」ぬけ ${F.noSlash}  ミスにされた ${F.counted}  ボットのミス ${a.A.misses}／ゲームの miss ${a.run.totals.miss || 0}  異常 ${anom(a)}`);
+    check('form', '打ち方だけまちがえる子：ゲームの form イベントの数（swap / slash）＝ボットの「数えないミス」の数。全部の問題を解き、初回正解に数える',
+      formEv.length === a.A.softMisses && by(/swap/) === F.numFirst && by(/slash/) === F.noSlash && a.A.solved >= 10 && a.A.solved === cor.length && a.A.firstTry === a.A.solved && cor.every((e) => e.misses === 0),
+      `form イベント ${formEv.length}（swap ${by(/swap/)} / slash ${by(/slash/)}）  数えないミス ${a.A.softMisses}  解いた ${a.A.solved}/${cor.length}  初回正解 ${a.A.firstTry}`);
+    check('form', '要約に「分数の打ち方をまちがえた n 問：ミスにされなかった n」の行が出る', new RegExp(`分数の打ち方をまちがえた ${F.forgiven} 問.*ミスにされなかった ${F.forgiven} / ミスにされた 0`).test(a.text), (a.text.split('\n').find((l) => /分数の打ち方をまちがえた/.test(l)) || '').trim().slice(0, 110));
+  }
+  {
+    const cor = b.run.events.filter((e) => e.type === 'correct');
+    const gFirst = cor.filter((e) => e.misses === 0).length;
+    const softEv = b.run.events.filter((e) => e.type === 'form' || e.type === 'order' || e.type === 'unreduced').length;
+    check('form', '誤答もする子：ミスの数・解いた数・初回正解の数が、ゲームと合う。ちがう数字が受理されても「違うキーが受理された」「想定外のミス」にしない',
+      b.A.solved >= 8 && b.A.solved === cor.length && b.A.firstTry === gFirst && b.A.misses >= 3 && b.A.misses === (b.run.totals.miss || 0) && b.A.softMisses === softEv && b.A.formErr.counted === 0 && badOf(b).length === 0,
+      `解いた ${b.A.solved}/${cor.length}  初回正解 ${b.A.firstTry}/${gFirst}  ミス ${b.A.misses}/${b.run.totals.miss || 0}（${Object.keys(b.A.missKinds).map((k) => `${k} ${b.A.missKinds[k]}`).join(', ')}）  数えないミス ${b.A.softMisses}/${softEv}  打ち方 ${b.A.formErr.forgiven}  行き止まり ${b.A.deadEnd.n}  答え表示 ${b.A.revealed}  異常 ${anom(b)}`);
+    const cor3 = c.run.events.filter((e) => e.type === 'correct');
+    const soft3 = c.run.events.filter((e) => e.type === 'form' || e.type === 'order' || e.type === 'unreduced').length;
+    const guided = c.run.problems.filter((p) => p.guided).length;
+    check('form', '指がすべる子：受理されたままの入力に案内が出たら従い、行き止まりはゲームの助けを待つ。数はゲームと合い、取りこぼし・想定外・進めない問題は 0',
+      c.A.solved >= 8 && c.A.solved === cor3.length && c.A.firstTry === cor3.filter((e) => e.misses === 0).length && c.A.misses === (c.run.totals.miss || 0) && c.A.softMisses === soft3 && c.A.formErr.counted === 0 && badOf(c).length === 0,
+      `解いた ${c.A.solved}/${cor3.length}  初回正解 ${c.A.firstTry}/${cor3.filter((e) => e.misses === 0).length}  ミス ${c.A.misses}/${c.run.totals.miss || 0}（${Object.keys(c.A.missKinds).map((k) => `${k} ${c.A.missKinds[k]}`).join(', ')}）  数えないミス ${c.A.softMisses}/${soft3}  案内に従った ${guided} 問  行き止まり ${c.A.deadEnd.n}  答え表示 ${c.A.revealed}  異常 ${anom(c)}`);
+    check('form', 'どの実行もコンソールエラー・フックの指摘なし', [a, b, c].every((r) => r.run.errors.length === 0 && Object.keys(r.run.hook).length === 0),
+      a.run.errors.concat(b.run.errors, c.run.errors).map((e) => e.kind + ':' + e.text.slice(0, 80)).join(' / '));
+  }
+}
+
+// ---------------------------------------------------------------- 終わり方（--plays・ページをまたぐ・返事の来ない問い合わせ）
+// run.js を子プロセスで動かす。timeoutMs たっても終わらなければ止めて、exited=false を返す
+function runCli(argv, timeoutMs) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const c = spawn(process.execPath, [path.join(__dirname, 'run.js')].concat(argv), { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { out += d; });
+    let killed = false;
+    const timer = setTimeout(() => { killed = true; c.kill('SIGKILL'); }, timeoutMs);
+    c.on('exit', (code) => { clearTimeout(timer); resolve({ code, exited: !killed, ms: Date.now() - t0, out }); });
+  });
+}
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; } };
+
+async function navChecks(base, outRoot) {
+  console.log('\n# 終わり方（--plays・プレイごとの表・ページをまたぐ実行・返事の来ない問い合わせ）');
+  const O = (name) => path.join(outRoot, name);
+  const stub = base + 'dev/stub-game.html';
+  const sec = (ms) => (ms / 1000).toFixed(1) + 's';
+  // 1) --plays：result イベントが 2 回出たら（＝2プレイ）、制限時間（120 秒）を待たずに終わる。プレイごとの表が出る
+  {
+    const [r, t] = await Promise.all([
+      runCli(['--url', stub + '?dur=7&seed=11&gap=150', '--persona', 'fast', '--seconds', '120', '--plays', '2', '--no-bursts', '--out', O('plays')], 90000),
+      // 2) --plays より制限時間が先に来たら、そこで終わる（1 プレイ 7 秒 × 50 回は 12 秒では終わらない）
+      runCli(['--url', stub + '?dur=7&seed=12&gap=150', '--persona', 'fast', '--seconds', '12', '--plays', '50', '--no-bursts', '--out', O('plays-time')], 90000),
+    ]);
+    const run = readJson(path.join(O('plays'), 'run.json'));
+    const res = run ? run.events.filter((e) => e.type === 'result') : [];
+    const P = run && run.analysis ? run.analysis.plays || [] : [];
+    const sum = fs.existsSync(path.join(O('plays'), 'summary.txt')) ? fs.readFileSync(path.join(O('plays'), 'summary.txt'), 'utf8') : '';
+    check('nav', '--plays 2：2 回目の result のあと自分で終わる（制限時間 120 秒を待たない）。「もう1回」を押して 2 プレイ目に入っている',
+      r.exited && r.code === 0 && !!run && res.length === 2 && run.plays === 2 && run.durationMs < 40000 && run.acts.some((a) => a.name === 'retry'),
+      `${r.exited ? '終了 ' + sec(r.ms) : '終わらず（止めた）'} code ${r.code}  result ${res.length} 回  記録の長さ ${run ? sec(run.durationMs) : '-'}`);
+    const done = P.filter((x) => x.done);
+    check('nav', '--plays 2：プレイごとの表（問題数・正答率・S の割合・1問の秒数・スコア・その回の長さ）が summary.txt と plays.txt に出て、result イベントの値と合う',
+      done.length === 2 && done.every((x, i) => x.n === res[i].n && x.ok === res[i].ok && x.score === res[i].score && x.lenMs > 5000 && x.lenMs < 9000 && x.avgMs > 0)
+      && /--- プレイごと/.test(sum) && /#1\s/.test(sum) && /#2\s/.test(sum) && fs.existsSync(path.join(O('plays'), 'plays.txt')) && /plays\.txt/.test(r.out),
+      done.map((x, i) => `#${i + 1} ${x.n}問 ${x.ok}/${x.n} S ${x.s}/${x.ranked} ${Math.round(x.avgMs)}ms スコア ${x.score} 長さ ${sec(x.lenMs)}`).join(' | '));
+    // 回数に届いたあとは、もう押さない・打たない：次の回を始めない（表に「途中」の行が付かない）。最後まで結果の画面を眺めている
+    const lastRes = res.length ? res[res.length - 1] : null;
+    const lastResT = lastRes ? (lastRes._t != null ? lastRes._t : lastRes._T) : null;
+    const afterTaps = run && lastResT != null ? run.taps.filter((x) => x.T > lastResT + 50).length : -1;
+    const lastScene = run && run.scenes.length ? run.scenes[run.scenes.length - 1].scene : null;
+    check('nav', '--plays 2：回数に届いたあとは何も押さない（次の回を始めない。表に「途中」の行が無い）。結果の画面のまま 2.5 秒眺めて終わる',
+      P.length === 2 && P.every((x) => x.done) && afterTaps === 0 && lastScene === 'result' && !/途中/.test(sum.split('--- プレイごと')[1] || '途中') && run.durationMs - lastResT >= 2300,
+      `表 ${P.length} 行（途中 ${P.filter((x) => !x.done).length}）  最後の result のあとのタップ ${afterTaps} 回  最後の場面 ${lastScene}  眺めた ${run && lastResT != null ? sec(run.durationMs - lastResT) : '-'}`);
+    const run2 = readJson(path.join(O('plays-time'), 'run.json'));
+    check('nav', '--plays 50 --seconds 12：時間のほうが先に来たら、そこで終わる（早いほう）', t.exited && t.code === 0 && !!run2 && run2.durationMs >= 12000 && run2.durationMs < 16500 && run2.plays >= 1 && run2.plays < 50,
+      `${t.exited ? '終了 ' + sec(t.ms) : '終わらず（止めた）'} code ${t.code}  記録の長さ ${run2 ? sec(run2.durationMs) : '-'}  result ${run2 ? run2.plays : '-'} 回`);
+  }
+  // 3) --sessions と --plays：series.txt に、回をまたいだプレイごとの表
+  {
+    const r = await runCli(['--url', stub + '?dur=6&seed=13&gap=150', '--persona', 'fast', '--seconds', '60', '--plays', '1', '--sessions', '2', '--no-bursts', '--out', O('series')], 100000);
+    const st = fs.existsSync(path.join(O('series'), 'series.txt')) ? fs.readFileSync(path.join(O('series'), 'series.txt'), 'utf8') : '';
+    const rows = st.split('\n').filter((l) => /^\s*[12]\s+#\d/.test(l));
+    check('nav', '--sessions 2 --plays 1：series.txt に、回をまたいだプレイごとの表（各回 1 プレイ）', r.exited && r.code === 0 && /プレイごと/.test(st) && rows.length === 2, `${r.exited ? '終了 ' + sec(r.ms) : '終わらず'} code ${r.code}  表の行 ${rows.length}: ${rows.map((l) => l.trim().replace(/\s+/g, ' ')).join(' | ')}`);
+  }
+  // 4) 返事の来ない撮影（ランチャー → ゲームの移動と重なった連写で起きていた）：連写も終了処理も止まらない
+  {
+    const out = O('lost-shot');
+    const t0 = Date.now();
+    let lost = 0;
+    const r = await Promise.race([
+      play(base, { persona: 'fast', seed: 41, seconds: 14, out, query: 'dur=100000&seed=14&gap=150', bursts: true,
+        // 3 秒後から 1 回だけ、撮影の返事が永久に来ないことにする（ページの移動と重なった Page.captureScreenshot のまね）
+        before: async (s) => { const send = s.cdpShot.send.bind(s.cdpShot); const at = s.T() + 3000; s.cdpShot.send = (m, p) => (m === 'Page.captureScreenshot' && !lost && s.T() > at ? (lost++, new Promise(() => {})) : send(m, p)); } }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 75000)),
+    ]);
+    const after = r ? r.run.bursts.filter((b) => b.frames.length && b.frames[0].T > 3000 + 6500).length : 0;
+    check('nav', '撮影の返事が 1 回来なくても、終了処理が止まらない（直す前はここで永久に待っていた）。その撮影はあきらめ、連写はそのあとも続く',
+      !!r && lost === 1 && r.run.bot.stalls.shot === 1 && after >= 1 && r.A.solved >= 5 && r.A.hints.some((h) => /ページから返事が来なかった問い合わせ: shot 1 回/.test(h)),
+      r ? `終了 ${sec(Date.now() - t0)}  返事なし ${JSON.stringify(r.run.bot.stalls)}  そのあとの連写 ${after} 回  解いた ${r.A.solved}` : '75 秒たっても終わらない');
+  }
+  // 5) ページをまたぐ（遊んでいる途中で再読み込み）＋返事の来ない状態の読み取り：時間切れで自分で終わる
+  {
+    const t0 = Date.now();
+    let lost = 0;
+    const r = await Promise.race([
+      play(base, { persona: 'fast', seed: 42, seconds: 12, out: O('lost-poll'), query: 'dur=100000&seed=15&gap=150&mid=reload&midat=1', bursts: false,
+        before: async (s) => { const ev = s.page.evaluate.bind(s.page); const at = s.T() + 4000; s.page.evaluate = (...a) => (!lost && s.T() > at ? (lost++, new Promise(() => {})) : ev(...a)); } }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 60000)),
+    ]);
+    check('nav', '遊んでいる途中でページが再読み込みされ、状態の読み取りの返事が 1 回来なくても、制限時間で自分で終わる（そのあとも解き続ける）',
+      !!r && lost === 1 && r.run.bot.stalls.poll === 1 && r.run.durationMs < 20000 && r.run.problems.filter((p) => p.outcome === 'solved' && p.shownT > 8500).length >= 1 && (r.run.eventCounts.boot || r.run.scenes.length >= 3),
+      r ? `終了 ${sec(Date.now() - t0)}  記録の長さ ${sec(r.run.durationMs)}  返事なし ${JSON.stringify(r.run.bot.stalls)}  解いた ${r.A.solved}（8.5 秒より後 ${r.run.problems.filter((p) => p.outcome === 'solved' && p.shownT > 8500).length}）` : '60 秒たっても終わらない');
+  }
+  // 6) 進め方（--script）が戻ってこない：制限時間＋猶予のあと、ページを閉じて要約まで出して終わる
+  {
+    const script = path.join(outRoot, 'never-returns.js');
+    fs.mkdirSync(outRoot, { recursive: true });
+    fs.writeFileSync(script, "'use strict';\nmodule.exports = async ({ bot, page }) => { await bot.tapAct(page, 'start', { wait: 3000 }); await new Promise(() => {}); };\n");
+    const r = await runCli(['--url', stub + '?dur=100000&seed=16', '--persona', 'fast', '--seconds', '5', '--no-bursts', '--script', script, '--out', O('hang')], 80000);
+    const run = readJson(path.join(O('hang'), 'run.json'));
+    check('nav', '進め方が戻ってこなくても、制限時間＋猶予（15 秒）でページを閉じ、要約まで書いて終わる（終了コード 1、「ボットの時間切れ」を記録）',
+      r.exited && r.code === 1 && r.ms < 60000 && !!run && run.errors.some((e) => e.kind === 'ボットの時間切れ') && fs.existsSync(path.join(O('hang'), 'summary.txt')) && /制限時間を .* 秒過ぎても進め方が戻ってこない/.test(r.out),
+      `${r.exited ? '終了 ' + sec(r.ms) : '終わらず（止めた）'} code ${r.code}  ${run ? run.errors.map((e) => e.kind).join(',') : 'run.json なし'}`);
+  }
+  // 7) 本物のランチャー → ゲーム（ページをまたぐ）。ランチャーとゲームAがあるときだけ
+  {
+    const root = path.join(__dirname, '..', '..');
+    if (!fs.existsSync(path.join(root, 'index.html')) || !fs.existsSync(path.join(root, 'zuba/index.html')) || !fs.existsSync(path.join(__dirname, 'examples/launcher.js'))) {
+      console.log('  (ランチャーかゲームAが無いので、ランチャー → ゲームの実走は飛ばす)');
+    } else {
+      const r = await runCli(['--url', base, '--persona', 'aoi', '--seconds', '45', '--script', path.join(__dirname, 'examples/launcher.js'), '--then', 'zuba', '--out', O('launcher-zuba')], 100000);
+      const run = readJson(path.join(O('launcher-zuba'), 'run.json'));
+      const games = run ? Array.from(new Set(run.scenes.map((x) => x.scene))) : [];
+      const inGame = run ? run.problems.filter((p) => p.scene === 'play' && p.outcome === 'solved').length : 0;
+      check('nav', '本物のランチャー → ゲームA（examples/launcher.js --then zuba、45 秒）：制限時間で自分で終わり、要約を書く。ゲームの中で解いている',
+        r.exited && r.code === 0 && !!run && run.durationMs >= 45000 && run.durationMs < 52000 && r.ms < 75000 && inGame >= 3 && !run.errors.some((e) => /ボットの/.test(e.kind)),
+        `${r.exited ? '終了 ' + sec(r.ms) : '終わらず（止めた）'} code ${r.code}  記録の長さ ${run ? sec(run.durationMs) : '-'}  場面 ${games.join('→')}  ゲームの中で解いた ${inGame}  返事なし ${run ? JSON.stringify(run.bot.stalls) : '-'}  ${run ? run.errors.map((e) => e.kind + ':' + e.text.slice(0, 60)).join(' / ') : ''}`);
+    }
+  }
+}
+
 async function serverChecks(srv) {
   console.log('\n# tools/serve.js');
   const http = require('http');
@@ -873,6 +1154,8 @@ async function main() {
       if (!ONLY || ONLY === 'pad') await padChecks(srv.url, path.join(outRoot, 'pad'));
       if (!ONLY || ONLY === 'report') await reportChecks(srv.url, path.join(outRoot, 'report'));
       if (!ONLY || ONLY === 'report' || ONLY === 'audio') await audioProbeChecks(srv.url, path.join(outRoot, 'report'));
+      if (!ONLY || ONLY === 'form') await formChecks(srv.url, path.join(outRoot, 'form'));
+      if (!ONLY || ONLY === 'nav') await navChecks(srv.url, path.join(outRoot, 'nav'));
     } finally {
       await srv.close();
     }

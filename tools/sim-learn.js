@@ -9,6 +9,9 @@
  *   node tools/sim-learn.js --kid aoi --days 30 --seed 1 --first 40 --seeds 5 --quiet
  *   node tools/sim-learn.js --scenarios [--detail] 条件を変えた子ども（とても速い／遅い／ミスが多い／1つだけ極端に苦手／3日休む／
  *                                                 1日1回だけ／学年を切り替える）だけを回す。ふだんの実行でも最後に回る
+ *   node tools/sim-learn.js --steady               同じ速さで解き続ける子（流暢の目安の 0.7・1.0・1.5・2.2 倍 × 小2・小5）だけを回す。
+ *                                                 1回 35 問 × 12 回。回ごとの S / A / B の割合の表（しんそくが回を追って減らないか）。ふだんの実行でも最後に回る
+ *   node tools/sim-learn.js --steady --learn <別の版の learn.js>   直す前・後をくらべる（--learn はどの実行にも付けられる）
  *
  * 出す表: 最初の30問 / 日ごとの tier 配分・正答率・平均秒・S A B・スキルの種類と偏り・星の数・新しく開いたスキル /
  *   SRS の項目数と箱の分布 / 復習が間隔どおりに出たか / 重複率 / 状態の大きさ / 苦手スキルの出題回数と星の推移。
@@ -26,13 +29,14 @@
  */
 'use strict';
 const path = require('path');
-const L = require(path.join(__dirname, '..', 'shared', 'learn.js'));
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a.startsWith('--')) { const k = a.slice(2); const v = process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[++i] : '1'; args[k] = v; }
 }
+// --learn <path>：別の版の learn.js で回す（直す前・後をくらべる用）
+const L = require(args.learn ? path.resolve(args.learn) : path.join(__dirname, '..', 'shared', 'learn.js'));
 const DAYS = Number(args.days || 30), SESS = Number(args.sessions || 3), PER = Number(args.per || 40);
 const MODE = args.mode || '', SEED = Number(args.seed || 1), FIRST = Number(args.first || 30), SEEDS = Number(args.seeds || 3);
 const KIDS = args.kid ? [args.kid] : ['aoi', 'yuki'];
@@ -171,6 +175,10 @@ function run(kidName, mode, seed) {
   let now = new Date(2026, 3, 6, 16, 0, 0).getTime();          // 4月6日（月）16:00 から
   const days = [], firstLog = [], reviews = [], weakLog = {};
   const pending0 = {};                                           // key → まちがえた時の通し番号（箱0の間隔を測る）
+  // エンジンが決まりどおり出し直しを待たせた問題の数（ひと息＝まちがいが2問つづいた直後の確実な問題／腕だめし中に復習のあとへはさむ1問）。
+  // 「3〜6問あと」は、この待ちの分をのぞいて数える（出し直しの枠がちょうどひと息に重なると、きまりどおりでも 7問あとになるため）
+  const pendingW = {};
+  let cumWait = 0, lastWasReview = false;
   const sched = {};                                              // key → { box, due, sess, t }（復習が予定どおり出たかを測る）
   let seq = 0, placedAt = null, dupNear = 0, dupSess = 0, nonReview = 0;
   const recentKeys = [];
@@ -188,6 +196,7 @@ function run(kidName, mode, seed) {
       const plan = planner(mode, st, rng), ctx = { reviewsLeft: 3 }, sessKeys = new Set();
       for (let i = 0; i < PER; i++) {
         const ask = plan(i, now, ctx);
+        const waiting = st.mr >= 2 || (!!st.pl && lastWasReview);
         let p = null;
         if (ask.chain) {
           D.chainN++;
@@ -229,16 +238,18 @@ function run(kidName, mode, seed) {
         // 復習が予定どおりか
         if (rbox >= 0) {
           const sc = sched[p.key];
-          if (rbox === 0 && pending0[p.key] != null) reviews.push({ box: 0, gap: seq - pending0[p.key], quiet });
+          if (rbox === 0 && pending0[p.key] != null) reviews.push({ box: 0, gap: seq - pending0[p.key], held: cumWait - (pendingW[p.key] || 0), quiet });
           else if (sc && sc.box === rbox) {
             if (sc.box === 1) reviews.push({ box: 1, sessGap: st.sess - sc.sess, min: (now - sc.t) / 60000 });
             else reviews.push({ box: sc.box, quiet, late: Math.round((L._.dayStart(now) - L._.dayStart(sc.due)) / L._.DAY), wait: Math.round((L._.dayStart(now) - L._.dayStart(sc.t)) / L._.DAY) });
           }
         }
         delete pending0[p.key];
+        if (waiting && !p.review) cumWait++;
+        lastWasReview = !!p.review;
         const it = st.srs.find((x) => x.k === p.key);
         if (it) {
-          if (it.b === 0) pending0[p.key] = seq;
+          if (it.b === 0) { pending0[p.key] = seq; pendingW[p.key] = cumWait; }
           const sc = sched[p.key];
           if (!sc || sc.box !== it.b || sc.due !== it.d || it.t === now) sched[p.key] = { box: it.b, due: it.d, sess: st.sess, t: now };
         } else delete sched[p.key];
@@ -301,7 +312,7 @@ function report(kidName, mode, R, seed) {
   say('■ 復習は間隔どおりに出たか');
   const b0 = R.reviews.filter((r) => r.box === 0), g = {};
   b0.forEach((r) => { g[r.gap] = (g[r.gap] || 0) + 1; });
-  const in36 = b0.filter((r) => r.gap >= 3 && r.gap <= 6).length;
+  const in36 = b0.filter((r) => r.gap >= 3 && r.gap - (r.held || 0) <= 6).length;
   say(`  箱0（同じプレイ内）: ${b0.length} 回（うち静かに ${b0.filter((r) => r.quiet).length}）。何問あとに出たか ${JSON.stringify(g)}  → 3〜6問あと ${pct(in36 / b0.length)}`);
   const b1 = R.reviews.filter((r) => r.box === 1);
   say(`  箱1（次のセッション or 10分後）: ${b1.length} 回。次のセッション以降 ${pct(b1.filter((r) => r.sessGap >= 1).length / b1.length)}、同じセッションで10分以上あと ${pct(b1.filter((r) => r.sessGap < 1 && r.min >= 10).length / b1.length)}、早すぎ ${b1.filter((r) => r.sessGap < 1 && r.min < 10).length} 回`);
@@ -358,7 +369,7 @@ function metrics(R) {
     minDay: Math.min(...dayAcc), maxDay: Math.max(...dayAcc), first10: mean(dayAcc.slice(0, 10)), last10: mean(dayAcc.slice(-10)),
     easyAcc: (tot.o.easy + tot.o.sure) / (tot.t.easy + tot.t.sure), coreAcc: tot.o.core / tot.t.core, reviewAcc: tot.o.review / tot.t.review,
     share: { sure: tot.t.sure / tot.n, easy: tot.t.easy / tot.n, core: tot.t.core / tot.n, hard: tot.t.hard / tot.n, review: tot.t.review / tot.n },
-    S: tot.S / tot.rk, box0in36: b0.length ? b0.filter((r) => r.gap >= 3 && r.gap <= 6).length / b0.length : NaN, box0med: median(b0.map((r) => r.gap)),
+    S: tot.S / tot.rk, box0in36: b0.length ? b0.filter((r) => r.gap >= 3 && r.gap - (r.held || 0) <= 6).length / b0.length : NaN, box0med: median(b0.map((r) => r.gap)),
     onTime: bd.length ? bd.filter((r) => r.late === 0).length / bd.length : NaN, lateMax: bd.length ? Math.max(...bd.map((r) => r.late)) : 0, early: bd.filter((r) => r.late < 0).length,
     dupNear: R.dup.near, dupSess: R.dup.sess, topMax: Math.max(...R.days.map((D) => D.topShare)), kindsMin: Math.min(...R.days.map((D) => D.nSkills)), kindsMean: mean(R.days.map((D) => D.nSkills)),
     open: last.open, locked: last.pools[3], stars: last.stars, srs: last.srs, dueMax: Math.max(...R.days.map((D) => D.dueStart)), sizeKB: last.size / 1024, weak,
@@ -552,6 +563,70 @@ function runScenarios() {
 }
 if (args.scenarios) { runScenarios(); process.exit(process.exitCode || 0); }
 
+// ------------------------------------------------------------ 同じ速さで解き続ける子（しんそくの出かた）
+// 「上達しない子」が遊び続けたとき、S（しんそく）の割合が回を追って系統的に下がらないか。下がるなら、それは子どもではなく
+// 目安の決め方のせい（記録の無いスキルをゆるい目安で判定していると、記録がたまるほど S が減る＝スコアが回を追って下がる）。
+// 子ども：考える時間は いつも「流暢の目安 × f × ゆらぎ（対数正規 σ=0.3）」。解いても速くならない。正答率は 95%。
+// 遊び方：ゲームA型とゲームB型を1回ずつ交互（1回 35 問）、1日2回 × 6日。乱数 6 通りの平均
+function runSteady() {
+  const PLAYS = Number(args.plays || 12), N = Number(args.per35 || 35), NSEED = Number(args.steadySeeds || 6);
+  console.log('');
+  console.log(`================ 同じ速さで解き続ける子（1回 ${N} 問 × ${PLAYS} 回。ゲームA型・B型を交互。乱数 ${NSEED} 通りの平均）================`);
+  console.log('  f＝考える時間が流暢の目安の何倍か（0.7＝目安より速い子、1.5・2.2＝目安より遅い子）。S の割合が、2回目から先で下がっていかないこと');
+  let bad = 0;
+  const check = (cond, text) => { if (!cond) bad++; console.log(`      ${cond ? '○' : '×'} ${text}`); };
+  const p0 = (x) => (x * 100).toFixed(0).padStart(3);
+  for (const grade of [2, 5]) for (const f of [0.7, 1.0, 1.5, 2.2]) {
+    const rows = [];
+    for (let i = 0; i < PLAYS; i++) rows.push({ S: 0, A: 0, B: 0, n: 0, own: 0, ownS: 0, fresh: 0, freshS: 0 });
+    for (let sd = 1; sd <= NSEED; sd++) {
+      const rng = mulberry32(sd * 104729 + grade * 31 + Math.round(f * 10));
+      const kid = makeKid('x', rng, { grade, keyMs: Math.round((grade === 2 ? 430 : 270) * (f >= 2 ? 1.4 : f >= 1.5 ? 1.2 : f < 1 ? 0.85 : 1)), base: () => ({ p: 0.95, f, floor: f, rate: 1 }) });
+      const st = L.create(grade, { rng });
+      let now = new Date(2026, 3, 6, 16, 0, 0).getTime();
+      for (let pl = 0; pl < PLAYS; pl++) {
+        const t0 = now + (pl % 2 ? 20 * 60000 : 0);
+        let t = t0;
+        L.startSession(st, t);
+        const plan = planner(pl % 2 ? 'chain' : 'game', st, rng), ctx = { reviewsLeft: 3 }, R = rows[pl];
+        for (let i = 0; i < N; i++) {
+          const ask = plan(i, t, ctx);
+          let p = null;
+          if (ask.chain) {
+            p = L.nextChain(st, { from: ask.getFrom(), tier: ask.tier, rng, now: t, maxKeys: ask.maxKeys });
+            if (!p) { ask.cut(); p = L.next(st, { tier: 'easy', rng, now: t }); ask.setFrom(null); } else ask.setFrom(p.answer.text);
+          } else {
+            p = L.next(st, { tier: ask.tier, rng, now: t, maxKeys: ask.maxKeys });
+            if (!p) p = L.next(st, { tier: ask.fallback || 'core', rng, now: t });
+          }
+          const e = st.skills[p.skill], had = e ? e.c : 0, light = !!(p.chain && (p.chain.bridge || p.chain.light));
+          const par = L.par(st, p), res = kid.solve(p, par, t, i === 0), rep = L.report(st, p, res);
+          if (rep.rank) {
+            R[rep.rank]++; R.n++;
+            if (!light) { if (had >= 5) { R.own++; if (rep.rank === 'S') R.ownS++; } else { R.fresh++; if (rep.rank === 'S') R.freshS++; } }
+          }
+          t += res.ms + 800;
+        }
+        L.endSession(st, t);
+        if (pl % 2) now += L._.DAY;
+      }
+    }
+    const S = rows.map((r) => r.S / (r.n || 1)), late = mean(S.slice(7)), mid = mean(S.slice(1)), slope = S[1] - late;
+    console.log(`  ■ 小${grade}  f=${f.toFixed(1)}`);
+    console.log('      回      ' + rows.map((r, i) => String(i + 1).padStart(4)).join(''));
+    console.log('      S  %    ' + rows.map((r) => p0(r.S / (r.n || 1)).padStart(4)).join(''));
+    console.log('      A  %    ' + rows.map((r) => p0(r.A / (r.n || 1)).padStart(4)).join(''));
+    console.log('      B  %    ' + rows.map((r) => p0(r.B / (r.n || 1)).padStart(4)).join(''));
+    console.log('      記録の少ないスキル（5問未満）の問題の割合 % ' + rows.map((r) => p0(r.fresh / ((r.fresh + r.own) || 1)).padStart(4)).join('') + `   そこでの S ${pct(rows.slice(1).reduce((a, r) => a + r.freshS, 0) / (rows.slice(1).reduce((a, r) => a + r.fresh, 0) || NaN))}／記録のあるスキルでの S ${pct(rows.slice(1).reduce((a, r) => a + r.ownS, 0) / (rows.slice(1).reduce((a, r) => a + r.own, 0) || NaN))}（2回目から）`);
+    check(Math.abs(slope) <= 0.12, `回を追って S が系統的に下がらない：2回目 ${pct(S[1])} → 8〜12回目の平均 ${pct(late)}（差 ${(slope * 100).toFixed(0)} ポイント。12 以内）`);
+    if (f > 1) check(mid >= 0.25 && mid <= 0.45, `目安より遅い子にも しんそくが 3〜4割：2〜12回目の S ${pct(mid)}（25〜45%）`);
+    else console.log(`      ・ 2〜12回目の S ${pct(mid)}（目安より速い子は、しんそくラインの下限＝流暢の目安に当たるので S が続く。これは仕様）`);
+  }
+  console.log(bad ? `\n同じ速さで解き続ける子：× が ${bad} 件` : '\n同じ速さで解き続ける子：すべて ○');
+  if (bad) process.exitCode = 1;
+}
+if (args.steady) { runSteady(); process.exit(process.exitCode || 0); }
+
 const fullMode = MODE || 'auto', results = {};
 for (const k of KIDS) {
   const R = run(k, fullMode, SEED);
@@ -600,7 +675,7 @@ if (!MODE) {
       check(W.every((w) => w.beforeAll >= 3 && w.afterAll <= w.beforeAll * 0.8 && w.stars >= 2), `苦手は繰り返し出て、できるようになったら減る：${pad(id, 13)} ★2 になるまで 1日 ${fr((w) => w.beforeAll)} 回（うち core・復習 ${fr((w) => w.before)}）→ なったあと 1日 ${fr((w) => w.afterAll)} 回（同 ${fr((w) => w.after)}）。★2 になった日 ${f((w) => w.star2day)}、30日後 ★${f((w) => w.stars)}`);
     }
     check(A.every((m) => m.topMax <= 0.35 && m.kindsMin >= 12), `同じスキルばかりにならない：1日でいちばん多いスキルの割合は最大 ${rng((m) => m.topMax * 100, 0)}%、1日のスキルの種類は最少 ${rng((m) => m.kindsMin, 0)}・平均 ${rng((m) => m.kindsMean, 0)}`);
-    check(A.every((m) => m.box0in36 >= 0.98 && m.onTime >= 0.95 && m.early === 0), `復習は間隔どおり：箱0が3〜6問あと ${rng((m) => m.box0in36 * 100, 0)}%、箱2〜5が予定の日 ${rng((m) => m.onTime * 100, 0)}%（早出し 0）`);
+    check(A.every((m) => m.box0in36 >= 0.98 && m.onTime >= 0.95 && m.early === 0), `復習は間隔どおり：箱0が3〜6問あと（ひと息・腕だめしで待った分はのぞく）${rng((m) => m.box0in36 * 100, 0)}%、箱2〜5が予定の日 ${rng((m) => m.onTime * 100, 0)}%（早出し 0）`);
     check(A.every((m) => m.dupNear <= 0.02), `同じ問題の重複（直近10問以内）${rng((m) => m.dupNear * 100, 1)}%、同じセッション内 ${rng((m) => m.dupSess * 100, 1)}%`);
     check(A.every((m) => m.sizeKB <= 150), `状態の大きさ ${rng((m) => m.sizeKB, 1)}KB（上限 150KB）、SRS ${rng((m) => m.srs, 0)} 項目`);
     console.log(`  ・ S の割合 ${rng((m) => m.S * 100, 0)}%、復習の配分 ${rng((m) => m.share.review * 100, 0)}%、朝いちばんの期限 最大 ${rng((m) => m.dueMax, 0)} 問`);
@@ -622,7 +697,7 @@ if (!MODE) {
   if (bad) process.exitCode = 1;
 }
 
-if (!MODE && !args.kid) runScenarios();
+if (!MODE && !args.kid) { runScenarios(); runSteady(); }
 
 // 機械で読める要約（最後の1行）
 const brief = {};

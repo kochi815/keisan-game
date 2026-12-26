@@ -6,6 +6,7 @@
  *   node tools/audit-learn.js --list          全スキルを 30問ずつ（やさしい型・ふつう・むずかしい型 × 10問）一覧にする（目で読む用）
  *   node tools/audit-learn.js --list --skill frac_add_diff,ratio --n 20
  *   node tools/audit-learn.js --only gen|chain|robust     一部だけ
+ *   node tools/audit-learn.js --only chain --chains 60    連鎖の質の表に加えて、各条件の連鎖を 60本ずつ一覧にする（目で読む用）
  *
  * test-learn.js とのちがい（わざと別の方法にしてある）:
  * - 検算は parts ではなく、画面に出る文字列 text を自前で読み直し、浮動小数の式として計算する
@@ -14,6 +15,9 @@
  * - 正しさだけでなく「子どもにとってどうか」を数える：同じ問題・同じ答えへのかたより（丸暗記できてしまう）、
  *   +1・−1・×1 のようなやさしすぎる問題、答えが長すぎる問題、小2に合わない数。
  * - 連鎖（nextChain）を各学年で 1000 ステップずつ回し、値の範囲・演算のかたより・行ったり来たり・正規形を調べる。
+ * - 連鎖の質：小2・小5 ×（まっさら／120問あそんだ後／3週間あそんだ後）で、ゲーム「のぼりざん」と同じ頼み方
+ *   （先まで作る・1手の重さの上限 6500ms）の「目標6手の連鎖」を 300本ずつ作り、長さ・切れた割合・通った数にもどった回数・
+ *   つなぎ／息つぎの連続と割合・1手の重さ（std）の最大を表にする。
  * - 状態の頑健さ：大きさ、JSON 往復、こわれた状態の migrate、ms=null、時計の巻き戻し、学年の切り替え。
  */
 'use strict';
@@ -30,6 +34,7 @@ const LIST = !!args.list;
 const SKILLS = args.skill ? args.skill.split(',') : null;
 const N_LIST = Number(args.n || 10);
 const N_STAT = Number(args.stat || 1500);
+const N_CHAINS = Number(args.chains || 0);
 
 const P = '+', M = '\u2212', X = '\u00d7', D = '\u00f7', BOX = '\u25a1';
 let bad = 0, warn = 0;
@@ -200,7 +205,8 @@ function auditGenerators() {
         if (ops.length === 1 && nums.length === 2 && !p.parts.some((t) => t.t === 'b' || t.t === 'x' || t.t === 'f')) {
           const [x, y] = nums, o = ops[0];
           if ((o === P || o === M) && (y === 1 || (o === P && x === 1))) feat.one++;
-          if ((o === X) && (x === 1 || y === 1 || x === 0.1 || y === 0.1)) feat.one++;
+          // 「小数点うつし」では ×0.1 がスキルの中身そのものなので、やさしすぎる問題には数えない
+          if ((o === X) && (x === 1 || y === 1 || ((x === 0.1 || y === 0.1) && sk.id !== 'dec_shift'))) feat.one++;
           if (o === D && (y === 1 || x === y)) feat.one++;
           if ((o === P || o === M) && nums.every((z) => z % 1 === 0 && z % 10 !== 0) && parseFloat(p.answer.text) % 10 === 0) feat.round++;
           if (parseFloat(p.answer.text) === x || parseFloat(p.answer.text) === y) feat.same++;
@@ -378,6 +384,109 @@ function auditChain() {
     if (grade >= 5 && kind === 'しばらく遊んだ' && used.length < 4) WARN(`[${tag}] 使われた演算が ${used.join('')} だけ`);
     if (grade >= 5 && kind === 'しばらく遊んだ' && tier !== 'sure' && dec / steps < 0.03) WARN(`[${tag}] 小数の手がほとんど出ない（${pct(dec / steps)}）`);
     if (dec / steps > 0.45) WARN(`[${tag}] 小数の手が多すぎる（${pct(dec / steps)}）`);
+  }
+}
+
+// ============================================================ 2b. 連鎖の質（ゲームと同じ頼み方で、目標6手の連鎖を作る）
+const CHAIN_GOAL = 6, CHAIN_MAX_MS = 6500, CHAIN_KEYS = { 2: 2, 5: 4 }, CHAIN_N = 300;
+const SEED_END = new Date(2026, 5, 20, 17, 0, 0).getTime();       // 3週間あそんだ状態を作るときの「最後の日」（いつ走らせても同じ結果になるように固定）
+// 120問あそんだ子（ふつうの速さ・ときどきまちがえる）。ゲームと同じく、ふつうの問題と連鎖が混ざる
+function played120(grade, seed) {
+  const rng = mulberry32(seed), st = L.create(grade, { rng });
+  let now = new Date(2026, 3, 6, 16, 0, 0).getTime(), n = 0, from = null, len = 0;
+  for (let ses = 0; ses < 4; ses++) {
+    L.startSession(st, now);
+    for (let i = 0; i < 30; i++, n++) {
+      const chain = i % 10 >= 4;
+      let p = chain ? L.nextChain(st, { from, tier: i % 2 ? 'easy' : 'sure', maxKeys: CHAIN_KEYS[grade], maxMs: CHAIN_MAX_MS, rng, now }) : null;
+      if (!p) { from = null; len = 0; p = L.next(st, { tier: ['core', 'easy', 'auto'][i % 3], rng, now }); }
+      else { len++; from = len >= 6 ? null : p.answer.text; if (!from) len = 0; }
+      const miss = rng() < 0.08, first = Math.round(p.targetMs * (0.9 + rng() * 0.5));
+      L.report(st, p, { ms: first + 350 * (p.answer.keys.length - 1) + (miss ? 2500 : 0), firstKeyMs: first, misses: miss ? 1 : 0, now });
+      now += 5000;
+    }
+    L.endSession(st, now);
+    now += ses % 2 ? 86400000 : 3 * 3600000;
+    from = null; len = 0;
+  }
+  return { st, now };
+}
+// 3週間あそんだ子（tools/seed-profile.js が作る あおい・ゆき）
+function seeded3w(grade) {
+  const warn0 = console.warn, log0 = console.log;
+  let o;
+  try { console.warn = () => {}; console.log = () => {}; o = require(path.join(__dirname, 'seed-profile.js')).build({ days: 21, end: SEED_END, seed: 20260401 }); }
+  finally { console.warn = warn0; console.log = log0; }
+  return { st: o.profiles[grade >= 5 ? 'yuki' : 'aoi'].learn, now: SEED_END + 86400000 };
+}
+function chainLine(c) {
+  return c.start + ' ' + c.steps.map((x) => `${x.op}${x.operand}=${x.r}${x.light ? '~' : ''}`).join(' ') + (c.steps.length < CHAIN_GOAL ? '  [切れた]' : '');
+}
+function auditChainQuality() {
+  console.log(`\n================ 2b. 連鎖の質（目標 ${CHAIN_GOAL} 手・1手の重さ ${CHAIN_MAX_MS}ms まで・${CHAIN_N} 本ずつ。~ はつなぎ／息つぎの手） ================`);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const rows = [];
+  for (const grade of [2, 5]) for (const kind of ['まっさら', '120問後', '3週間後']) {
+    let base;
+    if (kind === 'まっさら') base = { st: L.create(grade, { rng: mulberry32(3 + grade) }), now: new Date(2026, 3, 6, 16, 0, 0).getTime() };
+    else if (kind === '120問後') base = played120(grade, 40 + grade);
+    else base = seeded3w(grade);
+    L.startSession(base.st, base.now);
+    const tag = `小${grade}・${kind}`, chains = [], errs = [];
+    let steps = 0, cut = 0, revisit = 0, lightRun = 0, light = 0, maxStd = 0, maxStdAt = '', overKeys = 0, firstLight = 0, altern = 0, dec = 0, decade = 0;
+    const ops = {}, skills = {};
+    for (let n = 0; n < CHAIN_N; n++) {
+      // ゲームは、連鎖をはじめに最後まで作る（先の手は、答えを聞く前に作る）。出した問題は使うので取り消さない
+      const st = clone(base.st), rng = mulberry32(7000 + grade * 1000 + n);
+      const c = { start: '', steps: [] }, seen = [];
+      let from = null, prevLight = false;
+      for (let k = 0; k < CHAIN_GOAL; k++) {
+        const p = L.nextChain(st, { from, tier: k % 2 ? 'easy' : 'sure', maxKeys: CHAIN_KEYS[grade], maxMs: CHAIN_MAX_MS, rng, now: base.now });
+        if (!p) break;
+        const ch = p.chain, par = L.par(st, p), r = parseFloat(p.answer.text), lt = !!(ch.bridge || ch.light);
+        if (!c.steps.length) { c.start = ch.from; seen.push(parseFloat(ch.from)); }
+        if (from != null && ch.from !== from) errs.push(`from=${from} なのに ${ch.from} から始まった`);
+        const e = recheck(p);
+        if (e.length) errs.push(`${p.text} → ${p.answer.text}: ${e.join('/')}`);
+        if (seen.includes(r)) revisit++;
+        seen.push(r);
+        if (lt && prevLight) lightRun++;
+        if (lt && !c.steps.length) firstLight++;
+        if (lt) light++;
+        if (lt !== !!p.quick && lt) errs.push(`つなぎ／息つぎの手なのに quick でない: ${p.text}`);
+        if (par.std > maxStd) { maxStd = par.std; maxStdAt = p.text; }
+        if (p.answer.keys.length > CHAIN_KEYS[grade]) overKeys++;
+        if (r % 1 !== 0) dec++;
+        if (grade === 2 && parseFloat(ch.from) >= 11 && Math.floor(parseFloat(ch.from) / 10) === Math.floor(r / 10)) decade++;
+        // 「×」と「−何十」の交互（× → −何十 → × → −何十）
+        if (c.steps.length >= 3 && lt && c.steps[c.steps.length - 1].op === X && c.steps[c.steps.length - 2].light && c.steps[c.steps.length - 3].op === X) altern++;
+        ops[ch.op] = (ops[ch.op] || 0) + 1; skills[p.skill] = (skills[p.skill] || 0) + 1;
+        c.steps.push({ op: ch.op, operand: ch.operand, r: p.answer.text, light: lt, skill: p.skill, std: par.std });
+        prevLight = lt; from = p.answer.text; steps++;
+      }
+      if (c.steps.length < CHAIN_GOAL) cut++;
+      chains.push(c);
+    }
+    const avg = steps / CHAIN_N;
+    rows.push({ tag, avg, cut: cut / CHAIN_N, revisit, lightRun, light: light / (steps || 1), maxStd, maxStdAt, dec: dec / (steps || 1) });
+    const opStr = [P, M, X, D].map((o) => `${o}${pct((ops[o] || 0) / (steps || 1))}`).join(' ');
+    const topSkill = Object.entries(skills).sort((x, y) => y[1] - x[1]).slice(0, 5).map((x) => `${x[0]} ${pct(x[1] / steps)}`).join(', ');
+    console.log(`  [${tag}] 演算 ${opStr}  小数の手 ${pct(dec / (steps || 1))}  スキル ${Object.keys(skills).length}種（${topSkill}）`);
+    if (errs.length) NG(`[${tag}] ${errs.length} 件: ${errs.slice(0, 4).join(' ｜ ')}`);
+    if (cut / CHAIN_N >= 0.1) NG(`[${tag}] ${CHAIN_GOAL} 手に届かず切れた連鎖が ${pct(cut / CHAIN_N)}（10% 未満にする）`);
+    if (revisit) NG(`[${tag}] 通った数にもどった ${revisit} 回`);
+    if (lightRun) NG(`[${tag}] つなぎ／息つぎの手が続いた ${lightRun} 回`);
+    if (firstLight) NG(`[${tag}] 連鎖の1手目がつなぎ／息つぎ ${firstLight} 回`);
+    if (light / (steps || 1) > 0.25) NG(`[${tag}] つなぎ／息つぎの手が ${pct(light / steps)}（25% 以下にする）`);
+    if (maxStd > CHAIN_MAX_MS) NG(`[${tag}] 1手の重さが上限をこえた（${maxStd}ms「${maxStdAt}」）`);
+    if (overKeys) NG(`[${tag}] maxKeys をこえた答え ${overKeys} 回`);
+    if (altern) NG(`[${tag}] 「×」と「−何十」の交互 ${altern} 回`);
+    if (grade === 2 && decade / (steps || 1) > 0.2) WARN(`[${tag}] 同じ十の位の中の手が多い（${pct(decade / steps)}）`);
+    if (N_CHAINS) { console.log(`  ---- ${tag} の連鎖 ${Math.min(N_CHAINS, chains.length)} 本`); chains.slice(0, N_CHAINS).forEach((c, i) => console.log(`   ${String(i + 1).padStart(3)}. ${chainLine(c)}`)); }
+  }
+  console.log('\n  条件            平均の長さ  6手に届かず切れた  通った数にもどった  つなぎ／息つぎの連続  つなぎ／息つぎの割合  1手の重さ(std)の最大');
+  for (const r of rows) {
+    console.log(`  ${(r.tag + '　　　　').slice(0, 9)}     ${r.avg.toFixed(2).padStart(6)}      ${pct(r.cut).padStart(8)}        ${String(r.revisit).padStart(6)} 回          ${String(r.lightRun).padStart(6)} 回            ${pct(r.light).padStart(8)}        ${String(r.maxStd).padStart(6)}ms（${r.maxStdAt}）`);
   }
 }
 
@@ -615,7 +724,7 @@ function auditRobust() {
 
 // ============================================================
 if (!ONLY || ONLY === 'gen') auditGenerators();
-if (!ONLY || ONLY === 'chain') auditChain();
+if (!ONLY || ONLY === 'chain') { auditChain(); auditChainQuality(); }
 if (!ONLY || ONLY === 'robust') auditRobust();
 console.log(`\n${bad ? '× が ' + bad + ' 件' : '× なし'}、△ が ${warn} 件`);
 if (bad) process.exitCode = 1;

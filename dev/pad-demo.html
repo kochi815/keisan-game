@@ -24,6 +24,9 @@
     ?src=skills              その学年の全スキルを順番に出す（1スキルにつき ?per=5 問。難しさは lvl 0〜3 を回す）
     ?grade=4                 学年をその場だけ変える（テンキーの記号キーと ?src=learn / skills の出題に効く）
     ?seed=123                ?src=skills の問題を固定する
+    ?assist=3000&reveal=6000 固まったときの助けを試す（ゲームの par.assistAt / revealAt のかわり。ms。既定は助けなし）：
+                             最後にキーを受理してから assist ms 止まると judge.assist() のキーが光り（行き止まりの打ちかけは消える）、
+                             reveal ms で答えを薄く見せる。events に assist { key, cleared } と reveal { key, idle:true } を積む
     ?panel=game              問題の台をゲームの式パネルと同じ大きさ（幅 38%・高さ 24%）にする（小さい枠での見え方の確認用）
     ?gallery=1               見本を全部ならべて見る（表示の確認用）
     ?debug=1                 FPS などを表示
@@ -32,7 +35,12 @@
             分母を打って 1.2 秒待つ（judge.nudge で「分の」が光る）を確かめられる（ふだんの見本の分数の問題でも同じ）。
             4問目（1/4 + 1/4）は約分しないうえに「分の」も忘れる（4 → 2 で slash、「分の」→ 2 で「やくぶん！」）、
             5問目（45分 = □時間）は小数で答えようとする（0 → ． → 7 → 5 が 'form' の decimal）を試す用。
-            どれもミス・れんぞくは変わらない。events に form { reason, key, expected } と nudge { key } を積む。
+            どれもミス・れんぞくは変わらない。events に form { reason, key, light, expected } と nudge { key } を積む。
+  第4版:    光らせるのは r.light（「分の」・0・小数点から打ち始めたときは null ＝案内の文だけ。答えの一部を教えない）。
+            光らせたキーは、次のキーを受理したら消す。答えを見せている間だけ judge.assist() のキーを光らせ続ける。
+            「分の」の2度押しは何も起きない（events に ignored { reason:'repeat' }）。
+            4問目（1/4 + 1/4）は、約分前を分子から（2 →「分の」→ 4）で 'form' の swap になる
+            （光るのは、その子の「下の数」の 4。約分した答えの分母 2 は教えない。4 →「分の」→ 2 で「やくぶん！」）。
   テスト用: __KG.debug.show(i) / custom(problem) / samples（この人のテンキーで打てる見本）/ pad / view / judge() / problem() /
             list()（いま回している問題の一覧）/ frames / dts
 -->
@@ -460,6 +468,10 @@
   var pausedInProblem = false;
   var revealed = false;
   var nudged = false;            // この入力で、もう「分の」を光らせたか（judge.nudge は毎フレーム聞く。光らせるのは1回）
+  var assisted = false;          // この問題で、もう助け（次のキーを光らせる）を出したか
+  var idleFrom = 0;              // 最後にキーを受理した時刻（問題が出た時刻から。固まったときの助けは、ここから数える）
+  var ASSIST_AT = parseInt(q('assist'), 10) || 0;     // 0 = 助けなし
+  var REVEAL_AT = parseInt(q('reveal'), 10) || 0;
   var learnState = null;
   var shown = 0;                 // 問題を出すたびに増える（古いタイマーが別の問題を進めないように）
   var stats = newStats();
@@ -564,11 +576,13 @@
     judge = KG.Judge.create(p);
     revealed = false;
     nudged = false;
+    assisted = false;
     firstKeyAt = null;
     pausedInProblem = false;
     pad.hint(null);
     view.show(p);
     shownAt = performance.now();
+    idleFrom = shownAt;
     accepting = true;
     hud();
     log('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill });
@@ -643,7 +657,7 @@
     var ms = t - shownAt;
     accepting = false;
     stats.n++;
-    if (judge.misses === 0) {
+    if (judge.misses === 0 && !revealed) {
       stats.ok++;
       stats.combo++;
       stats.best = Math.max(stats.best, stats.combo);
@@ -662,7 +676,7 @@
     if (learnState) {
       try {
         KG.Learn.report(learnState, problem, {
-          ms: ms, firstKeyMs: firstKeyAt - shownAt, misses: judge.misses, revealed: revealed, assisted: false,
+          ms: ms, firstKeyMs: firstKeyAt - shownAt, misses: judge.misses, revealed: revealed, assisted: assisted,
           quickFix: judge.quickFix, noTime: pausedInProblem || stats.n === 1, wrong: judge.wrong, now: Date.now(),
         });
       } catch (e) { console.warn('KG.Learn.report に失敗', e); }
@@ -684,8 +698,10 @@
       case 'ok':
         view.setTyped(judge.count);
         sfx('key', r.index);
-        // 打ち方の案内（'form'・nudge）で光らせたキーは、次のキーを受理したら消す
-        pad.hint(revealed ? judge.expected : null);
+        idleFrom = t;
+        // 打ち方の案内（'form'・nudge）や助けで光らせたキーは、次のキーを受理したら消す。
+        // 答えを見せている間だけ、次のキーを光らせ続ける（judge.expected は読まない。judge.assist() が次のキーを必ず返す）
+        pad.hint(revealed && !r.done ? judge.assist(t) : null);
         nudged = false;
         if (r.done) correct(t);
         break;
@@ -704,18 +720,20 @@
           log('reveal', { key: problem.key });
         }
         msg(revealed ? 'みて おぼえよう' : 'おしい！ もう1回', true);
-        if (revealed) pad.hint(judge.expected);
+        if (revealed) pad.hint(judge.assist(t));
         hud();
         break;
       case 'form':
         // 分数の打ち方のまちがい（分子から打った／「分の」を押し忘れた／小数で答えようとした）。ミスにしない・れんぞくも切らない。
-        // 次に打つキーを光らせて、打つ順を教える（式の枠は ProblemView が自分でゆらして、表示を合わせ直す）
+        // 打つ順を文で教える（式の枠は ProblemView が自分でゆらして、表示を合わせ直す）。
+        // 光らせるのは r.light だけ：計算した証拠が無いとき（「分の」・0・小数点から打ち始めた）は null で、何も光らせない
+        // （r.expected を光らせると、まだ計算していない子に分母の1文字目を教えてしまう）
         view.setTyped(judge.count);
-        pad.hint(r.expected);
+        pad.hint(r.light);
         nudged = true;
         sfx('soft');
         msg(r.reason === 'decimal' ? FORM_DECIMAL : FORM_GUIDE, true);
-        log('form', { reason: r.reason, key: key, expected: r.expected, misses: judge.misses });
+        log('form', { reason: r.reason, key: key, light: r.light, expected: r.expected, misses: judge.misses });
         break;
       case 'order':
         // 一の位から打った：ミスにせず、打つ順だけ教える
@@ -732,7 +750,8 @@
           setTimeout(function () { if (token === shown && j.count === 0) view.setTyped(0); }, 600);
         })(shown, judge);
         break;
-      default:                    // 'ignored'（ミス直後の 350ms など）
+      default:                    // 'ignored'（ミス直後の 350ms など）。「分の」の2度押しは、何も起きないことを記録だけしておく
+        if (r.reason === 'repeat') log('ignored', { key: key, reason: r.reason });
         break;
     }
   });
@@ -776,6 +795,7 @@
   P.onResume(function (reason) {
     if (pausedAt) {
       shownAt += performance.now() - pausedAt;
+      idleFrom += performance.now() - pausedAt;
       pausedInProblem = true;    // この問題の時間は記録に使わない（report の noTime）
     }
     pausedAt = 0;
@@ -822,12 +842,32 @@
     dbg.frames++;
     if (dbg.dts.length < 600) dbg.dts.push(dt);
     // 分母を打ち終えたまま 1.2 秒止まっていたら「分の」を光らせる（答えは分かっているのに打ち方で止まる、を防ぐ）
+    var tNow = performance.now();
     if (judge && accepting && !nudged && !revealed) {
-      var nk = judge.nudge(performance.now());
+      var nk = judge.nudge(tNow);
       if (nk) {
         nudged = true;
         pad.hint(nk);
         log('nudge', { key: nk });
+      }
+    }
+    // 固まったときの助け（?assist= / ?reveal=。ゲームでは KG.Learn.par() の assistAt / revealAt）。
+    // どちらも judge.assist() に聞く：行き止まりの打ちかけは消えて、次に打つキーが必ず返る（表示は ProblemView が自分で合わせる）
+    if (judge && accepting && !P.paused && !judge.done) {
+      var idle = tNow - idleFrom;
+      if (ASSIST_AT && !assisted && !revealed && idle >= ASSIST_AT) {
+        assisted = true;
+        var as = judge.assist(tNow);
+        pad.hint(as);
+        nudged = true;                              // 助けで光らせたあとに、nudge で光を付けかえない
+        log('assist', { key: as.key, cleared: as.cleared });
+      }
+      if (REVEAL_AT && !revealed && idle >= REVEAL_AT) {
+        revealed = true;
+        view.reveal();
+        pad.hint(judge.assist(tNow));
+        msg('みて おぼえよう', true);
+        log('reveal', { key: problem.key, idle: true });
       }
     }
     var w = fit.w;

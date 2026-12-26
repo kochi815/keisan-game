@@ -23,7 +23,8 @@
 module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefault, args }) => {
   const str = (v, d) => (v != null && v !== true && v !== '' ? String(v) : d);
   const personaName = str(args.persona, 'aoi');
-  const player = str(args.player, personaName === 'aoi' || personaName === 'yuki' ? personaName : 'guest');
+  // --player を省いたら、ペルソナの子（aoi_slow → aoi、yuki_slow → yuki。fast などは guest）
+  const player = str(args.player, bot.playerOf(personaName));
   const look = args.look != null ? Number(args.look) : 1500;
   const then = str(args.then, null);
   const t0 = Date.now();

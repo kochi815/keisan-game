@@ -14,6 +14,13 @@
  *   誤答率とは別枠（答えは合っている）。契約ではゲームがこれをミスに数えない（order）ので、その経路を通すために入れてある
  * - スキルの学年がその子の学年より上のとき、1学年ごとに少し遅く・間違えやすくする（gradeGap）。
  *   tier の付け方に頼らず「上の学年の問題が出すぎていないか」をボットの成績に反映させるため
+ * - fracForm：分数の答えの「打ち方」をまちがえる確率（答えは合っている。誤答率とは別枠）。値はここで決めた（小5 で各 4%）。
+ *     numFirst … 分子から打つ（分子 →「分の」。3分の2 を 2 → 分の）
+ *     noSlash  … 「分の」を押し忘れる（分母 → 分子。3分の2 を 3 → 2）
+ *   契約ではゲームがこれをミスに数えない（form）。その経路を通すために入れてある。答えが見えているとき（写すとき）はしない
+ * - aoi_slow / yuki_slow（ARCHITECTURE.md 12.2）：あおい役・ゆき役と同じ学年・同じプレイヤーで、流暢の目安より遅い子。
+ *   考える時間の係数だけ別に決め、キー間隔と誤答率は 1.3 倍。ほかは同じ。調整はいつも「目安より速い子」と「遅い子」の両方で確かめる
+ * - player：そのペルソナが既定で使うプレイヤー（--player を省いたとき。aoi_slow は aoi、yuki_slow は yuki）
  */
 
 function mulberry32(seed) {
@@ -47,7 +54,7 @@ function makeRng(seed) {
 
 const DEFS = {
   aoi: {
-    label: 'あおい（小2）', kind: 'solver', grade: 2,
+    label: 'あおい（小2）', kind: 'solver', grade: 2, player: 'aoi',
     keyMs: [300, 520], holdMs: [70, 130],
     coef: { sure: 0.7, easy: 0.9, core: 1.4, hard: 2.2 },
     err: { sure: 0.02, easy: 0.04, core: 0.14, hard: 0.30 },
@@ -61,9 +68,10 @@ const DEFS = {
     menuMs: [900, 1800],         // メニューのボタンを押すまで
     learn: { speed: 0.06, acc: 0.15, maxSpeed: 0.25, maxAcc: 0.5 },   // 同じ問題を見るたびに
     gradeGap: { slow: 0.25, err: 0.06 },
+    fracForm: { numFirst: 0.05, noSlash: 0.05 },                     // 分数の打ち方のまちがい（小2 の出題には分数の答えは無い。学年を変えて試すとき用）
   },
   yuki: {
-    label: 'ゆき（小5）', kind: 'solver', grade: 5,
+    label: 'ゆき（小5）', kind: 'solver', grade: 5, player: 'yuki',
     keyMs: [200, 340], holdMs: [50, 100],
     coef: { sure: 0.55, easy: 0.7, core: 1.2, hard: 1.8 },
     err: { sure: 0.015, easy: 0.03, core: 0.09, hard: 0.22 },
@@ -74,6 +82,7 @@ const DEFS = {
     copyMs: [700, 1200], reactMs: [120, 280], menuMs: [600, 1200],
     learn: { speed: 0.06, acc: 0.15, maxSpeed: 0.25, maxAcc: 0.5 },
     gradeGap: { slow: 0.25, err: 0.06 },
+    fracForm: { numFirst: 0.04, noSlash: 0.04 },
   },
   fast: {
     label: 'とても速く正確（上限の確認）', kind: 'solver', grade: 6,
@@ -87,6 +96,7 @@ const DEFS = {
     copyMs: [450, 650], reactMs: [80, 150], menuMs: [250, 400],
     learn: { speed: 0, acc: 0, maxSpeed: 0, maxAcc: 0 },
     gradeGap: { slow: 0, err: 0 },
+    fracForm: { numFirst: 0, noSlash: 0 },
   },
   slow: {
     label: '遅くて間違いが多い（下限の確認）', kind: 'solver', grade: 1,
@@ -100,6 +110,7 @@ const DEFS = {
     copyMs: [1500, 2800], reactMs: [300, 700], menuMs: [1500, 3000],
     learn: { speed: 0.03, acc: 0.08, maxSpeed: 0.15, maxAcc: 0.3 },
     gradeGap: { slow: 0.25, err: 0.06 },
+    fracForm: { numFirst: 0.06, noSlash: 0.06 },
   },
   mash: {
     label: 'でたらめに連打する子', kind: 'mash', grade: 2,
@@ -116,8 +127,31 @@ const DEFS = {
   },
 };
 
+// 流暢の目安より遅い子（12.2）：もとの子の定義から、係数・キー間隔（1.3 倍）・誤答率（1.3 倍）だけを変える
+function slower(base, label, coef) {
+  const mul = (o) => { const r = {}; for (const k of Object.keys(o)) r[k] = Math.round(o[k] * 1.3 * 1e4) / 1e4; return r; };
+  return Object.assign({}, base, { label, coef, keyMs: base.keyMs.map((v) => Math.round(v * 1.3)), err: mul(base.err) });
+}
+DEFS.aoi_slow = slower(DEFS.aoi, 'あおい（小2）・目安より遅い子', { sure: 1.25, easy: 1.5, core: 2.0, hard: 2.8 });
+DEFS.yuki_slow = slower(DEFS.yuki, 'ゆき（小5）・目安より遅い子', { sure: 1.15, easy: 1.4, core: 1.9, hard: 2.6 });
+
+/** --player を省いたときのプレイヤー（aoi / aoi_slow → aoi、yuki / yuki_slow → yuki、ほかは guest） */
+function playerOf(name) {
+  const d = typeof name === 'string' ? DEFS[name] : name;
+  return (d && d.player) || 'guest';
+}
+
 const TIERS = ['sure', 'easy', 'core', 'hard'];
 const isDigit = (k) => k.length === 1 && k >= '0' && k <= '9';
+
+// 分数の答え（分母 / 分子）なら { den:[…], num:[…], slash }、そうでなければ null
+function fractionKeys(keys) {
+  const i = keys.indexOf('/');
+  if (i <= 0 || i >= keys.length - 1 || keys.lastIndexOf('/') !== i) return null;
+  const den = keys.slice(0, i);
+  const num = keys.slice(i + 1);
+  return den.every(isDigit) && num.every(isDigit) ? { den, num, slash: i } : null;
+}
 
 // SKILLS が読めないときの targetMs の見積もり（答えの長さと tier から）
 function estimateTargetMs(nKeys, tier) {
@@ -128,7 +162,7 @@ function estimateTargetMs(nKeys, tier) {
 
 /**
  * ペルソナを作る。
- * @param {string|object} name 'aoi' | 'yuki' | 'fast' | 'slow' | 'mash' | 'idle'、または DEFS と同じ形の定義
+ * @param {string|object} name 'aoi' | 'yuki' | 'aoi_slow' | 'yuki_slow' | 'fast' | 'slow' | 'mash' | 'idle'、または DEFS と同じ形の定義
  * @param {{seed?:number, memory?:object, overrides?:object}} [opts]
  */
 function persona(name, opts) {
@@ -150,7 +184,7 @@ function persona(name, opts) {
     /**
      * 新しい問題を見たときの計画。
      * info = { key, keys:[…], tier, targetMs, skillGrade?, revealed? }
-     * → { thinkMs, distractMs, pErr, attempt:{ wrongAt, wrongKey }, seen, gap }
+     * → { thinkMs, distractMs, pErr, attempt:{ wrongAt, wrongKey, kind?, form?, from?, seq? }, seen, gap }
      */
     startProblem(info) {
       const tier = P.tierOf(info.tier);
@@ -174,6 +208,15 @@ function persona(name, opts) {
       if (attempt.wrongAt < 0 && def.onesFirst > 0 && keys.length >= 2 && keys.every(isDigit) && keys[keys.length - 1] !== keys[0] && rng.chance(def.onesFirst)) {
         attempt = { wrongAt: 0, wrongKey: keys[keys.length - 1], kind: 'order' };
       }
+      // 答えは合っているのに、分数の打ち方をまちがえる（分数の答えのときだけ乱数を引く。ほかの問題の乱数の並びは変えない）
+      const ff = def.fracForm;
+      const fr = attempt.wrongAt < 0 && ff && ff.numFirst + ff.noSlash > 0 ? fractionKeys(keys) : null;
+      if (fr) {
+        const u = rng.next();
+        // form の seq ＝ 打ち方をまちがえている間に押すキーの並び。from ＝ その並びを押し始める位置（typed の値）
+        if (u < ff.numFirst) attempt = { wrongAt: -1, wrongKey: null, kind: 'form', form: 'numFirst', from: 0, seq: fr.num.concat('/') };
+        else if (u < ff.numFirst + ff.noSlash) attempt = { wrongAt: -1, wrongKey: null, kind: 'form', form: 'noSlash', from: fr.slash, seq: [fr.num[0]] };
+      }
       return { thinkMs, distractMs, pErr, attempt, seen, gap, target, copy: false };
     },
 
@@ -192,7 +235,7 @@ function persona(name, opts) {
     },
 
     /**
-     * ミスの直後。ctx = { kind:'wrong'|'slip'|'order'|'unexpected', misses, revealed, keys }
+     * ミスの直後。ctx = { kind:'wrong'|'slip'|'order'|'form'|'unexpected', misses, revealed, keys }
      * → { waitMs, attempt, copy }
      */
     afterMiss(ctx) {
@@ -202,6 +245,10 @@ function persona(name, opts) {
       if (ctx.kind === 'slip' || ctx.kind === 'order') {
         // 答えは分かっている。押し直すだけ
         return { waitMs: rng.range(500, 1000), attempt: { wrongAt: -1, wrongKey: null }, copy: false };
+      }
+      if (ctx.kind === 'form') {
+        // 答えは分かっている。打つ順の案内を読んでから、正しい順で打つ
+        return { waitMs: rng.range(800, 1500), attempt: { wrongAt: -1, wrongKey: null }, copy: false };
       }
       // 2回目以降のやり直しは、だんだん当たりやすくする（終わらない問題を作らない）
       const pOk = 1 - (1 - def.retryOk) * Math.pow(0.5, Math.max(0, ctx.misses - 1));
@@ -221,4 +268,4 @@ function persona(name, opts) {
   return P;
 }
 
-module.exports = { persona, DEFS, makeRng, estimateTargetMs, isDigit };
+module.exports = { persona, DEFS, makeRng, estimateTargetMs, isDigit, playerOf, fractionKeys };

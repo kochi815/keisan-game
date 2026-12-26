@@ -13,6 +13,10 @@
  *   const run = await s.finish({ persona: bot.describe(aoi) });
  *   console.log(bot.report(run).text);
  *
+ * いつ終わるかを決めるなら s.stopAfter({ ms, plays })：ms たつか、ゲームの result イベントが plays 回に届いたら、
+ * playProblems / playDefault が戻る（残りは s.timeLeft()）。ペルソナは aoi / yuki / aoi_slow / yuki_slow / fast / slow / mash / idle。
+ * bot.playerOf('yuki_slow') は、そのペルソナが既定で使うプレイヤー（'yuki'）。
+ *
  * 中身は lib/ に分けてある：
  *   personas.js … 子どもの時間と正答率のモデル（純粋なロジック）
  *   session.js  … ブラウザの起動・見張り・記録・撮影
@@ -41,6 +45,8 @@ module.exports = {
   // ペルソナ
   persona: personas.persona,
   PERSONAS: personas.DEFS,
+  /** --player を省いたときのプレイヤー（aoi_slow → aoi、yuki_slow → yuki、fast などは guest） */
+  playerOf: personas.playerOf,
   describe,
   // 遊ぶ
   playProblems: play.playProblems,
@@ -60,6 +66,7 @@ module.exports = {
   // 集計
   report: rep.report,
   analyze: rep.analyze,
+  playsTable: rep.playsTable,
   HINTS: rep.HINTS,
   sleep: session.sleep,
 };

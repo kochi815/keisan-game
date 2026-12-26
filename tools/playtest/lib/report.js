@@ -44,7 +44,9 @@ const HINTS = {
   hardShare: 0.3, easyShareLow: 0.2, easyShareHigh: 0.8,
   timedLost: 0.2, revealedShare: 0.1, aboveGradeShare: 0.15,
   longProblemMs: 15000, longProblemN: 3,
-  rankSLow: 0.2, rankSHigh: 0.5, rankMinN: 15,   // 設計の目安は 3〜4 割
+  // 速さランク S：考えた時間÷目安（中央値）が rankRatio より大きい（＝流暢の目安より遅い子）のに、S が多すぎる／少なすぎる。
+  // 目安より速く解ける子は S が続いてよい（仕様）ので、気づきに出さない。本人基準の問題での設計の目安は 3〜4 割
+  rankSLow: 0.2, rankSHigh: 0.55, rankRatio: 1.0, rankMinN: 15,
   retryToProblemMs: 3000,   // 「もう1回」などを押してから次の1問目まで
   longFrameShare: 0.01,     // 50ms を超えたフレームの割合
 };
@@ -119,6 +121,13 @@ function analyze(run) {
   A.timed = { n: P.filter((p) => p.timed).length, solved: solved.filter((p) => p.timed).length, first: first.filter((p) => p.timed).length, lost: P.filter((p) => p.timed && (p.outcome === 'replaced' || p.outcome === 'gone')).length };
   A.softMisses = sum(P.map((p) => p.softMisses || 0));
   A.onesFirst = { forgiven: P.filter((p) => p.onesFirst === 'forgiven').length, counted: P.filter((p) => p.onesFirst === 'counted').length };
+  // 分数の打ち方をまちがえた問題（分子から打った numFirst・「分の」を押し忘れた noSlash）。ゲームが form として扱えば forgiven
+  {
+    const F = P.filter((p) => p.formErr);
+    A.formErr = { forgiven: F.filter((p) => p.formErr.result === 'forgiven').length, counted: F.filter((p) => p.formErr.result === 'counted').length,
+      numFirst: F.filter((p) => p.formErr.kind === 'numFirst').length, noSlash: F.filter((p) => p.formErr.kind === 'noSlash').length };
+  }
+  A.deadEnd = { n: P.filter((p) => p.deadEndFrom != null).length, ms: sum(P.map((p) => p.deadEndMs || 0)) };
   A.review = P.filter((p) => p.review).length;
   A.revealed = P.filter((p) => p.revealed).length;
   A.aboveGrade = P.filter((p) => p.gradeGap > 0).length;
@@ -310,15 +319,55 @@ function analyze(run) {
   const lastAu = au.length ? au[au.length - 1] : null;
   const keyTaps = (run.taps || []).filter((t) => t.key != null);
   const withSnd = keyTaps.filter((t) => t.snd != null);
+  // 最初に音が出たタップ（ボタン・キーを問わない）。音の解除（指を離す）を待ってから鳴るので、ここだけ長い
+  const firstSnd = (run.taps || []).find((t) => t.snd != null);
   A.audio = lastAu ? {
     starts: lastAu.starts, notRunning: lastAu.notRunning, states: lastAu.states,
+    // primed＝止まっている AudioContext に予約され、解除の瞬間に鳴った発音の数（正常）。engine は KG.Audio.stats() の申告（単位は声）
+    primed: lastAu.primed || 0, engine: lastAu.engine || null,
     keyTaps: keyTaps.length, keyTapsWithSound: withSnd.length,
     sndP50: quantile(withSnd.map((t) => t.snd), 0.5), sndMax: withSnd.length ? Math.max.apply(null, withSnd.map((t) => t.snd)) : null,
+    firstSnd: firstSnd ? { ms: firstSnd.snd, T: firstSnd.T, what: firstSnd.key != null ? `キー ${firstSnd.key}` : firstSnd.act != null ? `ボタン ${firstSnd.act}` : 'タップ' } : null,
   } : null;
 
   // 入力の遅れ（指が触れてから、ゲームが key イベントを積むまで）
   const L = run.inputLat || [];
   A.inputLat = L.length ? { n: L.length, p50: quantile(L, 0.5), p95: quantile(L, 0.95), max: Math.max.apply(null, L) } : null;
+
+  // プレイごと（ゲームの result イベント1つが1プレイ）。同じ子が何回も遊んだとき、スコアや速さが回を追ってどう動くかを見る
+  {
+    const res = ev.filter((e) => e.type === 'result').map((e) => ({ e, T: evT(e) })).filter((x) => x.T != null).sort((a, b) => a.T - b.T);
+    const cor = ev.filter((e) => e.type === 'correct');
+    const numOr = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    const row = (from, to, e) => {
+      const obs = O.filter((o) => o.shownT > from && o.shownT <= to);
+      const mine = P.filter((p) => p.shownT > from && p.shownT <= to);
+      const sol = mine.filter((p) => p.outcome === 'solved');
+      const dec = mine.filter(decided);
+      const c = cor.filter((x) => { const t = evT(x); return t > from && t <= to; });
+      const ranked = c.filter((x) => x.rank != null);
+      const first = obs.length ? obs[0].shownT : mine.length ? mine[0].shownT : null;
+      const n = e && numOr(e.n) != null ? e.n : mine.length;
+      const ok = e && numOr(e.ok) != null ? e.ok : null;
+      return {
+        T: Math.round(to), done: !!e,
+        n, ok, acc: ok != null && n > 0 ? ok / n : null,                     // 正答率（ゲームの申告：ok ÷ n）
+        botAcc: dec.length ? mine.filter(firstTry).length / dec.length : null,  // ボットの記録での初回正答率
+        s: ranked.filter((x) => x.rank === 'S').length, ranked: ranked.length,
+        sShare: ranked.length ? ranked.filter((x) => x.rank === 'S').length / ranked.length : null,
+        avgMs: e && numOr(e.avgMs) != null ? e.avgMs : sol.length ? mean(sol.map((p) => p.totalMs).filter((v) => v != null)) : null,
+        score: e ? numOr(e.score != null ? e.score : e.stars != null ? e.stars : e.alt) : null,
+        lenMs: first != null ? Math.max(0, to - first) : null,                 // その回の1問目が出てから result まで（ボットの時計）
+        sec: e ? numOr(e.sec) : null,
+      };
+    };
+    A.plays = [];
+    let from = -Infinity;
+    for (const x of res) { A.plays.push(row(from, x.T, x.e)); from = x.T; }
+    // 最後の result のあとに始まって、終わらなかった回（時間切れ）。ボットが1問も取り組んでいなければ行にしない
+    // （ゲームBは結果の画面に次の回の1問目を出している。--plays で終わった回に、0 問の「途中」の行を付けない）
+    if (res.length && P.some((p) => p.shownT > from)) A.plays.push(row(from, Math.max(run.durationMs, from + 1), null));
+  }
 
   // 異常
   A.anomalies = {};
@@ -409,6 +458,10 @@ function hints(run, A) {
   if (an['unexpected-miss']) bad(`正しいキーを押したのにミスになった ${an['unexpected-miss']} 回（problem.keys と判定が食い違っている）`);
   if (an['wrong-key-accepted']) bad(`違うキーが受理された ${an['wrong-key-accepted']} 回`);
   if (an['no-confirm']) bad(`答えを全部打ったのに正解にならなかった ${an['no-confirm']} 回（problem.keys が判定より短い、など）`);
+  if (an['unexpected-soft']) bad(`正しいキーを押したのに、打ち方の案内（order / unreduced / form）が出た ${an['unexpected-soft']} 回`);
+  if (A.formErr.counted) bad(`分数の打ち方のまちがい（分子から・「分の」ぬけ）がミスに数えられた ${A.formErr.counted} 問（契約では form はミスにしない）`);
+  if (A.deadEnd.n) note(`ちがう数字が受理されたまま行き止まりになった ${A.deadEnd.n} 問（約分前の途中に見える入力。ゲームの助けが入力を消すまで 合計 ${sec(A.deadEnd.ms)} 待った）`);
+  if (run.bot && run.bot.stalls && Object.keys(run.bot.stalls).length) note(`ページから返事が来なかった問い合わせ: ${Object.keys(run.bot.stalls).map((k) => `${k} ${run.bot.stalls[k]} 回`).join(', ')}（ページの移動と重なった撮影など。記録は続けている）`);
   if (an['key-missing'] || an['key-covered']) bad(`押すべきキーが 5 秒待っても押せなかった ${(an['key-missing'] || 0) + (an['key-covered'] || 0)} 回（見えない・画面の外・他の要素に覆われている）`);
   if (an['tap-lost']) bad(`タップがページに届かなかった ${an['tap-lost']} 回`);
   if (an.zoomed) bad('画面が拡大された');
@@ -460,7 +513,11 @@ function hints(run, A) {
   if (A.long >= HINTS.longProblemN) note(`1問に ${HINTS.longProblemMs / 1000} 秒以上かかった問題が ${A.long} 問`);
   if (A.ranks && A.ranks.ranked >= HINTS.rankMinN) {
     const s = (A.ranks.counts.S || 0) / A.ranks.ranked;
-    if (s < HINTS.rankSLow || s > HINTS.rankSHigh) note(`速さランク S が ${pct(s)}（設計の目安は 3〜4 割）`);
+    // 流暢の目安より遅い子（考えた時間÷目安の中央値 > 1.0）のときだけ見る。目安より速く解ける子は S が続いてよい
+    if (A.ratio != null && A.ratio > HINTS.rankRatio) {
+      if (s > HINTS.rankSHigh) note(`速さランク S が ${pct(s)}：考えた時間は目安の ${num(A.ratio, 2)} 倍（中央値）で流暢の目安より遅いのに、S が ${Math.round(HINTS.rankSHigh * 100)}% を超えている（本人基準の問題では 3〜4 割が設計の目安。しんそくが出やすすぎないか）`);
+      else if (s < HINTS.rankSLow) note(`速さランク S が ${pct(s)}：考えた時間は目安の ${num(A.ratio, 2)} 倍（中央値）。本人基準でも S が ${Math.round(HINTS.rankSLow * 100)}% を切っている（3〜4 割が設計の目安。しんそくが出にくすぎないか）`);
+    }
   }
   if (A.fps.probe && A.fps.probe.frames > 600 && A.fps.probe.long / A.fps.probe.frames > HINTS.longFrameShare) {
     const top = A.longFrames.by.filter((b) => b.over50).slice(0, 3).map((b) => `${b.what}×${b.over50}`).join(' ');
@@ -493,7 +550,8 @@ function summarize(run, A) {
     if (A.byScene.length > 1) L.push(`  場面ごと: ${A.byScene.map((b) => `${b.scene} ${sec(b.ms)} で ${b.solved} 問（1分あたり ${num(b.ms > 0 ? b.solved / (b.ms / 60000) : null)}）`).join('  ')}   ※問題は「出た時の場面」で数える`);
     const mk = Object.keys(A.missKinds).map((k) => `${MISS[k] || k} ${A.missKinds[k]}`).join(', ');
     L.push(`初回正答率 ${pct(A.acc)}（${A.firstTry}/${A.decided}。分母は答えを出した問題${A.missedUnsolved ? `＝解いた ${A.solved}＋ミスしたまま終わった ${A.missedUnsolved}` : ''}）  ミス ${A.misses} 回${mk ? `（${mk}）` : ''}  答えが表示された問題 ${A.revealed}  よそ見 ${A.distracted}`);
-    if (A.softMisses) L.push(`  ほかに、違うキーを押したがゲームがミスに数えなかったもの ${A.softMisses} 回`);
+    if (A.softMisses) L.push(`  ほかに、違うキーを押したがゲームがミスに数えなかったもの ${A.softMisses} 回（一の位から打った・約分前・分数の打ち方）`);
+    if (A.formErr.forgiven + A.formErr.counted) L.push(`  分数の打ち方をまちがえた ${A.formErr.forgiven + A.formErr.counted} 問（分子から打った ${A.formErr.numFirst} / 「分の」を押し忘れた ${A.formErr.noSlash}）: ミスにされなかった ${A.formErr.forgiven} / ミスにされた ${A.formErr.counted}（契約では、打ち方のまちがい＝form はミスにしない）`);
     if (A.onesFirst.forgiven + A.onesFirst.counted) L.push(`  一の位から打ち始めた ${A.onesFirst.forgiven + A.onesFirst.counted} 問: ミスにされなかった ${A.onesFirst.forgiven} / ミスにされた ${A.onesFirst.counted}（契約では、2けた以上の整数で1問に1回まではミスにしない）`);
     L.push(`1問の時間: 平均 ${sec(A.time.mean)}  中央 ${sec(A.time.p50)}  p90 ${sec(A.time.p90)}  最長 ${sec(A.time.max)}   （初回正解のみ: 考える ${sec(A.thinkMean)} + 打つ ${sec(A.typeMean)}。考えた時間は目安の ${num(A.ratio, 2)} 倍（中央値））`);
     L.push('  tier     問題数        初回正答   1問の平均  考えた時間÷目安（中央値。ペルソナの係数に近いはず）');
@@ -551,7 +609,7 @@ function summarize(run, A) {
     if (A.ranks) {
       const c = A.ranks.counts;
       const r = A.ranks.ranked;
-      L.push(`速さランク（ゲームの correct イベントの rank）: ${['S', 'A', 'B'].map((k) => `${k} ${c[k] || 0}（${pct(r ? (c[k] || 0) / r : null)}）`).join('  ')}  ランクなし ${c['-'] || 0}${Object.keys(c).filter((k) => ['S', 'A', 'B', '-'].indexOf(k) < 0).map((k) => `  ${k} ${c[k]}`).join('')}   （設計の目安: S が 3〜4 割）`);
+      L.push(`速さランク（ゲームの correct イベントの rank）: ${['S', 'A', 'B'].map((k) => `${k} ${c[k] || 0}（${pct(r ? (c[k] || 0) / r : null)}）`).join('  ')}  ランクなし ${c['-'] || 0}${Object.keys(c).filter((k) => ['S', 'A', 'B', '-'].indexOf(k) < 0).map((k) => `  ${k} ${c[k]}`).join('')}   （設計の目安：流暢の目安より遅い問題では S が 3〜4 割。目安より速く解ける問題は S が続いてよい）`);
     } else if (A.game.events.correct) {
       L.push('速さランク: ゲームが correct イベントに rank を積んでいない（積めば S/A/B の割合がここに出る）');
     }
@@ -615,12 +673,20 @@ function summarize(run, A) {
   }
   for (const w of A.slowWindows) L.push(`  fps が低かった区間: t=${sec(w.from, 0)}〜${sec(w.to, 0)} ${num(w.fps)}fps（${w.scene}）  その間のイベント: ${Object.keys(w.events).map((k) => `${k}×${w.events[k]}`).join(' ') || '-'}`);
 
+  if (A.plays && A.plays.length) {
+    L.push('');
+    L.push('--- プレイごと（ゲームの result イベントから） ---');
+    for (const line of playsTable(A.plays).split('\n')) if (line) L.push(line);
+  }
+
   L.push('');
   L.push('--- 音 ---');
   if (A.audio) {
     const s = A.audio;
     L.push(`AudioContext: ${s.states.length ? s.states.join(', ') : '作られていない'}   発音 ${s.starts} 回${s.notRunning ? `  ! うち ${s.notRunning} 回は AudioContext が止まったまま（鳴っていない）` : ''}`);
+    L.push(`  解除の瞬間に鳴った数（primed）: ${s.primed} 回（止まっている AudioContext に予約しておき、指を離して音が解除された瞬間に鳴った発音。正常で、「止まったまま」には数えない）${s.engine ? `   KG.Audio の申告: 予約 ${s.engine.primed} 声 / 捨てた ${s.engine.purged} 声` : ''}`);
     if (s.keyTaps) L.push(`キーを押して 0.5 秒以内に音を出した割合: ${pct(s.keyTapsWithSound / s.keyTaps)}（${s.keyTapsWithSound}/${s.keyTaps}）  押してから発音まで: 中央 ${num(s.sndP50)}ms  最大 ${num(s.sndMax)}ms`);
+    if (s.firstSnd) L.push(`  最初に音が出たタップ（t=${sec(s.firstSnd.T)}、${s.firstSnd.what}）: 押してから ${num(s.firstSnd.ms)}ms   ※最初のタップの発音までの時間は、音の解除待ち（指が離れるまで）を含むので長く出る。2回目からが、ふだんの遅れ`);
   } else {
     L.push('記録なし');
   }
@@ -660,11 +726,32 @@ function summarize(run, A) {
 }
 
 const OUTCOME = { replaced: '途中で入れ替わった', gone: '消えた', left: '場面が変わった', stuck: '進めなくなった', open: '未完' };
-const MISS = { wrong: '誤答', slip: '打ち間違い', order: '一の位から打った', unexpected: '想定外', soft: '数えないミス', stale: '入れ替わった直後に前の答えを打った' };
+const MISS = { wrong: '誤答', slip: '打ち間違い', order: '一の位から打った', form: '分数の打ち方', unexpected: '想定外', soft: '数えないミス', stale: '入れ替わった直後に前の答えを打った' };
+
+/**
+ * プレイごとの表（analysis.plays）。1行が1プレイ＝ゲームの result イベント1つ。最後の「途中」は、終わらなかった回。
+ * opts.session：何回も遊ぶ実行（--sessions）で、回（session）の列を付ける
+ */
+function playsTable(rows, opts) {
+  const o = opts || {};
+  const L = [];
+  L.push(`${o.session ? ' 回 ' : ''}プレイ  問題数  正答率          S の割合        1問の秒数   スコア   その回の長さ`);
+  let k = 0, sess = null;
+  rows.forEach((r) => {
+    if (r.session !== sess) { sess = r.session; k = 0; }   // プレイの番号は、回（session）ごとに 1 から
+    if (r.done) k++;
+    const acc = r.acc != null ? `${pct(r.acc)}（${r.ok}/${r.n}）` : r.botAcc != null ? `${pct(r.botAcc)}（ボット）` : '-';
+    const sr = r.ranked ? `${pct(r.sShare)}（${r.s}/${r.ranked}）` : '-';
+    L.push(`${o.session ? String(r.session).padStart(3) + ' ' : ''}${(r.done ? '#' + k : '途中').padStart(5)}  ${String(r.n).padStart(5)}  ${acc.padEnd(14)}  ${sr.padEnd(14)}  ${(r.avgMs != null ? sec(r.avgMs, 2) : '-').padStart(8)}  ${String(r.score != null ? r.score : '-').padStart(7)}   ${(r.lenMs != null ? sec(r.lenMs) : '-').padStart(7)}`);
+  });
+  L.push('  （正答率・1問の秒数・スコアはゲームの申告＝result の ok÷n・avgMs・score（無ければ stars / alt）。S の割合は、その回の correct イベントの rank。長さは、その回の1問目が出てから result まで）');
+  return L.join('\n') + '\n';
+}
 const ANOMALY = {
   dropped: '取りこぼし（押したのに反応なし）', 'mis-hit': 'ねらいと違う要素に当たった', 'tap-lost': 'タップが届かなかった',
   'key-missing': '押すべきキーが画面に無い', 'key-covered': 'キーが他の要素に覆われている', 'key-late': '押したいキーが出てくるのを待った',
   'unexpected-miss': '正しいキーを押したのにミスになった', 'no-confirm': '全部打ったのに正解にならない', stuck: '進めなくなった',
+  'unexpected-soft': '正しいキーを押したのに打ち方の案内が出た', 'dead-end': 'ちがう数字が受理されたまま行き止まり（約分前の途中に見える入力）',
   'wrong-key-accepted': '違うキーが受理された', 'no-keys': 'problem.keys が空', zoomed: '画面が拡大された', scrolled: '画面がスクロールした',
   overflow: '文書が画面より大きい（スクロールできてしまう）', 'text-selected': '文字が選択された', 'no-hook': 'フックが読めない',
   'stale-key': '入れ替わった直後の問題に、前の答えを打った', 'tap-blocked': '入力が止まった直後に打って無視された', 'stale-tap': '場面が変わった直後に、キーがあった場所を押した',
@@ -730,8 +817,9 @@ function report(run, opts) {
     fs.writeFileSync(files.text, text);
     fs.writeFileSync(files.problems, problemsTable(run));
     fs.writeFileSync(files.timeline, timeline(run));
+    if (analysis.plays && analysis.plays.length) { files.plays = path.join(out, 'plays.txt'); fs.writeFileSync(files.plays, playsTable(analysis.plays)); }
   }
   return { analysis, text, files };
 }
 
-module.exports = { report, analyze, summarize, problemsTable, timeline, quantile, mean, HINTS };
+module.exports = { report, analyze, summarize, problemsTable, timeline, playsTable, quantile, mean, HINTS };

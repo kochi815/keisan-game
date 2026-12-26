@@ -19,6 +19,7 @@ node tools/playtest/run.js --url http://127.0.0.1:8080/<game>/ \
 | `summary.txt` | 要約。先頭の「まず見る所」に、機械的に拾った気づき（! は不具合の疑い、・は調整の手がかり）が出る |
 | `problems.txt` | 1問1行の一覧（時刻・tier・スキル・式・計画した考える時間・実際の時間・ミス・結果・ランク）。難しさの並びや単調さを目で追う用 |
 | `timeline.txt` | 起きたことを時刻順に（場面・押したボタン・問題・正解/ミス・ゲームのイベント・異常・エラー・50ms 超のフレーム） |
+| `plays.txt` | プレイごとの表（ゲームの `result` イベント1つが1行。問題数・正答率・S の割合・1問の秒数・スコア・その回の長さ）。`result` が1回でも出たときだけ。同じ表が `summary.txt` の「プレイごと」にも出る |
 | `run.json` | すべての記録（イベント、問題ごとの記録、タップ、5秒ごとの stats・fps、異常、ログ、集計 `analysis`） |
 | `shots/` | 10 秒ごとの画面（`--shot-every`）と `final.jpg` |
 | `bursts/` | 正解・ミス・その他のイベントの瞬間から 0/50/100/150/200/300/400/550/750/1000ms 後の連写。1枚目が実際に撮れるのはタップの約 20ms 後で、画像には実測の時刻を書く |
@@ -37,10 +38,19 @@ node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi --sec
 node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi  --minutes 3 --video --out /tmp/pt/zuba-aoi
 node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona yuki --minutes 3 --video --out /tmp/pt/zuba-yuki
 
-# 3) 連打する子・放置する子・速い子・遅い子で壊れないか（各 1 分）
+# 3) 同じ子で「流暢の目安より遅い」場合（aoi_slow / yuki_slow。保存は aoi / yuki のものを使う）。
+#    あおい役・ゆき役は かんたんな問題を目安より速く解くので、しんそく（S）が続く。調整は、速い子と遅い子の両方で見る
+node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi_slow  --minutes 3 --out /tmp/pt/zuba-aoi-slow
+node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona yuki_slow --minutes 3 --out /tmp/pt/zuba-yuki-slow
+
+# 4) 連打する子・放置する子・速い子・遅い子で壊れないか（各 1 分）
 for p in mash idle fast slow; do node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona $p --seconds 60 --out /tmp/pt/zuba-$p; done
 
-# 4) 5 日ぶん（1 回 3 分、毎回「次の日」。保存を持ち越す）。推移が series.txt に出る
+# 5) 同じ子が 5 プレイ（結果 →「もう1回」）。スコアや速さが回を追ってどう動くかが、summary.txt の「プレイごと」と plays.txt に出る
+#    （--plays は result イベントの回数。--minutes と、どちらか早いほうで終わる）
+node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi --plays 5 --minutes 12 --script tools/playtest/examples/zuba.js --out /tmp/pt/zuba-aoi-5plays
+
+# 6) 5 日ぶん（1 回 3 分、毎回「次の日」。保存を持ち越す）。推移が series.txt に出る（プレイごとの表も、回をまたいで並ぶ）
 node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi --minutes 3 --sessions 5 --day-step 1 --out /tmp/pt/zuba-aoi-5days
 ```
 
@@ -59,8 +69,12 @@ node tools/playtest/run.js --url … --viewport ipad-safari --seconds 60
 node tools/playtest/run.js --url … --viewport ipad-old --seconds 60
 node tools/playtest/run.js --url … --viewport ipad-pro --seconds 60
 
-# ランチャーから入る（人を選び、ゲームAを選び、遊ぶ）。ページをまたいでも記録は続く
+# ランチャーから入る（人を選び、ゲームAを選び、遊ぶ）。ページをまたいでも記録は続き、制限時間が来れば自分で終わる
 node tools/playtest/run.js --url http://127.0.0.1:8080/ --persona aoi --prefer game-zuba --minutes 3
+node tools/playtest/run.js --url http://127.0.0.1:8080/ --persona yuki --minutes 3 --script tools/playtest/examples/launcher.js --then nobori
+
+# 同じ子が N プレイ（結果 → もう1回）したら終わる。時間（--minutes / --seconds）と、どちらか早いほう
+node tools/playtest/run.js --url … --persona yuki_slow --plays 10 --minutes 20 --out /tmp/pt/y10
 
 # 集計を作り直す（遊び直さない。report.js のしきい値を変えたときなど）
 node tools/playtest/run.js --report /tmp/pt/zuba-aoi
@@ -152,7 +166,9 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 | 名前 | 1キー | 係数 sure/easy/core/hard | 誤答率 sure/easy/core/hard | そのほか |
 |---|---|---|---|---|
 | `aoi`（小2） | 300〜520ms | 0.7 / 0.9 / 1.4 / 2.2 | 2% / 4% / 14% / 30% | ミス後 1.5〜3 秒考え直して 70% で正解。3% で 3〜6 秒よそ見。打ち間違い（となりのキー）1.2%/キー。一の位から打ち始める 3% |
-| `yuki`（小5） | 200〜340ms | 0.55 / 0.7 / 1.2 / 1.8 | 1.5% / 3% / 9% / 22% | ミス後 1.2〜2.5 秒、78%。よそ見 2%。打ち間違い 0.8%/キー。一の位から 1% |
+| `yuki`（小5） | 200〜340ms | 0.55 / 0.7 / 1.2 / 1.8 | 1.5% / 3% / 9% / 22% | ミス後 1.2〜2.5 秒、78%。よそ見 2%。打ち間違い 0.8%/キー。一の位から 1%。分数の打ち方のまちがい：分子から 4%・「分の」ぬけ 4% |
+| `aoi_slow`（小2・目安より遅い子） | 390〜676ms | 1.25 / 1.5 / 2.0 / 2.8 | 2.6% / 5.2% / 18.2% / 39% | ほかは `aoi` と同じ。`--player` を省くと `aoi` |
+| `yuki_slow`（小5・目安より遅い子） | 260〜442ms | 1.15 / 1.4 / 1.9 / 2.6 | 1.95% / 3.9% / 11.7% / 28.6% | ほかは `yuki` と同じ（分数の打ち方のまちがいも）。`--player` を省くと `yuki` |
 | `fast` | 110〜160ms | 0.3 / 0.35 / 0.45 / 0.6 | 0 / 0 / 0.5% / 1% | 上限の確認用 |
 | `slow` | 500〜900ms | 1.4 / 1.8 / 2.8 / 4.0 | 8% / 12% / 30% / 50% | 下限の確認用。よそ見 8%。一の位から 5% |
 | `mash` | 90〜220ms ごと | – | – | 問題を見ずに連打。2本指・キー以外・すばやい2度押し・なぞりも混ぜる |
@@ -163,6 +179,15 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 - 答えが表示されたら（`problem.revealed`。2回ミスしたとき・固まったときの助け）、それを写す。
 - 「一の位から打ち始める」は、答えは合っているのに 2 けた以上の整数を後ろの数字から打つくせ。誤答率とは別枠。
   契約ではゲームがミスに数えない（`order`）。要約に「ミスにされなかった／ミスにされた」の数が出る。
+- 「分数の打ち方のまちがい」も、答えは合っている・誤答率とは別枠。分数の答えのときだけ起きる（答えを写すときはしない）。
+  - 分子から打つ（`numFirst`）：3分の2 を「2 →『分の』」。判定は `form`（`swap`）を返し、入力を消す。
+  - 「分の」を押し忘れる（`noSlash`）：3分の2 を「3 → 2」。判定は `form`（`slash`）を返し、分母は残る。
+  契約ではゲームがミスに数えない。ボットは「数えないミス」に数え、打つ順の案内を読む時間（0.8〜1.5 秒）を置いて、正しい順で打ち直す。
+  要約に「分数の打ち方をまちがえた n 問：ミスにされなかった／ミスにされた」が出る。ミスにされたら `!` の気づきになる。
+- **`aoi_slow` / `yuki_slow`**（ARCHITECTURE.md 12.2）：同じ子・同じ保存データで、流暢の目安より遅い場合。
+  `aoi` / `yuki` は sure・easy を目安より速く解く（係数 0.55〜0.9）ので、しんそくラインの下限に当たって S が続く。
+  遅い子は どの tier も目安より遅い（係数 1.15〜2.8）。**調整はいつも、速い子と遅い子の両方で確かめる。**
+  キー間隔と誤答率は もとの子の 1.3 倍。それ以外（ミス後の考え直し・よそ見・打ち間違い・一の位から・分数の打ち方）は同じ。
 - ミスの直後は最低 0.42 秒待ってから次を押す（契約：ミス直後 350ms の入力はゲームが無視する）。
 - tier が sure / easy / core / hard 以外（review など）の問題は core として扱う。
 - 乱数は `--seed` で再現できる。数値は `lib/personas.js` の `DEFS`。`bot.persona('aoi', { overrides: { err: {…} } })` で一部だけ差し替えられる。
@@ -183,6 +208,11 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   本物の判定（`KG.Judge`）は、ミスから 0.7 秒以内に打ち直して正解した指すべりを `quickFix` として扱う（ボットの打ち直しは 0.5〜1 秒後なので、その一部が当たる）。
 - 誤答のつもりで打った1文字目が、たまたま答えの最後の数字だと、ゲームは「一の位から打った」（`order`）として見逃す（契約どおり）。
   そのぶん、ゲームが数えるミスは数 % 少なくなる（要約の「数えないミス」に入る）。
+- **「数えないミス」**は、ゲームが `order`・`unreduced`・`form` のイベントを積んだ打鍵（押したキーが何であっても）と、
+  わざと違うキーを押したのにゲームのミスが増えなかった打鍵。初回正答率にも「取りこぼし」にも入らない。
+- 分数の答えでは、誤答のつもりの数字が「約分前の分母の途中」として**受理される**ことがある（1/2 に 4 と打つと、2/4 の途中に見える）。
+  契約どおりなので異常にしない。ボットはそのまま続きを打ち、あとで出るミスを「誤答」として数える（ゲームのミスの数と合う）。
+  受理されたまま何も起きない行き止まりは、ゲームの助け（`judge.assist()`）が入力を消すのを最長 25 秒待ち、`dead-end` として気づきに出す。
 - ボットは飽きない・疲れない・読まない。結果の画面や演出の「長さの感じ方」は分からない。分かるのは長さそのもの（「テンポ・待たされ感」）。
 
 ## 要約の読み方
@@ -197,7 +227,13 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   - 連続正解：初回で正解が続いた長さの分布（ボットの記録。回をまたいで数える）。ゲームの `stats.combo` があれば並べて出す。
   - 直近10問の正答率の推移：難しい問題が固まって連続でミスする所が無いか。60% を切ると「まず見る所」に出る。
   - 同じものが続いた最長：スキル・tier・答えのけた数。同じスキルが 8 問以上続くと「まず見る所」に出る（ゲームAの一騎打ちは 3〜4 問の想定）。
-  - 速さランク：ゲームが `correct` イベントに `rank`（'S'|'A'|'B'|null）を積んでいれば、その割合（設計の目安は S が 3〜4 割）。
+  - 速さランク：ゲームが `correct` イベントに `rank`（'S'|'A'|'B'|null）を積んでいれば、その割合。
+    設計の目安は「**流暢の目安より遅い問題では** S が 3〜4 割。目安より速く解ける問題は S が続いてよい」（ARCHITECTURE.md 12.2）。
+    だから「まず見る所」に出すのは、**考えた時間÷目安の中央値が 1.0 より大きい（＝目安より遅い子）のに、S が 55% を超える／20% を切る**ときだけ。
+    `aoi` / `yuki` は目安より速いので、S が 8 割でも出ない。S の出かたは `aoi_slow` / `yuki_slow` で見る。
+  - プレイごと：ゲームの `result` イベント1つを1プレイとして、問題数・正答率（`ok`÷`n`）・S の割合（その回の `correct` の `rank`）・
+    1問の秒数（`avgMs`）・スコア（`score`。無ければ `stars`・`alt`）・その回の長さ（1問目が出てから `result` まで）を表にする。
+    同じ速さの子のスコアが回を追って下がっていないか（12.1）を見る。最後の「途中」は、時間切れで終わらなかった回（ボットが1問でも取り組んでいたときだけ付く）。
   - 考えた時間÷目安 の分布：ボットの記録。ペルソナの係数どおりに散らばるはずで、大きく外れるなら待たされている（下の内訳を見る）。
 - **テンポ・待たされ感**
   - 正解してから次の問題が出るまで：契約の目安（0.15 秒以内）と見比べる。
@@ -223,6 +259,10 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   34ms を超えたフレームは1つずつ記録し、**直前 0.15 秒にあったイベント**ごとに数える（`levelup×3（最長 94ms）` のように出る。
   ボットの撮影と重なったものは `(ボットの撮影)`）。フレームの長さは rAF が実際に呼ばれた間隔で測る。
 - **音**：キーを押して発音まで、は WebAudio の `start()` が呼ばれた時刻で測る。実際に音が聞こえたかは分からない。
+  - 「解除の瞬間に鳴った数（primed）」：止まっている AudioContext に予約しておき、指を離して音が解除された瞬間に鳴った発音の数。
+    **正常**で、「AudioContext が止まったまま（鳴っていない）」には数えない（そちらは `!` で出る）。となりに `KG.Audio.stats()` の申告（予約した声・捨てた声）も出る。
+  - 「最初に音が出たタップ」：**最初のタップの発音までの時間は、音の解除待ち（指が離れるまで）を含む**ので長く出る（押している時間ぶん）。
+    ふだんの遅れは 2 回目から。「押してから発音まで」の最大がここだけ大きいのは、不具合ではない。
 - **フックの契約**：`__KG.state()` の形が契約と違うと「問題・エラー」に出る。
 - **問題・エラー**にはコンソールの error / warn、例外、読み込み失敗も出る。ヘッドレスでは Wake Lock や
   `navigator.storage.persist()` が失敗することがあるので、ゲーム側で握りつぶしていないとここに出る（実機でも失敗しうる）。
@@ -312,6 +352,21 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   場面が変わった直後の数回は合わせきれない（最初の1打が 30〜80ms 遅れることがある）。
 - ほかの重い処理（別の担当のテスト、録画の変換）と重なっても同じことが起きる。数字が変だと思ったら、まず「ボット自身」の行を見る。
 
+## 終わり方（制限時間・`--plays`・見張り）
+
+- ボットは `--minutes` / `--seconds` がたつか、`--plays N` の回数に届いて `--linger`（既定 2.5 秒）眺めたら、遊ぶのをやめて集計する。
+  進め方スクリプトの中では `timeLeft()` が残り時間（`--plays` に届くと縮む）。`bot.playProblems` / `bot.playDefault` は残り時間が 0 になれば戻る。
+  `--plays` の回数に届いたあとは、`bot.playProblems` / `bot.playDefault` はもう打たない・押さない（次の回を始めない）。結果の画面を眺めたまま、残り時間が 0 になって戻る。
+- ページへの問い合わせ（状態の読み取り 4 秒・タッチ 3 秒・撮影 6 秒）と、終了処理の各段は、返事が来なければ待つのをやめて先へ進む。
+  ページの移動（ランチャー → ゲーム）と重なった撮影は、ブラウザが返事をしないことがある。以前はここで連写が止まり、
+  制限時間が来ても終了処理がその連写を待ち続けて、実行が終わらなかった（`examples/launcher.js --then zuba|nobori`）。
+  返事が来なかった回数は、要約の「まず見る所」に「ページから返事が来なかった問い合わせ」として出る。
+- 進め方スクリプトが戻ってこないとき（スクリプトの中の待ちが終わらない、など）は、制限時間の 15 秒後にページを閉じ、
+  そこまでの記録で要約を書いて、終了コード 1 で終わる（「問題・エラー」に「ボットの時間切れ」）。
+- どの場合も `summary.txt` と `run.json` は書かれる。外から `timeout` を付けるなら、`--seconds` ＋ 60 秒くらいの余裕を取る。
+  （制限時間のあと、保存待ち・集計・一覧画像づくりに 8 秒前後かかる。`slot.sh` の内側に `timeout 240` を付けるなら `--seconds` は 215 まで。
+  `--seconds 226` に `timeout 235` では、要約を書き終えた直後に切られて終了コード 124 になった。）
+
 ## できないこと
 
 - ブラウザは Chromium。Safari（WebKit）特有の問題（音の解錠、アドレスバー、ダブルタップ拡大の実挙動）は実機で確かめる。
@@ -319,7 +374,9 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 - 録画（`--video`）の冒頭 1.5 秒ほど、画面が白黒に点滅する。録画とボットの時刻を合わせるための合図で、ゲームを開く前に入れている。
   録画から切り出すコマ（`moment-*.png` `overview.png`）の時刻の精度は ±40ms（録画の1コマ）。演出の細かい順番は連写（`burst-*.png`）で見る。
 - CDP の制約で、複数の指は「全部まとめて」しか離せない（重ね押しの再現は「前の指を離す前に次を押す」まで）。
-- 約分していない分数（`unreduced`）をわざと打つことはしない。その経路はゲーム側のテストで確かめる。
+- 約分していない分数（`unreduced`）をわざと打つことはしない。小数で答えようとする（`form` の `decimal`）こともしない。
+  その経路は `tools/check-platform.js`（`ONLY=judge,form,assist`）で確かめる。ボットが通すのは「分子から」と「『分の』ぬけ」だけ。
+- `--plays` が数えるのはゲームの `result` イベント。`result` を積まないゲームでは効かない（時間で終わる）。
 - `problem.shownAt` が無いゲームでは、「入れ替わった直後の打鍵」（`stale-key`）を見分けられない（前の問題のミスとして数える）。
 
 ## ボット自身のテスト
@@ -333,6 +390,8 @@ node tools/playtest/selftest.js --only pad      # 本物のテンキー
 node tools/playtest/selftest.js --only report   # 要約の指標の数え方
 node tools/playtest/selftest.js --only live     # aoi / yuki / mash / idle を stub で（撮影・録画の時刻合わせを含む）
 node tools/playtest/selftest.js --only faults   # わざと壊した stub を検出できるか
+node tools/playtest/selftest.js --only form     # 分数の打ち方のまちがい（分子から・「分の」ぬけ）を、本物の判定で（約 1 分）
+node tools/playtest/selftest.js --only nav      # 終わり方：--plays・プレイごとの表・ページをまたぐ実行・返事の来ない問い合わせ（約 3 分）
 
 node tools/playtest/verify.js persona  --problems 300   # ペルソナの実走の統計（約 35 分）
 node tools/playtest/verify.js parallel --levels 1,2,4   # 同時に走らせる本数と狂い（約 5 分。--heavy 750 で重い描画つき、--video で録画つき）

@@ -3,12 +3,14 @@
 /*
  * shared/audio.js（KG.Audio）の検査。ヘッドレス Chromium で dev/audio-demo.html を開いて確かめる。
  *
- *   node tools/check-audio.js [--port 8112] [--verbose] [--shots <dir>] [--wav <dir>] [--only 3,5]
+ *   node tools/check-audio.js [--port 0] [--verbose] [--shots <dir>] [--wav <dir>] [--only 3,5]
+ *     --port    … 待ち受けるポート。省略・0 なら空いているポートを使う（ほかの検査と同時に走らせてもぶつからない）
  *     --verbose … すべてのサンプルの音量の形（100ms ごとの実効値）を表示
  *     --shots   … デモ画面の各タブのスクリーンショットを <dir> に保存
  *     --wav     … デモの全サンプルをオフライン描画した音を <dir> に WAV で保存（ブラウザなしで聞いて確かめる用。[3] を実行したとき）
  *     --only    … 指定した番号の検査だけ実行
  *   終了コード：1 つでも NG があれば 1
+ *   全部で 3 分半ほどかかる。tools/playtest/slot.sh で包むとき（1 回 4 分まで）は 2 回に分ける：--only 1,2,3,9（約 1 分半）と --only 4,5,6,7,8（約 2 分半）
  *
  * 検査すること
  *   [1] タップ前：AudioContext が動いておらず、どの呼び出しも例外を投げず、声を 1 つも作らない
@@ -16,11 +18,16 @@
  *       最初のタップの音がそのタップで鳴る（解除を見こした予約）。時刻が止まったときの扱い、作り直し
  *   [3] 各サンプル音をオフライン描画して、無音でない・割れていない・長さ・直流・立ち上がり／減り方を数字で確認。
  *       「手応え」の条件（立ち上がり 5ms 以内／頭の 60ms に 150〜400Hz と 1.5kHz 以上の両方／0.12〜0.4 秒で −20dB）
- *   [4] 100 音を同時に鳴らしても出力のピークが 1.0 未満（まとめ・発音数の上限・リミッタのそれぞれ）
+ *   [4] 100 音を同時に鳴らしても出力のピークが 1.0 未満（まとめ・発音数の上限・リミッタのそれぞれ）／
+ *       予約ずみの声が少し先で鳴り始めて上限いっぱいになるときも、同時の声は 28 を超えない
  *   [5] シーケンサ：10 秒回して抜け・二重がない。テンポ変更、パターン切替、一時停止、処理落ち、画面非表示、止めてすぐ再開、トラックのフェード
  *   [6] 1000 回鳴らしたあとにノードが残らない（エンジンの集計と、ブラウザ側の実ノード数の両方）
  *   [7] そのほか：音名・音階、音量変更がなめらか、duck、途中で止める、変な引数で落ちない、鳴らすまでの遅れ
  *   [8] 実戦の負荷：BGM ＋ 毎秒 1〜3 問の正解（1 問 5〜10 音）を 60 秒。同時発音・ノード数・片づけ・描画にかかる時間
+ *   [9] こもらせる口（muffle / unmuffle）：開いているときは口が無いのと同じ出力／こもっている間は 2kHz 以上が大きく下がる／
+ *       hold のあと元にもどる／割れない／途中で呼び直しても段差が出ない／bus の指定／一時停止・画面復帰・reset のあとは開いている／
+ *       こもっている間にパンつきの声が出入りしても（バスがモノラル ⇔ ステレオと切りかわっても）段差が出ない／時刻が止まっている間の muffle は捨てる。
+ *       ドラムの高さ：{ drum:'tom', freq… } と、音名で書いたドラムのトラック・フレーズ
  *
  * 耳では確かめていない（ヘッドレスなので）。「気持ちいいか」はここでは分からない。分かるのは形と大きさだけ。
  * iPad の Safari（WebKit）でも動かしていない。[2] の iOS 向けの動きは、Chromium の上で状態を差し替えたまねで確かめている。
@@ -34,13 +41,13 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
 function arg(name, def) { const i = argv.indexOf('--' + name); return i < 0 ? def : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true); }
-const PORT = Number(arg('port', process.env.PORT || 8112));
+const PORT = Number(arg('port', process.env.PORT || 0)) || 0;
 const VERBOSE = !!arg('verbose', false);
 const SHOTS = arg('shots', null);
 const WAV = arg('wav', null);
 const ONLY = arg('only', null) ? String(arg('only')).split(',').map(Number) : null;
-const BASE = 'http://127.0.0.1:' + PORT;
-const DEMO = BASE + '/dev/audio-demo.html';
+let BASE = '', DEMO = '';          // サーバを立ててから決まる（ポート 0 = 空きポート）
+function setBase(port) { BASE = 'http://127.0.0.1:' + port; DEMO = BASE + '/dev/audio-demo.html'; }
 
 // ---- 結果の記録 ------------------------------------------------------
 let nOk = 0, nNg = 0;
@@ -57,7 +64,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function startServer() {
   try {
     const s = require('./serve.js');
-    if (s && typeof s.start === 'function') { const srv = await s.start({ port: PORT, root: ROOT }); return { close: () => srv.close() }; }
+    if (s && typeof s.start === 'function') { const srv = await s.start({ port: PORT, root: ROOT }); setBase(srv.port); return { close: () => srv.close() }; }
   } catch (e) { /* 下の自前サーバへ */ }
   const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
   const srv = http.createServer((req, res) => {
@@ -71,6 +78,7 @@ async function startServer() {
     });
   });
   await new Promise((res, rej) => { srv.once('error', rej); srv.listen(PORT, '127.0.0.1', res); });
+  setBase(srv.address().port);
   return { close: () => new Promise((r) => srv.close(r)) };
 }
 
@@ -160,8 +168,16 @@ function inpage() {
       if (pw > best && f >= 400 && f <= 4500) { best = pw; bestF = f; }
       for (j = 0; j < list.length; j++) if (f >= list[j][0] && f < list[j][1]) out[j] += pw;
     }
-    return { frac: out.map(function (v) { return v / (tot || 1); }), top: bestF };
+    // pow = 帯域ごとのパワー（割合にする前の値。同じ長さの区間どうしならそのまま比べられる）
+    return { frac: out.map(function (v) { return v / (tot || 1); }), top: bestF, pow: out, total: tot };
   };
+  // 2 つの音（Float32Array）の a〜b 秒の差：sig = もとの実効値、diff = 差の実効値、max = 差の最大
+  T.diff = function (x, y, sr, a, b) {
+    var i0 = Math.max(0, Math.floor(a * sr)), i1 = Math.min(x.length, y.length, Math.floor(b * sr)), sx = 0, sd = 0, mx = 0, i;
+    for (i = i0; i < i1; i++) { var d = x[i] - y[i]; sx += x[i] * x[i]; sd += d * d; if (Math.abs(d) > mx) mx = Math.abs(d); }
+    return { sig: Math.sqrt(sx / Math.max(1, i1 - i0)), diff: Math.sqrt(sd / Math.max(1, i1 - i0)), max: mx };
+  };
+  T.dB = function (ratio) { return ratio > 0 ? 10 * Math.log10(ratio) : -200; };      // パワーの比 → dB
   // 「手応え」の数字：rise = 出はじめから最大の 9 割まで(ms)、low / high = 頭 60ms の 150〜400Hz / 1.5kHz 以上の割合、
   //                   t20 = 5ms ごとの実効値が最大の 1/10（−20dB）を最後に上回る時刻(ms)
   T.feel = function (buf, from) {
@@ -857,6 +873,24 @@ async function main() {
         out.live = window.__T.level(0, 2);
         out.liveVoices = [s1.active, s2.active];
         out.liveStats = A.stats();
+        // (f) 上限いっぱい（28）になる時点が「少し先」にあるとき。大事な声（priority 0.5）27 個 ＋ 0.08 秒先に鳴り始める大事な声 1 個。
+        //     そこへふつうの声（priority 0）を足すと、鳴り始めには空きがある（27 → 28）が、0.08 秒先で 29 になってしまう。
+        //     → 足した声はそこまで鳴らして、0.08 秒先で止める（前は鳴らし続けて、上限を超えていた）
+        const full = async (prioOld) => {
+          await window.__T.sleep(500);
+          for (let i = 0; i < 27; i++) A.tone({ freq: 300 + i * 20, dur: 0.6, vol: 0.005, priority: prioOld, dedupe: false });
+          const late = A.tone({ freq: 1200, dur: 0.6, vol: 0.005, priority: 0.5, dedupe: false, delay: 0.08 });
+          const b = A.stats(), v = A.tone({ freq: 2000, dur: 0.6, vol: 0.005, dedupe: false }), a0 = A.stats();
+          await window.__T.sleep(40);
+          const a1 = A.stats().active;
+          await window.__T.sleep(160);
+          const a2 = A.stats();
+          return { made: a0.made - b.made, dropped: a2.dropped - b.dropped, stolen: a2.stolen - b.stolen, early: a1, late: a2.active, cut: !!v.dead, cutAt: v.dead ? v.killAt - late.t0 : null };
+        };
+        out.fullHi = await full(0.5);       // 止めてよい声が無い → 足した声のほうを止める
+        out.fullLo = await full(0);         // 止めてよい声がある → 古い声を 1 つ止めて、足した声は鳴り続ける
+        await window.__T.sleep(700);
+        out.fullEnd = A.stats();
         return out;
       });
       console.log('  1 音だけ: peak ' + f3(r.single.peak));
@@ -866,6 +900,13 @@ async function main() {
       check('4.4 ヒット音 ×100 同時でも 1 回ぶんとほぼ同じ', r.hits.peak < 1 && r.hits.peak < r.hit1.peak * 1.25 && r.hits.made <= 6, 'peak ' + f3(r.hits.peak) + ' / 1 回 ' + f3(r.hit1.peak) + ' 声 ' + r.hits.made);
       check('4.5 実機コンテキストで 300 回同時に頼んでもピーク < 1.0', r.live.peak < 1 && r.live.peak > 0.3, '録音したピーク ' + f3(r.live.peak) + ' 同時の声 ' + r.liveVoices.join(' → '));
       check('4.6 同時に鳴っている声は上限（効果音 28）まで', r.liveVoices[0] <= 28 && r.liveVoices[1] <= 28, r.liveVoices.join(', '));
+      const fh = r.fullHi, fl = r.fullLo;
+      check('4.7 少し先で上限いっぱいになるとき：足した声はそこまで鳴り、そこで止まる（29 にならない）',
+        fh.made === 1 && fh.dropped === 0 && fh.early === 28 && fh.late === 28 && fh.cut && Math.abs(fh.cutAt) < 1e-6 && fh.stolen === 1,
+        '足した声 作った ' + fh.made + ' あきらめた ' + fh.dropped + ' / 鳴っている声 0.04 秒後 ' + fh.early + ' → 0.2 秒後 ' + fh.late + ' / 足した声を止めた ' + fh.cut + '（先の声の鳴り始めとの差 ' + (fh.cutAt == null ? '-' : (fh.cutAt * 1000).toFixed(3) + 'ms') + '）止めた声 ' + fh.stolen);
+      check('4.8 同じ場面で、止めてよい声があるとき：古い声を 1 つ止めて、足した声は鳴り続ける',
+        fl.made === 1 && fl.dropped === 0 && fl.early === 28 && fl.late === 28 && !fl.cut && fl.stolen === 1 && r.fullEnd.voices === 0 && r.fullEnd.nodes === 0,
+        '作った ' + fl.made + ' あきらめた ' + fl.dropped + ' / 鳴っている声 ' + fl.early + ' → ' + fl.late + ' / 足した声を止めた ' + fl.cut + ' 止めた声 ' + fl.stolen + ' / 終わったあと 声 ' + r.fullEnd.voices + ' ノード ' + r.fullEnd.nodes);
       await page.context().close();
     }
 
@@ -1171,7 +1212,8 @@ async function main() {
       console.log('  JS ヒープ: ' + [base, a1, a2, a3].map((x) => (x.heap / 1048576).toFixed(2) + 'MB').join(' → '));
       check('6.1 鳴り終わると声が 0、声のノードも 0（1000 / 2000 / 3000 回後）', [r1, r2, r3].every((r) => r.end.voices === 0 && r.end.nodes === 0), [r1, r2, r3].map((r) => 'voices=' + r.end.voices + ' nodes=' + r.end.nodes).join(' / '));
       check('6.2 作った声と片づけた声の数が合う', r3.end.made === r3.end.freed && r3.end.made > 1500, 'made=' + r3.end.made + ' freed=' + r3.end.freed);
-      check('6.3 ブラウザの実ノード数が増え続けない（常設の 40 個未満のまま）', cdpOk && a1.nodes > 0 && a1.nodes < 40 && a3.nodes <= a1.nodes && a2.nodes <= a1.nodes, a1.nodes + ' → ' + a2.nodes + ' → ' + a3.nodes);
+      // 常設のノード：バス・リミッタ・リバーブ・エコー（21）＋こもらせる口（3 ノード × 5 か所：全体・sfx・bgm・sfx のリバーブ／エコー行き）
+      check('6.3 ブラウザの実ノード数が増え続けない（常設の 45 個未満のまま）', cdpOk && a1.nodes > 0 && a1.nodes < 45 && a3.nodes <= a1.nodes && a2.nodes <= a1.nodes, a1.nodes + ' → ' + a2.nodes + ' → ' + a3.nodes);
       check('6.4 JS ヒープが増え続けない（2000 回ぶんで +1MB 未満）', a3.heap - a1.heap < 1048576, '+' + ((a3.heap - a1.heap) / 1024).toFixed(0) + 'KB');
       check('6.5 鳴らしている最中も、同時の声は上限（28）まで', r1.peakVoices <= 28 && r2.peakVoices <= 28 && r3.peakVoices <= 28, '最大 ' + [r1, r2, r3].map((r) => r.peakVoices).join(', '));
       await page.context().close();
@@ -1540,10 +1582,430 @@ async function main() {
       console.log('  実機 20 秒：正解 ' + lv.answers + ' 回 / 声の最大 ' + lv.maxVoices + '（鳴っている最大 ' + lv.maxActive + '）/ つながっている声のノードの最大 ' + lv.maxNodes + ' / ブラウザの実ノード数 開始 ' + base + ' → 最中の最大 ' + midNodes + '（GC 待ちを含む）→ 終了後 ' + endNodes +
         ' / 出力 peak ' + f3(lv.peak) + ' rms ' + f3(lv.rms));
       check('8.6 実機 20 秒：鳴らしている最中のノードは 400 未満、終わると声・ノードとも 0。ブラウザの実ノード数も元に戻る',
-        lv.maxNodes < 400 && lv.after.voices === 0 && lv.after.nodes === 0 && lv.after.made === lv.after.freed && cdpOk && endNodes < 40,
-        'つながっている声のノード 最大 ' + lv.maxNodes + ' → 終了後 ' + lv.after.nodes + ' / ブラウザの実ノード数 終了後 ' + endNodes + '（常設のバス・リバーブ・エコーだけ。開始時 ' + base + '）');
+        lv.maxNodes < 400 && lv.after.voices === 0 && lv.after.nodes === 0 && lv.after.made === lv.after.freed && cdpOk && endNodes < 55,
+        'つながっている声のノード 最大 ' + lv.maxNodes + ' → 終了後 ' + lv.after.nodes + ' / ブラウザの実ノード数 終了後 ' + endNodes + '（常設のバス・リバーブ・エコーと、こもらせる口 3 ノード × 7 か所だけ。開始時 ' + base + '）');
       check('8.7 実機 20 秒：BGM の拍が 1 つも抜けず、出力は割れない', lv.skipped === 0 && lv.peak < 1 && lv.rms > 0.08 && lv.after.stolen <= lv.after.made * 0.01, '飛ばしたステップ ' + lv.skipped + ' / peak ' + f3(lv.peak) + ' / 途中で止めた声 ' + lv.after.stolen + ' / ' + lv.after.made);
       await pr.context().close();
+    }
+
+    // ==================================================================
+    if (run(9)) {
+      section(9, 'こもらせる口（muffle / unmuffle）とドラムの高さ');
+      // ---- (a) オフライン描画で、形を数字で確かめる
+      const page = await newPage();
+      const r = await page.evaluate(async () => {
+        const A = KG.Audio, T = window.__T, out = {}, SR = 44100;
+        const L = (b) => b.getChannelData(0), Rc = (b) => b.getChannelData(1);
+        const bandDb = (x, y, a, b, list) => { const p = T.bands(x, SR, a, b, list).pow, q = T.bands(y, SR, a, b, list).pow; return p.map((v, i) => Math.round(T.dB(v / (q[i] || 1e-30)) * 10) / 10); };
+        const BANDS = [[0, 500], [500, 2000], [2000, 22050], [8000, 22050]];
+
+        // 9.1 開いているとき：口のあるエンジンと、口のないエンジン（render の muffle:false）で同じ音になる。
+        //     最後の 30ms は見ない：口のないエンジン（muffle:false）は、最後のパンつきの音が消えた瞬間に出口がモノラルへ切りかわり、
+        //     直流カットのフィルタが作り直されて、回ごとに最後だけ少し変わることがある（口のあるエンジンでは起きない。9.14）
+        out.open = [];
+        for (const id of ['hit', 'correct', 'explosion', 'fanfare', 'reverb', 'echo', 'pan', 'unison', 'bgm_L4']) {
+          const s = SAMPLES.find((x) => x.id === id);
+          const x = await A.render({ dur: s.dur }, s.play), y = await A.render({ dur: s.dur, muffle: false }, s.play);
+          const d0 = T.diff(L(x), L(y), SR, 0, s.dur - 0.03), d1 = T.diff(Rc(x), Rc(y), SR, 0, s.dur - 0.03);
+          out.open.push({ id: id, sig: d0.sig, diff: Math.max(d0.diff, d1.diff), max: Math.max(d0.max, d1.max) });
+        }
+
+        // 9.2〜9.4 ホワイトノイズ（BGM バスと効果音バスに 1 つずつ）を 0.5 秒でこもらせ、1 秒保って、0.3 秒で開く
+        const noise = () => {
+          A.noise({ color: 'white', dur: 2.9, vol: 0.1, attack: 0.01, release: 0.01, bus: 'bgm' });
+          A.noise({ color: 'white', dur: 2.9, vol: 0.1, attack: 0.01, release: 0.01, bus: 'sfx', tag: 's' });
+        };
+        const cyc = (o) => () => A.after(0.5, () => A.muffle(o && o.amount != null ? o.amount : 1, Object.assign({ attack: 0.04, hold: 1, release: 0.3 }, o)));
+        {
+          const n0 = await A.render({ dur: 3 }, noise), n1 = await A.render({ dur: 3 }, () => { noise(); cyc()(); });
+          const m1 = A.measure(n1);
+          out.noise = { before: bandDb(L(n1), L(n0), 0.1, 0.45, BANDS), during: bandDb(L(n1), L(n0), 0.7, 1.4, BANDS), after: bandDb(L(n1), L(n0), 2.1, 2.8, BANDS),
+            peak: m1.peak, peak0: A.measure(n0).peak, nan: m1.nan, tail: T.diff(L(n1), L(n0), SR, 2.4, 2.85) };
+          // リミッタなし（dry）なら、開いたあとは元の音とサンプルまで同じ
+          const d0 = await A.render({ dur: 3, dry: true }, noise), d1 = await A.render({ dur: 3, dry: true }, () => { noise(); cyc()(); });
+          out.noise.dryTail = T.diff(L(d1), L(d0), SR, 1.9, 2.85); out.noise.dryHead = T.diff(L(d1), L(d0), SR, 0.05, 0.49);
+          // 閉じぐあい（amount）とカットオフ：−3dB になる高さ。リミッタなしで、ローパスの形だけを見る
+          const NARROW = [[600, 800], [1400, 1600], [3400, 4100], [8000, 9200], [200, 400]];
+          out.shape = {};
+          for (const am of [1, 0.5, 0.25]) {
+            const dx = await A.render({ dur: 3, dry: true }, () => { noise(); cyc({ amount: am })(); });
+            out.shape[am] = bandDb(L(dx), L(d0), 0.7, 1.4, NARROW);
+          }
+          // hold: Infinity は unmuffle まで閉じたまま。unmuffle(0.05) で開く
+          const di = await A.render({ dur: 3, dry: true }, () => { noise(); A.after(0.3, () => A.muffle(1, { hold: Infinity })); A.after(2.0, () => A.unmuffle(0.05)); });
+          out.inf = { held: bandDb(L(di), L(d0), 1.6, 1.95, BANDS), opened: bandDb(L(di), L(d0), 2.2, 2.8, BANDS), tail: T.diff(L(di), L(d0), SR, 2.2, 2.85) };
+          // muffle(0) と unmuffle は、開いているときに呼んでも何も変えない
+          const dz = await A.render({ dur: 3, dry: true }, () => { noise(); A.after(0.5, () => A.muffle(0)); A.after(1, () => A.unmuffle()); A.after(1.5, () => A.unmuffle(0.3, 'bgm')); });
+          out.noop = T.diff(L(dz), L(d0), SR, 0.05, 2.85);
+          // 閉じる予約をしたすぐあとに開けば、こもらない
+          const dc = await A.render({ dur: 3, dry: true }, () => { noise(); A.after(0.5, () => { A.muffle(1, { hold: 1 }); A.unmuffle(0.05); }); });
+          out.cancel = T.diff(L(dc), L(d0), SR, 0.05, 2.85);
+          // step つきの描画（実機と同じ「その場で予約」）の途中から呼んでも同じように効く：0.5 秒でこもらせ、1.2 秒で開く
+          let did = 0;
+          const ds = await A.render({ dur: 3, dry: true, step: 0.025, onStep: (now) => { if (!did && now >= 0.5) { did = 1; A.muffle(1, { hold: Infinity, bus: 'sfx' }); A.muffle(1, { hold: Infinity, bus: 'bgm' }); } if (did === 1 && now >= 1.2) { did = 2; A.unmuffle(0.1); } } }, noise);
+          out.stepped = { during: bandDb(L(ds), L(d0), 0.7, 1.15, BANDS), after: bandDb(L(ds), L(d0), 1.5, 2.8, BANDS), tail: T.diff(L(ds), L(d0), SR, 1.5, 2.85) };
+        }
+
+        // 9.2b / 9.3 本物の音（BGM 全レイヤー＋キー・一撃）で：こもっている間と、開いたあと
+        const bgmOnly = () => { const s = A.seq(GAME.bgmDef()); s.setLevel(4, 0); s.start(); };
+        const sfxOnly = () => { for (let i = 0; i < 12; i++) { const t = 0.24 + i * 0.48; A.after(t, () => A.key(0)); A.after(t + 0.12, () => A.key(1)); A.after(t + 0.24, () => A.hit({ kind: i % 2 ? 'slash' : 'punch', combo: i, power: 0.6 })); } };
+        const music = () => { bgmOnly(); sfxOnly(); };
+        {
+          const cut = (bus) => () => A.after(1, () => A.muffle(1, { bus: bus, attack: 0.04, hold: 1.5, release: 0.3 }));
+          const one = async (src, bus, g0) => {
+            const g1 = await A.render({ dur: 6 }, () => { src(); cut(bus)(); }), m = A.measure(g1);
+            return { before: bandDb(L(g1), L(g0), 0.1, 0.95, BANDS), during: bandDb(L(g1), L(g0), 1.2, 2.5, BANDS), after: bandDb(L(g1), L(g0), 3.2, 5.9, BANDS), tail: T.diff(L(g1), L(g0), SR, 4.9, 5.95), whole: T.diff(L(g1), L(g0), SR, 0, 5.95), peak: m.peak, peak0: A.measure(g0).peak, nan: m.nan };
+          };
+          const g0 = await A.render({ dur: 6 }, music), gb = await A.render({ dur: 6 }, bgmOnly), gs = await A.render({ dur: 6 }, sfxOnly);
+          // all = 全部入りを全体でこもらせる／bgm・sfx = それぞれのバスだけの音を、そのバスの口でこもらせる／x* = 関係ないほうのバスの口（何も変わらないはず）
+          out.music = { all: await one(music, 'all', g0), bgm: await one(bgmOnly, 'bgm', gb), sfx: await one(sfxOnly, 'sfx', gs), xbgm: await one(sfxOnly, 'bgm', gs), xsfx: await one(bgmOnly, 'sfx', gb) };
+          // いちばん重なる場面で何度も呼び直しても割れない（爆発 ×4 ＋ ファンファーレ ＋ 一撃の連打）
+          const loud = () => { for (let i = 0; i < 4; i++) A.after(0.3 + i * 0.07, GAME.explosion); A.after(0.5, GAME.fanfare); for (let i = 0; i < 20; i++) A.after(0.2 + i * 0.05, () => GAME.hit(i, 1)); };
+          const l0 = A.measure(await A.render({ dur: 3 }, loud));
+          const l1b = await A.render({ dur: 3 }, () => { loud(); for (let k = 0; k < 20; k++) A.after(0.25 + k * 0.06, () => A.muffle(k % 3 ? 1 : 0.4, { attack: 0.005 + 0.01 * (k % 3), hold: 0.03, release: 0.02 + 0.02 * (k % 2), bus: ['all', 'sfx', 'bgm'][k % 3] })); });
+          const l1 = A.measure(l1b), dl = L(l1b);
+          let hot = 0; for (let i = 0; i < dl.length; i++) if (Math.abs(dl[i]) > 0.97) hot++;
+          const l1d = A.measure(await A.render({ dur: 3, dry: true }, () => { loud(); for (let k = 0; k < 20; k++) A.after(0.25 + k * 0.06, () => A.muffle(k % 3 ? 1 : 0.4, { attack: 0.005 + 0.01 * (k % 3), hold: 0.03, release: 0.02 + 0.02 * (k % 2), bus: ['all', 'sfx', 'bgm'][k % 3] })); }));
+          const l0d = A.measure(await A.render({ dur: 3, dry: true }, loud));
+          out.loud = { peak0: l0.peak, peak: l1.peak, nan: l1.nan, hot: hot, dry0: l0d.peak, dry: l1d.peak };
+        }
+
+        // 9.5 途中で何度も呼び直しても段差が出ない：150Hz のサイン（となりあうサンプルの差が小さいので、プチッと言えばすぐ分かる）
+        {
+          const tone = (bus) => () => A.tone({ freq: 150, type: 'sine', dur: 2.8, vol: 0.2, attack: 0.02, release: 0.02, bus: bus });
+          const calls = () => { for (let k = 0; k < 16; k++) A.after(0.5 + k * 0.07, () => { if (k % 5 === 4) A.unmuffle(0.03); else A.muffle(k % 2 ? 0.35 : 1, { attack: 0.006 + 0.012 * (k % 3), hold: 0.02 * (k % 4), release: 0.03 + 0.02 * (k % 3), bus: ['all', 'sfx', 'all', 'bgm'][k % 4] }); }); };
+          const step = (d, a, b) => { let m = 0; for (let i = Math.floor(a * SR); i < Math.floor(b * SR); i++) m = Math.max(m, Math.abs(d[i] - d[i - 1])); return m; };
+          out.steps = {};
+          for (const bus of ['sfx', 'bgm']) {
+            const p = L(await A.render({ dur: 3 }, tone(bus))), q = L(await A.render({ dur: 3 }, () => { tone(bus)(); calls(); }));
+            out.steps[bus] = { plain: step(p, 0.1, 2.7), re: step(q, 0.1, 2.7), lvPlain: T.diff(p, p, SR, 0.6, 1.6).sig, lv: T.diff(q, q, SR, 0.6, 1.6).sig };
+          }
+        }
+
+        // 9.6 bus：3kHz を BGM バス、5kHz を効果音バスで鳴らす。リミッタなしで、帯ごとの下がり方を見る
+        {
+          const two = () => { A.tone({ freq: 3000, dur: 2.8, vol: 0.1, bus: 'bgm', attack: 0.02, release: 0.02 }); A.tone({ freq: 5000, dur: 2.8, vol: 0.1, bus: 'sfx', attack: 0.02, release: 0.02 }); };
+          const TWO = [[2800, 3200], [4800, 5200]];
+          const b0 = L(await A.render({ dur: 3, dry: true }, two));
+          out.bus = {};
+          for (const bus of ['all', 'bgm', 'sfx', 'nope']) out.bus[bus] = bandDb(L(await A.render({ dur: 3, dry: true }, () => { two(); cyc({ bus: bus })(); })), b0, 0.8, 1.4, TWO);
+          // リバーブ・エコーへ送ったぶん（余韻）もこもる。もとの音が終わったあと（0.75〜1.3 秒）の余韻だけを見る
+          const tails = (bus) => () => {
+            A.tone({ freq: 3000, dur: 0.15, vol: 0.2, bus: 'bgm', reverb: 0.8, echo: 0.6, attack: 0.005, release: 0.02, delay: 0.5 });
+            A.tone({ freq: 5000, dur: 0.15, vol: 0.2, bus: 'sfx', reverb: 0.8, echo: 0.6, attack: 0.005, release: 0.02, delay: 0.5 });
+            if (bus) A.after(0.3, () => A.muffle(1, { bus: bus, hold: 2 }));
+          };
+          const t0 = L(await A.render({ dur: 3, dry: true }, tails(null)));
+          out.tails = { level: T.diff(t0, t0, SR, 0.75, 1.3).sig };
+          for (const bus of ['bgm', 'sfx']) out.tails[bus] = bandDb(L(await A.render({ dur: 3, dry: true }, tails(bus))), t0, 0.75, 1.3, TWO);
+          // 先に muffle を予約してから、あとで初めてリバーブを使っても（送る道の口があとから作られても）同じ結果になる。
+          // 2 つめは、閉じる → 開く の 2 回ぶんを先に予約した場合（口は、そこまでの動きを全部たどれないといけない）
+          const late = L(await A.render({ dur: 3, dry: true }, () => { A.after(0.3, () => A.muffle(1, { bus: 'bgm', hold: 2 })); tails(null)(); }));
+          const early = L(await A.render({ dur: 3, dry: true }, tails('bgm')));
+          out.tails.order = T.diff(late, early, SR, 0.05, 2.9);
+          const plan2 = () => { A.after(0.3, () => A.muffle(1, { bus: 'bgm', hold: 2 })); A.after(0.9, () => A.unmuffle(0.2, 'bgm')); A.after(1.4, () => A.muffle(0.5, { bus: 'bgm', hold: 0.3 })); };
+          const late2 = L(await A.render({ dur: 3, dry: true }, () => { plan2(); tails(null)(); }));
+          const early2 = L(await A.render({ dur: 3, dry: true }, () => { tails(null)(); plan2(); }));
+          out.tails.order2 = T.diff(late2, early2, SR, 0.05, 2.9);
+        }
+
+        // 9.13 こもっている間に、パンつきの声が鳴り始め・鳴り終わる（＝バスがモノラル ⇔ ステレオと切りかわる。本物の BGM ではずっと起きている）。
+        //      ブラウザは、入力のチャンネル数が変わるとフィルタを作り直す（中の状態が 0 にもどる）。口のローパスがチャンネル数まかせだと、
+        //      そのたびに出力が 0 へ落ちて「プチッ」と言う（直す前の実測：となりあうサンプルの差 0.285。サイン波そのものは 0.006）。
+        //      step つきの描画（実機と同じ「その場で予約 → 鳴り終わったら片づけ」）で、150Hz のサイン＋ほぼ無音のパンつきの音を 0.1 秒おきに
+        {
+          out.chan = {};
+          for (const bus of ['bgm', 'sfx', 'all']) {
+            let next = 0.6, n = 0, did = false;
+            const toneBus = bus === 'all' ? 'bgm' : bus, blipBus = bus === 'all' ? 'sfx' : bus;
+            const d = L(await A.render({ dur: 3, step: 0.025, onStep: (now) => {
+              if (!did && now >= 0.4) { did = true; A.muffle(1, { bus: bus, hold: Infinity }); }
+              if (now >= next && now < 2.4) { next += 0.1; A.tone({ freq: 900, dur: 0.03, vol: 1e-5, pan: n++ % 2 ? 0.5 : -0.5, attack: 0.004, release: 0.01, bus: blipBus, dedupe: false }); }
+            } }, () => A.tone({ freq: 150, dur: 2.8, vol: 0.2, attack: 0.02, release: 0.02, bus: toneBus })));
+            let pk = 0, mx = 0;
+            for (let i = Math.floor(0.6 * SR); i < Math.floor(2.6 * SR); i++) { pk = Math.max(pk, Math.abs(d[i])); mx = Math.max(mx, Math.abs(d[i] - d[i - 1])); }
+            out.chan[bus] = { step: mx, sine: 2 * Math.PI * 150 / SR * pk, level: pk, blips: n };
+          }
+          // 9.14 モノラルの太鼓＋パンつきの太鼓だけ（リバーブなし）の BGM を 3 回描いて、最後のサンプルまで同じ。
+          //      口が無かったころは、最後のパンつきの音が消えた瞬間に出口がモノラルへ切りかわり、直流カットのフィルタが作り直されて、
+          //      回ごとに最後の 0.1 秒ほどが 0.01 くらい変わった（今は口のローパスが出口をステレオのまま保つので、切りかわらない）
+          const taiko = () => A.seq({ bpm: 126, div: 4, vol: 0.36, tracks: {
+            don: { inst: 'kick', vol: 0.62, pat: 'x...x...x..x..x.' },
+            ka: { inst: { drum: 'tom', freq: 250, dur: 0.09, vol: 0.2 }, pan: 0.25, pat: '..o...o...o...o.' } } }).start();
+          const t3 = [];
+          for (let k = 0; k < 3; k++) t3.push(L(await A.render({ dur: 4 }, taiko)));
+          out.same = { max: Math.max(T.diff(t3[0], t3[1], SR, 0, 4).max, T.diff(t3[0], t3[2], SR, 0, 4).max), sig: T.diff(t3[0], t3[0], SR, 0, 4).sig };
+        }
+
+        // 9.20〜 ドラムの高さ
+        {
+          const seqR = async (tracks, dur) => L(await A.render({ dur: dur || 2 }, () => A.seq({ bpm: 120, div: 4, tracks: tracks }).start()));
+          const same = (x, y, dur) => T.diff(x, y, SR, 0, (dur || 2) - 0.03).max;
+          const D = out.drum = {};
+          // { drum:'tom', … } は、関数で tom(o) を呼ぶのと同じ音（zuba/sfx.js の「ka」のトラックの書きかえ）
+          const KA = '..o...o...X...o.';
+          D.obj = same(await seqR({ ka: { inst: { drum: 'tom', freq: 250, dur: 0.09, vol: 0.2 }, pan: 0.25, pat: KA } }),
+            await seqR({ ka: { inst: (ev) => A.tom({ freq: 250, vol: 0.2 * ev.vel, dur: 0.09, pan: 0.25 }), pat: KA } }));
+          // 音名で書いたドラム：音名の高さが freq になる。x はふつうの高さ
+          const NT = 'A3 . . . A2 . . . x . . . E3! . . .', flags = [];
+          const byName = await seqR({ t: { inst: 'tom', notes: NT } });
+          D.notes = same(byName, await seqR({ t: { inst: (ev) => { flags.push(ev.pitched); A.tom(ev.pitched ? { freq: ev.freq, vol: 0.6 * ev.vel } : { vol: 0.6 * ev.vel }); }, notes: NT } }));
+          D.flags = flags.slice(0, 4);
+          // いちばん強い高さ（40〜400Hz を 10Hz きざみで）。tom は freq から 0.55 倍へ下がるので、打った高さの少し下に出る
+          const fine = []; for (let f = 40; f < 400; f += 10) fine.push([f, f + 10]);
+          D.peaks = [0, 0.5, 1, 1.5].map((t) => { const p = T.bands(byName, SR, t + 0.002, t + 0.12, fine).pow; let k = 0; p.forEach((v, i) => { if (v > p[k]) k = i; }); return fine[k][0] + 5; });
+          // pat のまま、トラックの note で高さを決める
+          D.note = same(await seqR({ t: { inst: 'tom', pat: 'x...o...', note: 'A2' } }), await seqR({ t: { inst: { drum: 'tom', freq: 110 }, pat: 'x...o...' } }));
+          D.noteDiffers = same(await seqR({ t: { inst: 'tom', pat: 'x...o...', note: 'A2' } }), await seqR({ t: { inst: 'tom', pat: 'x...o...' } }));
+          // 今までの書き方（ドラム名＋pat）は、同じオプションで kick(o) などを呼ぶのと同じ音のまま
+          const VOL = { kick: 0.8, snare: 0.5, hat: 0.25, ohat: 0.25, clap: 0.45, tom: 0.6, crash: 0.3 }, PT = 'x.o.X...';
+          D.plain = {};
+          for (const nm of Object.keys(VOL)) {
+            const viaName = await seqR({ d: { inst: nm, pat: PT, pan: 0.2, reverb: 0.1 } });
+            const viaFn = await seqR({ d: { inst: (ev) => { const o = { vol: VOL[nm] * ev.vel, pan: 0.2, reverb: 0.1 }; if (nm === 'ohat') { o.open = true; A.hat(o); } else A[nm](o); }, pat: PT } });
+            D.plain[nm] = same(viaName, viaFn);
+          }
+          // phrase でも：太鼓のフィルを 1 行で
+          let ret = null;
+          const ph = L(await A.render({ dur: 1.2 }, () => { ret = A.phrase('E3 E3 C3 A2!', { bpm: 200, div: 2, inst: 'tom' }); }));
+          D.phrase = same(ph, L(await A.render({ dur: 1.2 }, () => A.phrase('E3 E3 C3 A2!', { bpm: 200, div: 2, inst: (ev) => A.tom({ freq: ev.freq, vol: 0.6 * ev.vel }) }))), 1.2);
+          // 4 打それぞれの頭の大きさと、いちばん強い高さ（前の音の尾が重なるので、頭の 0.1 秒で見る）
+          D.phraseDur = ret.dur;
+          D.phraseHits = [0, 0.15, 0.3, 0.45].map((t) => { let m = 0; for (let i = Math.floor(t * SR); i < Math.floor((t + 0.03) * SR); i++) m = Math.max(m, Math.abs(ph[i])); return T.r(m); });
+          D.phrasePeaks = [0, 0.15, 0.3, 0.45].map((t) => { const p = T.bands(ph, SR, t + 0.002, t + 0.1, fine).pow; let k = 0; p.forEach((v, i) => { if (v > p[k]) k = i; }); return fine[k][0] + 5; });
+          D.phraseX = same(L(await A.render({ dur: 1 }, () => A.phrase('x x', { bpm: 200, div: 2, inst: 'tom' }))), L(await A.render({ dur: 1 }, () => { A.tom({ vol: 0.6 }); A.tom({ vol: 0.6, delay: 0.15 }); })), 1);
+          // 関数の楽器にも ev.pitched が届く（音名 → true、x → false、note つきの x → true）
+          const fl = [];
+          await A.render({ dur: 0.6 }, () => A.seq({ bpm: 240, div: 4, tracks: { a: { inst: (ev) => fl.push('a' + ev.pitched), notes: 'C4' }, b: { inst: (ev) => fl.push('b' + ev.pitched), pat: 'x' }, c: { inst: (ev) => fl.push('c' + ev.pitched), pat: 'x', note: 'C2' } }, patterns: { main: { len: 64 } } }).start());
+          D.evFlags = fl.slice(0, 3).join(' ');
+        }
+        out.warns = T.warns.slice();
+        return out;
+      });
+      const e1 = (v) => v.toExponential(1);
+      const openMax = Math.max(...r.open.map((x) => x.max));
+      check('9.1 開いているときの出力は、口が無いときと同じ（9 種類の音。差の最大 < 0.00001 = −100dB）', r.open.every((x) => x.max < 1e-5 && x.sig > 0.01),
+        '差の最大 ' + e1(openMax) + ' / 差の実効値 ' + r.open.map((x) => x.id + ' ' + e1(x.diff)).join(', '));
+      const nz = r.noise;
+      check('9.2 こもっている間、2kHz 以上が 20dB 以上下がる（ホワイトノイズ。500Hz 未満は ±3dB のまま）', nz.during[2] <= -20 && nz.during[3] <= -35 && Math.abs(nz.during[0]) <= 3 && nz.before.every((v) => Math.abs(v) < 0.1),
+        'こもる前 ' + nz.before.join(' / ') + ' dB → こもっている間 ' + nz.during.join(' / ') + ' dB（500Hz 未満 / 500〜2k / 2k 以上 / 8k 以上）');
+      check('9.3 hold のあと自動で開いて、元の音にもどる', nz.after.every((v) => Math.abs(v) < 0.2) && nz.tail.diff < nz.tail.sig * 0.003 && nz.dryTail.max < 1e-5 && nz.dryHead.max < 1e-5,
+        '開いたあと ' + nz.after.join(' / ') + ' dB / 元の音との差 ' + e1(nz.tail.diff) + '（実効値 ' + f3(nz.tail.sig) + '）/ リミッタなしでは差の最大 ' + e1(nz.dryTail.max));
+      const sh = r.shape;
+      check('9.4 閉じぐあい：amount 1 → 700Hz、0.5 → 約 3.7kHz、0.25 → 約 8.6kHz で −3dB（山のない 12dB/oct）',
+        Math.abs(sh[1][0] + 3) < 1.5 && Math.abs(sh[1][1] + 13.4) < 2 && Math.abs(sh[1][4]) < 0.5 && Math.abs(sh[0.5][2] + 3) < 1.5 && Math.abs(sh[0.5][0]) < 0.5 && Math.abs(sh[0.25][3] + 3) < 1.5 && Math.abs(sh[0.25][2]) < 1,
+        'amount 1: 200〜400Hz ' + sh[1][4] + ' / 600〜800Hz ' + sh[1][0] + ' / 1.4〜1.6kHz ' + sh[1][1] + ' dB ・ amount 0.5: 3.4〜4.1kHz ' + sh[0.5][2] + ' dB ・ amount 0.25: 8〜9.2kHz ' + sh[0.25][3] + ' dB');
+      check('9.5 hold: Infinity は unmuffle() まで閉じたまま。unmuffle(0.05) で開いて、元の音と同じになる', r.inf.held[2] <= -20 && r.inf.opened.every((v) => Math.abs(v) < 0.1) && r.inf.tail.max < 1e-5,
+        '1.3 秒後もこもっている ' + r.inf.held.join(' / ') + ' dB → 開いたあと ' + r.inf.opened.join(' / ') + ' dB（差の最大 ' + e1(r.inf.tail.max) + '）');
+      check('9.6 開いているときの muffle(0)・unmuffle() は何も変えない。閉じる予約の直後に開けば、こもらない', r.noop.max < 1e-5 && r.cancel.max < 1e-5, '差の最大 ' + e1(r.noop.max) + ' / ' + e1(r.cancel.max));
+      check('9.6b step つきの描画（その場で予約）の途中から呼んでも同じように効き、開いたあとは元の音と同じ', r.stepped.during[2] <= -20 && r.stepped.after.every((v) => Math.abs(v) < 0.1) && r.stepped.tail.max < 1e-5,
+        'こもっている間 ' + r.stepped.during.join(' / ') + ' dB → 開いたあと ' + r.stepped.after.join(' / ') + ' dB（差の最大 ' + e1(r.stepped.tail.max) + '）');
+      const mu = r.music;
+      check('9.7 BGM 全レイヤー＋キー・一撃：全体をこもらせると 2kHz 以上が 15dB 以上下がり、開いたあとは元どおり', mu.all.during[2] <= -15 && mu.all.during[3] <= -30 && Math.abs(mu.all.during[0]) <= 3 && mu.all.after.every((v) => Math.abs(v) < 0.3) && mu.all.tail.diff < mu.all.tail.sig * 0.01,
+        'こもっている間 ' + mu.all.during.join(' / ') + ' dB → 開いたあと ' + mu.all.after.join(' / ') + ' dB（開いて 2.5 秒後の差 ' + e1(mu.all.tail.diff) + ' / 実効値 ' + f3(mu.all.tail.sig) + '）');
+      check("9.8 bus:'bgm' は BGM を、'sfx' は効果音を同じようにこもらせる（2kHz 以上が 15dB 以上）。もう片方のバスの音は 1 サンプルも変えない",
+        ['bgm', 'sfx'].every((b) => mu[b].during[2] <= -15 && mu[b].after.every((v) => Math.abs(v) < 0.5) && mu[b].before.every((v) => Math.abs(v) < 0.1)) && mu.xbgm.whole.max < 1e-5 && mu.xsfx.whole.max < 1e-5,
+        'BGM だけの音に bgm: ' + mu.bgm.during.join(' / ') + ' dB ・ 効果音だけの音に sfx: ' + mu.sfx.during.join(' / ') + ' dB ・ 関係ないバスの口を閉じたときの差 ' + e1(Math.max(mu.xbgm.whole.max, mu.xsfx.whole.max)));
+      const allPeaks = [nz.peak, mu.all.peak, mu.bgm.peak, mu.sfx.peak, r.loud.peak];
+      check('9.9 割れない：こもらせてもピーク < 1.0（いちばん重なる場面で 20 回呼び直しても）。NaN なし', allPeaks.every((p) => p < 1) && r.loud.hot === 0 && nz.nan + mu.all.nan + mu.bgm.nan + mu.sfx.nan + r.loud.nan === 0 && r.loud.dry0 > 1.2,
+        'ピーク（かっこ内はこもらせないとき）：ノイズ ' + f3(nz.peak) + '（' + f3(nz.peak0) + '）/ BGM＋効果音 ' + f3(mu.all.peak) + '（' + f3(mu.all.peak0) + '）/ BGM だけ ' + f3(mu.bgm.peak) + '（' + f3(mu.bgm.peak0) + '）/ 効果音だけ ' + f3(mu.sfx.peak) + '（' + f3(mu.sfx.peak0) +
+        '）/ 重なる場面 ' + f3(r.loud.peak) + '（' + f3(r.loud.peak0) + '）。素の和 ' + f3(r.loud.dry) + '（' + f3(r.loud.dry0) + '）');
+      const stp = r.steps;
+      check('9.10 途中で 16 回呼び直しても段差が出ない（150Hz のサイン。となりあうサンプルの差が、こもらせない音の 1.25 倍以内）', ['sfx', 'bgm'].every((b) => stp[b].re < stp[b].plain * 1.25 && stp[b].lv > stp[b].lvPlain * 0.8),
+        ['sfx', 'bgm'].map((b) => b + ': 最大の段差 ' + stp[b].re.toFixed(5) + '（こもらせない ' + stp[b].plain.toFixed(5) + '）大きさ ' + f3(stp[b].lv) + '（' + f3(stp[b].lvPlain) + '）').join(' / '));
+      const bs = r.bus;
+      check("9.11 bus：'all' は両方、'bgm' は BGM バスだけ、'sfx' は効果音バスだけがこもる（知らない名前は 'all'）",
+        bs.all[0] <= -22 && bs.all[1] <= -30 && bs.bgm[0] <= -22 && Math.abs(bs.bgm[1]) < 0.2 && Math.abs(bs.sfx[0]) < 0.2 && bs.sfx[1] <= -30 && bs.nope[0] <= -22 && bs.nope[1] <= -30,
+        '[BGM バスの 3kHz, 効果音バスの 5kHz] all ' + bs.all.join(' / ') + ' ・ bgm ' + bs.bgm.join(' / ') + ' ・ sfx ' + bs.sfx.join(' / ') + ' dB');
+      const tl = r.tails;
+      check('9.12 リバーブ・エコーの余韻もいっしょにこもる（そのバスのぶんだけ）。口があとから作られても同じ', tl.level > 0.003 && tl.bgm[0] <= -20 && Math.abs(tl.bgm[1]) < 0.3 && Math.abs(tl.sfx[0]) < 0.3 && tl.sfx[1] <= -28 && tl.order.max < 1e-5 && tl.order2.max < 1e-5,
+        '余韻の [3kHz（BGM）, 5kHz（効果音）] bgm ' + tl.bgm.join(' / ') + ' ・ sfx ' + tl.sfx.join(' / ') + ' dB / 予約の順番を変えたときの差 ' + e1(tl.order.max) + '・' + e1(tl.order2.max));
+      const ch = r.chan;
+      check('9.13 こもっている間に、パンつきの声が出入りしても（バスがモノラル ⇔ ステレオと切りかわっても）段差が出ない（となりあうサンプルの差が、サイン波そのものの 1.3 倍以内）',
+        ['bgm', 'sfx', 'all'].every((b) => ch[b].step < ch[b].sine * 1.3 && ch[b].level > 0.15 && ch[b].blips >= 15),
+        ['bgm', 'sfx', 'all'].map((b) => b + ': 最大の段差 ' + ch[b].step.toFixed(5) + '（サイン波の上限 ' + ch[b].sine.toFixed(5) + '）').join(' / ') + ' / パンつきの音 ' + ch.bgm.blips + ' 回');
+      check('9.14 モノラルとパンつきの太鼓だけの BGM を 3 回描いて、最後のサンプルまで同じ（出口が途中でモノラルへ切りかわらない）', r.same.max < 1e-5 && r.same.sig > 0.03, '差の最大 ' + e1(r.same.max) + '（実効値 ' + f3(r.same.sig) + '）');
+      const dm = r.drum;
+      check("9.20 ドラム＋オプションの { drum:'tom', freq:250, dur:0.09, vol:0.2 } は、関数で tom(o) を呼ぶのと同じ音", dm.obj < 1e-5, '差の最大 ' + e1(dm.obj));
+      const pk = dm.peaks;
+      check("9.21 音名で書いたドラムは、その高さで鳴る（'A3 A2 x E3'。x はふつうの高さ）", dm.notes < 1e-5 && dm.flags.join() === 'true,true,false,true' && Math.abs(pk[0] / pk[1] - 2) < 0.25 && Math.abs(pk[3] / pk[1] - 1.5) < 0.2 && Math.abs(pk[2] / pk[1] - 180 / 110) < 0.2,
+        'いちばん強い高さ ' + pk.join(' / ') + ' Hz（打った高さ 220 / 110 / 180 / 165 の少し下）/ 関数で書いたときとの差 ' + e1(dm.notes));
+      check('9.22 pat のまま note でトラックの高さを決められる。note が無ければ今までの高さ', dm.note < 1e-5 && dm.noteDiffers > 0.01, "note:'A2' と freq:110 の差 " + e1(dm.note) + ' / note なしとの差 ' + f3(dm.noteDiffers));
+      const plainBad = Object.keys(dm.plain).filter((k) => !(dm.plain[k] < 1e-5));
+      check('9.23 今までの書き方（ドラム名＋pat）は同じ音のまま（7 種類）', plainBad.length === 0 && Object.keys(dm.plain).length === 7, plainBad.join(', ') || '差の最大 ' + e1(Math.max(...Object.values(dm.plain))));
+      check("9.24 phrase でも：phrase('E3 E3 C3 A2!', { inst:'tom' }) が、高さの下がる 4 打のフィルになる。x だけなら今までの高さ",
+        dm.phrase < 1e-5 && dm.phraseX < 1e-5 && Math.abs(dm.phraseDur - 0.6) < 1e-6 && dm.phraseHits.every((h) => h > 0.2) && dm.phrasePeaks[0] > dm.phrasePeaks[3] * 1.25 && dm.phrasePeaks[1] >= dm.phrasePeaks[2],
+        '4 打の頭の大きさ ' + dm.phraseHits.join(' ') + ' / いちばん強い高さ ' + dm.phrasePeaks.join(' ') + ' Hz / dur ' + f3(dm.phraseDur));
+      check('9.25 関数の楽器にも ev.pitched が届く（音名 true / x false / note つきの x true）', dm.evFlags === 'atrue bfalse ctrue', dm.evFlags);
+      check('9.26 描画中の警告なし', r.warns.filter((w) => w.indexOf('[KG.Audio]') >= 0).length === 0, r.warns.join(' | ').slice(0, 200));
+      await page.context().close();
+
+      // ---- (b) 実機コンテキストで
+      const pl = await unlocked();
+      const v = await pl.evaluate(async () => {
+        const A = KG.Audio, T = window.__T, out = { errors: [] };
+        const amt = () => { const m = A.stats().muffle; return Math.max(m.all, m.bgm, m.sfx); };
+        // 3kHz のサインを鳴らしたまま、0.04 秒で閉じ → 0.6 秒保ち → 0.2 秒で開く。閉じぐあい（stats().muffle）を 10ms ごとに読む
+        await T.capStart();
+        A.tone({ freq: 3000, vol: 0.2, dur: 2.4, attack: 0.02, release: 0.02, dedupe: false });
+        await T.sleep(500);
+        const t1 = T.capNow(), w1 = performance.now(), trace = [];
+        A.muffle(1, { attack: 0.04, hold: 0.6, release: 0.2 });
+        while (performance.now() - w1 < 1150) { trace.push([Math.round(performance.now() - w1), A.stats().muffle.all]); await T.sleep(10); }
+        await T.sleep(400);
+        await T.capStop();
+        // 閉じきったあと（最初に 0.999 を超えたあと）は、保つか下がるだけ（時刻は ctx の時計なので、壁時計の何 ms とは決めつけない）
+        let up = 0, topI = trace.findIndex((x) => x[1] > 0.999);
+        for (let i = Math.max(1, topI + 1); i < trace.length; i++) if (trace[i][1] > trace[i - 1][1] + 1e-9) up++;
+        out.cycle = { before: T.level(t1 - 0.3, t1 - 0.05).rms, during: T.level(t1 + 0.15, t1 + 0.6).rms, after: T.level(t1 + 1.0, t1 + 1.3).rms,
+          top: Math.max.apply(null, trace.map((x) => x[1])), topAt: topI >= 0 ? trace[topI][0] : -1, at300: (trace.find((x) => x[0] >= 300) || [0, -1])[1], end: trace[trace.length - 1][1], risesAfterTop: up, n: trace.length };
+
+        // 150Hz のサインで、60ms おきに 12 回呼び直す（段差が出ないこと）
+        await T.sleep(700);            // 上の 3kHz が鳴り終わるのを待つ
+        await T.capStart();
+        A.tone({ freq: 150, vol: 0.2, dur: 2.2, attack: 0.02, release: 0.02, dedupe: false });
+        await T.sleep(400);
+        const tA = T.capNow();
+        for (let k = 0; k < 12; k++) { if (k % 4 === 3) A.unmuffle(0.03); else A.muffle(k % 2 ? 0.4 : 1, { attack: 0.01 + 0.01 * (k % 3), hold: 0.05, release: 0.05, bus: k % 3 ? 'all' : 'sfx' }); await T.sleep(60); }
+        await T.sleep(600);
+        const tB = T.capNow();
+        await T.sleep(500);
+        await T.capStop();
+        out.re = { maxStep: T.maxStep(tA - 0.3, tB), sineStep: 2 * Math.PI * 150 / T.last.sr * T.level(tA - 0.3, tA - 0.05).peak, back: T.level(tB - 0.3, tB - 0.05).rms, full: T.level(tA - 0.3, tA - 0.05).rms, amtEnd: amt() };
+
+        // 一時停止・再開・画面が隠れてもどる・「戻る」での復元（pageshow）のあとは、開いている
+        const closeAll = async () => { A.muffle(1, { hold: Infinity }); A.muffle(1, { hold: Infinity, bus: 'bgm' }); A.muffle(0.6, { hold: Infinity, bus: 'sfx' }); await T.sleep(150); return amt(); };
+        out.back = {};
+        out.back.closed = await closeAll();
+        await T.sleep(700);
+        out.back.stays = amt();                         // hold: Infinity は閉じたまま
+        A.pauseAll(); await T.sleep(200); out.back.pause = amt();
+        await closeAll(); A.resumeAll(); await T.sleep(200); out.back.resume = amt();
+        out.back.closed2 = await closeAll();
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        await T.sleep(300);
+        out.back.hiddenState = A.state;
+        delete document.hidden; delete document.visibilityState;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await T.sleep(500);
+        out.back.show = amt(); out.back.shownState = A.state;
+        await closeAll();
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+        await T.sleep(300);
+        out.back.pageshow = amt();
+        // 開いたあとの音が、ほんとうに元の大きさで出ている
+        await T.capStart();
+        A.tone({ freq: 3000, vol: 0.2, dur: 0.3, attack: 0.02, release: 0.02, dedupe: false });
+        await T.sleep(500);
+        await T.capStop();
+        out.back.level = T.level(0.1, 0.3).rms;
+
+        // 止まっているとき（解除前・中断中）の muffle は捨てる。unmuffle はいつ呼んでもよい
+        {
+          const ctx = A._engine().ctx; let fake = 'interrupted';
+          Object.defineProperty(ctx, 'state', { configurable: true, get: () => fake });
+          try { A.muffle(1, { hold: Infinity }); A.unmuffle(0.05); A.muffle(1, { hold: Infinity, bus: 'bgm' }); } catch (e) { out.errors.push('suspended: ' + e.message); }
+          delete ctx.state;
+          await T.sleep(200);
+          out.dropped = amt();
+        }
+        // 変な引数でも落ちない。最後に開けば開く
+        const tryIt = (name, fn) => { try { fn(); } catch (e) { out.errors.push(name + ': ' + e.message); } };
+        tryIt('none', () => A.muffle());
+        tryIt('nan', () => A.muffle(NaN, { attack: NaN, hold: NaN, release: NaN }));
+        tryIt('neg', () => A.muffle(-3, { attack: -1, hold: -5, release: -2, bus: 'nope' }));
+        tryIt('big', () => A.muffle(99, { attack: 0, hold: 0, release: 0, bus: 'toString' }));
+        tryIt('str', () => A.muffle('x', 'y'));
+        tryIt('obj', () => A.muffle({ amount: 0.5, bus: 'bgm', hold: 0.1 }));
+        tryIt('null', () => A.muffle(null, null));
+        tryIt('un', () => { A.unmuffle(); A.unmuffle(-1, 'zzz'); A.unmuffle(NaN, 'bgm'); A.unmuffle('x'); });
+        tryIt('after', () => A.after(0.05, () => A.muffle(1, { hold: 0.05 })));
+        await T.sleep(100);
+        out.midBad = amt();
+        A.unmuffle(0.02);
+        await T.sleep(300);
+        out.afterBad = amt();
+
+        // こもっている間に、パンつきの声（ほぼ無音）を 110ms おきに出し入れする：バスがモノラル ⇔ ステレオと切りかわり続けても段差が出ない
+        out.chan = {};
+        for (const bus of ['bgm', 'sfx']) {
+          await T.capStart();
+          A.tone({ freq: 150, vol: 0.2, dur: 1.9, attack: 0.02, release: 0.02, bus: bus, dedupe: false });
+          await T.sleep(300);
+          const tA = T.capNow();
+          A.muffle(1, { bus: bus, hold: Infinity });
+          for (let k = 0; k < 10; k++) { A.tone({ freq: 900, dur: 0.03, vol: 1e-5, pan: k % 2 ? 0.5 : -0.5, attack: 0.004, release: 0.01, bus: bus, dedupe: false }); await T.sleep(110); }
+          const tB = T.capNow();
+          A.unmuffle(0.05);
+          await T.sleep(900);
+          await T.capStop();
+          const lv = T.level(tA + 0.15, tB);
+          out.chan[bus] = { maxStep: T.maxStep(tA + 0.15, tB), sineStep: 2 * Math.PI * 150 / T.last.sr * lv.peak, level: lv.rms, amtEnd: amt() };
+        }
+
+        // unmuffle('bgm')：口の名前だけを渡しても、その口だけが開く（全部は開かない）
+        await closeAll();
+        A.unmuffle('bgm');
+        await T.sleep(300);
+        { const m = A.stats().muffle; out.byName = { all: m.all, bgm: m.bgm, sfx: m.sfx }; }
+        A.unmuffle();
+        await T.sleep(300);
+        out.byName.end = amt();
+
+        // running と言いながら時刻が進まないとき（iOS の復帰直後にまれに起きる）の muffle は捨てる。
+        // 止まった時計に予約すると、動きだした瞬間（ずっとあと）にこもって、hold: Infinity ならそのまま残る
+        {
+          const ctx = A._engine().ctx, frozenAt = ctx.currentTime;
+          Object.defineProperty(ctx, 'currentTime', { configurable: true, get: () => frozenAt });
+          A.tone({ freq: 440, vol: 1e-5 });               // 止まった直後。エンジンはここで「この時刻を見た」と覚える
+          await T.sleep(320);
+          try { A.muffle(1, { hold: Infinity }); A.muffle(1, { hold: Infinity, bus: 'bgm' }); } catch (e) { out.errors.push('stalled: ' + e.message); }
+          out.stalls = A.stats().stalls;
+          delete ctx.currentTime;
+          await T.sleep(250);
+          out.stalled = amt();
+          A.muffle(1, { hold: 0.05, release: 0.02 });       // 動きだしたあとは、ふつうに効く
+          await T.sleep(60);
+          out.afterStall = amt();
+          await T.sleep(300);
+        }
+
+        // reset()（コンテキストの作り直し）のあとも開いている
+        await closeAll();
+        A.reset();
+        await T.sleep(500);
+        out.reset = { amt: amt(), ready: A.ready };
+        await T.capStart();
+        A.tone({ freq: 3000, vol: 0.2, dur: 0.3, attack: 0.02, release: 0.02, dedupe: false });
+        await T.sleep(500);
+        await T.capStop();
+        out.reset.level = T.level(0.1, 0.3).rms;
+        out.warns = T.warns.slice();
+        return out;
+      });
+      const cy = v.cycle;
+      check('9.30 実機：こもっている間 3kHz のサインが 1/10 以下（−20dB）になり、hold のあと元の大きさにもどる', cy.during < cy.before * 0.1 && Math.abs(cy.after / cy.before - 1) < 0.05,
+        '前 ' + f3(cy.before) + ' → こもっている間 ' + cy.during.toFixed(4) + ' → 後 ' + f3(cy.after));
+      check('9.31 実機：stats().muffle が閉じぐあいを返す（1 まで閉じ、保ち、0 にもどる。開く途中で逆もどりしない）', cy.top > 0.999 && cy.topAt >= 0 && cy.topAt < 200 && cy.at300 > 0.98 && cy.end === 0 && cy.risesAfterTop === 0 && cy.n > 40,
+        '最大 ' + f3(cy.top) + '（' + cy.topAt + 'ms で閉じきった）/ 0.3 秒後 ' + f3(cy.at300) + ' / 終わり ' + cy.end + ' / 逆もどり ' + cy.risesAfterTop + ' 回（' + cy.n + ' 回読んだ）');
+      check('9.32 実機：60ms おきに 12 回呼び直しても段差が出ない（150Hz のサイン）', v.re.maxStep < v.re.sineStep * 1.3 && Math.abs(v.re.back / v.re.full - 1) < 0.05 && v.re.amtEnd === 0,
+        '最大の段差 ' + v.re.maxStep.toFixed(5) + ' / サイン波そのものの上限 ' + v.re.sineStep.toFixed(5) + ' / 終わったあとの大きさ ' + f3(v.re.back) + '（前 ' + f3(v.re.full) + '）');
+      const bk = v.back;
+      check('9.33 hold: Infinity は閉じたまま。pauseAll / resumeAll のあとは開いている', bk.closed > 0.95 && bk.stays > 0.99 && bk.pause === 0 && bk.resume === 0, '閉じた ' + f3(bk.closed) + ' → 0.7 秒後 ' + f3(bk.stays) + ' → pauseAll ' + bk.pause + ' / resumeAll ' + bk.resume);
+      check('9.34 画面が隠れてもどったあと・「戻る」で復元されたあと（pageshow）は開いていて、音が元の大きさで出る', bk.closed2 > 0.95 && bk.hiddenState === 'suspended' && bk.shownState === 'running' && bk.show === 0 && bk.pageshow === 0 && Math.abs(bk.level / cy.before - 1) < 0.05,
+        '隠れる前 ' + f3(bk.closed2) + ' → もどったあと ' + bk.show + ' / pageshow のあと ' + bk.pageshow + ' / 3kHz の大きさ ' + f3(bk.level) + '（こもらせる前 ' + f3(cy.before) + '）');
+      check('9.35 止まっているとき（中断中）の muffle は捨てる。変な引数でも例外を投げず、unmuffle で開く', v.errors.length === 0 && v.dropped === 0 && v.afterBad === 0, v.errors.join(' / ') || '中断中に頼んだあと ' + v.dropped + ' / 変な引数のあと ' + f3(v.midBad) + ' → unmuffle ' + v.afterBad);
+      check('9.36 reset() のあとは開いていて、音が元の大きさで出る', v.reset.amt === 0 && v.reset.ready && Math.abs(v.reset.level / cy.before - 1) < 0.05, 'muffle ' + v.reset.amt + ' / 3kHz の大きさ ' + f3(v.reset.level));
+      check('9.37 警告なし', v.warns.filter((w) => w.indexOf('[KG.Audio]') >= 0).length === 0, v.warns.join(' | ').slice(0, 200));
+      const vc = v.chan;
+      check('9.38 実機：こもっている間にパンつきの声が出入りしても段差が出ない（150Hz のサイン。バスごとの口）', ['bgm', 'sfx'].every((b) => vc[b].maxStep < vc[b].sineStep * 1.3 && vc[b].level > 0.15 && vc[b].amtEnd === 0),
+        ['bgm', 'sfx'].map((b) => b + ': 最大の段差 ' + vc[b].maxStep.toFixed(5) + '（サイン波の上限 ' + vc[b].sineStep.toFixed(5) + '）').join(' / '));
+      const bn = v.byName;
+      check("9.39 unmuffle('bgm') は BGM の口だけを開く（口の名前だけを渡してよい）。unmuffle() で全部開く", bn.bgm === 0 && bn.all > 0.95 && bn.sfx > 0.5 && bn.end === 0, 'all ' + f3(bn.all) + ' / bgm ' + bn.bgm + ' / sfx ' + f3(bn.sfx) + ' → unmuffle() ' + bn.end);
+      check('9.40 時刻が止まっているあいだ（running のまま）の muffle は捨てる。動きだしたあとは、ふつうに効く', v.stalled === 0 && v.stalls >= 1 && v.afterStall > 0.9, '止まっている間に頼んだあと ' + v.stalled + '（止まったと数えた回数 ' + v.stalls + '）→ 動きだしてから ' + f3(v.afterStall));
+      await pl.context().close();
     }
 
     section('*', 'ページのエラー');
