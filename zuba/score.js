@@ -97,8 +97,9 @@
     return c.length ? c[0] : null;
   };
 
-  // にげ武将の旗：復習の箱（勝ったあとの箱）→ 0 なし / 1 銅 / 2 銀 / 3 金
-  S.flag = function (box) { return box >= 5 ? 3 : box >= 3 ? 2 : box >= 1 ? 1 : 0; };
+  // にげ武将の旗：0 なし / 1 銅 / 2 銀 / 3 金。box = 復習の箱（勝ったあとの箱）、left = なかまになるまで あと何回勝てばよいか（エンジンの review.left・weakAll[].left）。
+  // あと1回＝金、あと2回＝銀。相手によって なかまになるまでの回数がちがう（2〜5回）ので、箱の番号では決めない
+  S.flag = function (box, left) { return !(box >= 1) ? 0 : left > 0 ? (left <= 1 ? 3 : left === 2 ? 2 : 1) : box >= 5 ? 3 : box >= 3 ? 2 : 1; };
 
   S.median = function (a) {
     if (!a || !a.length) return null;

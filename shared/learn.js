@@ -2,10 +2,13 @@
  * KG.Learn — 出題エンジン（出題・難易度調整・SRS・記録）。仕様は docs/ARCHITECTURE.md の 4 と 12（第4版）。
  * DOM に依存しない。Node からも require できる（tools/test-learn.js, tools/sim-learn.js, tools/audit-learn.js）。
  *
- * 第4版で足した API（くわしくは下の各項）:
+ * 第4版で足した API（くわしくは下の各項）。★ は完成版のあとで足したもの:
  *   par(st, p) → { …, std, w }        std = その問題の重さ（ms。どの子でも同じ）、w = clamp(std÷3000, 0.6, 3.0)
  *   problem.quick                      即答型か（どの問題にも付く）
  *   next(st, { tier, quick: true })    もう楽に解けている即答型だけを出す（復習は出さない。null を返さない）
+ *   ★ next(st, { tier: 'easy', quick: true, quiet: true })   同じく。ただし期限の来た即答型の復習を、印なしでまぜてよい（ゲームBの流星ダッシュ用）
+ *   ★ problem.mix                      'group' / 'any'：重い型から始まる一騎打ち（core の連続）で、2問目から別のスキルに替わる印（下の「重い問題の間あけ」）
+ *   ★ problem.review.left・report().review.left・summary().weakAll[].left   「こくふく」まで あと何回正解すればよいか（1 ＝ つぎで卒業）
  *   nextChain(st, { …, maxMs })        1手の重さ（std）の上限。連鎖の質（通った数にもどらない など）はエンジンが守る
  *   discard(st, problem)               出したが使わなかった問題の取り消し
  *   summary().skills[].tk / baseMs / pt、summary().nobi / tables / weakAll / weakCount、factStat(st, key)、nobiPt(baseMs, ms)
@@ -62,6 +65,9 @@
  *   固まったのではなく時間のかかる型なので、まちがい扱いにしない（覚える型なら「遅かった」と同じ扱い、手順型は復習に入れない）。
  * - report の rank は時間が使えないとき null。ms が長すぎる（60秒超かつ目安の10倍超）ときは noTime 扱い。
  * - parBefore/parAfter は「そのスキルの本人ベスト（中央値）が3%以上更新された」ときだけ数値が入る。ほかは null。
+ * - 時間切れ（手順型を、まちがえずに考えているうちに答えが出た。17〜19.5秒）は、計算ちがいと分ける：正答率には半分（0.5）、
+ *   復習は同じ日には出さず 1日後 → まだ時間切れなら 3日後 → 7日後（箱は2のまま。卒業は遠くならない）、
+ *   腕だめしでは不合格（0）でなく見送り（−1。あとで教わる順に開く）。同じ合戦に同じ重い問題がもどって、また 20 秒固まるのを防ぐ。
  * - 助け（assisted）だけで正解した問題の正答率への響きは 1−1/キー数（1けたの答えは 0、4キーの分数は 0.75）。
  *
  * ■ 層（tier）
@@ -72,6 +78,11 @@
  * - 明示の 'core' がつづく間は同じスキルを最大4問つづける（武将の一騎打ち用）。1問目はやさしい型
  *   （もう安定しているスキルは半々）。途中に割り込めるのは同じスキルの復習だけ。
  *   復習から始まった一騎打ちは、そのスキルでつづける。opts.skill でスキルを名指しすることもできる（契約外の拡張）。
+ * - 重い問題の間あけ（ぜんたいの速さ pc が目安の 1.3 倍以上の子だけ）：その子が 12 秒をこえそうな型を「重い」とみなす（pc が 1.6 をこえたら、その分だけ上げる。16.8 秒まで）。
+ *   じっさいに 12 秒をこえた問題のすぐ次は 8 秒まで、そのあと2問は 12 秒までの型から選ぶ（core / easy / hard・腕だめしの関門・箱1以上の復習。箱0は「3〜6問あと」を守るので対象外）。
+ *   一騎打ちの重い型は1問だけで、2問目からは同じ仲間（group）の 10 秒以内の型（無ければ別の計算）。1問目に problem.mix を付けて知らせる。
+ *   小5だけ、重い問題が6問出ていなければ core の半分は、いま伸ばしている重い型にする（受験の勉強で伸びる問題を へらしすぎない）。
+ *   目安どおり・速い子の出題は変わらない。
  * - 1回のプレイで同じスキルが6問をこえたら、core / hard ではだんだん選ばれにくくする（単調にしない）。
  *   どの層・連鎖でも、1つのスキルが1回のプレイの4分の1をこえたら、ほかに候補があるかぎり選ばない。
  *   同じスキルが2問つづいたら3問目はほぼ選ばない。エンジンが自分ではさむ復習（auto・core）も、同じスキルが3問つづいた直後は1問待つ。
@@ -111,24 +122,34 @@
  * - 箱0（同じプレイ内の再出題）は 'auto' / 'core' / 'review' の呼び出しで、期限（3〜6問あと）が来ていれば最優先で出る。
  *   'sure' / 'hard' には割り込まない。'easy' には軽いものだけ（下の「静かな復習」）。
  *   答えを見た問題・2回ミスした問題は、時間の圧がある場面には出さない。
- *   1回ミスだけの「軽い」項目は review:{box:0, light:true}。正解で消える（review.cleared にはしない）。
- *   review.cleared は「卒業（箱5で正解）」のときだけ true。review.up は箱が上がったか。
+ *   ゲームが 'review' を名指しで頼んだときは、予定（3〜6問のどこか）を待たず、3問あとから出す（復習の枠が少ないゲームBで、同じ回のうちに戻せるように）。
+ *   1回ミスだけの「軽い」項目は review:{box:0, light:true}。正解で消える（review.cleared にはしない）。同じ回にもどせなければ、次の回・あした…と持ちこす
+ *   （14日・新しい12こまで。前は 24 時間で捨てていたので、毎日同じ時刻に遊ぶ子ほど まちがいが戻らなかった）。
+ *   箱0のまま回が変わり、次の回に出て正解したら、箱1（次の回）の分も済んだことにして箱2へ。
+ *   review.cleared は「卒業（こくふく）」のときだけ true。review.up は箱が上がったか。
+ * - 卒業の時期と、復習の間隔は別：間隔（次の回・1・3・7・16日）は どの式も同じ。「こくふく」にする箱（it.g）は式ごとにちがう。
+ *   できているスキル（★1以上・正答率85%以上）で復習中に1度もまちがえていない式は箱3（約5日目）、ほかは箱4（約12日目）、復習でまちがえるたびに1つ遠く（箱5まで）。
+ *   その子の最初の1つだけは箱2（あくる日の正解。なにが起きるのかを最初の1週間のうちに見せる）。
+ *   卒業したあとも、残りの間隔（箱5の次まで）は印なしで見守る（it.ok。静かな復習・ふつうの出題に出る。復習の数・山・にがての一覧には数えない）。
+ *   それでも期限を3日すぎて出ていない見守りの式は、流暢なスキルなら easy（3割）、ほかは core（半分。一騎打ちなら そのスキルでつづける）で、印なしで先に出す。
+ *   見守りでまちがえたら復習の列にもどす。卒業のかかった式は、1回のプレイに1つだけ先に出す（箱の小さい順だけだと後回しになりつづける）。
  * - ゲームが review をあまり呼ばなくても滞らないように、期限の来た復習が4つをこえてたまったら、
  *   明示の 'core'（一騎打ちの途中を除く）でも復習を出す（たまっているほど多く、最大6割）。
  * - ゲームが review ばかり呼んでも新しいスキルの練習が止まらないように、復習が2問つづき、その間 ★0 のスキルが
  *   出ていなければ、次の 'review' は null を返して1回ゆずる（peekDue もその間は箱0の数だけを返す）。
  *   'core' か 'hard' の問題が1問出れば元にもどる。腕だめし中は復習1問ごとにゆずる。
  * - 静かな復習：easy 層（と easy / sure の連鎖）では、期限の来た復習のうち「軽い箱0（1回ミスして自分で直した問題）」と
- *   「箱2〜4」を、ふつうの easy の問題としてそっと出す。軽い箱0は、できるスキル（★1以上）のものならどの easy の場面でも先に、
- *   箱2〜4は easy で選ばれたスキルに期限の問題があるとき7割で。問題に review の印は付けず、report も review を返さない
+ *   「箱2〜（卒業の回の手前まで）」と見守り中の項目を、ふつうの easy の問題としてそっと出す。軽い箱0は、できるスキル（★1以上）のものならどの easy の場面でも先に、
+ *   箱2からは easy で選ばれたスキルに期限の問題があるとき7割で。問題に review の印は付けず、report も review を返さない
  *   （ミスしたときだけ addedToReview:'days'）。箱は進む／戻る。
  *   easy が大半を占めるゲームでも復習が予定の日に回り、review の枠を新しいスキルの練習に回せるようにするため。
- *   答えを見た直後の直し（重い箱0・箱1）と卒業の回（箱5）は、かならず印つき（review / core / auto）で出す。
+ *   答えを見た直後の直し（重い箱0・箱1）と卒業の回は、かならず印つき（review / core / auto）で出す。
  * - 「1日後」などは午前3時を日付の境目にした暦日で数える（きのうの夕方 → きょうの昼でも出る）。
  * - 手順型のスキルは SRS に1スキル6項目まで（ボス用のスキルは2項目まで）。苦手リストが1つのスキルで埋まらないように。
  * - 復習の山に上限：近いうちに出し直す項目（箱2以下＋期限の来たもの）が「1日に解く量の 6分の1（8〜20問）」をこえている間は、
- *   新しいまちがいを日をまたぐ復習に積まず、同じプレイ内の出し直しだけにする（addedToReview は 'session'）。
- *   「遅かっただけ・助けが出ただけ」は 12分の1（4〜10問）で止める。雪だるま式に増えて、復習ばかり・新しいスキルが開かない、を防ぐ。
+ *   新しいまちがいを日をまたぐ復習に積まず、軽い項目にする（addedToReview は 'session'）。軽い項目は、出し直しでもまた まちがえたら次の回へ回す（あわせて4回まで。前はそこで捨てていた）。
+ *   「遅かっただけ・助けが出ただけ」は 12分の1（4〜10問）で止める（こえているときも、軽い項目として1度は出し直す）。雪だるま式に増えて、復習ばかり・新しいスキルが開かない、を防ぐ。
+ * - 同じ式を2問続けて出さない（どの呼び方でも）。
  * - 正解だが遅い → 同じ箱でもう一度、は1つの箱で1回だけ（2回目は遅くても次の箱へ）。
  *   同じプレイ内の出し直しは、覚える型で3回・手順型で2回（つまずいている手順型は1回）まで。それでもだめなら箱1（次のセッション）へ送る。
  * - 学年を切り替えたあとは、いまの学年の系統のスキルの項目だけを出す・数える（小5の分数が小2に出ない）。もどせばまた出る。
@@ -1555,7 +1576,7 @@
     if (!isObj(st.td) || !isNum(st.td.d) || !Array.isArray(st.td.up)) st.td = null;
     if (st.ud !== undefined && !(Array.isArray(st.ud) && isNum(st.ud[0]) && isNum(st.ud[1]))) delete st.ud;
     if (st.sk !== undefined && !isObj(st.sk)) st.sk = {};
-    st.mr = numOr(st.mr, 0, 0, 9); st.bq = numOr(st.bq, 0, 0, 9); st.uq = numOr(st.uq, 0, 0, 1e9); st.a0q = numOr(st.a0q, 0, 0, 1e9); st.a0r = numOr(st.a0r, 0.2, 0, 1); st.pn = numOr(st.pn, 0, 0, 999);
+    st.mr = numOr(st.mr, 0, 0, 9); if (st.hv !== undefined) st.hv = numOr(st.hv, 0, 0, 1e9); if (st.gs !== undefined) st.gs = numOr(st.gs, 0, 0, 1e9); st.bq = numOr(st.bq, 0, 0, 9); st.uq = numOr(st.uq, 0, 0, 1e9); st.a0q = numOr(st.a0q, 0, 0, 1e9); st.a0r = numOr(st.a0r, 0.2, 0, 1); st.pn = numOr(st.pn, 0, 0, 999);
     if (st.plSaved !== undefined && !isObj(st.plSaved)) delete st.plSaved;
     if (!isObj(st.tot)) st.tot = { n: 0, ok: 0, days: 0 };
     st.tot.n = Math.max(0, numOr(st.tot.n, 0)); st.tot.ok = Math.max(0, numOr(st.tot.ok, 0)); st.tot.days = Math.max(0, numOr(st.tot.days, 0));
@@ -1594,7 +1615,8 @@
     st.srs = st.srs.filter(function (it) {
       if (!isObj(it) || !isStr(it.k) || !DEF[it.s] || seen[it.k]) return false;
       it.b = clamp(Math.floor(numOr(it.b, 0)), 0, 5); it.m = Math.max(1, numOr(it.m, 1));
-      ['t', 'q', 'ss', 'd', 'rb', 'sl', 'fc', 'fs'].forEach(function (x) { if (it[x] !== undefined && !isNum(it[x])) delete it[x]; });
+      ['t', 'q', 'ss', 'd', 'rb', 'sl', 'fc', 'fs', 'g', 'ok', 'e', 'tl'].forEach(function (x) { if (it[x] !== undefined && !isNum(it[x])) delete it[x]; });
+      if (it.ok && it.b < 2) delete it.ok;                    // 見守り中（卒業ずみ）なのに箱が低い＝こわれた値。ふつうの復習にもどす
       if (it.a != null && !isStr(it.a)) it.a = String(it.a);
       if (it.lt) it.lt = 1; else delete it.lt;
       try { if (!fromItem(it).answer.keys.length) return false; } catch (e) { return false; }
@@ -1651,8 +1673,14 @@
     fixClock(st, now);
     if (st.sq0 !== st.seq || st.sess === 0 || st.ended) { st.sess++; st.sq0 = st.seq; }
     st.ended = 0; st.lastT = now; st.out = []; st.un = []; st.run = null; st.lr = ''; st.rvc = 0; st.sk = {}; st.mr = 0; st.bq = 0;
-    // 1日以上たった「軽い」項目（1回ミスしただけ）は流す
-    st.srs = st.srs.filter(function (it) { return !(it.lt && it.t && now - it.t > DAY); });
+    if (st.hv) st.hv = 0;                                  // ひと休みしたあとは、重い問題の間あけも はじめから
+    // 「軽い」項目（1回ミスしただけ）は、1度もどってくるまで持ちこす。長く遊ばなかったとき・多すぎるときだけ流す
+    st.srs = st.srs.filter(function (it) { return !(it.lt && it.t && now - it.t > LIGHT_DAYS * DAY); });
+    var lts = st.srs.filter(function (it) { return it.lt; });
+    if (lts.length > LIGHT_MAX) {                          // 新しい順に LIGHT_MAX こまで
+      lts.sort(function (a, b) { return (b.t || 0) - (a.t || 0); }); lts = lts.slice(LIGHT_MAX);
+      st.srs = st.srs.filter(function (it) { return lts.indexOf(it) < 0; });
+    }
     return st;
   }
   function endSession(st, now) { st.ended = 1; st.lastT = nowOf(now); st.out = []; st.un = []; st.run = null; st.rvc = 0; return st; }
@@ -1759,7 +1787,7 @@
 
   // ---- 腕だめし
   function startPlacement(st) { st.pl = { res: {}, p: {} }; settlePlacement(st, 0); }
-  function probeFor(st, lightOnly) {
+  function probeFor(st, lightOnly, lim) {
     var pl = st.pl, list, i, j, pr, ok, pend, x;
     if (!pl) return null;
     list = PROBES[st.grade];
@@ -1775,6 +1803,7 @@
       if (pend) continue;
       // ゆっくりな子：この子の速さだと助けの上限（17秒）に当たる長い型は、腕だめしでも出さない（あとで速くなってから開く）
       if ((st.pn | 0) >= 4 && newMs(st, DEF[pr.id]) > 16500) { pl.res[pr.id] = -1; continue; }
+      if (lim && newMs(st, DEF[pr.id]) > lim) continue;               // 重い問題の直後：重い関門はとばして、軽い関門を先に
       if (lightOnly && !DEF[pr.id].light) return null;      // 時間の圧がある層（easy）では、すぐ解ける型の腕だめしだけ
       return pr;
     }
@@ -1785,10 +1814,14 @@
     probeFor(st, false);
     var list = PROBES[st.grade], i;
     for (i = 0; i < list.length; i++) if (st.pl.res[list[i].id] === undefined) return [];
+    for (i = 0; i < list.length; i++) {                               // 途中まで見て見送った関門（−1）は、開けたままにしない（あとで教わる順に開く）
+      var r0 = st.skills[list[i].id];
+      if (st.pl.res[list[i].id] === -1 && r0 && r0.u && r0.n < 5) r0.u = 0;
+    }
     st.pl = null; st.placed[st.grade] = 1;
     return fillWindow(st, now, 3, true);
   }
-  function probeReport(st, d, clean, think, now) {
+  function probeReport(st, d, clean, think, now, timeUp) {
     var pl = st.pl, list = PROBES[st.grade], pr = null, i, j, g, s, c;
     for (i = 0; i < list.length; i++) if (list[i].id === d.id) pr = list[i];
     if (!pr || pl.res[pr.id] !== undefined) return null;
@@ -1798,6 +1831,12 @@
     // 遅さで不合格にすると、はじめての画面でキーをさがしていた数問のせいで最初の関門を落とし、
     // できる子が何日も「10までのたし算」から出られなくなる（先のスキルは前提つきなので、まとめて閉じてしまう）
     g[3] = (g[3] || 0) + 1;
+    if (timeUp) {                    // まちがえていないのに時間切れ：不合格（0）にせず「この子にはまだ長い」（−1）として見送る。目安どおりの子は2回目から
+      g[4] = (g[4] || 0) + 1;
+      if (newMs(st, d) <= longMs(st) && g[4] < 2) return null;
+      pl.res[d.id] = -1; delete pl.p[d.id];
+      return settlePlacement(st, now);
+    }
     if (!clean) { g[1]++; g[0] = 0; g[2] = 0; }
     else { g[0]++; if (think != null && think <= d.T) g[2]++; }
     // 最初の関門だけは3回まちがえるまで待つ（ここを落とすと、前提つきの先のスキルがぜんぶ閉じる。最初の2〜3問のうっかりで決めない）
@@ -1930,8 +1969,8 @@
     var pr, P, c, i, w, last = st.ls, d;
     if (st.pl && tier !== 'sure') {                         // 腕だめし
       // easy では、すぐ解ける型の関門だけ。ただし関門が8問以上出ていない（core を頼まれない）ときは、重い型も出して腕だめしを進める
-      pr = probeFor(st, tier === 'easy' && !starving(st));
-      if (pr && DEF[pr.id].kmin <= maxKeys) { unlock(st, pr.id); return { d: DEF[pr.id], lvl: 1 }; }
+      pr = probeFor(st, tier === 'easy' && !starving(st), limitNow(st));
+      if (pr && DEF[pr.id].kmin <= maxKeys) { unlock(st, pr.id); d = DEF[pr.id]; return { d: d, lvl: 1, mix: reqTier === 'core' && slowPace(st) && newMs(st, d) > longMs(st) ? 'any' : '' }; }
     }
     P = pools(st);
     c = candidates(st, P, tier, mood(st)).filter(function (x) { return x.d.kmin <= maxKeys; });
@@ -1940,9 +1979,22 @@
       c = all.slice(0, 3).map(function (d) { return { d: d, w: 1, lvl: 0 }; });
       if (!c.length) c = [{ d: TRACK[st.grade][0], w: 1, lvl: 0 }];
     }
+    var lim = limitNow(st), run = inRun(st, reqTier), lt;
+    if (lim < Infinity && tier !== 'sure') c = lighten(st, P, c, tier, lim, maxKeys);
+    // 伸びる問題をなくさない（小5だけ）：重い問題が6問出ていなければ、core の半分は、いま伸ばしている重い型（しばらく出ていないものから。はじめはやさしい型で）。
+    // 間をあけるだけだと、ゆっくりな小5が重い型を自力で解く数が 3 割へる。小2は足さない（足すと、固まる時間が元にもどるだけで進みは変わらない）
+    else if (tier === 'core' && !run && !st.pl && st.grade >= 5 && slowPace(st) && st.seq - (st.hv || 0) >= LONG_WANT && mood(st) >= 0) {
+      lt = P.A0.concat(P.A1).filter(function (d) { return d.kmin <= maxKeys && longFor(st, d) && expectMs(st, d) <= 20000 && !struggling(st, d) && !crowded(st, d.id); });
+      if (lt.length && rng() < 0.5) {
+        d = lt.sort(function (a, b) { return (st.skills[a.id].lq || 0) - (st.skills[b.id].lq || 0) || a.order - b.order; })[0];
+        if (reqTier === 'core') st.run = { id: d.id, n: 1 };
+        return { d: d, lvl: st.skills[d.id].n < 8 || accOf(st, d) < 0.85 ? 0 : 1, mix: mixRun(st, P, d, reqTier, maxKeys) };
+      }
+    }
     // 明示の core がつづく間は同じスキルを最大4問（一騎打ち）
-    if (inRun(st, reqTier)) {
+    if (run) {
       d = DEF[st.run.id];
+      if (d && slowPace(st) && longFor(st, d)) { d = companion(st, P, d, maxKeys, limitNow(st)); if (d) st.run.id = d.id; }      // 重い型は1問だけ。残りは同じ仲間の軽い型で
       if (d && st.skills[d.id] && st.skills[d.id].u && d.kmin <= maxKeys) { st.run.n++; return { d: d, lvl: 1 }; }
     }
     w = c.map(function (x) {
@@ -1960,10 +2012,35 @@
     if (reqTier === 'core') {                               // 1問目はやさしい型（もう安定しているスキルは半分だけ）
       var s0 = st.skills[d.id];
       st.run = { id: d.id, n: 1 };
-      return { d: d, lvl: !s0 || s0.n < 8 || s0.acc < 0.85 || (st.mr | 0) >= 2 || rng() < 0.5 ? 0 : c[i].lvl };
+      return { d: d, lvl: !s0 || s0.n < 8 || s0.acc < 0.85 || (st.mr | 0) >= 2 || rng() < 0.5 ? 0 : c[i].lvl, mix: mixRun(st, P, d, reqTier, maxKeys) };
     }
     return { d: d, lvl: (st.mr | 0) >= 2 ? Math.min(c[i].lvl, 0) : c[i].lvl };
   }
+  // 重い問題の直後：時間の上限 lim に収まる型だけから選ぶ。4つに足りなければ、開いている軽いスキルで補う（1つのスキルばかりにしない）
+  function lighten(st, P, c, tier, lim, maxKeys) {
+    function fits(d) { return d.kmin <= maxKeys && expectMs(st, d) <= lim; }
+    function n(d) { return (st.sk && st.sk[d.id]) || 0; }
+    var lt = c.filter(function (x) { return fits(x.d); }), have = {}, w = 0;
+    lt.forEach(function (x) { have[x.d.id] = 1; w += x.w; });
+    w = lt.length ? w / lt.length : 1;
+    if (lt.length < 4) (tier === 'easy' ? P.A1.concat(P.E) : P.A0.concat(P.A1)).filter(function (d) { return !have[d.id] && fits(d) && accOf(st, d) >= 0.7; })
+      .sort(function (a, b) { return n(a) - n(b) || b.order - a.order; }).slice(0, 4 - lt.length).forEach(function (d) { lt.push({ d: d, w: w, lvl: 1 }); });
+    if (!lt.length) lt = P.E.filter(fits).slice(-4).map(function (d) { return { d: d, w: 1, lvl: 1 }; });
+    return lt.length ? lt : c;
+  }
+  // 同じ仲間（group）の中で、この子が 10 秒以内に解けそうな、いちばん近いスキル
+  function companion(st, P, d0, maxKeys, lim) {
+    var best = null;
+    lim = Math.min(10000, lim);
+    P.A0.concat(P.A1, P.E).forEach(function (d) {
+      if (d.group !== d0.group || d === d0 || d.kmin > maxKeys || expectMs(st, d) > lim || struggling(st, d) || accOf(st, d) < 0.6) return;
+      if (!best || Math.abs(d.order - d0.order) < Math.abs(best.order - d0.order)) best = d;
+    });
+    return best;
+  }
+  // この問題から始まる core の連続（一騎打ち）は、重い型なので2問目から別のスキルに替わるか：'group'＝同じ仲間の軽い型／'any'＝仲間に軽い型が無いので別の計算／''＝替わらない
+  // （problem.mix に入れて返す。ゲームが武将の名前を1つのスキルで付けないための印）
+  function mixRun(st, P, d, reqTier, maxKeys) { return reqTier !== 'core' || !slowPace(st) || !longFor(st, d) ? '' : companion(st, P, d, maxKeys, longMs(st) * 2 / 3) ? 'group' : 'any'; }
   function inRun(st, reqTier) { return reqTier === 'core' && st.lr === 'core' && !!st.run && st.run.n < 4; }
 
   // ---- 問題を1つ作る
@@ -2081,6 +2158,7 @@
       if (st && inLast(st.recent, key, softN)) x *= 0.02;
       // 復習待ちの問題は間隔を守る。やさしい層（時間の圧がある）には出さない：卒業の回や答えを見た直後の直しが、印なしで出てしまうため
       inSrs = st && srsFind(st, key);
+      if (inSrs && inSrs.ok) inSrs = null;                      // 卒業ずみ（見守り中）の式は、ふつうの問題としても出てよい
       w2.push(inSrs ? x * 0.01 : x);
       if (inSrs) x *= lvl <= 0 ? 0 : 0.05;
       w.push(x); tot += x;
@@ -2098,13 +2176,13 @@
   }
   function generate(st, d, lvl, rng, hard, maxKeys) {
     if (FACTS[d.gen]) return pickFact(st, d, lvl, rng, hard, maxKeys);
-    var gen = G[d.gen], g, key, i, win, p = null, glvl = lvl < 0 ? 0 : lvl;
+    var gen = G[d.gen], g, key, i, win, it0, p = null, glvl = lvl < 0 ? 0 : lvl;
     for (i = 0; i < 60; i++) {
       g = gen(rng, glvl); key = keyOfG(g);
       if (hard[key]) continue;
       win = i < 14 ? 40 : i < 28 ? 12 : i < 42 ? 4 : 0;         // 重複よけは少しずつゆるめる
       if (st && win && inLast(st.recent, key, win)) continue;
-      if (st && i < 28 && srsFind(st, key)) continue;            // 復習待ちの問題は、間隔を守るためふだんは出さない
+      if (st && i < 28 && (it0 = srsFind(st, key)) && !it0.ok) continue;            // 復習待ちの問題は、間隔を守るためふだんは出さない
       p = build(d, g);
       if (glvl === 2 && i < 36 && easyForHard(d, p)) continue;   // むずかしい型に、やさしすぎる問題は出さない（引き直す）
       if (p.answer.keys.length <= maxKeys) return p;
@@ -2132,7 +2210,7 @@
     st.lr = reqTier;
     // 「のびる問題」（いま伸ばしている ★0 のスキル・腕だめしの関門）がどのくらい出ているか。
     // a0q = 最後に出した時点、a0r = 直近の割合（ならした値）。core をあまり頼まないゲームで、これが細りすぎないように見張る
-    var e = st.skills[p.skill], grow = st.pl ? !!(st.pl.p && st.pl.p[p.skill]) || (probeFor(st, false) || {}).id === p.skill : !!(e && e.u && DEF[p.skill] && eff(e, DEF[p.skill].T) < 1);
+    var e = st.skills[p.skill], grow = st.pl ? !!(st.pl.p && st.pl.p[p.skill]) || (probeFor(st, false) || {}).id === p.skill || (probeFor(st, false, limitNow(st)) || {}).id === p.skill : !!(e && e.u && DEF[p.skill] && eff(e, DEF[p.skill].T) < 1);
     if (grow) st.a0q = st.seq;
     st.a0r = Math.round(((st.a0r >= 0 ? st.a0r : 0.2) * 0.95 + (grow ? 0.05 : 0)) * 1000) / 1000;
     if (!Array.isArray(st.un)) st.un = [];
@@ -2214,16 +2292,17 @@
   // 復習に出してよいのは、いまの学年の系統のスキルの項目だけ。
   // おためしで学年を切り替えたとき、小5で残した分数の復習が小2（テンキーに「分の」が無い）に出ないように
   function inTrack(st, it) { var d = DEF[it.s]; return !!d && d.track === st.grade; }
-  function isDue(st, it, now) {
+  // asked = ゲームが復習を名指しで頼んだとき。箱0は、予定の時刻（3〜6問あとのどこか）を待たず、3問あとから出してよい（枠の少ないゲームで、同じ回のうちに戻せるように）
+  function isDue(st, it, now, asked) {
     if (!inTrack(st, it)) return false;
-    if (it.b === 0) return st.seq >= (it.q || 0);
+    if (it.b === 0) return st.seq >= (it.q || 0) || (!!asked && st.seq >= it.e);
     if (it.b === 1) return st.sess > (it.ss || 0) || now >= (it.t || 0) + 600000;
     return now >= (it.d || 0);
   }
   // 復習の山：近いうちに出し直す必要のある項目の数（箱2以下＝あすまでに期限が来るもの＋期限の来ているもの）
   function pileOf(st, now) {
     var n = 0, i, it;
-    for (i = 0; i < st.srs.length; i++) { it = st.srs[i]; if (!it.lt && inTrack(st, it) && (it.b <= 2 || now >= (it.d || 0))) n++; }
+    for (i = 0; i < st.srs.length; i++) { it = st.srs[i]; if (!it.lt && !it.ok && inTrack(st, it) && (it.b <= 2 || now >= (it.d || 0))) n++; }
     return n;
   }
   // 山の上限。1日に解く量の 6分の1（まちがい）／12分の1（遅かっただけ・助けが出ただけ）。1日120問なら 20 と 10、1日20問なら 8 と 4。
@@ -2232,16 +2311,16 @@
     var vol = st.tot.days ? st.tot.n / st.tot.days : 60;
     return soft ? clamp(Math.round(vol / 12), 4, 10) : clamp(Math.round(vol / 6), 8, 20);
   }
-  function dueCount(st, now, fullOnly) {
+  function dueCount(st, now, fullOnly, asked) {
     var n = 0, i, it;
-    for (i = 0; i < st.srs.length; i++) { it = st.srs[i]; if (fullOnly && (it.lt || it.b === 0)) continue; if (isDue(st, it, now)) n++; }
+    for (i = 0; i < st.srs.length; i++) { it = st.srs[i]; if (it.ok || (fullOnly && (it.lt || it.b === 0))) continue; if (isDue(st, it, now, asked)) n++; }
     return n;
   }
   function peekDue(st, now) {
     now = nowOf(now);
-    var n = dueCount(st, now, false), i;
+    var n = dueCount(st, now, false, true), i;
     if (n && needBreath(st)) return 0;
-    if (n && yielding(st)) { n = 0; for (i = 0; !st.pl && i < st.srs.length; i++) if (st.srs[i].b === 0 && isDue(st, st.srs[i], now)) n++; }
+    if (n && yielding(st)) { n = 0; for (i = 0; !st.pl && i < st.srs.length; i++) if (st.srs[i].b === 0 && isDue(st, st.srs[i], now, true)) n++; }
     return n;
   }
   // 復習が2問つづき、その間「いま伸ばしているスキル（★0）」が出ていない → 次の1問は core にゆずる。
@@ -2266,17 +2345,18 @@
   function fromItem(it) {
     var d = DEF[it.s], p = build(d, it.a != null ? [it.k, it.a] : it.k);
     p.review = { box: it.b };
-    if (it.lt) p.review.light = true;
+    if (it.lt) p.review.light = true; else p.review.left = leftOf(it);
     p.tier = 'core';
     return p;
   }
   // polite = エンジンが自分の判断で復習をはさむとき（auto・core）。同じスキルが続きすぎないよう、ゆずることがある。
   // ゲームが review を名指しで頼んだときは、期限の来ているものをそのまま出す
   function takeReview(st, now, hard, maxKeys, box0Only, skillOnly, polite) {
-    var best = null, bs = Infinity, i, it, sc, p, lastS = st.ls.length ? st.ls[st.ls.length - 1] : '';
+    var best = null, bs = Infinity, i, it, sc, p, lastS = st.ls.length ? st.ls[st.ls.length - 1] : '', lim = limitNow(st);
     for (i = 0; i < st.srs.length; i++) {
       it = st.srs[i];
-      if (hard[it.k] || (box0Only && it.b !== 0) || (skillOnly && it.s !== skillOnly) || !isDue(st, it, now)) continue;
+      if (it.ok || hard[it.k] || (box0Only && it.b !== 0) || (skillOnly && it.s !== skillOnly) || !isDue(st, it, now, !polite)) continue;
+      if (it.b > 0 && expectMs(st, DEF[it.s]) > lim) continue;      // 重い問題の直後に、重い復習を重ねない（期限はそのまま。数問あとで出る）
       // つまずいているスキルの復習は、1回のプレイに4問まで（半分しか合わない問題ばかりが何度も出るのを防ぐ）
       if (it.b >= 1 && !skillOnly && st.sk && st.sk[it.s] >= 4 && DEF[it.s] && struggling(st, DEF[it.s])) continue;
       // 手順型（3けた×1けた など）は、同じスキルの復習で1回のプレイが埋まらないように。覚える型（九九）は1問ごとに別の事実なので止めない
@@ -2286,6 +2366,8 @@
       sc = it.b === 0 ? (it.q || 0) - 1e9 : it.b * 1e15 + (it.b === 1 ? (it.t || 0) : (it.d || 0));    // 箱0 → 箱の小さい順 → 期限の古い順
       // 直前と同じスキルの項目は、同じ箱の中で後回し。直前の2問とも同じスキルなら、箱が2つ上の項目より後ろへ（同じスキルが4問・5問と続かないように）
       if (it.b >= 1 && !skillOnly && it.s === lastS) sc += st.ls.length >= 2 && st.ls[st.ls.length - 2] === lastS ? 2.5e15 : 5e14;
+      // 卒業のかかった項目は、1回のプレイに1つだけ先に出す（箱の小さい順だと、期限が来ても いつまでも後回しになる）
+      if (lastStep(it) && st.gs !== st.sess) sc -= (it.b - 0.5) * 1e15;
       if (sc >= bs) continue;
       if (maxKeys < 99) { p = fromItem(it); if (p.answer.keys.length > maxKeys) continue; }
       best = it; bs = sc;
@@ -2296,27 +2378,27 @@
   // 静かな復習：easy 層の問題として、期限の来た復習をそっと出す。問題に review の印は付けない
   // （ゲームからはふつうの easy の問題に見える）。結果は report が箱に反映する。
   // easy が大半を占めるゲームでも復習が間隔どおりに回り、review の枠を新しいスキルの練習に回せるようにするため。
-  // 出すのは「軽い箱0（1回ミスして自分で直した問題）」と「箱2〜4」だけ。答えを見た直後の直し（箱0・1）と卒業の回（箱5）は出さない
+  // 出すのは「軽い項目（1回ミスして自分で直した問題）」と「箱2〜」だけ。答えを見た直後の直し（箱0・1）と卒業の回（lastStep）は出さない
   function quietOk(st, it, now) {
-    return (it.lt ? it.b === 0 : it.b >= 2 && it.b <= 4) && isDue(st, it, now);
+    return (it.lt ? it.b <= 1 : it.b >= 2 && !lastStep(it)) && isDue(st, it, now);
   }
   function quietBuild(it, maxKeys) {
     var p = build(DEF[it.s], it.a != null ? [it.k, it.a] : it.k);
     return p.answer.keys.length <= maxKeys ? p : null;
   }
-  // 軽い箱0：できるスキル（★1以上）のものなら、easy のどの場面でも先に出す
+  // 軽い項目：できるスキル（★1以上）のものなら、easy のどの場面でも先に出す
   function quietLight(st, now, hard, maxKeys) {
     var i, it, s, d, best = null;
     for (i = 0; i < st.srs.length; i++) {
       it = st.srs[i];
-      if (!it.lt || it.b !== 0 || hard[it.k] || !isDue(st, it, now)) continue;
+      if (!it.lt || hard[it.k] || !isDue(st, it, now)) continue;
       d = DEF[it.s]; s = st.skills[it.s];
       if (!s || !s.u || d.track !== st.grade || d.hardOnly || eff(s, d.T) < 1 || d.kmin > maxKeys) continue;
       if (!best || (it.q || 0) < (best.q || 0)) best = it;
     }
     return best ? quietBuild(best, maxKeys) : null;
   }
-  // 箱2〜4：easy で選ばれたスキルに期限の問題があれば、新しい問題のかわりに出す（7割）
+  // 箱2〜：easy で選ばれたスキルに期限の問題があれば、新しい問題のかわりに出す（7割）
   function quietReview(st, d, now, rng, hard, maxKeys) {
     var best = null, i, it;
     for (i = 0; i < st.srs.length; i++) {
@@ -2325,6 +2407,22 @@
       if (!best || (it.d || 0) < (best.d || 0)) best = it;
     }
     return best && rng() < 0.7 ? quietBuild(best, maxKeys) : null;
+  }
+
+  // 見守りの取りこぼし：卒業ずみの式の期限が LATE_DAYS 日より前に過ぎたまま、まだ出ていない（★0 のスキルや、easy であまり選ばれない手順型）。
+  // 静かな復習だけだと ずっと出ないことがあるので（ゲームBのゆっくりな小2で 4つに1つ）、ふつうの問題のかわりに、印なしで1つ出す。
+  // 流暢（★2以上）なスキルのものは easy で、そうでないものは core（一騎打ちなら、そのスキルでつづける）で
+  var LATE_DAYS = 3;
+  function lateWatch(st, now, hard, maxKeys, easy) {
+    var best = null, i, it, s, d, lim = easy ? Math.min(10000, limitNow(st)) : limitNow(st);
+    for (i = 0; i < st.srs.length; i++) {
+      it = st.srs[i];
+      if (!it.ok || hard[it.k] || !inTrack(st, it) || !(now >= (it.d || 0) + LATE_DAYS * DAY)) continue;
+      d = DEF[it.s]; s = st.skills[it.s];
+      if (!s || !s.u || d.hardOnly || d.kmin > maxKeys || (eff(s, d.T) >= 2) !== easy || expectMs(st, d) > lim || struggling(st, d) || crowded(st, d.id)) continue;
+      if (!best || (it.d || 0) < (best.d || 0)) best = it;
+    }
+    return best ? quietBuild(best, maxKeys) : null;
   }
 
   function autoTier(st, now, rng) {
@@ -2346,7 +2444,7 @@
     var tier = TIERS[opts.tier] ? opts.tier : 'auto', maxKeys = opts.maxKeys > 0 ? opts.maxKeys : 99;
     touch(st, now);
     var hard = hardSet(st, opts.avoid), p = null, t = tier, sel, run = inRun(st, tier), due, e, u = snap(st);
-    if (opts.quick && !opts.skill) return nextQuick(st, tier, maxKeys, rng, hard, u);
+    if (opts.quick && !opts.skill) return nextQuick(st, tier, maxKeys, rng, hard, u, !!opts.quiet, now);
     var hold = yielding(st), holdAll = hold && !!st.pl;     // 復習を1回ゆずる（腕だめし中は箱0も）
     var breath = needBreath(st) && !opts.skill;
     if (breath) {
@@ -2377,6 +2475,7 @@
       }
     }
     if (!p) {
+      if (st.recent.length) hard[st.recent[st.recent.length - 1]] = 1;
       if (t === 'auto') {
         t = autoTier(st, now, rng);
         if (t === 'review') { p = takeReview(st, now, hard, maxKeys, false, null, true); if (!p) t = 'core'; }
@@ -2385,12 +2484,17 @@
         if (opts.skill && DEF[opts.skill]) sel = { d: DEF[opts.skill], lvl: opts.lvl != null ? opts.lvl : (t === 'hard' ? 2 : t === 'core' ? 1 : 0) };
         else {
           if (t === 'easy' && !st.pl && !breath) p = quietLight(st, now, hard, maxKeys);
+          if (!p && (t === 'easy' || (t === 'core' && !run)) && !st.pl && !breath) {
+            p = lateWatch(st, now, hard, maxKeys, t === 'easy');
+            if (p && rng() >= (t === 'easy' ? 0.3 : 0.5)) p = null;
+            if (p && tier === 'core') { st.run = { id: p.skill, n: 1 }; e = mixRun(st, pools(st), DEF[p.skill], tier, maxKeys); if (e) p.mix = e; }     // 一騎打ちなら、そのスキルでつづける
+          }
           if (!p) {
             sel = breath ? chooseSkill(st, 'sure', 'sure', rng, maxKeys) : chooseSkill(st, t, tier, rng, maxKeys);
             if (t === 'easy' && !st.pl && !breath) p = quietReview(st, sel.d, now, rng, hard, maxKeys);
           }
         }
-        if (!p) p = generate(st, sel.d, sel.lvl, rng, hard, maxKeys);
+        if (!p) { p = generate(st, sel.d, sel.lvl, rng, hard, maxKeys); if (p && sel.mix) p.mix = sel.mix; }
         if (!p) p = generate(st, DEF[st.grade >= 5 ? 'div_basic_5' : 'add_10'], 0, rng, hard, maxKeys)      // 答えが1けたになる事実が必ずある
           || build(DEF[st.grade >= 5 ? 'div_basic_5' : 'add_10'], st.grade >= 5 ? '6' + D + '2' : '2' + P + '3');
         p.tier = t;
@@ -2403,7 +2507,7 @@
   }
 
   // ---- 即答型だけを出す（next の opts.quick。時間で区切る見せ場＝流星タイム・流星ダッシュ用）
-  // その子がもう楽に解けている即答型のスキルから選ぶ。復習は出さない（期限の来た問題そのものも出さない）。かならず問題を返す。
+  // その子がもう楽に解けている即答型のスキルから選ぶ。復習は出さない（期限の来た問題そのものも出さない。quiet を頼まれたときだけ、印なしでまぜる）。かならず問題を返す。
   // problem.tier は 'sure' か 'easy'（ほかの層を頼まれたら 'easy'）。ひと息の最中は、とくに確実なものにする
   function quickSkill(d) { return (d.recall || d.T <= QUICK_THINK) && !d.hardOnly; }
   function quickList(st, sure) {
@@ -2431,12 +2535,27 @@
     if (!c.length) for (i = 0; i < tr.length && !c.length; i++) add(tr[i], 1, -1);      // その学年でいちばんやさしい即答型
     return c;
   }
-  function nextQuick(st, tier, maxKeys, rng, hard, u) {
+  // 静かな復習（即答型だけ）：軽い箱0 を先に、つぎに箱2〜。直前と同じスキルが2問つづいていたら出さない
+  function quietQuick(st, now, rng, hard, mk) {
+    var i, it, s, d, best = null, bs = Infinity, sc, p;
+    for (i = 0; i < st.srs.length; i++) {
+      it = st.srs[i]; d = DEF[it.s]; s = st.skills[it.s];
+      if (!d || !quickSkill(d) || hard[it.k] || !quietOk(st, it, now) || !s || !s.u || d.kmin > mk || eff(s, d.T) < 1 || sameRun(st, it.s) >= 2) continue;
+      sc = it.b === 0 ? (it.q || 0) - 1e9 : (it.ok ? 1e15 : 0) + (it.d || 0);
+      if (sc < bs) { best = it; bs = sc; }
+    }
+    if (!best || (best.b > 0 && rng() >= 0.5)) return null;
+    p = quietBuild(best, mk);
+    return p && p.quick ? p : null;
+  }
+  function nextQuick(st, tier, maxKeys, rng, hard, u, quiet, now) {
     var breath = needBreath(st), t = tier === 'sure' || breath && tier === 'auto' ? 'sure' : 'easy', mk = Math.min(maxKeys, QUICK_KEYS);
     var c = quickList(st, t === 'sure' || breath).filter(function (x) { return x.d.kmin <= mk; }), p = null, i, w, x, d0;
     if (breath) { st.bq = (st.bq | 0) + 1; u.b = 1; }
     // 時間で区切る見せ場は問題が次々に流れるので、同じ式がすぐもどると目立つ。直前の 5 問と同じ式は出さない
     // （得意な事実が少ない子は、sure の重みが数個の式に集まって「2+3」が 12 問に 3 回出ていた）
+    if (st.recent.length) hard[st.recent[st.recent.length - 1]] = 1;
+    if (quiet && !breath && !st.pl && t === 'easy') p = quietQuick(st, now, rng, hard, mk);
     for (i = Math.max(0, st.recent.length - 5); i < st.recent.length; i++) hard[st.recent[i]] = 1;
     while (c.length && !p) {
       w = c.map(function (x) {
@@ -2860,7 +2979,7 @@
     if (!breath && (tier === 'review' || tier === 'auto' || tier === 'core')) {
       for (i = 0; i < st.srs.length; i++) {
         it = st.srs[i];
-        if (hard[it.k] || !isDue(st, it, now) || !DEF[it.s].chainable || DEF[it.s].track !== st.grade) continue;
+        if (it.ok || hard[it.k] || !isDue(st, it, now) || !DEF[it.s].chainable || DEF[it.s].track !== st.grade) continue;
         if (tier !== 'review' && it.b !== 0) continue;
         m = CHAIN_RE.exec(it.k);
         if (!m || (!fresh && parseVal(m[1]) !== h)) continue;
@@ -2873,6 +2992,7 @@
       }
       if (tier === 'review') return null;
     }
+    if (fresh && st.recent.length) hard[st.recent[st.recent.length - 1]] = 1;
     var t = tier === 'auto' ? (breath ? 'sure' : autoTier(st, now, rng)) : tier;
     if (t === 'review') t = 'core';
     var P2 = pools(st), fit = chainFit(st, P2, breath ? 'sure' : t), easyish = breath || t === 'sure' || t === 'easy';
@@ -3055,6 +3175,16 @@
   function paceOf(st) { return st.pc >= 0.3 && st.pc <= 5 ? st.pc : 1; }
   // そのスキルで、この子が1問にかけそうな時間（考える＋打つ）
   function expectMs(st, d) { var s = st.skills[d.id]; return (s && s.c >= 3 ? s.ms : Math.max(1, paceOf(st)) * d.T) + st.keyMs * d.tk; }
+  // ---- 重い問題の間あけ（ゆっくりな子が 20 秒ずつ何問も続けて固まらないように）
+  // 「重い」の境目は 12 秒。目安の 1.6 倍をこえてゆっくりな子は、その子の速さに合わせて 16.8 秒まで上げる（何でも「重い」にならないように）。
+  // はたらくのは、ぜんたいの速さ pc が目安の 1.3 倍以上の子だけ。1.1 倍からにすると、「基本は速いが分数だけ苦手」な小5にもはたらき、
+  // 苦手な分数の練習が 2 割へって ★2 が 2〜3 日おくれた（遅い役への効きめは 1.1 倍でも 1.3 倍でも同じ）
+  var LONG_MS = 12000, LONG_GAP = 3, LONG_WANT = 6, SLOW_PACE = 1.3;
+  function longMs(st) { return LONG_MS * clamp(paceOf(st) / 1.6, 1, 1.4); }
+  function longFor(st, d) { return expectMs(st, d) > longMs(st); }
+  function slowPace(st) { return paceOf(st) >= SLOW_PACE; }
+  // いま出してよい問題の時間の上限：重い問題（st.hv ＝ それに答えた時点の通し番号）のすぐ次は 8 秒まで、そのあと2問は 12 秒まで
+  function limitNow(st) { var k = st.hv > 0 ? st.seq - st.hv : 99; return k >= LONG_GAP || !slowPace(st) ? Infinity : k === 0 ? longMs(st) * 2 / 3 : longMs(st); }
   // まだ開いていないスキルを、この子が解くのにかかりそうな時間
   function newMs(st, d) { return Math.max(1, paceOf(st)) * d.T + st.keyMs * d.tk; }
   // つまずいているスキル：何度やっても半分ほどしか合わない。くり返すより、量をしぼって少しずつ
@@ -3103,7 +3233,14 @@
     return { T: T, typeMs: Math.round(st.keyMs * n), assistAt: assistAt, revealAt: revealAt, std: std, w: weightOf(std) };
   }
 
+  var LIGHT_DAYS = 14, LIGHT_MAX = 12;       // 軽い項目を持ちこす日数と数
+  var CL_MAX = 300;                          // こくふくの一覧（summary().cleared）に残す数。30 だと5週間ほどで頭打ちになり、ほしぞらの星座がそれより増えなかった
   var GAP = [0, 0, 1, 3, 7, 16];
+  // 卒業の箱（ゴール）：この箱で正解したら「こくふく」。得意なスキルの たまたまのミスは箱3、ほかは箱4。復習でまちがえるたびに1つ遠くなる（最大5）
+  function goalOf(it) { return it.g >= 2 && it.g <= 5 ? it.g : it.m > 1 ? 5 : 4; }
+  // つぎに正解したら「こくふく」か／「こくふく」まで あと何回正解すればよいか
+  function lastStep(it) { return !it.ok && !it.lt && it.b >= 1 && it.b >= goalOf(it); }
+  function leftOf(it) { return it.b === 0 ? Math.max(1, goalOf(it) - (it.rb || 1) + 1) + 1 : Math.max(1, goalOf(it) - it.b + 1); }
   var BASE_AFTER = 16;               // baseMs（のびポイントのもと）を決めはじめるのは、通算でこの問題数から
   var HL_MIN = 4, HL_GAIN = 0.9;     // 「はやく なった」と言う条件：その日の正解が4問以上・きのうまでの いちばん速かった日の 0.9 倍より速い
   var BASE_MAX = 120000;             // baseMs の上限（保存データがこわれて とても大きい数になっていたら入れ直す）
@@ -3119,9 +3256,16 @@
   function schedule(st, it, box, now) {
     it.b = box; it.t = now;
     delete it.q; delete it.ss; delete it.d;
-    if (box === 0) it.q = box0Slot(st);
+    delete it.e;
+    if (box === 0) { it.q = box0Slot(st); it.ss = st.sess; it.e = Math.min(it.q, st.seq + 2); }
     else if (box === 1) it.ss = st.sess;
     else it.d = dayStart(now) + GAP[box] * DAY;
+  }
+  // まちがえてはいないが時間切れで答えが出た問題：同じ日には出さず、1日後 → まだ時間切れなら 3日後 → 7日後。箱は 2 のまま（できるようになった印は付けない）
+  function later(st, it, now) {
+    it.tl = Math.min(3, (it.tl | 0) + 1);
+    schedule(st, it, 2, now);
+    it.d = dayStart(now) + [1, 3, 7][it.tl - 1] * DAY;
   }
   function needsAns(problem) {       // 計算で出せない答え（□・文字入りの式）は覚えておく
     var parts = problem.parts || tokenize(String(problem.key).split('|')[0]), i;
@@ -3131,11 +3275,12 @@
   function dropItem(st, it) { var i = st.srs.indexOf(it); if (i >= 0) st.srs.splice(i, 1); }
   function worstOf(list) {           // いちばん箱が高い（＝いちばん定着している）項目
     var b = null, i;
-    for (i = 0; i < list.length; i++) if (!b || list[i].b > b.b || (list[i].b === b.b && (list[i].t || 0) < (b.t || 0))) b = list[i];
+    function h(x) { return x.b + (x.ok ? 10 : 0); }          // 卒業ずみ（見守り中）の項目を先に
+    for (i = 0; i < list.length; i++) if (!b || h(list[i]) > h(b) || (h(list[i]) === h(b) && (list[i].t || 0) < (b.t || 0))) b = list[i];
     return b;
   }
-  function addItem(st, problem, d, box, light, now) {
-    var it = { k: problem.key, s: d.id, b: box, m: 1 }, same;
+  function addItem(st, problem, d, box, light, now, good) {
+    var it = { k: problem.key, s: d.id, b: box, m: 1, g: good ? 3 : 4 }, same;
     if (needsAns(problem)) it.a = problem.answer.text;
     if (light) it.lt = 1;
     if (!d.recall) {                 // 手順型は1スキル6項目まで（ボス専用のスキルは2項目まで）
@@ -3170,6 +3315,9 @@
     var bridge = !!(problem.chain && (problem.chain.bridge || problem.chain.light));      // 連鎖の「つなぎ」「息つぎ」の1手は、スキルの記録に数えない
 
     st.seq++;
+    if (!noTime && ms > longMs(st)) st.hv = st.seq;
+    // 時間切れ：手順型を、まちがえずに考えているうちに答えが出た（17〜19.5秒）。計算ちがいではないので、正答率には半分だけ響かせ、不合格・出し直しの扱いも分ける
+    var timeUp = revealed && misses === 0 && !bridge && !noTime && !d.recall && P0.revealAt >= LONG_MS;
     i = st.out.indexOf(problem.key); if (i >= 0) { st.out.splice(i, 1); dropUndo(st, problem.key); }
     res.firstTry = clean;
     st.mr = clean || quick ? 0 : Math.min(9, (st.mr | 0) + 1);
@@ -3209,8 +3357,10 @@
     }
 
     // ---- スキルの記録
-    var sample = clean ? 1 : quick ? 0.5 : (assisted && misses === 0 && !revealed) ? 1 - 1 / nKeys : 0;
+    var sample = clean ? 1 : quick ? 0.5 : (assisted && misses === 0 && !revealed) ? 1 - 1 / nKeys : timeUp ? 0.5 : 0;
     var old = s.stars;
+    // もともと できていたスキルか（このミスを数える前の記録で見る。同じ式の前の成績が悪ければ「たまたま」とは言わない）
+    var fk = st.facts[problem.key], good = eff(s, d.T) >= 1 && (s.n < 5 || s.acc >= 0.85) && !(fk && fk[0] >= 2 && fk[2] < 60);
     if (!bridge) {
       s.n++;
       s.acc += (s.n <= 10 ? 1 / s.n : 0.1) * (sample - s.acc);
@@ -3275,28 +3425,48 @@
     var light1 = misses === 1 && !revealed && !assisted && !quick, heavy = misses >= 2 || revealed || (assisted && !soft);
     if (it) {
       var due = !!problem.review || isDue(st, it, now);
+      if (problem.review && lastStep(it)) st.gs = st.sess;
       if (clean || soft) {
         if (!due) { /* 期限前にたまたま出て正解 → 何もしない */ }
         // 正解だが遅い → 同じ箱でもう一度。ただし1つの箱で1回だけ（2回目も遅ければ、正解は正解として先へ進める）。
         // ぜんたいにゆっくりな子の項目が同じ箱を回りつづけて、復習の山が育つのを防ぐ
         else if ((res.slow || soft) && !it.sl) { it.sl = 1; schedule(st, it, it.b, now); res.review = { cleared: false, box: it.b, up: false }; }
-        else if (it.b === 0 && it.lt) { dropItem(st, it); res.review = { cleared: false, box: 0, up: false, light: true, done: true }; }
+        else if (it.lt) { dropItem(st, it); res.review = { cleared: false, box: 0, up: false, light: true, done: true }; }
         else {
           var nb = it.b === 0 ? (it.rb || 1) : it.b + 1;
+          if (it.b === 0 && nb === 1 && it.ss && it.ss !== st.sess) nb = 2;     // 同じ回に出せず、次の回に出て正解した：箱1（次の回）の分も済んだ
           delete it.rb; delete it.sl;
-          if (nb > 5) {
-            dropItem(st, it);
-            st.cl.push([key, problem.text || key, dk]); if (st.cl.length > 30) st.cl.shift();
+          if (!it.ok && nb > goalOf(it)) {                 // 卒業（こくふく）。間隔はそのまま、箱5の次まで見守る（印は付けない）
+            if (nb > 5) dropItem(st, it); else { it.ok = 1; schedule(st, it, nb, now); }
+            st.cl = st.cl.filter(function (x) { return x[0] !== key; });
+            st.cl.push([key, problem.text || key, dk]); if (st.cl.length > CL_MAX) st.cl.shift();
             res.review = { cleared: true, box: 6, up: true };
-          } else { schedule(st, it, nb, now); res.review = { cleared: false, box: nb, up: true }; }
+          } else if (nb > 5) { dropItem(st, it); res.review = { cleared: false, box: 6, up: true }; }      // 見守りも終わり
+          else {
+            if (it.m === 1 && !it.ok && it.g !== 2) {
+              // はじめての1つだけは、あくる日の正解（箱2）で「こくふく」にする：なにが起きるのかを、最初の1週間のうちに見せる
+              if (nb === 2 && !st.cl.length && !st.srs.some(function (x) { return x.g === 2; })) it.g = 2;
+              else if (good) it.g = 3;                     // このスキルが（いまは）できていて、復習では1度もまちがえていない
+            }
+            schedule(st, it, nb, now); res.review = { cleared: false, box: nb, up: true, left: leftOf(it) };
+          }
         }
       } else if (quick) {
         if (due) { schedule(st, it, it.b, now); res.review = { cleared: false, box: it.b, up: false }; }
+      } else if (timeUp) {                                 // まちがえてはいない（時間切れ）：何日かあけて、もう一度だけ出す。遠くなる印（m・g）は付けない
+        if (it.lt && pileOf(st, now) <= pileCap(st, true)) { delete it.lt; res.addedToReview = 'days'; }
+        delete it.rb; delete it.fc; delete it.fs;
+        later(st, it, now); res.review = { cleared: false, box: it.b, up: false };
+        if (it.lt) res.addedToReview = 'session';
+      } else if (it.lt && it.m < 4 && pileOf(st, now) > pileCap(st, misses === 0 && !revealed)) {
+        // 出し直しでもだめだった。ふつうは日をまたぐ復習に上げるが、山が大きいときは積み増さず、軽いまま次の回へ回す（あわせて4回まで）
+        it.m++; schedule(st, it, 1, now);
+        res.review = { cleared: false, box: 1, up: false, light: true }; res.addedToReview = 'session';
       } else if (it.lt && pileOf(st, now) > pileCap(st, misses === 0 && !revealed)) {
-        // 同じプレイ内の出し直しでもだめだった。ふつうは日をまたぐ復習に上げるが、山が大きいときは積み増さない
         dropItem(st, it); res.review = { cleared: false, box: 0, up: false, light: true, done: true };
       } else {                                            // 復習でミス → 同じプレイ内にもう一度。そのあとは2段もどす
-        if (it.b >= 1) it.rb = Math.max(1, it.b - 2); else if (!it.rb) it.rb = 1;
+        if (it.b >= 1) { it.rb = Math.max(1, it.b - 2); it.g = Math.min(5, goalOf(it) + 1); } else if (!it.rb) it.rb = 1;
+        delete it.ok;                                     // 見守り中にまちがえた：もういちど復習の列へ
         if (it.lt) { delete it.lt; res.addedToReview = 'days'; }
         it.m = (it.m || 0) + 1;
         // 同じプレイの中で出し直すのは、覚える型（九九など。答えを見てすぐもう一度、が効く）で3回、手順型で2回、
@@ -3313,13 +3483,19 @@
       // 復習の山が大きいときは積み増さない（山が育ちつづけると、復習ばかりになり、新しいスキルも開かなくなる）。
       // 山が上限（pileCap）をこえている間は、同じプレイ内の出し直しだけにする
       var full = pileOf(st, now) <= pileCap(st, misses === 0 && !revealed);
-      addItem(st, problem, d, 0, !full, now); res.addedToReview = full ? 'days' : 'session';
+      // 時間切れ（まちがえてはいない）は、同じ日には出さず、あした（山が大きいときは軽い項目として1度だけ）
+      if (timeUp) later(st, addItem(st, problem, d, 2, !full, now, good), now);
+      else addItem(st, problem, d, 0, !full, now, good);
+      res.addedToReview = full ? 'days' : 'session';
     } else if (light1) {
       var again = st.ml[key] !== undefined && st.ml[key] !== di && pileOf(st, now) <= pileCap(st, false);        // 別の日にも同じ問題でミス
-      addItem(st, problem, d, 0, !again, now); res.addedToReview = again ? 'days' : 'session';
+      addItem(st, problem, d, 0, !again, now, good); res.addedToReview = again ? 'days' : 'session';
       st.ml[key] = di;
     } else if (((clean && res.slow) || (soft && d.recall)) && pileOf(st, now) <= pileCap(st, true)) {
-      addItem(st, problem, d, 1, false, now); res.addedToReview = 'days';
+      addItem(st, problem, d, 1, false, now, good); res.addedToReview = 'days';
+    } else if ((clean && res.slow) || (soft && d.recall)) {
+      // 山が上限のときも、遅かった式は1度だけは出し直す（軽い項目。きれいに解けたら消える）
+      addItem(st, problem, d, 0, true, now, good); res.addedToReview = 'session';
     }
 
     // ---- 腕だめし・新しいスキル
@@ -3327,7 +3503,7 @@
       // 4問つづけてまちがえた（ひと息の問題もだめだった）→ 腕だめしはここで打ち切る。残りの関門は調べない
       if ((st.mr | 0) >= 4) PROBES[st.grade].forEach(function (pr) { if (st.pl.res[pr.id] === undefined) { st.pl.res[pr.id] = -1; delete st.pl.p[pr.id]; } });
       // 生まれてはじめての8問で「助けが出ただけ」は、画面になれていないだけかもしれないので、腕だめしの合否に数えない
-      var u = bridge || (st.tot.n <= 8 && assisted && misses === 0 && !revealed) ? null : probeReport(st, d, clean || quick, think, now);
+      var u = bridge || (st.tot.n <= 8 && assisted && misses === 0 && !revealed) ? null : probeReport(st, d, clean || quick, think, now, timeUp);
       if (!u && st.pl) u = settlePlacement(st, now);       // 残りの関門がすべて決着していれば（速さで見送った等）、ここで終える
       if (u) { res.unlocked = res.unlocked.concat(u); if (!st.pl) res.placed = true; }
     } else res.unlocked = res.unlocked.concat(fillWindow(st, now, 1));
@@ -3348,7 +3524,7 @@
     }
     for (k in st.facts) if (!FACT_KEYS[k]) delete st.facts[k];
     if (st.recent.length > 40) st.recent = st.recent.slice(-40);
-    if (st.cl.length > 30) st.cl = st.cl.slice(-30);
+    if (st.cl.length > CL_MAX) st.cl = st.cl.slice(-CL_MAX);
     for (k in st.dr) if (st.dr[k] && st.dr[k].h && st.dr[k].h.length > 30) st.dr[k].h = st.dr[k].h.slice(-30);
   }
 
@@ -3494,11 +3670,11 @@
     }
     // にがて（復習待ち）の全部。stage: 'practice'＝れんしゅう中（箱0〜2）/ 'near'＝おぼえてきた（箱3〜5）。weak はその先頭12こ（今までどおり）
     var wc = { total: 0, practice: 0, near: 0 };
-    var weakAll = st.srs.filter(function (it) { return !it.lt && inTrack(st, it); }).sort(function (p, q) { return (p.b - q.b) || ((q.m || 0) - (p.m || 0)); })
+    var weakAll = st.srs.filter(function (it) { return !it.lt && !it.ok && inTrack(st, it); }).sort(function (p, q) { return (p.b - q.b) || ((q.m || 0) - (p.m || 0)); })
       .map(function (it) {
         var pr = fromItem(it), stage = it.b >= 3 ? 'near' : 'practice';
         wc.total++; wc[stage]++;
-        return { key: it.k, text: pr.text, box: it.b, misses: it.m || 0, skill: it.s, stage: stage, parts: pr.parts, note: pr.note, answer: pr.answer.text };
+        return { key: it.k, text: pr.text, box: it.b, left: leftOf(it), misses: it.m || 0, skill: it.s, stage: stage, parts: pr.parts, note: pr.note, answer: pr.answer.text };
       });
     var weak = weakAll.slice(0, 12).map(function (w) { return { key: w.key, text: w.text, box: w.box, misses: w.misses, skill: w.skill }; });
     var drills = drillsFor(st.grade).map(function (e) {

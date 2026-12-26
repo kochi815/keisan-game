@@ -319,11 +319,11 @@
 
     // ---- にがて → こくふく（こくふくに近い順）
     var weakAll = (Array.isArray(sm.weakAll) ? sm.weakAll : sm.weak || []).map(function (x) {
-      return { key: x.key, text: x.text, box: clamp(x.box | 0, 0, 5), misses: x.misses | 0, stage: x.stage || ((x.box | 0) >= 3 ? 'near' : 'practice') };
+      return { key: x.key, text: x.text, box: clamp(x.box | 0, 0, 5), left: x.left > 0 ? x.left : Math.max(1, 6 - (x.box | 0)), misses: x.misses | 0, stage: x.stage || ((x.box | 0) >= 3 ? 'near' : 'practice') };
     });
-    weakAll.sort(function (p, q) { return (q.box - p.box) || (p.misses - q.misses); });
-    m.weak = weakAll.filter(function (x) { return x.stage !== 'near'; });   // れんしゅう中（丸 0〜2）
-    m.near = weakAll.filter(function (x) { return x.stage === 'near'; });   // おぼえてきた（丸 3〜5。日をあけて3回つづけて正解した）
+    weakAll.sort(function (p, q) { return (p.left - q.left) || (q.box - p.box) || (p.misses - q.misses); });
+    m.weak = weakAll.filter(function (x) { return x.stage !== 'near'; });   // れんしゅう中（箱0〜2）
+    m.near = weakAll.filter(function (x) { return x.stage === 'near'; });   // おぼえてきた（箱3〜5。日をあけて3回つづけて正解した）
     m.weakCount = sm.weakCount ? sm.weakCount.total : weakAll.length;
     m.cleared = sm.cleared.slice().reverse().map(function (x) { return { key: x.key, text: x.text, date: x.date }; });
     m.clearedToday = sm.cleared.filter(function (x) { return x.date === key; }).length;

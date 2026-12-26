@@ -2,7 +2,7 @@
 /*
  * ゲームA「ズバッと！ほしがえし」の早回し。ブラウザなしで、本物の合戦のロジックを仮想の時計で回す。
  *
- *   node tools/sim-zuba.js                     あおい・ゆき・aoi_slow・yuki_slow × 「同じ速さ」「毎回 3% ずつ速くなる」× 乱数 8 通り × 10 合戦
+ *   node tools/sim-zuba.js                     あおい・ゆき・aoi_slow・yuki_slow × 「同じ速さ」「毎回 3% ずつ速くなる」× 乱数 16 通り × 10 合戦
  *                                              （乱数 4 通りだと、問題数の少ない「遅い子」の役で 横ばいの判定 ±15% が ぶれて × になることがある）
  *   node tools/sim-zuba.js --kid aoi_slow --seeds 8 --battles 10 --detail
  *   node tools/sim-zuba.js --stage map         地図の道順どおりに進む（結果の画面の大きいボタンを押し続けた子。最初の2合戦は④なしの短い合戦）。
@@ -24,6 +24,7 @@
  *   ・同じ速さの子：2〜10 合戦目の星（乱数の平均）が、その平均の ±15% に入る（横ばい）。1合戦目だけ高くない（平均の +15% 以内）
  *   ・速くなる子：星が右上がり（回帰の傾きが正で、8〜10 合戦目の平均 ＞ 1〜3 合戦目の平均）
  *   ・合戦の長さ：あおい役・ゆき役は 105〜135 秒、aoi_slow・yuki_slow は 170 秒以内（標準の5幕。乱数の平均と最長）
+ *   ・遅い子（aoi_slow・yuki_slow）：12秒をこえる問題が2問つづくのは 1合戦に 0.6 回まで（重い問題の間あけ。間あけを入れる前の yuki_slow は 0.94 回）
  *   ・地図の道順（--stage map）：最初の解放が2合戦目までに開く／どの子も道順どおりに進む（毎合戦1つ先へ）／3合戦ごとに国を取る／
  *     1日の3合戦目に「きょうのぶん」の知らせが出る／レベルが下がらない
  */
@@ -199,7 +200,9 @@ function runKid(kid, mode, seed) {
     const big = cor.filter((e) => e.kind === 'normal' || e.kind === 'boss' || e.kind === 'gen' || e.kind === 'nige').map((e) => e.tier);
     let run3 = 0, cur = 0; big.forEach((t) => { cur = t === 3 ? cur + 1 : 0; run3 = Math.max(run3, cur); });
     // 絵と音の「何も起きない」最長：ここでは正解・ミス・幕のイベントの間隔（考えている間の「ため」は絵の側なので数えない）
+    const long = cor.map((e) => e.ms > 12000);
     rows.push({
+      o15: cor.filter((e) => e.ms > 15000).length, timeUp: cor.filter((e) => e.revealed && !e.misses).length, pair12: long.filter((v, i) => v && long[i - 1]).length,
       stars: res.stars || 0, sec: res.sec || Math.round((clock.t - t0) / 1000), n: res.n || 0, ok: res.ok || 0, done: G.scene === 'result',
       S: ranked.length ? ranked.filter((e) => e.rank === 'S').length / ranked.length : 0, tiers, vanT, run3, rush: res.rush || 0, ph, stage: res.stage,
       nige: ev.filter((e) => e.type === 'nige').reduce((m, e) => { m[e.state] = (m[e.state] || 0) + 1; return m; }, {}),
@@ -250,12 +253,14 @@ for (const kid of KIDS) {
     console.log(`      幕の長さ（秒・平均）：${phs}   流星タイムの実時間 ${(mean(flat.map((r) => r.rushMs)) / 1000).toFixed(1)}〜${(Math.max(...flat.map((r) => r.rushMs)) / 1000).toFixed(1)} 秒`);
     console.log(`      1合戦あたり：にげた ${((nige.fled || 0) / flat.length).toFixed(1)}・あらわれた ${((nige.in || 0) / flat.length).toFixed(1)}・勝った ${((nige.won || 0) / flat.length).toFixed(1)}・また逃げた ${((nige.again || 0) / flat.length).toFixed(1)}・なかま ${((nige.nakama || 0) / flat.length).toFixed(2)}／` +
       `押し切られ ${(mean(flat.map((r) => r.oshi))).toFixed(2)}・総くずれ ${(mean(flat.map((r) => r.kuzure))).toFixed(2)}・答えを見た ${(mean(flat.map((r) => r.reveal))).toFixed(1)}・★ ${(mean(flat.map((r) => r.star3))).toFixed(1)}・自己ベスト ${flat.filter((r) => r.best).length}/${flat.length}`);
+    console.log(`      長くかかった問題（1合戦あたり）：15秒超 ${mean(flat.map((r) => r.o15)).toFixed(2)}・時間切れ（ミスなしで答えが出た）${mean(flat.map((r) => r.timeUp)).toFixed(2)}・12秒超が2問つづいた ${mean(flat.map((r) => r.pair12)).toFixed(2)}`);
     check(flat.every((r) => r.done), `どの合戦も結果まで行く（${flat.filter((r) => r.done).length}/${flat.length}）`);
     const slow = /_slow$/.test(kid), secAll = flat.map((r) => r.sec), secMean = mean(secAll), secMax = Math.max(...secAll), secMin = Math.min(...secAll);
     if (!MAP && mode === 'steady') {
       if (slow) check(secMax <= 170, `合戦の長さ：170 秒以内（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}）`);
       else check(secMean >= 105 && secMean <= 135, `合戦の長さ：平均が 105〜135 秒（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}。範囲内 ${pct(secAll.filter((v) => v >= 105 && v <= 135).length / secAll.length)}）`);
     } else console.log(`      ・ 合戦の長さ：平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}`);
+    if (slow && mode === 'steady') check(mean(flat.map((r) => r.pair12)) <= 0.6, `続けて固まらない：12秒をこえる問題が2問つづくのは 1合戦に ${mean(flat.map((r) => r.pair12)).toFixed(2)} 回（0.6 まで）`);
     const first = all[0][0];
     if (first && first.stage) check(Math.min(...all.map((r) => r[0].firstOshi)) >= 30000, `はじめての合戦の最初の 30 秒は押し切られない（最初の押し切られ：${Math.min(...all.map((r) => r[0].firstOshi)) === Infinity ? 'なし' : (Math.min(...all.map((r) => r[0].firstOshi)) / 1000).toFixed(0) + ' 秒'}）`);
     if (MAP) {                                      // 地図の道順：国とり・レベル・解放・きょうのぶん

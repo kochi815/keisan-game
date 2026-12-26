@@ -223,8 +223,9 @@ async function solveLoop(S, persona, ctl, check, done) {
     const shown = S.shownT(pr, p);
     const info = {
       key: pr.key, keys, tier: pr.tier, revealed: !!pr.revealed,
-      targetMs: sk && sk.targetMs > 0 ? sk.targetMs : 0,
-      skillGrade: sk && typeof sk.grade === 'number' ? sk.grade : null,
+      // 連鎖の つなぎ・息つぎ（42−40、141−5）は、帰属先のスキルよりずっと軽い手。軽い手の目安（par.std から打つ時間を引いたもの）で考える
+      targetMs: pr.light && pr.std > 0 ? Math.max(600, pr.std - 350 * (keys.length - 1)) : sk && sk.targetMs > 0 ? sk.targetMs : 0,
+      skillGrade: pr.light ? null : sk && typeof sk.grade === 'number' ? sk.grade : null,
     };
     const plan = persona.startProblem(info);
     const shownT = shown == null ? p.T : shown;

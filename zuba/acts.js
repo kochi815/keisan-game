@@ -130,7 +130,8 @@
       hit.kind = 'normal';
       S.normal(c, hit, t);
     }
-    if (c.p.review && !c.nige) nigeQuiet(c, hit.clean && !c.revealed, res);
+    // 復習の印なしで たまたま出た式が、ちょうど卒業の回だったときも、なかまに入れる（知らせる）
+    if ((c.p.review || (res && res.review && res.review.cleared)) && !c.nige) nigeQuiet(c, hit.clean && !c.revealed, res);
     fleeCheck(c, res);
     return got;
   };
@@ -200,7 +201,7 @@
   }
 
   function makeDuelBoss(p, now) {
-    var B = X.B, name = ZB.Text.bossName(skillOf(p));
+    var B = X.B, name = ZB.Text.bossName(skillOf(p), p.mix);      // p.mix：2問目から別の計算に替わる → 1つのスキルの名前では名乗らない（「分数奉行」）
     B.duel.made = true;
     B.duel.startAt = now;
     F.bossEnter('duel', markOf(p), B.duel.total);
@@ -299,7 +300,7 @@
     var B = X.B, p = c.p, name = ZB.Text.nigeName(p, skillOf(p)), f = fledOf(p.key), box = (p.review && p.review.box) | 0;
     c.nige = { name: name, box: box, back: !!f };
     if (f) f.back = true;
-    F.bossEnter('nige', markOf(p), 1, Score.flag(box));
+    F.bossEnter('nige', markOf(p), 1, p.review && p.review.light ? 0 : Score.flag(box, p.review && p.review.left));
     G.hud.bossName = name;
     Sfx.nigeIn();
     Fx.setBanner(label(T(f ? 'nigeBack' : 'nigeIn'), 'banner'), label(name, 'sub'), 1.2);
@@ -322,9 +323,9 @@
       G.log('nige', { state: 'nakama', key: p.key, name: name });
       return { main: T('nakama'), sub: name + ' ' + T('nakamaSub'), kind: 'nakama', flag: 3 };
     }
-    flag = rv && rv.up ? Score.flag(rv.box) : 0;
+    flag = rv && rv.up ? Score.flag(rv.box, rv.left) : 0;
     G.log('nige', { state: 'won', key: p.key, name: name, box: rv ? rv.box : -1, flag: flag });
-    if (flag) return { main: ZB.Ti('nigeFlag', flag), sub: ZB.Ti('nigeNext', rv.box), kind: 'flag', flag: flag };
+    if (flag) return { main: ZB.Ti('nigeFlag', flag), sub: ZB.Ti(rv.left === 1 ? 'nigeLast' : 'nigeNext', rv.box), kind: 'flag', flag: flag };
     return { main: T('bossDown'), sub: name, kind: 'won', flag: 0 };
   }
 

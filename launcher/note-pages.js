@@ -253,16 +253,17 @@
       return add(c, head, s);
     }
     function row(it) {
-      var r = h('div', 'gr-witem'), pips = h('span', 'gr-pips'), i;
-      for (i = 0; i < 5; i++) pips.appendChild(h('i', i < it.box ? 'gr-on' : ''));
-      return add(r, mathInto(h('b', longCls(it.text)), it.text), it.box >= 5 ? h('em', '', tx('wkLast', k)) : pips);
+      // 丸＝こくふくまでの正解の回数（式によって 2〜5。summary().weakAll[].left）。ぬれている丸が、もう正解したぶん
+      var r = h('div', 'gr-witem'), pips = h('span', 'gr-pips'), i, all = Math.min(5, it.box + it.left - 1);
+      for (i = 0; i < all; i++) pips.appendChild(h('i', i < it.box ? 'gr-on' : ''));
+      return add(r, mathInto(h('b', longCls(it.text)), it.text), it.left <= 1 ? h('em', '', tx('wkLast', k)) : pips);
     }
     add(cols,
       col('gr-wc1', tx('wkWeak', k), m.weak.length, m.weak, tx('wkNone', k), row),
       arrow(),
       col('gr-wc2', tx('wkMid', k), m.near.length, m.near, tx('wkMidNone', k), row),
       arrow(),
-      col('gr-wc3', tx('wkCleared', k), m.cleared.length >= 30 ? '30+' : m.cleared.length, m.cleared, tx('wkClNone', k), function (it) {
+      col('gr-wc3', tx('wkCleared', k), m.cleared.length >= 300 ? '300+' : m.cleared.length, m.cleared, tx('wkClNone', k), function (it) {
         var r = h('div', 'gr-witem gr-cl');
         return add(r, star(true), mathInto(h('b', longCls(it.text)), it.text), h('small', '', V.dateText(it.date, k)));
       }, true));

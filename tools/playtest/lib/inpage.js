@@ -341,7 +341,7 @@ module.exports = function inpage(cfg) {
               scene: s.scene, player: s.player, typed: s.typed, accepting: s.accepting,
               problem: p ? {
                 key: p.key, text: p.text, keys: Array.isArray(p.keys) ? p.keys.slice() : p.keys,
-                tier: p.tier, review: p.review, skill: p.skill, revealed: p.revealed, shownAt: p.shownAt, timed: p.timed,
+                tier: p.tier, review: p.review, skill: p.skill, revealed: p.revealed, shownAt: p.shownAt, timed: p.timed, light: p.light, std: p.std,
               } : null,
               stats: jsonSafe(s.stats),
             };

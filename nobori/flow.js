@@ -99,7 +99,8 @@
         }
       } else {
         // 流星ダッシュ・延長フライト：即答型だけ（null を返さない）
-        p = L.next(st, { tier: tier, quick: true, maxKeys: maxKeys, now: now, rng: rng });
+        // quiet：ダッシュでは、期限の来た即答型の復習（1回ミスした式・見守り中の式など）を印なしでまぜてよい
+        p = L.next(st, { tier: tier, quick: true, quiet: kind === 'dash', maxKeys: maxKeys, now: now, rng: rng });
       }
       var it = wrap(p, kind);
       it.first = true;

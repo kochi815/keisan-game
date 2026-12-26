@@ -194,10 +194,10 @@
   M.camp = function (save, sum) {
     var seats = [], i, w, weak = (sum && sum.weakAll) || [], flags = [0, 0, 0, 0], nk = save.nakama || [];
     for (i = nk.length - 1; i >= 0 && seats.length < Tune.campSlots; i--) seats.push({ kind: 'nakama', name: nk[i].n, flag: 3 });
-    weak = weak.slice().sort(function (a, b) { return b.box - a.box; });
+    weak = weak.slice().sort(function (a, b) { return (a.left - b.left) || (b.box - a.box); });     // もうすぐ なかまになる順
     for (i = 0; i < weak.length && seats.length < Tune.campSlots; i++) {
       w = weak[i];
-      if (Score.flag(w.box) > 0) seats.push({ kind: 'nige', name: M.nigeName(w), flag: Score.flag(w.box) });
+      if (Score.flag(w.box, w.left) > 0) seats.push({ kind: 'nige', name: M.nigeName(w), flag: Score.flag(w.box, w.left) });
     }
     ((sum && sum.skills) || []).forEach(function (s) { flags[Math.max(0, Math.min(3, s.stars | 0))]++; });
     return { nakama: nk.length, seats: seats, nige: weak.length, flags: flags };

@@ -198,13 +198,13 @@
     body.appendChild(grid);
   }
 
-  function starItem(lv, text, note) {
+  function starItem(lv, text) {                 // text には答え方の指定（「分数で」など）がもう入っている
     var it = el('div', 'nb-hs-item');
     it.appendChild(icon(lv >= 6 ? Art.spr.star : Art.starLv[Math.max(0, Math.min(5, lv))], 34));
-    it.appendChild(el('span', '', text + (note ? '（' + note + '）' : '')));
+    it.appendChild(el('span', '', text));
     return it;
   }
-  // 星座の絵：卒業した式が星1つ。できた順に線でつながっていく（12 こで1つの星座。次の星座は となりに始まる）
+  // 星座の絵：卒業した式が星1つ。できた順に線でつながっていく（12 こで1つの星座。次の星座は となりに始まる。4つ目からは、新しい3つを見せる）
   function constel(n) {
     var W = 330, H = 132, c = document.createElement('canvas'), g, i, PER = 12;
     c.width = W * 2; c.height = H * 2;
@@ -216,14 +216,14 @@
       var cols = 3, bx = (k % cols) * (W / cols) + 14, by = 14 + Math.floor(k / cols) * 0;
       return { x: bx + (j % 4) * 24 + r * 12, y: by + Math.floor(j / 4) * 36 + ((j * 7 + k * 3) % 5) * 5 };
     }
-    var shown = Math.min(n, PER * 3), first = Math.max(0, n - shown);
+    var first = Math.max(0, Math.ceil(n / PER) - 3) * PER, shown = n - first;
     g.lineWidth = 1.6; g.strokeStyle = 'rgba(255,236,150,0.75)'; g.lineCap = 'round';
     for (i = 1; i < shown; i++) {
       if (i % PER === 0) continue;
-      var a = pt(i - 1), b = pt(i);
+      var a = pt(first + i - 1), b = pt(first + i);
       g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
     }
-    for (i = 0; i < shown; i++) { var p = pt(i), s2 = i === shown - 1 && first === 0 ? 22 : 16; g.drawImage(Art.spr.starSmall, p.x - s2 / 2, p.y - s2 / 2, s2, s2); }
+    for (i = 0; i < shown; i++) { var p = pt(first + i), s2 = i === shown - 1 ? 22 : 16; g.drawImage(Art.spr.starSmall, p.x - s2 / 2, p.y - s2 / 2, s2, s2); }
     return c;
   }
 
@@ -232,9 +232,9 @@
     body.appendChild(el('p', 'nb-hs-how', tx.hsHow));
     var cols = el('div', 'nb-hs-cols'), MAX = 12;          // 低い画面（1180×700）でも1画面におさまる数
     var groups = [
-      { key: 'practice', items: sm.weakAll.filter(function (w) { return w.stage === 'practice'; }).map(function (w) { return starItem(w.box, w.text, w.note); }) },
-      { key: 'near', items: sm.weakAll.filter(function (w) { return w.stage === 'near'; }).map(function (w) { return starItem(w.box, w.text, w.note); }) },
-      { key: 'done', items: sm.cleared.slice().reverse().map(function (c) { return starItem(6, c.text, ''); }) },
+      { key: 'practice', items: sm.weakAll.filter(function (w) { return w.stage === 'practice'; }).map(function (w) { return [w.box, w.text]; }) },
+      { key: 'near', items: sm.weakAll.filter(function (w) { return w.stage === 'near'; }).map(function (w) { return [w.box, w.text]; }) },
+      { key: 'done', items: sm.cleared.slice().reverse().map(function (c) { return [6, c.text]; }) },
     ];
     groups.forEach(function (g) {
       var col = el('section', 'nb-hs-col nb-hs-' + g.key), head = el('h3');
@@ -243,8 +243,9 @@
       col.appendChild(head);
       if (!g.items.length) col.appendChild(el('div', 'nb-hs-empty', tx.hsEmpty));
       else if (g.key === 'done') col.appendChild(constel(g.items.length));
-      g.items.slice(0, MAX).forEach(function (it) { col.appendChild(it); });
-      if (g.items.length > MAX) col.appendChild(el('div', 'nb-hs-empty', tx.hsMore(g.items.length - MAX)));
+      var max = g.key === 'done' ? MAX - 4 : MAX;          // 星座の絵が4行ぶん
+      g.items.slice(0, max).forEach(function (a) { col.appendChild(starItem(a[0], a[1])); });
+      if (g.items.length > max) col.appendChild(el('div', 'nb-hs-empty', tx.hsMore(g.items.length - max)));
       cols.appendChild(col);
     });
     body.appendChild(cols);

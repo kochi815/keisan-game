@@ -3,7 +3,10 @@
  * KG.Learn のシミュレーション。仮想の子ども2人で 1日3セッション×40問 を30日ぶん回し、出題の流れを表にして判定する。
  *
  *   node tools/sim-learn.js                       auto（エンジン任せ）の表を2人ぶん出し、つづけて
- *                                                 呼ばれ方3種（auto / ゲームA型 / ゲームB型）× 乱数3通りの比較表と判定を出す。× があれば終了コード 1
+ *                                                 呼ばれ方3種（auto / ゲームA型 / ゲームB型）× 乱数8通りの比較表と判定を出す。× があれば終了コード 1
+ *                                                 判定は「8通りのうち、いちばん悪い1つを除いた値」で見る（ALLOW）。3通りの いちばん悪い値 で決めていたときは、
+ *                                                 出題の中身が同じでも乱数の並びが変わるだけで × が 0〜3 件ゆれた（12通りにすると、直す前の版でも 11 件）。
+ *                                                 運では起きないはずのこと（予定より早い復習・ほかの学年の問題・保存の大きさ）は、1通りでもあれば ×
  *   node tools/sim-learn.js --mode game           ゲームAに近い呼び方だけ（sure / easy / core の一騎打ち / review / hard）
  *   node tools/sim-learn.js --mode chain          ゲームBに近い呼び方だけ（連鎖 5〜6割 ＋ 流星ダッシュ ＋ ふみきり星）
  *   node tools/sim-learn.js --kid aoi --days 30 --seed 1 --first 40 --seeds 5 --quiet
@@ -38,7 +41,8 @@ for (let i = 2; i < process.argv.length; i++) {
 // --learn <path>：別の版の learn.js で回す（直す前・後をくらべる用）
 const L = require(args.learn ? path.resolve(args.learn) : path.join(__dirname, '..', 'shared', 'learn.js'));
 const DAYS = Number(args.days || 30), SESS = Number(args.sessions || 3), PER = Number(args.per || 40);
-const MODE = args.mode || '', SEED = Number(args.seed || 1), FIRST = Number(args.first || 30), SEEDS = Number(args.seeds || 3);
+const MODE = args.mode || '', SEED = Number(args.seed || 1), FIRST = Number(args.first || 30), SEEDS = Number(args.seeds || 8);
+const ALLOW = SEEDS >= 6 ? Math.max(1, Math.floor(SEEDS / 8)) : 0;      // 判定で除いてよい「いちばん悪い」乱数の数（6通り以上で 1、16 通りで 2）
 const KIDS = args.kid ? [args.kid] : ['aoi', 'yuki'];
 const QUIET = !!args.quiet;
 
@@ -241,7 +245,7 @@ function run(kidName, mode, seed) {
           if (rbox === 0 && pending0[p.key] != null) reviews.push({ box: 0, gap: seq - pending0[p.key], held: cumWait - (pendingW[p.key] || 0), quiet });
           else if (sc && sc.box === rbox) {
             if (sc.box === 1) reviews.push({ box: 1, sessGap: st.sess - sc.sess, min: (now - sc.t) / 60000 });
-            else reviews.push({ box: sc.box, quiet, late: Math.round((L._.dayStart(now) - L._.dayStart(sc.due)) / L._.DAY), wait: Math.round((L._.dayStart(now) - L._.dayStart(sc.t)) / L._.DAY) });
+            else reviews.push({ box: sc.box, quiet, ok: sc.ok, late: Math.round((L._.dayStart(now) - L._.dayStart(sc.due)) / L._.DAY), wait: Math.round((L._.dayStart(now) - L._.dayStart(sc.t)) / L._.DAY) });
           }
         }
         delete pending0[p.key];
@@ -251,7 +255,7 @@ function run(kidName, mode, seed) {
         if (it) {
           if (it.b === 0) { pending0[p.key] = seq; pendingW[p.key] = cumWait; }
           const sc = sched[p.key];
-          if (!sc || sc.box !== it.b || sc.due !== it.d || it.t === now) sched[p.key] = { box: it.b, due: it.d, sess: st.sess, t: now };
+          if (!sc || sc.box !== it.b || sc.due !== it.d || it.t === now) sched[p.key] = { box: it.b, ok: !!it.ok, due: it.d, sess: st.sess, t: now };
         } else delete sched[p.key];
         if (firstLog.length < FIRST) {
           const P = L.pools(st);
@@ -317,7 +321,7 @@ function report(kidName, mode, R, seed) {
   const b1 = R.reviews.filter((r) => r.box === 1);
   say(`  箱1（次のセッション or 10分後）: ${b1.length} 回。次のセッション以降 ${pct(b1.filter((r) => r.sessGap >= 1).length / b1.length)}、同じセッションで10分以上あと ${pct(b1.filter((r) => r.sessGap < 1 && r.min >= 10).length / b1.length)}、早すぎ ${b1.filter((r) => r.sessGap < 1 && r.min < 10).length} 回`);
   for (const b of [2, 3, 4, 5]) {
-    const rr = R.reviews.filter((r) => r.box === b), late = {};
+    const rr = R.reviews.filter((r) => r.box === b && !r.ok), late = {};
     rr.forEach((r) => { late[r.late] = (late[r.late] || 0) + 1; });
     say(`  箱${b}（${[1, 3, 7, 16][b - 2]}日後）: ${lpad(rr.length, 3)} 回（うち静かに ${lpad(rr.filter((r) => r.quiet).length, 2)}）。予定日から何日おくれ ${JSON.stringify(late)}  早出し ${rr.filter((r) => r.late < 0).length} 回  待った日数の中央値 ${median(rr.map((r) => r.wait))}`);
   }
@@ -353,7 +357,7 @@ function metrics(R) {
     return a;
   }, { n: 0, ok: 0, S: 0, rk: 0, t: {}, o: {} });
   const dayAcc = R.days.map((D) => D.okAll / D.n);
-  const b0 = R.reviews.filter((r) => r.box === 0), bd = R.reviews.filter((r) => r.box >= 2);
+  const b0 = R.reviews.filter((r) => r.box === 0), bd = R.reviews.filter((r) => r.box >= 2 && !r.ok);      // 卒業ずみの見守り（印なし・急がない）は、間隔の判定に入れない
   const last = R.days[R.days.length - 1], half = Math.floor(R.days.length / 3);
   const weak = {};
   for (const id of R.kid.weak) {
@@ -493,7 +497,7 @@ function runScenario(sc, mode, seed) {
 }
 function runScenarios() {
   console.log('');
-  console.log('================ 条件を変えた子ども（auto＝エンジン任せ / chain＝ゲームB型の呼び方。乱数 ' + SEEDS + ' 通りのうち、いちばん悪い値）================');
+  console.log('================ 条件を変えた子ども（auto＝エンジン任せ / chain＝ゲームB型の呼び方。乱数 ' + SEEDS + ' 通りのうち、いちばん悪い値' + (ALLOW ? '。ただし悪いほうから ' + ALLOW + ' つは除く' : '') + '）================');
   console.log('  p=正答率  はじめ20問／いちばん低い日／全体。 連続ミス＝正解をはさまずにまちがえ続けた最大。 同スキル連続＝同じスキルが続いた最大。 期限＝朝いちばんの復習待ち');
   let bad = 0;
   const check = (cond, text) => { if (!cond) bad++; console.log(`      ${cond ? '○' : '×'} ${text}`); };
@@ -501,7 +505,8 @@ function runScenarios() {
     for (const mode of sc.kind === 'switch' ? ['auto'] : ['auto', 'chain']) {
       const R = [];
       for (let sd = 1; sd <= SEEDS; sd++) R.push(runScenario(sc, mode, sd));
-      const mn = (f) => Math.min(...R.map(f)), mx = (f) => Math.max(...R.map(f)), av = (f) => mean(R.map(f));
+      // mn・mx ＝ いちばん悪い値（ただし乱数が 6 通り以上あれば、いちばん悪い ALLOW 個を除く）。few ＝ 条件に合わない乱数が ALLOW 個まで
+      const srt = (f) => R.map(f).sort((a, b) => a - b), mn = (f) => srt(f)[ALLOW], mx = (f) => srt(f)[SEEDS - 1 - ALLOW], few = (f) => R.filter((r) => !f(r)).length <= ALLOW, av = (f) => mean(R.map(f));
       console.log(`  ■ ${sc.name} / ${mode}（${sc.days}日）`);
       console.log(`      正答率 はじめ20問 ${pct(mn((r) => r.first20))} いちばん低い日 ${pct(mn((r) => r.minDay))} 全体 ${pct(av((r) => r.acc))}（core ${pct(av((r) => r.coreAcc))}） | S ${pct(av((r) => r.S))} 助けが出た ${pct(mx((r) => r.assisted))} 答えを見た ${pct(mx((r) => r.revealed))} | 連続ミス ${mx((r) => r.missRunMax)} 同スキル連続 ${mx((r) => r.runMax)} 1回のプレイで最多のスキル ${pct(mx((r) => r.sessTop))} 重複 ${(mx((r) => r.dup) * 100).toFixed(1)}%`);
       console.log(`      復習の割合 全体 ${pct(av((r) => r.reviewAll))}・多い日 ${pct(mx((r) => r.reviewMax))} | 期限 最大 ${mx((r) => r.dueMax)}・最後の日 ${mx((r) => r.dueEnd)} | 復習待ち ${mx((r) => r.srsEnd)} | 開いたスキル ${R[0].open.filter((x, i) => i % Math.ceil(sc.days / 8) === 0 || i === sc.days - 1).join('→')}（未開放 ${mx((r) => r.locked)}、ぜんぶ開いた日 ${R.map((r) => r.allOpenDay || '-').join('/')}）| むずかしい層 ${pct(av((r) => r.hardShare))} 腕だめし ${mx((r) => r.placedAt == null ? 999 : r.placedAt)}問`);
@@ -549,13 +554,13 @@ function runScenarios() {
       if (sc.long) {
         // 頭打ち＝おわり10日の朝の期限の平均が、その前の10日とくらべて増えつづけていない
         const m10 = (r, a, b) => mean(r.dueByDay.slice(a, b));
-        check(mx((r) => r.reviewLate) <= 0.4 && R.every((r) => m10(r, 30, 40) <= m10(r, 20, 30) * 1.25 + 3), `40日つづけても頭打ち（おわり10日の復習の割合 ${pct(mx((r) => r.reviewLate))}。朝の期限の平均 11〜20日目 ${R.map((r) => m10(r, 10, 20).toFixed(0)).join('/')} → 21〜30日目 ${R.map((r) => m10(r, 20, 30).toFixed(0)).join('/')} → 31〜40日目 ${R.map((r) => m10(r, 30, 40).toFixed(0)).join('/')}）`);
+        check(mx((r) => r.reviewLate) <= 0.4 && few((r) => m10(r, 30, 40) <= m10(r, 20, 30) * 1.25 + 3), `40日つづけても頭打ち（おわり10日の復習の割合 ${pct(mx((r) => r.reviewLate))}。朝の期限の平均 11〜20日目 ${R.map((r) => m10(r, 10, 20).toFixed(0)).join('/')} → 21〜30日目 ${R.map((r) => m10(r, 20, 30).toFixed(0)).join('/')} → 31〜40日目 ${R.map((r) => m10(r, 30, 40).toFixed(0)).join('/')}）`);
       }
       // (5) 先へ進む
       if (k === 'rest') check(mx((r) => r.restReview) <= 0.5 && (mn((r) => r.unlockAfterRest) >= 1 || mx((r) => r.locked) === 0), `休み明け：復習は多くても半分（${pct(mx((r) => r.restReview))}、朝の期限 ${mx((r) => r.restDue)}）で、そのあとも新しいスキルが開く`);
-      if (k === 'once' || k === 'one' || sc.long) check(R.every((r) => r.locked === 0 || r.openEnd >= r.openMid + 2 || (sc.grade === 2 && r.locked <= 7)), `先へ進む（開いたスキル：3分の1の時点 ${R.map((r) => r.openMid).join('/')} → おわり ${R.map((r) => r.openEnd).join('/')}。未開放 ${mx((r) => r.locked)}${sc.grade === 2 ? '、うち小3の先取り 7 は1つずつ' : ''}）`);
+      if (k === 'once' || k === 'one' || sc.long) check(few((r) => r.locked === 0 || r.openEnd >= r.openMid + 2 || (sc.grade === 2 && r.locked <= 7)), `先へ進む（開いたスキル：3分の1の時点 ${R.map((r) => r.openMid).join('/')} → おわり ${R.map((r) => r.openEnd).join('/')}。未開放 ${mx((r) => r.locked)}${sc.grade === 2 ? '、うち小3の先取り 7 は1つずつ' : ''}）`);
       if (k === 'one') check(mx((r) => r.learningMax) <= 6, `1つの苦手があっても、のこりは身につく（おわり5日の「まだ正確でないスキル」最大 ${mx((r) => r.learningMax)}）`);
-      if (k === 'switch') check(mx((r) => r.wrongGrade) === 0, `学年を切り替えても、ほかの学年の問題は出ない（${mx((r) => r.wrongGrade)} 回）`);
+      if (k === 'switch') check(R.every((r) => r.wrongGrade === 0), `学年を切り替えても、ほかの学年の問題は出ない（${Math.max(...R.map((r) => r.wrongGrade))} 回）`);
     }
   }
   console.log(bad ? `\n条件を変えた子ども：× が ${bad} 件` : '\n条件を変えた子ども：すべて ○');
@@ -656,27 +661,29 @@ if (!MODE) {
   console.log('================ 判定（auto。' + SEEDS + ' 通りの乱数）================');
   let bad = 0;
   const check = (cond, text) => { if (!cond) bad++; console.log(`  ${cond ? '○' : '×'} ${text}`); };
+  const few = (list, f) => list.filter((m) => !f(m)).length <= ALLOW;      // 条件に合わないものが ALLOW 個まで
   for (const k of KIDS) {
     const A = rows.filter((r) => r.mode === 'auto' && r.k === k).map((r) => r.m);
     const rng = (f, d) => { const v = A.map(f); return `${Math.min(...v).toFixed(d)}〜${Math.max(...v).toFixed(d)}`; };
+    const most = (f) => few(A, f);
     console.log(` ${k === 'aoi' ? 'あおい型（小2）' : 'ゆき型（小5）'}`);
     // 腕だめしは「遅いだけ」では不合格にしない・2問つづけてまちがえたら ひと息をはさむ、としたぶん、できる子ほど数問のびる（以前は30問以内）。
     // ふだんの問題にまぜて出るので、子どもからは区切りが見えない
-    check(A.every((m) => m.placedAt != null && m.placedAt <= 38), `最初の30〜40問で適正位置に着く：腕だめしは ${rng((m) => m.placedAt, 0)} 問で終わる`);
-    check(A.every((m) => m.acc >= 0.80 && m.acc <= 0.92), `正答率が 80〜92% の帯に収まる：30日の平均 ${rng((m) => m.acc * 100, 1)}%`);
-    check(A.every((m) => m.first10 >= 0.80 && m.first10 <= 0.92), `　はじめの10日の平均 ${rng((m) => m.first10 * 100, 1)}%（新しい内容が次々に開く時期）`);
-    check(A.every((m) => m.below <= 2 && m.minDay >= 0.75), `　80% を下回る日は ${rng((m) => m.below, 0)} 日まで（いちばん低い日 ${rng((m) => m.minDay * 100, 0)}%）`);
+    check(most((m) => m.placedAt != null && m.placedAt <= 38), `最初の30〜40問で適正位置に着く：腕だめしは ${rng((m) => m.placedAt, 0)} 問で終わる`);
+    check(most((m) => m.acc >= 0.80 && m.acc <= 0.92), `正答率が 80〜92% の帯に収まる：30日の平均 ${rng((m) => m.acc * 100, 1)}%`);
+    check(most((m) => m.first10 >= 0.80 && m.first10 <= 0.92), `　はじめの10日の平均 ${rng((m) => m.first10 * 100, 1)}%（新しい内容が次々に開く時期）`);
+    check(most((m) => m.below <= 2 && m.minDay >= 0.75), `　80% を下回る日は ${rng((m) => m.below, 0)} 日まで（いちばん低い日 ${rng((m) => m.minDay * 100, 0)}%）`);
     console.log(`  ・ 帯に入った日は ${rng((m) => m.inBand, 0)}/${DAYS} 日。外れた日はほぼ 92% 超（いちばん高い日 ${rng((m) => m.maxDay * 100, 0)}%、おわりの10日の平均 ${rng((m) => m.last10 * 100, 1)}%）＝ 系統のスキルを全部開け終えたあと（${rng((m) => m.allOpenDay || DAYS + 1, 0)} 日目以降）`);
-    check(A.every((m) => m.coreAcc >= 0.82 && m.coreAcc <= 0.92 && m.easyAcc >= 0.90), `層ごとの正答率：core ${rng((m) => m.coreAcc * 100, 0)}%（狙い 85〜90）、easy ${rng((m) => m.easyAcc * 100, 0)}%（狙い 95）、復習 ${rng((m) => m.reviewAcc * 100, 0)}%`);
+    check(most((m) => m.coreAcc >= 0.82 && m.coreAcc <= 0.92 && m.easyAcc >= 0.90), `層ごとの正答率：core ${rng((m) => m.coreAcc * 100, 0)}%（狙い 85〜90）、easy ${rng((m) => m.easyAcc * 100, 0)}%（狙い 95）、復習 ${rng((m) => m.reviewAcc * 100, 0)}%`);
     for (const id of results[k].kid.weak) {
       const W = A.map((m) => m.weak[id]);
       const f = (g, d) => { const v = W.map(g); return Math.min(...v) === Math.max(...v) ? String(v[0]) : `${Math.min(...v)}〜${Math.max(...v)}`; };
       const fr = (g) => { const v = W.map(g); return `${Math.min(...v).toFixed(1)}〜${Math.max(...v).toFixed(1)}`; };
-      check(W.every((w) => w.beforeAll >= 3 && w.afterAll <= w.beforeAll * 0.8 && w.stars >= 2), `苦手は繰り返し出て、できるようになったら減る：${pad(id, 13)} ★2 になるまで 1日 ${fr((w) => w.beforeAll)} 回（うち core・復習 ${fr((w) => w.before)}）→ なったあと 1日 ${fr((w) => w.afterAll)} 回（同 ${fr((w) => w.after)}）。★2 になった日 ${f((w) => w.star2day)}、30日後 ★${f((w) => w.stars)}`);
+      check(few(W, (w) => w.beforeAll >= 3 && w.afterAll <= w.beforeAll * 0.8 && w.stars >= 2), `苦手は繰り返し出て、できるようになったら減る：${pad(id, 13)} ★2 になるまで 1日 ${fr((w) => w.beforeAll)} 回（うち core・復習 ${fr((w) => w.before)}）→ なったあと 1日 ${fr((w) => w.afterAll)} 回（同 ${fr((w) => w.after)}）。★2 になった日 ${f((w) => w.star2day)}、30日後 ★${f((w) => w.stars)}`);
     }
-    check(A.every((m) => m.topMax <= 0.35 && m.kindsMin >= 12), `同じスキルばかりにならない：1日でいちばん多いスキルの割合は最大 ${rng((m) => m.topMax * 100, 0)}%、1日のスキルの種類は最少 ${rng((m) => m.kindsMin, 0)}・平均 ${rng((m) => m.kindsMean, 0)}`);
-    check(A.every((m) => m.box0in36 >= 0.98 && m.onTime >= 0.95 && m.early === 0), `復習は間隔どおり：箱0が3〜6問あと（ひと息・腕だめしで待った分はのぞく）${rng((m) => m.box0in36 * 100, 0)}%、箱2〜5が予定の日 ${rng((m) => m.onTime * 100, 0)}%（早出し 0）`);
-    check(A.every((m) => m.dupNear <= 0.02), `同じ問題の重複（直近10問以内）${rng((m) => m.dupNear * 100, 1)}%、同じセッション内 ${rng((m) => m.dupSess * 100, 1)}%`);
+    check(most((m) => m.topMax <= 0.35 && m.kindsMin >= 12), `同じスキルばかりにならない：1日でいちばん多いスキルの割合は最大 ${rng((m) => m.topMax * 100, 0)}%、1日のスキルの種類は最少 ${rng((m) => m.kindsMin, 0)}・平均 ${rng((m) => m.kindsMean, 0)}`);
+    check(most((m) => m.box0in36 >= 0.98 && m.onTime >= 0.95) && A.every((m) => m.early === 0), `復習は間隔どおり：箱0が3〜6問あと（ひと息・腕だめしで待った分はのぞく）${rng((m) => m.box0in36 * 100, 0)}%、箱2〜5が予定の日 ${rng((m) => m.onTime * 100, 0)}%（早出し 0）`);
+    check(most((m) => m.dupNear <= 0.02), `同じ問題の重複（直近10問以内）${rng((m) => m.dupNear * 100, 1)}%、同じセッション内 ${rng((m) => m.dupSess * 100, 1)}%`);
     check(A.every((m) => m.sizeKB <= 150), `状態の大きさ ${rng((m) => m.sizeKB, 1)}KB（上限 150KB）、SRS ${rng((m) => m.srs, 0)} 項目`);
     console.log(`  ・ S の割合 ${rng((m) => m.S * 100, 0)}%、復習の配分 ${rng((m) => m.share.review * 100, 0)}%、朝いちばんの期限 最大 ${rng((m) => m.dueMax, 0)} 問`);
   }
@@ -685,10 +692,10 @@ if (!MODE) {
     const A = rows.filter((r) => r.mode === mode).map((r) => r.m);
     const rg = (f, d) => { const v = A.map(f); return `${Math.min(...v).toFixed(d)}〜${Math.max(...v).toFixed(d)}`; };
     console.log(` ${mode === 'game' ? 'ゲームA型の呼び方' : 'ゲームB型の呼び方'}（2人 × ${SEEDS} 通り）`);
-    check(A.every((m) => m.placedAt != null && m.placedAt <= (mode === 'game' ? 80 : 160)), `腕だめしが終わる：${rg((m) => m.placedAt, 0)} 問`);
-    check(A.every((m) => m.acc >= 0.86 && m.easyAcc >= 0.90), `正答率 ${rg((m) => m.acc * 100, 0)}%（easy ${rg((m) => m.easyAcc * 100, 0)}%、core ${rg((m) => m.coreAcc * 100, 0)}%）`);
-    check(A.every((m) => m.locked <= 6), `新しいスキルが開きつづける：30日後に未開放 ${rg((m) => m.locked, 0)}`);
-    check(A.every((m) => m.onTime >= (mode === 'game' ? 0.5 : 0.9)), `復習：箱2〜5が予定の日に出た割合 ${rg((m) => m.onTime * 100, 0)}%（最大 ${rg((m) => m.lateMax, 0)} 日おくれ）、箱0は中央値 ${rg((m) => m.box0med, 0)} 問あと`);
+    check(few(A, (m) => m.placedAt != null && m.placedAt <= (mode === 'game' ? 80 : 160)), `腕だめしが終わる：${rg((m) => m.placedAt, 0)} 問`);
+    check(few(A, (m) => m.acc >= 0.86 && m.easyAcc >= 0.90), `正答率 ${rg((m) => m.acc * 100, 0)}%（easy ${rg((m) => m.easyAcc * 100, 0)}%、core ${rg((m) => m.coreAcc * 100, 0)}%）`);
+    check(few(A, (m) => m.locked <= 6), `新しいスキルが開きつづける：30日後に未開放 ${rg((m) => m.locked, 0)}`);
+    check(few(A, (m) => m.onTime >= (mode === 'game' ? 0.5 : 0.9)), `復習：箱2〜5が予定の日に出た割合 ${rg((m) => m.onTime * 100, 0)}%（最大 ${rg((m) => m.lateMax, 0)} 日おくれ）、箱0は中央値 ${rg((m) => m.box0med, 0)} 問あと`);
     const ws = [0, 0, 0, 0]; A.forEach((m) => Object.values(m.weak).forEach((w) => ws[w.stars]++));
     const d2 = A.map((m) => Object.values(m.weak).map((w) => w.star2day || 99)).reduce((a, b) => a.concat(b), []);
     console.log(`  ・ 苦手スキルの30日後：★0 ${ws[0]} / ★1 ${ws[1]} / ★2 ${ws[2]} / ★3 ${ws[3]}（のべ ${ws[0] + ws[1] + ws[2] + ws[3]}）。★2 になった日の中央値 ${median(d2) === 99 ? '30日より先' : median(d2) + ' 日目'}`);

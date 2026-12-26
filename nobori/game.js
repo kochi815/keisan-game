@@ -614,7 +614,7 @@
         player: S.profile ? S.profile.id : null,
         problem: it ? {
           key: it.p.key, text: it.p.text, keys: it.p.answer.keys.slice(), tier: it.p.tier, review: !!it.p.review, skill: it.p.skill,
-          revealed: S.revealed, shownAt: S.shownAt, timed: !!it.timed && !S.clockStopped,
+          revealed: S.revealed, shownAt: S.shownAt, timed: !!it.timed && !S.clockStopped, light: !!it.light, std: it.par.std,
         } : null,
         typed: S.judge ? S.judge.count : 0,
         accepting: accepting(now),

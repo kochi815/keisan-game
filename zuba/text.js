@@ -46,6 +46,7 @@
     nigeAgain: 'また にげた！',
     nigeFlag: ['', 'どうの はた！', 'ぎんの はた！', 'きんの はた！'],
     nigeNext: ['', 'つぎの かっせんで また くる', 'あした また くる', '3日ごに また くる', '7日ごに また くる', '16日ごに さいごの しょうぶ'],
+    nigeLast: ['', 'つぎの かっせんで さいごの しょうぶ', 'あした さいごの しょうぶ', '3日ごに さいごの しょうぶ', '7日ごに さいごの しょうぶ', '16日ごに さいごの しょうぶ'],   // つぎに かてば なかま
     nakama: 'まいった！', nakamaSub: 'なかまに なった！',
     // ---- 打ち方の案内・助け
     unreduced: 'やくぶん！',
@@ -81,6 +82,7 @@
     pause: 'ひとやすみ', resume: 'つづける', quit: 'ちずへ もどる',
     bossName: function (short, title) { return short + ' ' + title; },
     titles: { g2_basic: 'しょうぐん', g2_kuku: 'たいしょう', g2_2d: 'ぶぎょう', g2_blank: 'かめん', g2_ahead: 'ぐんし', other: 'しょうぐん' },
+    groups: { g2_basic: 'たしひき', g2_kuku: '九九', g2_2d: '2けた', g2_blank: 'あなあき', g2_ahead: 'さきどり', any: '計算' },   // 計算の仲間の名前（一騎打ちの問題が2つのスキルにまたがるとき。any＝仲間もまたがる）
     // ---- 国とり地図（8つの国 × 一のとりで・二のとりで・しろ）
     kuni_kusa: 'くさはら', kuni_take: 'たけばやし', kuni_yuki: 'ゆきやま', kuni_umi: 'ゆうなぎの うみ', kuni_kazan: 'かざん',
     kuni_machi: 'じょうかまち', kuni_kumo: 'くもの うえ', kuni_hoshi: 'ほしの みやこ',
@@ -157,6 +159,7 @@
     nigeAgain: 'また逃げた！',
     nigeFlag: ['', '銅の旗！', '銀の旗！', '金の旗！'],
     nigeNext: ['', '次の合戦でまた来る', '明日また来る', '3日後にまた来る', '7日後にまた来る', '16日後に最後の勝負'],
+    nigeLast: ['', '次の合戦で最後の勝負', '明日 最後の勝負', '3日後に最後の勝負', '7日後に最後の勝負', '16日後に最後の勝負'],   // 次に勝てば仲間
     nakama: 'まいった！', nakamaSub: '仲間になった！',
     unreduced: '約分！',
     order: '大きい位から！',
@@ -190,6 +193,7 @@
     pause: '一時停止', resume: '続ける', quit: '地図へ戻る',
     bossName: function (short, title) { return short + title; },
     titles: { g5_base: '大将', g5_int: '将軍', g5_dec: '軍師', g5_frac: '奉行', g5_juken: '仮面', other: '将軍' },
+    groups: { g5_base: '基本計算', g5_int: '整数', g5_dec: '小数', g5_frac: '分数', g5_juken: '工夫', any: '計算' },   // 計算の仲間の名前（一騎打ちの問題が2つのスキルにまたがるとき。any＝仲間もまたがる）
     kuni_kusa: '草原', kuni_take: '竹林', kuni_yuki: '雪山', kuni_umi: '夕なぎの海', kuni_kazan: '火山',
     kuni_machi: '城下町', kuni_kumo: '雲の上', kuni_hoshi: '星の都',
     stageKind: ['一の砦', '二の砦', '城'],
@@ -235,9 +239,9 @@
       ZB.Text.kid = !(grade >= 4);
       dict = ZB.Text.kid ? KID : BIG;
     },
-    // 武将の名前：スキルの短い名前＋称号
-    bossName: function (skill) {
-      var short = skill ? skill.short || skill.name || '' : '';
+    // 武将の名前：スキルの短い名前＋称号。mix = 一騎打ちが2つのスキルにまたがるとき 'group'（同じ仲間。仲間の名前＋称号）／'any'（仲間もまたがる。「計算」＋称号）
+    bossName: function (skill, mix) {
+      var short = skill ? (mix && dict.groups[mix === 'any' ? 'any' : skill.group]) || skill.short || skill.name || '' : '';
       var title = dict.titles[skill && skill.group] || dict.titles.other;
       return dict.bossName(short, title);
     },

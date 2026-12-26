@@ -13,8 +13,8 @@
  *
  * 保存の形（v2）:
  *   plays（遊んだ回数）, flights（いまの物差しで遊んだ回数）, best（1プレイの最高高度 m）, total（累計の高さ＝つきまでの たび）,
- *   ref（基準高度。0＝まだ決まっていない。一度決めたら、そらランクが上がるまで動かさない）, rank（そらランク）,
- *   refSamples（2〜4 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
+ *   ref（基準高度。0＝まだ決まっていない。4 回目で決め、10 回目までは下げることだけある。上がるのは そらランクが上がるときだけ）, rank（そらランク）,
+ *   refSamples（2〜10 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
  *   lastRun / bestRun / dayBest / dayMedian（ゴースト用。{ alt, series:[1秒ごとの高度], t }）, day（dayBest・dayMedian の日）,
  *   today { date, runs:[run…], rung（きょう次にいどむ段）, losses（同じ相手に続けて負けた数）, sub（差し替え中）, medals:[kind…] },
  *   medals { bronze, silver, gold }（これまでに取った数）, chara
@@ -73,7 +73,7 @@
     g.rank = Math.max(0, Math.floor(num(g.rank, 0)));
     if (!Array.isArray(g.refSamples)) g.refSamples = [];
     if (!Array.isArray(g.hist)) g.hist = [];
-    g.refSamples = g.refSamples.filter(function (x) { return num(x, -1) >= 0; }).slice(0, 3);
+    g.refSamples = g.refSamples.filter(function (x) { return num(x, -1) >= 0; }).slice(0, T().REF_PLAYS);
     g.hist = g.hist.filter(function (x) { return num(x, -1) >= 0; }).slice(-T().RANK_WINDOW);
     ['lastRun', 'bestRun', 'dayBest', 'dayMedian'].forEach(function (k) { if (!isRun(g[k])) g[k] = null; });
     if (typeof g.day !== 'string') g.day = '';
@@ -199,18 +199,23 @@
     td.runs.push(run);
     if (td.runs.length > tn.DAY_RUNS_MAX) td.runs.shift();
 
-    // ---- 基準高度（2〜4 回目の中央値。1回目は操作になれる回なので入れない。一度決めたら動かさない）
+    // ---- 基準高度（2〜10 回目の中央値。1回目は操作になれる回なので入れない）
     var zBefore = zones(save, grade);
     res.zone = zoneOf(zBefore.list, alt);
     res.nextZone = res.zone + 1 < zBefore.list.length ? zBefore.list[res.zone + 1] : null;
-    if (!(save.ref > 0)) {
+    // 4 回目で決めてゾーンを出し、そのあとも REF_PLAYS 回ぶんたまるまでは、まん中の値を取り直す。ただし下げるだけ
+    // （1回ごとの高度は同じ力でも ±20〜30% ゆれる。たまたま良かった3回で決めて固定すると、オーロラと月が何週間も遠いままになった。
+    //   上げるほうも取り直すと、4人に1人は「きのう着いた空に、きょうは同じ高さで着かない」が起きる。上げるのは そらランクだけ）
+    var had = save.ref > 0;
+    if (!(save.rank > 0) && save.refSamples.length < tn.REF_PLAYS) {
       if (save.flights >= 2) save.refSamples.push(alt);
       if (save.refSamples.length >= 3) {
-        save.ref = Math.max(tn.REF_MIN, Math.round(median(save.refSamples)));
-        save.hist = [];
-        res.refSet = true;
+        var mid = Math.max(tn.REF_MIN, Math.round(median(save.refSamples)));
+        save.ref = had ? Math.min(save.ref, mid) : mid;
       }
-    } else {
+      if (!had && save.ref > 0) { save.hist = []; res.refSet = true; }
+    }
+    if (had) {
       // ---- そらランク：直近 10 プレイの中央値が ref の 145% をこえたら1つ上がり、ref をその中央値に置き直す
       save.hist.push(alt);
       if (save.hist.length > tn.RANK_WINDOW) save.hist.shift();

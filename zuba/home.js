@@ -252,7 +252,7 @@
   function buildFlags(body) {
     var s = save(), sum = null, sec, grid, i;
     try { sum = KG.Learn.summary(profile.learn, Date.now()); } catch (e) { sum = null; }
-    var skills = (sum && sum.skills) || [], weak = ((sum && sum.weakAll) || []).slice().sort(function (a, b) { return b.box - a.box; });
+    var skills = (sum && sum.skills) || [], weak = ((sum && sum.weakAll) || []).slice().sort(function (a, b) { return (a.left - b.left) || (b.box - a.box); });     // もうすぐ なかまになる順
     // わざの旗（スキルの星 1/2/3 ＝ 銅/銀/金）
     sec = section(body, T('secSkill'), 'zb-sec-skill');
     sec.appendChild(el('p', 'zb-legend', T('flagLegend')));
@@ -271,15 +271,15 @@
     // 名前も旗も同じ相手（手順型は式でなくスキルの名前になる）は 1枚にまとめて「◯人」と書く。まとめないと「ぎゃくさん丸」が 6枚ならぶ
     var groups = [], seen = {};
     weak.forEach(function (w) {
-      var name = Meta.nigeName(w), k = name + '|' + (w.box | 0);
-      if (seen[k]) seen[k].n++; else groups.push(seen[k] = { name: name, box: w.box | 0, n: 1 });
+      var name = Meta.nigeName(w), k = name + '|' + Score.flag(w.box, w.left) + '|' + w.left;
+      if (seen[k]) seen[k].n++; else groups.push(seen[k] = { name: name, box: w.box | 0, left: w.left, n: 1 });
     });
     groups.slice(0, 30).forEach(function (w) {
-      var f = Score.flag(w.box), c = el('div', 'zb-chip zb-nige zb-f' + f);
+      var f = Score.flag(w.box, w.left), c = el('div', 'zb-chip zb-nige zb-f' + f);
       c.appendChild(icon(Art.nigeMob, 34));
       c.appendChild(el('span', '', w.name + (w.n > 1 ? ' ' + T('nin', w.n) : '')));
       c.appendChild(icon(Art.flags[f], 28, 'zb-mini'));
-      c.appendChild(el('em', '', T('nigeLeft', Math.max(1, 6 - (w.box | 0)))));
+      c.appendChild(el('em', '', T('nigeLeft', w.left)));
       grid.appendChild(c);
     });
     // なかま（卒業した にげ武将）

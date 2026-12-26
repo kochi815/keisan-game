@@ -620,9 +620,12 @@ section('SRS：入口・箱の遷移・期限・セッション内の再出題',
   }
   ok(Object.keys(gaps).length >= 3, `再出題の間隔はばらける（${JSON.stringify(gaps)}）`);
 
-  // 箱のはしご：箱1（次のセッション or 10分後）→ 箱2（1日）→ 箱3（3日）→ 箱4（7日）→ 箱5（16日）→ 卒業
+  // 箱のはしご：箱1（次のセッション or 10分後）→ 箱2（1日）→ 箱3（3日）→ 箱4（7日）→ 箱5（16日）→ 卒業。
+  // 卒業の箱は式ごとにちがう（得意なスキルの たまたまのミスは箱3、ほかは箱4、まちがえるたびに1つ遠く。はじめの1つだけ箱2）。
+  // ここでは いちばん遠い箱5（g:5）で、間隔だけを確かめる。卒業の時期は「卒業の時期と見守り」の節で見る
   {
     const { st, rng } = mk(); let now = base.now + HOUR;
+    st.cl.push(['1+1', '1 + 1', '2026-01-01']);             // はじめての1つ（箱2で卒業）ではない
     L.startSession(st, now);
     const p = fresh(st, 'core', rng, now);
     answer(st, p, 'miss2', now);
@@ -632,6 +635,7 @@ section('SRS：入口・箱の遷移・期限・セッション内の再出題',
     answer(st, q, 'ok', now);
     const item = () => st.srs.find((x) => x.k === p.key);
     eq(item().b, 1, '箱1');
+    item().g = 5; item().m = 2;
     eq(L.peekDue(st, now + 60000), 0, '箱1は同じセッションの直後には出ない');
     eq(fresh(st, 'review', rng, now + 60000), null, 'review は null');
     ok(L.peekDue(st, now + 11 * 60000) >= 1, '箱1は10分後に期限');
@@ -1298,7 +1302,7 @@ section('静かな復習（easy 層にそっと混ぜる復習）', () => {
     const { st, rng } = placed(2, 'fast', 350); let now = T0 + 10 * DAY;
     for (const sk of L.skillsFor(2)) st.skills[sk.id] = fluentRec();
     L.startSession(st, now);
-    const mk = (k, s, b) => ({ k, s, b, m: 1, t: now - 5 * DAY, d: now - DAY });
+    const mk = (k, s, b) => ({ k, s, b, m: 2, g: 5, t: now - 5 * DAY, d: now - DAY });       // g:5 ＝ 卒業は箱5
     st.srs.push(mk(`7${X}8`, 'mul_7', 2), mk(`8${X}6`, 'mul_8', 3), mk(`6${X}7`, 'mul_6', 4), mk(`9${X}7`, 'mul_9', 5), mk(`4${X}7`, 'mul_4', 1));
     st.srs[st.srs.length - 1].ss = 0; delete st.srs[st.srs.length - 1].d;
     const seen = {}; let marked = 0;
@@ -2089,7 +2093,8 @@ section('baseMs・のびポイント・成長ノート用の集計（summary）'
     // にがて（復習待ち）の全一覧
     ok(Array.isArray(sm.weakAll) && sm.weakAll.length === sm.weakCount.total && sm.weakCount.total === sm.weakCount.practice + sm.weakCount.near, `weakAll と weakCount（${JSON.stringify(sm.weakCount)}）`);
     ok(sm.weakAll.length > 0, 'にがてが1つはある');
-    eq(sm.weakAll.length, st.srs.filter((it) => L.skill(it.s).track === g && !it.lt).length, 'weakAll はその学年の復習待ちぜんぶ（1回ミスして自分で直しただけの軽い出し直しは、weak と同じく入れない）');
+    eq(sm.weakAll.length, st.srs.filter((it) => L.skill(it.s).track === g && !it.lt && !it.ok).length, 'weakAll はその学年の復習待ちぜんぶ（1回ミスして自分で直しただけの軽い出し直しと、卒業ずみの見守りは入れない）');
+    ok(sm.weakAll.every((x) => x.left >= 1 && x.left <= 6 && x.left === Math.round(x.left)), 'weakAll の left（こくふくまで あと何回か）は 1〜6');
     ok(sm.weakAll.every((x) => x.key && x.text && Array.isArray(x.parts) && x.answer && (x.stage === 'practice') === (x.box < 3) && (x.stage === 'near') === (x.box >= 3)), 'weakAll の各項目（box 3 未満は practice、3 以上は near）');
     eq(JSON.stringify(sm.weak), JSON.stringify(sm.weakAll.slice(0, 12).map((x) => ({ key: x.key, text: x.text, box: x.box, misses: x.misses, skill: x.skill }))), 'weak は今までどおり先頭12件');
     // 小5の表（3.14・平方数・分数と小数）
@@ -2286,6 +2291,278 @@ section('検証で直した所：quick のかたより・つなぎの T・連鎖
     ok(fixed.skills[id].b0 > 0 && fixed.skills[id].b0 <= 120000, `こわれた baseMs は いまの速さから入れ直す（${fixed.skills[id].b0}）`);
     ok(s.nobi.total < 5000 && s.skills.every((x) => x.pt < 1000), `のびポイントが けたちがいにならない（${s.nobi.total}）`);
     eq(JSON.stringify(L.migrate(clone(fixed))), JSON.stringify(fixed), 'migrate は2回かけても同じ');
+  }
+});
+
+// ============================================================ 宿題で直した所（重い問題の間あけ・取りこぼし・卒業の時期）
+section('重い問題の間あけと時間切れ（ゆっくりな子が続けて固まらない）', () => {
+  const HEAVY = 12000, est = (st, id) => { const s = st.skills[id], T = L.skill(id).targetMs; return (s && s.c >= 3 ? s.ms : Math.max(1, st.pc) * T) + st.keyMs * L.skill(id).tk; };
+  // 小5。どのスキルも「正確だが、目安の pace 倍かかる」子。分数・逆算は ★0
+  const kid = (pace, seed) => {
+    const { st, rng } = placed(5, 'slowok', seed), now = T0 + DAY;
+    for (const sk of L.skillsFor(5)) if (!sk.hardOnly) {
+      const ms = Math.round(sk.targetMs * pace), low = ['frac_mul', 'frac_add_diff', 'inverse', 'mixed_ops'].includes(sk.id);
+      st.skills[sk.id] = { u: 1, n: 12, acc: low ? 0.8 : 0.95, c: 10, ms, recent: Array(10).fill(ms), stars: pace > 1 ? (low ? 0 : 1) : low ? 0 : 2, last: 0, lq: 0, best: 0, pp: 0, bm: 0, mL: 0 };
+    }
+    st.pc = pace; st.pn = 200; st.srs = []; st.tot.n = 600; st.tot.days = 6; st.hist = [];
+    L.startSession(st, now);
+    return { st, rng, now };
+  };
+  const solve = (st, p, pace, now) => { const f = Math.round(p.targetMs * pace); return L.report(st, p, { ms: f + st.keyMs * (p.answer.keys.length - 1), firstKeyMs: f, misses: 0, now }); };
+  // (a) pc 1.5：core を4回つづけて頼んでも、12秒をこえる型は続かない。重い型から始まったら p.mix で知らせ、2問目からは同じ仲間の軽い型
+  {
+    let pairs = 0, heavy = 0, runs = 0, mixG = 0, badMix = 0, sameG = 0, second = 0;
+    for (let seed = 0; seed < 80; seed++) {
+      const { st, rng, now } = kid(1.5, 900 + seed % 8);
+      for (let i = 0; i < 7; i++) solve(st, L.next(st, { tier: 'easy', rng, now }), 1.5, now);        // 直前に重い問題は出ていない
+      const list = [];
+      for (let i = 0; i < 4; i++) { const p = L.next(st, { tier: 'core', rng, now }); list.push({ p, ms: est(st, p.skill) }); solve(st, p, 1.5, now); }
+      runs++;
+      list.forEach((x, i) => { if (x.ms > HEAVY) { heavy++; if (i && list[i - 1].ms > HEAVY) pairs++; } });
+      if (list[0].ms > HEAVY) {
+        if (!list[0].p.mix) badMix++;
+        if (list[0].p.mix === 'group') { mixG++; second++; if (L.skill(list[1].p.skill).group === L.skill(list[0].p.skill).group) sameG++; ok(list[1].ms <= 10000 + 1, `重い型の次は軽い型（${list[1].p.skill} ${Math.round(list[1].ms)}ms）`); }
+      } else if (list[0].p.mix) badMix++;
+    }
+    eq(pairs, 0, `ゆっくりな子（pc 1.5）に core を4回：12秒をこえる型が続かない（重い問題 ${heavy}/${runs * 4}）`);
+    ok(heavy >= 20, `重い型そのものは なくならない（${heavy} 問／${runs} 回の一騎打ち）`);
+    eq(badMix, 0, 'p.mix は、重い型から始まる一騎打ちにだけ付く');
+    ok(mixG >= 5 && sameG === second, `mix:'group' なら 2問目は同じ仲間（${sameG}/${second}）`);
+  }
+  // (b) 目安どおりの子（pc 1.0）は今までどおり：core 4回は同じスキル、mix は付かない
+  {
+    let same = 0, n = 0, mix = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const { st, rng, now } = kid(1.0, 900 + seed % 8), run = [];
+      for (let i = 0; i < 4; i++) { const p = L.next(st, { tier: 'core', rng, now }); if (p.mix) mix++; run.push(p.skill); solve(st, p, 1.0, now); }
+      n++; if (new Set(run).size === 1) same++;
+    }
+    eq(same, n, '目安どおりの子の一騎打ちは、4問とも同じスキル');
+    eq(mix, 0, '目安どおりの子には mix が付かない');
+  }
+  // (c) 重い問題に答えたすぐ次は、期限の来た復習でも重い型は出ない（期限はそのまま残り、数問あとで出る）
+  {
+    const { st, rng, now } = kid(1.5, 903), hv = L.sample('frac_add_diff', { rng }), rv = L.sample('inverse', { rng }), lite = L.problemFromKey('mul_mix_5', `7${X}8`);
+    st.srs.push({ k: rv.key, s: 'inverse', b: 2, m: 1, t: now - 2 * DAY, d: now - HOUR, a: rv.answer.text }, { k: lite.key, s: 'mul_mix_5', b: 3, m: 1, t: now - 4 * DAY, d: now - HOUR });
+    solve(st, hv, 1.5, now);
+    const q = L.next(clone(st), { tier: 'review', rng, now });
+    ok(q && q.key === lite.key, `重い問題のすぐ次の復習は軽いほうから（${q && q.key}）`);
+    for (let i = 0; i < 3; i++) solve(st, L.next(st, { tier: 'easy', rng, now }), 1.0, now);
+    let seen = false; for (let i = 0; i < 6 && !seen; i++) { const p = L.next(st, { tier: 'review', rng, now }) || L.next(st, { tier: 'core', rng, now }); if (p.key === rv.key) seen = true; solve(st, p, 1.0, now); }
+    ok(seen, '重い復習も、数問あとには出る（捨てない）');
+  }
+  // (d) 時間切れ（手順型・ミスなし・答えが出た）：同じ日には出さず、あした → 3日後 → 7日後。計算ちがいの半分だけ正答率に響く
+  {
+    const { st, rng, now } = kid(1.5, 904), p = L.sample('frac_mul', { rng }), acc0 = st.skills.frac_mul.acc;
+    const up = { ms: 21000, firstKeyMs: 20500, misses: 0, assisted: true, revealed: true };
+    const s2 = clone(st); L.report(s2, p, Object.assign({}, up, { misses: 2, now }));
+    const r = L.report(st, p, Object.assign({ now }, up)), it = () => st.srs.find((x) => x.k === p.key);
+    eq(r.addedToReview, 'days', '時間切れは日をまたぐ復習へ');
+    ok(st.skills.frac_mul.acc > s2.skills.frac_mul.acc && st.skills.frac_mul.acc < acc0, `正答率への響きは、まちがえたときより小さい（${st.skills.frac_mul.acc.toFixed(3)} > ${s2.skills.frac_mul.acc.toFixed(3)}）`);
+    let again = 0; for (let i = 0; i < 40; i++) { const q = L.next(st, { tier: i % 3 ? 'core' : 'review', rng, now }) || L.next(st, { tier: 'easy', rng, now }); if (q.key === p.key) again++; solve(st, q, 1.0, now); }
+    eq(again, 0, '同じ日には もどってこない');
+    let t = now;
+    for (const [k, days] of [[1, 1], [2, 3], [3, 7], [4, 7]]) {
+      eq(it().d, L._.dayStart(t) + days * DAY, `時間切れ ${k} 回目 → ${days} 日後`);
+      eq(it().b, 2, '箱は 2 のまま'); ok(it().g <= 4 && it().m === 1, '「まちがえた」の印（卒業が遠くなる）は付かない');
+      t = it().d + 10 * HOUR; L.endSession(st, t - 60000); L.startSession(st, t);
+      ok(L._.isDue(st, it(), t), `${days} 日後に期限が来る`);
+      L.report(st, L.problemFromKey('frac_mul', p.key), Object.assign({ now: t }, up));
+    }
+  }
+  // (e) 時間切れでも、復習の山が大きい日は軽い項目（1度だけ もどってきて、正解で消える）
+  {
+    const { st, rng, now } = kid(1.5, 905), p = L.sample('frac_mul', { rng });
+    for (let a = 2; a <= 9; a++) for (let b = 2; b <= 5; b++) st.srs.push({ k: `${a}${X}${b}`, s: 'mul_mix_5', b: 2, m: 1, t: now - DAY, d: now - HOUR });
+    const r = L.report(st, p, { ms: 21000, firstKeyMs: 20500, misses: 0, assisted: true, revealed: true, now }), it = st.srs.find((x) => x.k === p.key);
+    ok(r.addedToReview === 'session' && it && it.lt && it.d > now, '山が大きい日の時間切れも、あした1度は もどってくる');
+    st.srs = [it]; const t = it.d + 10 * HOUR; L.startSession(st, t);
+    const q = L.next(st, { tier: 'review', rng, now: t }); ok(q && q.key === p.key, 'あした review で出る');
+    if (q) { solve(st, q, 1.0, t); ok(!st.srs.length, '正解で消える'); }
+  }
+  // (f) 腕だめし：時間切れは不合格（0）でなく見送り（−1）。見送った型は、腕だめしのあとも開けたままにしない
+  {
+    const rng = mulberry32(77), st = L.create(5, { rng }); let now = T0, n = 0; const res = {}; const mine = new Set();
+    L.startSession(st, now);
+    while (L.pools(st).placing && n < 200) {
+      const p = L.next(st, { tier: 'core', rng, now }), fr = p.skill === 'frac_mul' || p.skill === 'frac_add_diff';
+      if (fr) { mine.add(p.skill); L.report(st, p, { ms: 21000, firstKeyMs: 20500, misses: 0, assisted: true, revealed: true, now }); } else answer(st, p, 'slowok', now);
+      if (st.pl) for (const id of mine) if (st.pl.res[id] !== undefined) res[id] = st.pl.res[id];
+      now += 6000; n++;
+    }
+    ok(mine.size >= 1 && Object.keys(res).length >= 1 && Object.values(res).every((v) => v === -1), `腕だめしの時間切れは見送り（${JSON.stringify(res)}）`);
+    ok([...mine].every((id) => L.pools(st).locked.includes(id) || L.pools(st).learning.includes(id)), '見送った型は「できる」あつかいにしない');
+    ok(L.pools(st).learning.length <= 3, `腕だめしのあと、まだ正確でないスキルは3つまで（${L.pools(st).learning.join(',')}）`);
+  }
+  // (g) ひと休みしたら、間あけは はじめから
+  { const { st, rng, now } = kid(1.5, 906); solve(st, L.sample('frac_add_diff', { rng }), 1.5, now); ok(st.hv === st.seq, '（重い問題に答えた印）'); L.endSession(st, now + 1000); L.startSession(st, now + HOUR); eq(st.hv, 0, 'セッションが変わると印は消える'); }
+});
+
+section('まちがいの取りこぼし（1回ミス・山が上限・枠の少ないゲーム）', () => {
+  const fl = () => ({ u: 1, n: 12, acc: 1, c: 12, ms: 500, recent: [500, 500, 500, 500, 500, 500], stars: 2, last: 0, lq: 0, best: 0, pp: 0, bm: 0, mL: 0 });
+  const mk = (seed) => { const { st, rng } = placed(2, 'fast', seed), now = T0 + 5 * DAY; for (const sk of L.skillsFor(2)) st.skills[sk.id] = fl(); st.srs = []; st.tot.n = 600; st.tot.days = 5; L.startSession(st, now); return { st, rng, now }; };
+  // 1回ミスは、同じ時刻に遊ぶ あしたも、何日か休んだあとも もどってくる（前は 24 時間で消えていた）
+  for (const gap of [23 * HOUR, 25 * HOUR, 3 * DAY, 10 * DAY]) {
+    const { st, rng, now } = mk(801), p = L.problemFromKey('mul_7', `7${X}8`);
+    eq(answer(st, p, 'miss1', now).addedToReview, 'session', '1回ミス');
+    L.endSession(st, now + 60000); const t = now + gap; L.startSession(st, t);
+    let seen = null;
+    for (let i = 0; i < 6 && !seen; i++) { const q = L.next(st, { tier: 'easy', rng, now: t }); if (q.key === p.key) seen = q; answer(st, q, 'ok', t); }
+    ok(seen && !seen.review, `${gap / HOUR} 時間あとでも、やさしい層にそっと もどってくる`);
+    ok(!st.srs.some((x) => x.k === p.key), '正解で消える');
+  }
+  { const { st, now } = mk(802); answer(st, L.problemFromKey('mul_7', `7${X}8`), 'miss1', now); L.endSession(st, now); L.startSession(st, now + 15 * DAY); eq(st.srs.length, 0, '2週間あいたら流す'); }
+  {
+    const { st, now } = mk(803); let i = 0;
+    for (let a = 2; a <= 4; a++) for (let b = 2; b <= 7; b++) answer(st, L.problemFromKey('mul_' + a, `${a}${X}${b}`), 'miss1', now + 1000 * i++);
+    eq(st.srs.filter((x) => x.lt).length, 18, '（1回ミス 18 こ）');
+    L.endSession(st, now + 60000); L.startSession(st, now + DAY);
+    ok(st.srs.length === 12 && st.srs.every((x) => x.t >= now + 6000), '持ちこすのは新しい 12 こまで');
+  }
+  // 山が上限でも、また まちがえた式・遅かった式を捨てない
+  {
+    const { st, rng, now } = mk(804); st.tot.n = 100;
+    for (let a = 2; a <= 9; a++) for (let b = 2; b <= 4; b++) st.srs.push({ k: `${a}${X}${b}`, s: 'mul_' + a, b: 2, m: 1, t: now - HOUR, d: now + DAY });
+    const p = L.problemFromKey('mul_7', `7${X}8`), it = () => st.srs.find((x) => x.k === p.key);
+    eq(answer(st, p, 'miss2', now).addedToReview, 'session', '山が上限 → 軽い項目');
+    let t = now, tries = 0;
+    for (; tries < 6 && it(); tries++) { const r = answer(st, L.problemFromKey('mul_7', p.key), 'miss2', t); if (it()) { eq(it().b, 1, '次の回へ回す'); eq(r.addedToReview, 'session', 'にげた印'); } t += HOUR; L.endSession(st, t - 1000); L.startSession(st, t); }
+    eq(tries, 4, `あわせて4回まで（${tries}）`);
+    const sl = L.problemFromKey('mul_8', `8${X}7`), r = L.report(st, sl, { ms: sl.targetMs * 4 + 400, firstKeyMs: sl.targetMs * 4, misses: 0, now: t });
+    ok(r.slow && r.addedToReview === 'session' && st.srs.some((x) => x.k === sl.key && x.lt), '山が上限でも、遅かった式は1度は出し直す');
+  }
+  // ゲームが復習を名指しで頼んだら、3問あとから出してよい
+  {
+    let g3 = 0, early = 0;
+    for (let k = 0; k < 40; k++) {
+      const { st, rng, now } = mk(810 + k), p = L.problemFromKey('mul_7', `7${X}8`); st.rs = 7919 * (k + 1);
+      answer(st, p, 'miss2', now);
+      for (let i = 1; i <= 3; i++) { const q = L.next(st, { tier: 'review', rng, now }); if (q && q.key === p.key) { if (i < 3) early++; else g3++; } if (q) L.discard(st, q); if (i < 3) answer(st, L.next(st, { tier: 'easy', rng, now }), 'ok', now); }
+    }
+    eq(early, 0, '3問あとより前には出ない'); eq(g3, 40, 'review と名指しで頼めば、3問あとに出る');
+  }
+  // 同じ回に出せず、次の回に出て正解した：箱1（次の回）の分も済んだことにする
+  {
+    const { st, rng, now } = mk(850), p = L.problemFromKey('mul_7', `7${X}8`);
+    answer(st, p, 'miss2', now); L.endSession(st, now + 1000); L.startSession(st, now + DAY);
+    for (let i = 0; i < 4; i++) answer(st, L.problemFromKey('mul_3', `3${X}${2 + i}`), 'ok', now + DAY);
+    const q = L.next(st, { tier: 'review', rng, now: now + DAY }), r = answer(st, q, 'ok', now + DAY);
+    eq(q.key, p.key, '次の回の復習'); eq(r.review.box, 2, '箱0 → 箱2');
+  }
+  // quick ＋ quiet（流星ダッシュ用）：期限の来た即答型の復習が印なしでまざる。quiet なしの quick には復習が出ない。直前と同じ式は出ない
+  {
+    let q1 = 0, q0 = 0, marked = 0, dup = 0, slowT = 0;
+    for (let k = 0; k < 30; k++) for (const quiet of [true, false]) {
+      const { st, rng, now } = mk(860 + k);
+      st.srs.push({ k: `7${X}8`, s: 'mul_7', b: 2, m: 2, g: 5, t: now - 2 * DAY, d: now - HOUR }, { k: '38+47', s: 'add_2d2d_c', b: 2, m: 2, g: 5, t: now - 2 * DAY, d: now - HOUR }, { k: `6${X}7`, s: 'mul_6', b: 0, m: 1, t: now, q: 0 });
+      let last = '';
+      for (let i = 0; i < 10; i++) { const p = L.next(st, { tier: 'easy', quick: true, quiet, rng, now }); if (p.review) marked++; if (p.key === last) dup++; last = p.key; if (p.key === `7${X}8`) { if (quiet) q1++; else q0++; } if (p.key === '38+47' || p.key === `6${X}7`) slowT++; answer(st, p, 'ok', now); }
+    }
+    ok(q1 >= 25, `quiet:true なら期限の即答型が出る（${q1}/30）`); eq(q0, 0, 'quiet なしでは復習を出さない'); eq(marked, 0, '印は付かない'); eq(slowT, 0, '即答型でない式・答えを見た直後の式（箱0）は まざらない'); eq(dup, 0, '直前と同じ式は出ない');
+  }
+  // どの呼び方でも、同じ式が続けて出ない
+  for (const g of [2, 5]) {
+    const { st, rng } = placed(g, 'slowok', 880 + g); let now = T0 + DAY, last = '', dup = 0, n = 0;
+    for (let i = 0; i < 1500; i++) {
+      if (i % 40 === 0) { L.endSession(st, now); now += 9 * HOUR; L.startSession(st, now); }
+      const t = ['easy', 'core', 'review', 'sure', 'hard', 'auto'][i % 6], p = (i % 9 === 4 ? L.nextChain(st, { from: null, tier: 'easy', rng, now }) : L.next(st, { tier: t, quick: i % 7 === 0, quiet: true, rng, now })) || L.next(st, { tier: 'core', rng, now });
+      if (p.key === last) dup++; last = p.key; n++; answer(st, p, i % 8 === 3 ? 'miss1' : i % 13 === 5 ? 'miss2' : 'ok', now); now += 5000;
+    }
+    eq(dup, 0, `小${g}：同じ式が続けて出ない（${n} 問）`);
+  }
+});
+
+section('卒業の時期と見守り（間隔はそのまま、ごほうびだけ早く）', () => {
+  const fl = (o) => Object.assign({ u: 1, n: 12, acc: 0.95, c: 12, ms: 500, recent: [500, 500, 500, 500, 500, 500], stars: 2, last: 0, lq: 0, best: 0, pp: 0, bm: 0, mL: 0 }, o);
+  const GAP = { 2: 1, 3: 3, 4: 7, 5: 16 };
+  // どの式も、箱の間隔（1・3・7・16日）どおりに review / easy で出して正解し続ける。何日目・どの箱で卒業するか、見守りが続くかを見る
+  const play = (o) => {
+    const { st, rng } = placed(2, 'fast', 1001); let now = T0 + 5 * DAY; const X8 = `7${X}8`;
+    for (const sk of L.skillsFor(2)) st.skills[sk.id] = fl(sk.id === 'mul_7' && !o.good ? { acc: 0.7, stars: 0 } : {});
+    st.srs = []; st.cl = o.first ? [] : [['1+1', '1 + 1', '2026-01-01']]; L.startSession(st, now);
+    const d0 = L._.dayStart(now), it = () => st.srs.find((x) => x.k === X8), days = [], log = [];
+    answer(st, L.problemFromKey('mul_7', X8), 'miss2', now);
+    let cleared = null, lefts = [L.summary(st, now).weakAll[0].left];
+    for (let k = 0; k < 12 && it(); k++) {
+      const box = it().b, okd = !!it().ok; if (box >= 2) now = Math.max(now, it().d + 9 * HOUR); else if (box === 1) now += HOUR; else for (let i = 0; i < 4; i++) answer(st, L.problemFromKey('mul_3', `3${X}${2 + i}`), 'ok', now);
+      if (box) L.startSession(st, now);
+      const q = L.next(st, { tier: 'review', rng, now }), marked = !!(q && q.key === X8);
+      const p = marked ? q : L.problemFromKey('mul_7', X8);
+      if (okd) ok(!marked, '見守り中の式は、復習としては出ない');
+      else { ok(marked, `箱${box} は印つきの復習で出る`); if (marked) { eq(q.review.left, lefts[lefts.length - 1], 'problem.review.left ＝ weakAll[].left'); } }
+      const bad = o.missAt === box && !okd && !log.includes('ミス'); if (bad) log.push('ミス');
+      const r = L.report(st, p, bad ? { ms: 6000, firstKeyMs: 3000, misses: 1, now } : { ms: 1500, firstKeyMs: 1200, misses: 0, now });
+      if (r.review && r.review.cleared) { cleared = { box, day: Math.round((L._.dayStart(now) - d0) / DAY) }; ok(!L.summary(st, now).weakAll.some((w) => w.key === X8), '卒業したら にがての一覧から消える'); ok(L.summary(st, now).cleared.some((c) => c.key === X8), 'こくふくの一覧に入る'); }
+      const w = L.summary(st, now).weakAll.find((x) => x.key === X8); if (w) lefts.push(w.left);
+      if (it() && it().b >= 2) eq(it().d, L._.dayStart(now) + GAP[it().b] * DAY, `箱${it().b} の間隔は ${GAP[it().b]} 日のまま${it().ok ? '（見守り）' : ''}`);
+      days.push(Math.round((L._.dayStart(now) - d0) / DAY));
+    }
+    return { cleared, lefts, end: days[days.length - 1], left: !!it() };
+  };
+  const a = play({ good: true }), b = play({ good: false }), c = play({ good: true, first: true }), d = play({ good: true, missAt: 2 });
+  ok(a.cleared && a.cleared.box === 3 && a.cleared.day === 4, `得意なスキルの たまたまのミスは箱3で こくふく（${JSON.stringify(a.cleared)}）`);
+  ok(b.cleared && b.cleared.box === 4 && b.cleared.day === 11, `まだ正確でないスキルの式は箱4で こくふく（${JSON.stringify(b.cleared)}）`);
+  ok(c.cleared && c.cleared.box === 2 && c.cleared.day === 1, `はじめての1つは、あくる日の正解で こくふく（${JSON.stringify(c.cleared)}）`);
+  ok(d.cleared && d.cleared.box === 4, `復習でまちがえると卒業が1つ遠くなる（箱3 → ${JSON.stringify(d.cleared)}）`);
+  for (const [k, r] of Object.entries({ a, b, c })) { eq(r.end, 27, `${k}：卒業のあとも見守りが続き、さいごは今までと同じ 27 日後（1+3+7+16）`); ok(!r.left, `${k}：見守りが終わったら記録から消える`); ok(r.lefts.every((x, i) => !i || x === r.lefts[i - 1] - 1 || k === 'c'), `${k}：left は正解のたびに1つずつへる（${r.lefts.join(' ')}）`); }
+  // 見守り中にまちがえたら、復習の列にもどる。もう一度 卒業しても、こくふくの一覧で2重に数えない
+  {
+    const { st, rng } = placed(2, 'fast', 1002); const now = T0 + 40 * DAY; for (const sk of L.skillsFor(2)) st.skills[sk.id] = fl();
+    L.startSession(st, now); st.cl = [[`7${X}8`, '7 × 8', '2026-04-20']];
+    st.srs = [{ k: `7${X}8`, s: 'mul_7', b: 4, m: 1, g: 3, ok: 1, t: now - 8 * DAY, d: now - HOUR }];
+    eq(L.peekDue(st, now), 0, '見守りの期限は peekDue に数えない'); eq(L.next(clone(st), { tier: 'review', rng, now }), null, 'review には出ない');
+    let hit = 0; for (let i = 0; i < 300; i++) { const p = L.next(st, { tier: 'easy', rng, now }); if (p.key === `7${X}8`) hit++; st.out = []; } ok(hit > 0, `やさしい層に ときどき出る（${hit}/300）`);
+    const r = answer(st, L.problemFromKey('mul_7', `7${X}8`), 'miss2', now), it = st.srs[0];
+    ok(!it.ok && it.b === 0 && it.rb === 2 && it.g === 4 && r.addedToReview === 'days', `見守りでまちがえた → 復習の列へ（${JSON.stringify(it)}）`);
+    ok(L.summary(st, now).weakAll.some((w) => w.key === `7${X}8`), 'にがての一覧にもどる');
+    it.b = 4; it.d = now - HOUR; delete it.rb; delete it.q; const r2 = answer(st, L.next(st, { tier: 'review', rng, now }), 'ok', now);
+    ok(r2.review && r2.review.cleared && st.cl.filter((x) => x[0] === `7${X}8`).length === 1, '2回目の こくふく も、一覧では1つ');
+  }
+  // 見守りの取りこぼし：★0 のスキル・手順型の式は静かな復習だけだと出ないことがある。期限を3日すぎたら、流暢なスキルは easy、ほかは core に印なしで出る
+  for (const [name, id, key, rec, tier] of [['★0 の九九', 'mul_7', `7${X}8`, { acc: 0.7, stars: 0 }, 'core'], ['★1 の手順型', 'sub_2d2d_b', '80−33', { stars: 1, ms: 9000, recent: Array(6).fill(9000) }, 'core'], ['流暢な手順型', 'sub_2d2d_b', '80−33', {}, 'easy']]) {
+    const got = {}, others = ['add_2d2d_c', 'sub_100', 'add_3', 'sub_blank', 'div_basic', 'mul_8'];      // core に ほかの候補もある子にする
+    for (const [lab, late] of [['まだ', 2 * DAY], ['3日すぎ', 4 * DAY]]) {
+      let hit = 0, marked = 0, follow = 0;
+      for (let i = 0; i < 40; i++) {
+        const { st, rng } = placed(2, 'fast', 1100 + i); const now = T0 + 40 * DAY; for (const sk of L.skillsFor(2)) st.skills[sk.id] = fl(sk.id === id ? rec : tier === 'core' && others.includes(sk.id) ? { stars: 1, ms: 9000, recent: Array(6).fill(9000) } : {}); st.srs = []; st.cl = [];
+        L.startSession(st, now); st.srs = [{ k: key, s: id, b: 4, m: 1, g: 3, ok: 1, t: now - 12 * DAY, d: L._.dayStart(now) - late }];
+        for (let j = 0; j < 12; j++) {
+          const p = L.next(st, { tier, rng, now }); if (p.key === key) { hit++; if (p.review) marked++; answer(st, p, 'ok', now); if (tier === 'core') { const q = L.next(st, { tier, rng, now }); if (q.skill === id && q.key !== key) follow++; } break; }
+          answer(st, p, 'ok', now); if (tier === 'core') answer(st, L.next(st, { tier: 'easy', rng, now }), 'ok', now);
+        }
+      }
+      got[lab] = hit; eq(marked, 0, `${name}：見守りは印なし（${lab}）`); if (tier === 'core') eq(follow, hit, `${name}：一騎打ちなら、そのスキルでつづける`);
+    }
+    ok(got['3日すぎ'] >= 32 && got['3日すぎ'] > got['まだ'], `${name}：期限を3日すぎた見守りの式は、12問のうちに出る（${tier}。まだ ${got['まだ']}/40 → 3日すぎ ${got['3日すぎ']}/40）`);
+  }
+  // こくふくの一覧は 300 こまで残る（30 だと5週間ほどで頭打ち）
+  {
+    const { st } = placed(2, 'fast', 1005); st.cl = Array.from({ length: 310 }, (_, i) => [`k${i}`, `t${i}`, '2026-04-20']); const m = L.migrate(clone(st)); L.startSession(m, T0 + 9 * DAY); answer(m, L.problemFromKey('mul_3', `3${X}4`), 'ok', T0 + 9 * DAY);
+    ok(m.cl.length <= 310 && L.summary(m, T0 + 9 * DAY).cleared.length >= 300, `こくふくの一覧（${m.cl.length}）`); L.endSession(m, T0 + 9 * DAY);
+  }
+  // 卒業のかかった式は、1回のプレイに1つだけ先に出る（箱の小さい順だけだと いつまでも後回し）
+  {
+    const { st, rng } = placed(2, 'fast', 1003); const now = T0 + 9 * DAY; for (const sk of L.skillsFor(2)) st.skills[sk.id] = fl(); st.srs = []; L.startSession(st, now);
+    for (let b = 2; b <= 6; b++) st.srs.push({ k: `6${X}${b}`, s: 'mul_6', b: 2, m: 2, g: 5, t: now - 2 * DAY, d: now - DAY });
+    st.srs.push({ k: `7${X}8`, s: 'mul_7', b: 3, m: 1, g: 3, t: now - 4 * DAY, d: now - HOUR }, { k: `8${X}7`, s: 'mul_8', b: 4, m: 1, g: 4, t: now - 9 * DAY, d: now - HOUR });
+    const p1 = L.next(st, { tier: 'review', rng, now }), r1 = answer(st, p1, 'ok', now), p2 = L.next(st, { tier: 'review', rng, now }) || L.next(st, { tier: 'core', rng, now });
+    ok(p1.key === `7${X}8` && p1.review.left === 1 && r1.review.cleared, `卒業のかかった式が先（${p1.key}）`); ok(p2.review && p2.review.box === 2, `2つ目からは、箱の小さい順（${p2.key}）`);
+  }
+  // 古い保存・こわれた値
+  {
+    const { st, rng } = placed(2, 'fast', 1004); const now = T0 + 9 * DAY;
+    st.srs = [{ k: `7${X}8`, s: 'mul_7', b: 5, m: 1, t: now - 17 * DAY, d: now - HOUR }, { k: `7${X}6`, s: 'mul_7', b: 5, m: 3, t: now - 17 * DAY, d: now - HOUR }, { k: `7${X}4`, s: 'mul_7', b: 0, m: 1, lt: 1, t: now - 2 * DAY, q: 3 },
+      { k: `8${X}4`, s: 'mul_8', b: 3, m: 1, g: 'x', ok: 'y', tl: {}, e: null, t: now - 4 * DAY, d: now - HOUR }, { k: `8${X}6`, s: 'mul_8', b: 1, m: 1, ok: 1, t: now - DAY, ss: 0 }];
+    st.hv = 'x'; st.gs = -5; delete st.td;
+    const before = clone(st.srs.slice(0, 3)), m = L.migrate(clone(st));
+    eq(JSON.stringify(m.srs.slice(0, 3)), JSON.stringify(before), '新しい印の無い古い項目は、そのまま引きつぐ');
+    ok(m.srs[3].g === undefined && m.srs[3].ok === undefined && m.srs[3].tl === undefined && m.srs[4].ok === undefined && m.hv === 0 && m.gs === 0, 'こわれた印は捨てる');
+    eq(JSON.stringify(L.migrate(clone(m))), JSON.stringify(m), 'migrate は2回かけても同じ');
+    L.startSession(m, now); const got = {};
+    for (let i = 0; i < 12; i++) { const p = L.next(m, { tier: 'review', rng, now }) || L.next(m, { tier: 'core', rng, now }), r = answer(m, p, 'ok', now); if (p.review) got[p.key] = r.review; }
+    ok(got[`7${X}8`] && got[`7${X}8`].cleared && got[`7${X}6`] && got[`7${X}6`].cleared, `古い保存の箱5は、今までどおり正解で卒業（${JSON.stringify(got)}）`);
+    ok(got[`8${X}6`] && !got[`8${X}6`].cleared, 'こわれた項目も復習に出て進む');
+    for (let i = 0; i < 80; i++) { const p = L.next(m, { tier: 'auto', rng, now }); answer(m, p, i % 7 ? 'ok' : 'miss2', now); } L.summary(m, now);
   }
 });
 

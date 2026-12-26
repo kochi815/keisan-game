@@ -177,7 +177,8 @@ function analyze(run) {
     };
     let back = 0, near = 0;
     for (let i = 1; i < O.length; i++) {
-      if (O[i].key === O[i - 1].key) back++;
+      // 同じ式が続いて見えても、あいだに正解が無ければ「同じ1問の出し直し」（一時停止からの復帰・結果の画面に出ていた1問目）。2回とは数えない
+      if (O[i].key === O[i - 1].key) { if (solved.some((p) => p.endT != null && p.endT >= O[i - 1].shownT && p.endT <= O[i].shownT + 1)) back++; }
       else if (O.slice(Math.max(0, i - 4), i).some((o) => o.key === O[i].key)) near++;
     }
     A.variety = {

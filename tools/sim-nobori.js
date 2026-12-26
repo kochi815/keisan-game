@@ -27,10 +27,14 @@
  * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと 1回目の平均が ±10% ほどゆれるので、決めるときは --seeds 20 以上で）:
  *   同じ速さの子：1回目と 6〜10 回目の平均の差が ±15% 以内／速くなる子：+5% 以上の右上がり／
  *   遅い子（aoi_slow・yuki_slow）：ギア5 が合計 8 秒以上のプレイが 7 割以上／速い子（aoi・yuki）：ギア3 まで 15 秒以内・
- *   ギア5 に届くのが中央 20〜45 秒・合計 10 秒以上／実時間の中央 85〜115 秒／時計の停止 31 秒以内
+ *   ギア5 に届くのが中央 20〜45 秒・合計 10 秒以上／実時間の中央 85〜115 秒／時計の停止 31 秒以内／
+ *   基準高度（meta.js の ref）は 4 回目で決まり、10 回目までは下がることだけ・上がるのは そらランクだけ（checkRef。作った高度の並びで確かめる）
  *
  * 「あつめるもの」の行（collect.js）：図鑑の数（3回目まで・さいご）／たびのゴール m／キャラクターと月に届いたプレイ（中央値と、届いた乱数の数）。
  *   月まで見るには --plays 70 --day-every 3 くらいで回す（判定には使わない）
+ *
+ * 「ゾーンの長い目」の行（--plays 30 以上のとき）：11 回目から先で、オーロラか月まで着いた回の割合（子ごとの 10〜90% の幅）と、20 回に 1 回も着かない子の割合。
+ *   見るときは --steady --plays 50 --seeds 14 で。1回の高度は同じ力でも ±20〜30% ゆれるので、1人・1系列の並びで「下がった」と決めない
  *
  * 見出しの意味: 高度 m／問・ミス／S%（速さランクつきの正解のうち S の割合）／ギア3・ギア5 に届いた秒（実時間）／
  *   ギア5計（秒）／実時間（1問目の1打目から結果まで）／停止（ふみきり星で時計が止まっていた秒）／延長の問数／相手と勝ち負け／ゾーン
@@ -107,7 +111,7 @@ function runOne(o) {
   let cur = null, lookUntil = 0, speed = 1, pauses = 0;
   function plan(h) {
     const p = h.problem, sk = L.skill(p.skill);
-    const info = { key: p.key, keys: p.keys, tier: p.review ? 'core' : p.tier, targetMs: sk && sk.targetMs > 0 ? sk.targetMs : 0, skillGrade: sk ? sk.grade : null, revealed: p.revealed };
+    const info = { key: p.key, keys: p.keys, tier: p.review ? 'core' : p.tier, targetMs: p.light ? Math.max(600, p.std - 350 * (p.keys.length - 1)) : sk && sk.targetMs > 0 ? sk.targetMs : 0, skillGrade: p.light ? null : sk ? sk.grade : null, revealed: p.revealed };
     const pl = bot.startProblem(info);
     return { key: p.key, shownAt: p.shownAt, attempt: pl.attempt, copy: pl.copy, nextAt: Math.max(p.shownAt, simNow) + (pl.thinkMs + pl.distractMs) * (pl.copy ? 1 : speed), formI: 0, missesSeen: 0, softSeen: countSoft(), stuckAt: simNow };
   }
@@ -268,6 +272,33 @@ function summarize(label, runs, o) {
   };
   return s;
 }
+// 長く遊んだとき、上の空（オーロラ・月）に どのくらい着くか。基準高度が はじめの数回の運で高く決まると「何週間も着かない子」が出る
+function zoneLong(runs, o) {
+  if (o.plays < 30) return '';
+  const r = runs.filter((x) => x.plays.length >= o.plays && !x.plays.some((p) => p.stuck)).map((x) => { const l = x.plays.slice(10); return l.filter((p) => p.zone === 'aurora' || p.zone === 'moon').length / l.length; }).sort((a, b) => a - b);
+  return `\n${''.padEnd(22)} ゾーンの長い目 オーロラ以上 ${(mean(r) * 100).toFixed(0)}%（子ごと ${(q(r, 0.1) * 100).toFixed(0)}〜${(q(r, 0.9) * 100).toFixed(0)}%）  20 回に 1 回も着かない子 ${r.filter((x) => x < 0.05).length}/${r.length}`;
+}
+// 基準高度の決まり（nobori/meta.js の finish）。戻り値 = だめだった所の一覧
+function checkRef() {
+  const KG = (globalThis.KG = globalThis.KG || {}), bad = [];
+  KG.Store = KG.Store || { game: (p, id, d) => (p.g = p.g || Object.assign({}, d)) };
+  require(path.join(ROOT, 'nobori/tune.js'));
+  const Meta = require(path.join(ROOT, 'nobori/meta.js')) || globalThis.NB.Meta, T = globalThis.NB.Tune, day = new Date(2026, 3, 6, 16).getTime();
+  const play = (alts, save) => { const g = Meta.repair(save || { v: 2 }), out = []; alts.forEach((alt, i) => { const r = Meta.finish(g, 2, { alt, series: [], t: day + i * 1000 }, null, day + i * 1000); out.push({ ref: g.ref, up: !!r.rankUp, set: r.refSet }); }); return out; };
+  const a = play([300, 480, 500, 470, 330, 340, 350, 320, 360, 340, 900, 350]);          // 2〜4回目が たまたま高い子
+  if (!(a[3].ref === 480 && a[3].set && a[2].ref === 0)) bad.push(`4 回目で決まる（${a[3].ref}）`);
+  if (a[9].ref !== 350) bad.push(`10 回目までに、2〜10 回目のまん中（350）まで下がる（${a[9].ref}）`);
+  if (a.filter((x) => x.set).length !== 1) bad.push('「決まった」の知らせは1度だけ');
+  if (a[10].ref !== 350 || a[11].ref !== 350) bad.push(`10 回目のあとは動かない（${a[10].ref} ${a[11].ref}）`);
+  const b = play([300, 300, 310, 320, 420, 430, 480, 470, 460, 480, 470, 480, 470, 480, 470, 480]);      // 2〜4回目が低かった子：上げない（空が遠くならない）。上がるのは そらランク
+  if (b.slice(3).some((x, i) => i && x.ref > b[i + 2].ref && !x.up)) bad.push('ランクアップのほかに基準高度が上がった');
+  if (!b.some((x) => x.up && x.ref > 310 * T.RANK_UP)) bad.push('直近 10 回のまん中が 145% をこえたら、そらランクが上がって基準高度を置き直す');
+  const c = play([350, 340, 330, 350, 340, 330, 350, 340], { v: 2, flights: 4, plays: 4, ref: 480, refSamples: [480, 500, 470], hist: [], rank: 0, best: 500 });   // 前の決まり（3回で固定）の保存
+  if (!(c[0].ref <= 480 && c[5].ref === 350 && c.every((x, i) => !i || x.ref <= c[i - 1].ref) && !c.some((x) => x.set))) bad.push(`前の保存も、つづきから下がる（${c.map((x) => x.ref).join(' ')}）`);
+  const d = play([350, 340, 330], { v: 2, flights: 40, plays: 40, ref: 480, refSamples: [480, 500, 470], hist: [], rank: 1, best: 900 });
+  if (d.some((x) => x.ref !== 480)) bad.push('そらランクが上がったあとは取り直さない');
+  return bad;
+}
 function pct(x) { return (x >= 0 ? '+' : '') + (x * 100).toFixed(0) + '%'; }
 function q(a, f) { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(f * b.length))] : 0; }
 function line(s) {
@@ -276,7 +307,7 @@ function line(s) {
     `${''.padEnd(22)} 1回目 ${s.first} → 6〜10回目 ${s.late}（${pct(s.drift)}）／2〜4回目 ${s.early} → 6〜10回目（${pct(s.drift2)}）→ 最後の3回 ${s.last3}（${pct(s.rise)}）\n` +
     `${''.padEnd(22)} S ${s.S}%（1回目 ${s.S1}%） ${s.n1.toFixed(1)} 問／回  ギア3まで 中央 ${s.gear3.toFixed(1)}s（15s こえ ${s.gear3Late}/${s.plays}）  ギア5 ${s.gear5Reach}/${s.plays} 回・届いた秒 ${q(s.gear5At, 0.1).toFixed(0)}〜${q(s.gear5At, 0.5).toFixed(0)}〜${q(s.gear5At, 0.9).toFixed(0)}・合計の中央 ${s.gear5Sec.toFixed(1)}s（1プレイの ${(s.gear5Share * 100).toFixed(0)}%）・8秒以上 ${s.gear5Ok}/${s.plays}\n` +
     `${''.padEnd(22)} 実時間 ${q(s.wall, 0.05).toFixed(0)}〜${q(s.wall, 0.5).toFixed(0)}〜${q(s.wall, 0.95).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  時計の停止 最長 ${s.stopped.toFixed(1)}s  延長 平均 ${s.over.toFixed(1)} 問  ゴースト ${s.wins}/${s.races} 勝  ランクアップ ${s.rankUps}  ゾーン ${JSON.stringify(s.zones)}` +
-    `\n${''.padEnd(22)} あつめるもの 図鑑 3回目までに ${c.zoo3}・さいご ${c.zooEnd}/12  たびのゴール ${c.goal}m  ペンギン ${when('penguin')}  きつね ${when('kitsune')}  ロケット ${when('rocket')}  月 ${when('moon')}`;
+    `\n${''.padEnd(22)} あつめるもの 図鑑 3回目までに ${c.zoo3}・さいご ${c.zooEnd}/12  たびのゴール ${c.goal}m  ペンギン ${when('penguin')}  きつね ${when('kitsune')}  ロケット ${when('rocket')}  月 ${when('moon')}` + (s.zoneLong || '');
 }
 
 // ====================================================================== 出題の一覧（読む用）
@@ -336,7 +367,7 @@ if (require.main === module) {
         json.push(Object.assign({ mode }, r, { dump: undefined }));
       }
       const label = `${name}${mode.improve ? ' +' + mode.improve * 100 + '%/回' : mode.steady ? ' 同じ速さ' : ''}`;
-      sums.push(Object.assign(summarize(label, runs, base), { name, mode }));
+      sums.push(Object.assign(summarize(label, runs, base), { name, mode, zoneLong: zoneLong(runs, base) }));
     });
   });
   if (args.json) { console.log(JSON.stringify(json)); process.exit(0); }
@@ -346,7 +377,7 @@ if (require.main === module) {
 
   // 合格基準（docs/spec-nobori.md §5・§6）。10 プレイ以上で、役を指定しなかったときだけ判定する
   if (!explicit && base.plays >= 10) {
-    const bad = [];
+    const bad = checkRef().map((t) => '基準高度：' + t);
     sums.forEach((s) => {
       const slow = /_slow$/.test(s.name);
       if (!s.mode.improve) {
@@ -365,8 +396,8 @@ if (require.main === module) {
       } else if (s.rise < 0.05) bad.push(`${s.label}: 右上がりになっていない（2〜4回目 → 最後の3回 ${pct(s.rise)}）`);
     });
     console.log('\n---- 判定');
-    console.log(bad.length ? bad.map((b) => '× ' + b).join('\n') : '○ すべて合格（同じ速さの子は横ばい・速くなる子は右上がり・ギア・実時間）');
+    console.log(bad.length ? bad.map((b) => '× ' + b).join('\n') : '○ すべて合格（同じ速さの子は横ばい・速くなる子は右上がり・ギア・実時間・基準高度の決まり）');
     process.exit(bad.length ? 1 : 0);
   }
 }
-module.exports = { runOne, summarize, table };
+module.exports = { runOne, summarize, table, checkRef };
