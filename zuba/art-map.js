@@ -43,29 +43,67 @@
     return '#' + ('000000' + o.toString(16)).slice(-6);
   }
 
-  // ------------------------------------------------------------ 国ごとの しるし（島の上のほうに小さく）
-  function motif(g, id, x, y, s, c0, c1) {
-    var i;
-    g.fillStyle = c0; g.strokeStyle = c0; g.lineWidth = s * 0.12;
-    if (id === 'kusa') {
-      for (i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(x + i * s * 0.55 - s * 0.22, y + s * 0.3); g.lineTo(x + i * s * 0.55 - s * 0.08, y - s * 0.3); g.lineTo(x + i * s * 0.55, y + s * 0.3); g.lineTo(x + i * s * 0.55 + s * 0.12, y - s * 0.45); g.lineTo(x + i * s * 0.55 + s * 0.24, y + s * 0.3); g.closePath(); g.fill(); }
-    } else if (id === 'take') {
-      for (i = -1; i <= 1; i++) { g.fillRect(x + i * s * 0.42 - s * 0.07, y - s * (0.6 + (i ? 0 : 0.2)), s * 0.14, s * (0.9 + (i ? 0 : 0.2))); g.fillRect(x + i * s * 0.42 - s * 0.11, y - s * 0.15, s * 0.22, s * 0.06); g.fillRect(x + i * s * 0.42 - s * 0.11, y - s * 0.42, s * 0.22, s * 0.06); }
-    } else if (id === 'yuki' || id === 'kazan') {
-      g.beginPath(); g.moveTo(x - s * 0.8, y + s * 0.3); g.lineTo(x - s * 0.1, y - s * 0.7); g.lineTo(x + s * 0.15, y - s * 0.5); g.lineTo(x + s * 0.3, y - s * 0.62); g.lineTo(x + s * 0.85, y + s * 0.3); g.closePath(); g.fill();
-      g.fillStyle = c1;
-      g.beginPath(); g.moveTo(x - s * 0.38, y - s * 0.3); g.lineTo(x - s * 0.1, y - s * 0.7); g.lineTo(x + s * 0.15, y - s * 0.5); g.lineTo(x + s * 0.3, y - s * 0.62); g.lineTo(x + s * 0.5, y - s * 0.3); g.lineTo(x + s * 0.2, y - s * 0.18); g.lineTo(x, y - s * 0.32); g.lineTo(x - s * 0.2, y - s * 0.16); g.closePath(); g.fill();
-    } else if (id === 'umi') {
-      for (i = 0; i < 3; i++) { g.beginPath(); g.arc(x - s * 0.5 + i * s * 0.5, y - s * 0.1 + (i % 2) * s * 0.22, s * 0.24, Math.PI, 0); g.stroke(); }
-    } else if (id === 'machi') {
-      g.fillRect(x - s * 0.5, y - s * 0.2, s, s * 0.5);
-      g.beginPath(); g.moveTo(x - s * 0.72, y - s * 0.18); g.lineTo(x, y - s * 0.72); g.lineTo(x + s * 0.72, y - s * 0.18); g.closePath(); g.fill();
-      T.disc(g, x, y + s * 0.06, s * 0.15, c1);
-    } else if (id === 'kumo') {
-      T.blobPath(g, [[x, y, s * 0.36], [x - s * 0.4, y + s * 0.08, s * 0.24], [x + s * 0.4, y + s * 0.08, s * 0.26]], 0); g.fill();
-    } else {
-      T.starPath(g, x, y - s * 0.1, s * 0.62, s * 0.27); g.fill();
-      T.starPath(g, x, y - s * 0.1, s * 0.34, s * 0.15); g.fillStyle = c1; g.fill();
+  // ------------------------------------------------------------ 国ごとの けしき（島の上に立つ切り絵。形だけで どの国か分かる）
+  // c = { a: 地面, hi: 明るい面, lo: かげ, d: いちばん こい色, ink: ふちの色, warm: あかり・火の色（まだ行けない国は無し）}。s = 島の半径
+  function poly(g, pts) { g.beginPath(); g.moveTo(pts[0], pts[1]); for (var i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); }
+  function cut(g, fill, ink, lw) { g.strokeStyle = ink; g.lineWidth = lw; g.stroke(); g.fillStyle = fill; g.fill(); }
+  function scenery(g, id, x, y, s, c) {
+    var i, lw = s * 0.05, px, h;
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    if (id === 'kusa') {                           // なだらかな丘と、まるい木
+      g.beginPath(); g.moveTo(x - s * 0.62, y - s * 0.16); g.quadraticCurveTo(x - s * 0.28, y - s * 0.78, x + s * 0.12, y - s * 0.2); g.closePath(); cut(g, c.hi, c.ink, lw);
+      g.beginPath(); g.moveTo(x - s * 0.12, y - s * 0.18); g.quadraticCurveTo(x + s * 0.3, y - s * 0.66, x + s * 0.64, y - s * 0.14); g.closePath(); cut(g, c.a, c.ink, lw);
+      T.line(g, x + s * 0.34, y - s * 0.42, x + s * 0.34, y - s * 0.62, c.ink, s * 0.07);
+      T.blob(g, [[x + s * 0.34, y - s * 0.7, s * 0.13], [x + s * 0.24, y - s * 0.62, s * 0.09], [x + s * 0.45, y - s * 0.63, s * 0.1]], c.lo, c.ink, lw * 0.8);
+      g.fillStyle = c.lo;
+      for (i = 0; i < 3; i++) { px = x - s * 0.42 + i * s * 0.2; poly(g, [px - s * 0.05, y - s * 0.32, px - s * 0.02, y - s * 0.44, px, y - s * 0.33, px + s * 0.03, y - s * 0.47, px + s * 0.06, y - s * 0.32]); g.fill(); }
+    } else if (id === 'take') {                    // 竹が5本
+      for (i = 0; i < 5; i++) {
+        px = x + (i - 2) * s * 0.2; h = s * (0.62 + (i % 2 ? 0.16 : 0) + (i === 2 ? 0.1 : 0));
+        T.line(g, px, y - s * 0.12, px + s * 0.03, y - s * 0.12 - h, c.ink, s * 0.115);
+        T.line(g, px, y - s * 0.12, px + s * 0.03, y - s * 0.12 - h, i % 2 ? c.hi : c.a, s * 0.055);
+        g.fillStyle = c.ink;
+        g.fillRect(px - s * 0.05, y - s * 0.12 - h * 0.4, s * 0.12, s * 0.028); g.fillRect(px - s * 0.045, y - s * 0.12 - h * 0.72, s * 0.12, s * 0.028);
+        poly(g, [px + s * 0.03, y - s * 0.12 - h, px + s * 0.22, y - s * 0.2 - h, px + s * 0.1, y - s * 0.04 - h]); cut(g, c.hi, c.ink, lw * 0.7);
+        poly(g, [px + s * 0.03, y - s * 0.12 - h, px - s * 0.16, y - s * 0.17 - h, px - s * 0.05, y - s * 0.03 - h]); cut(g, c.a, c.ink, lw * 0.7);
+      }
+    } else if (id === 'yuki') {                    // 雪の峰と もみの木
+      poly(g, [x - s * 0.6, y - s * 0.12, x - s * 0.08, y - s * 0.92, x + s * 0.08, y - s * 0.92, x + s * 0.6, y - s * 0.12]); cut(g, c.lo, c.ink, lw);
+      poly(g, [x - s * 0.08, y - s * 0.92, x + s * 0.08, y - s * 0.92, x + s * 0.3, y - s * 0.58, x + s * 0.16, y - s * 0.66, x + s * 0.06, y - s * 0.52, x - s * 0.05, y - s * 0.68, x - s * 0.17, y - s * 0.54, x - s * 0.3, y - s * 0.58]);
+      g.fillStyle = c.snow; g.fill();
+      for (i = 0; i < 2; i++) { px = x + (i ? 0.5 : -0.52) * s; poly(g, [px - s * 0.11, y - s * 0.14, px, y - s * 0.46, px + s * 0.11, y - s * 0.14]); cut(g, c.d, c.ink, lw * 0.8); poly(g, [px, y - s * 0.46, px - s * 0.06, y - s * 0.3, px + s * 0.06, y - s * 0.3]); g.fillStyle = c.snow; g.fill(); }
+    } else if (id === 'umi') {                     // 波と鳥居
+      g.fillStyle = c.warm || c.hi;
+      g.fillRect(x - s * 0.15, y - s * 0.62, s * 0.065, s * 0.46); g.fillRect(x + s * 0.09, y - s * 0.62, s * 0.065, s * 0.46);
+      g.fillRect(x - s * 0.2, y - s * 0.56, s * 0.4, s * 0.05);
+      poly(g, [x - s * 0.28, y - s * 0.74, x + s * 0.28, y - s * 0.74, x + s * 0.24, y - s * 0.64, x - s * 0.24, y - s * 0.64]); g.fill();
+      g.strokeStyle = c.hi; g.lineWidth = s * 0.05;
+      for (i = 0; i < 5; i++) { g.beginPath(); g.arc(x - s * 0.5 + i * s * 0.25, y - s * 0.1 + (i % 2) * s * 0.07, s * 0.12, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+    } else if (id === 'kazan') {                   // 火山
+      if (c.warm) { T.blob(g, [[x + s * 0.06, y - s * 1.0, s * 0.13], [x + s * 0.2, y - s * 1.1, s * 0.1], [x - s * 0.06, y - s * 1.1, s * 0.09]], c.hi, c.ink, lw * 0.7); }
+      poly(g, [x - s * 0.62, y - s * 0.12, x - s * 0.17, y - s * 0.84, x - s * 0.04, y - s * 0.76, x + s * 0.08, y - s * 0.84, x + s * 0.19, y - s * 0.8, x + s * 0.62, y - s * 0.12]); cut(g, c.d, c.ink, lw);
+      if (c.warm) {
+        poly(g, [x - s * 0.17, y - s * 0.84, x - s * 0.04, y - s * 0.76, x + s * 0.08, y - s * 0.84, x + s * 0.19, y - s * 0.8, x + s * 0.1, y - s * 0.62, x + s * 0.02, y - s * 0.7, x - s * 0.08, y - s * 0.56]); g.fillStyle = c.warm; g.fill();
+        g.beginPath(); g.moveTo(x - s * 0.08, y - s * 0.56); g.lineTo(x - s * 0.16, y - s * 0.36); g.lineTo(x - s * 0.1, y - s * 0.24); g.strokeStyle = c.warm; g.lineWidth = s * 0.05; g.stroke();
+      }
+    } else if (id === 'machi') {                   // 屋根のならびと、五重の とう
+      for (i = 0; i < 3; i++) {
+        px = x + (i - 1) * s * 0.36 - s * 0.08; h = s * (0.2 + (i === 1 ? 0.06 : 0));
+        g.beginPath(); g.rect(px - s * 0.13, y - s * 0.14 - h, s * 0.26, h); cut(g, c.hi, c.ink, lw * 0.8);
+        poly(g, [px - s * 0.2, y - s * 0.14 - h, px, y - s * 0.32 - h, px + s * 0.2, y - s * 0.14 - h]); cut(g, c.d, c.ink, lw * 0.8);
+        if (c.warm) { g.fillStyle = c.warm; g.fillRect(px - s * 0.04, y - s * 0.12 - h * 0.75, s * 0.08, s * 0.09); }
+      }
+      for (i = 0; i < 3; i++) { h = y - s * (0.5 + i * 0.17); px = s * (0.19 - i * 0.04); poly(g, [x + s * 0.46 - px, h, x + s * 0.46, h - s * 0.14, x + s * 0.46 + px, h]); cut(g, c.d, c.ink, lw * 0.7); }
+    } else if (id === 'kumo') {                    // 雲の原
+      T.blob(g, [[x - s * 0.18, y - s * 0.38, s * 0.26], [x + s * 0.18, y - s * 0.44, s * 0.3], [x - s * 0.48, y - s * 0.22, s * 0.18], [x + s * 0.5, y - s * 0.24, s * 0.2], [x + s * 0.02, y - s * 0.22, s * 0.26]], c.hi, c.ink, lw);
+      T.blob(g, [[x - s * 0.3, y - s * 0.78, s * 0.1], [x - s * 0.18, y - s * 0.8, s * 0.12], [x - s * 0.06, y - s * 0.77, s * 0.09]], c.hi, c.ink, lw * 0.7);
+    } else {                                       // 星の都：水晶の とうと、大きな星
+      [[-0.36, 0.46, 0.1], [0.34, 0.54, 0.11], [0, 0.74, 0.14]].forEach(function (q) {
+        px = x + q[0] * s; h = q[1] * s;
+        poly(g, [px - q[2] * s, y - s * 0.12, px - q[2] * s * 0.8, y - s * 0.12 - h * 0.78, px, y - s * 0.12 - h, px + q[2] * s * 0.8, y - s * 0.12 - h * 0.78, px + q[2] * s, y - s * 0.12]); cut(g, c.a, c.ink, lw * 0.9);
+        poly(g, [px - q[2] * s * 0.8, y - s * 0.12 - h * 0.78, px, y - s * 0.12 - h, px - s * 0.01, y - s * 0.12, px - q[2] * s, y - s * 0.12]); g.fillStyle = c.hi; g.fill();
+      });
+      T.starPath(g, x, y - s * 1.02, s * 0.17, s * 0.075); cut(g, c.warm || c.hi, c.ink, lw * 0.9);
     }
   }
 
@@ -109,40 +147,66 @@
   // model = { kunis: [{ id, state: 'done'|'open'|'lock', stars: [★×3], cur }]（meta.js の kuni）, col: その子の色 }
   M.draw = function (cv, w, h, dpr, model) {
     var g = fit(cv, w, h, dpr), L = M.layout(w, h), R = L.R, r = T.rng(77), i, j, k, a, b, st, cs, pal, top, low, d, n, dx, dy, len, t, lit;
-    var gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, '#171b58'); gr.addColorStop(0.55, '#272c7c'); gr.addColorStop(1, '#3a3088');
+    var gr = g.createLinearGradient(0, 0, 0, h), c, sx, sy, sr;
+    gr.addColorStop(0, '#12164e'); gr.addColorStop(0.5, '#252a7a'); gr.addColorStop(0.86, '#43348c'); gr.addColorStop(1, '#6a3f8e');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    for (i = 0; i < 90; i++) { g.globalAlpha = 0.25 + r() * 0.6; T.disc(g, r() * w, r() * h, (0.6 + r() * 1.5) * R / 90, '#ffffff'); }
-    g.globalAlpha = 0.06;
-    for (i = 0; i < 5; i++) T.ell(g, r() * w, r() * h, R * (2 + r() * 2), R * (0.35 + r() * 0.3), '#ffffff');
+    // 天の川（ななめの うすい帯）と星。大きい星は 4つ角の きらめき
+    g.save(); g.translate(w * 0.5, h * 0.4); g.rotate(-0.42);
+    g.globalAlpha = 0.07; T.ell(g, 0, 0, w * 0.75, R * 0.62, '#b9c4ff'); g.globalAlpha = 0.06; T.ell(g, 0, 0, w * 0.6, R * 0.3, '#ffffff');
+    g.restore();
+    for (i = 0; i < 110; i++) { g.globalAlpha = 0.25 + r() * 0.6; T.disc(g, r() * w, r() * h * 0.92, (0.6 + r() * 1.5) * R / 90, i % 7 ? '#ffffff' : '#ffe9a0'); }
+    for (i = 0; i < 9; i++) {
+      sx = r() * w; sy = r() * h * 0.8; sr = R * (0.05 + r() * 0.05);
+      g.globalAlpha = 0.5 + r() * 0.4; g.fillStyle = '#ffffff';
+      g.beginPath(); g.moveTo(sx, sy - sr); g.quadraticCurveTo(sx + sr * 0.12, sy - sr * 0.12, sx + sr, sy); g.quadraticCurveTo(sx + sr * 0.12, sy + sr * 0.12, sx, sy + sr);
+      g.quadraticCurveTo(sx - sr * 0.12, sy + sr * 0.12, sx - sr, sy); g.quadraticCurveTo(sx - sr * 0.12, sy - sr * 0.12, sx, sy - sr); g.fill();
+    }
+    // 雲の海（下のほうに、切り絵の雲を重ねる。島が空に浮かんで見える）
+    [[0.1, 0.99, 1.5, '#584092'], [0.48, 1.01, 1.8, '#4c3a8c'], [0.86, 0.985, 1.5, '#584092'], [0.3, 1.04, 1.3, '#6a4a9a'], [0.7, 1.05, 1.4, '#6a4a9a']].forEach(function (q, qi) {
+      var rr = T.rng(qi + 3), bx = q[0] * w, by = q[1] * h, n2, cx2 = bx - R * q[2] * 1.2;
+      g.globalAlpha = 0.9; g.fillStyle = q[3];
+      g.beginPath();
+      for (n2 = 0; n2 < 7; n2++) { sr = R * q[2] * (0.22 + rr() * 0.2); T.circ(g, cx2, by - sr * 0.3, sr); cx2 += sr * 1.15; }
+      g.fill();
+    });
     g.globalAlpha = 1;
-    // 道（点線）。通った所は金色
+    // 道（点線）。通った所は金色の足あと
     for (i = 0; i < L.kuni.length - 1; i++) {
       a = L.kuni[i]; b = L.kuni[i + 1];
       dx = b.x - a.x; dy = b.y - a.y; len = Math.sqrt(dx * dx + dy * dy);
       lit = model.kunis[i].state === 'done';
-      for (t = R * 0.86; t < len - R * 0.86; t += R * 0.17) {
-        g.globalAlpha = lit ? 1 : 0.3;
-        T.disc(g, a.x + dx * t / len, a.y + dy * t / len, R * (lit ? 0.045 : 0.036), lit ? '#ffd84a' : '#ffffff');
+      for (t = R * 0.9; t < len - R * 0.9; t += R * 0.15) {
+        g.globalAlpha = lit ? 1 : 0.32;
+        if (lit) T.disc(g, a.x + dx * t / len, a.y + dy * t / len, R * 0.056, INK);
+        T.disc(g, a.x + dx * t / len, a.y + dy * t / len, R * (lit ? 0.038 : 0.034), lit ? '#ffd84a' : '#ffffff');
       }
     }
     g.globalAlpha = 1;
     for (i = 0; i < L.kuni.length; i++) {
       k = L.kuni[i]; st = model.kunis[i]; cs = blobAt(k, R);
       pal = ZB.Stages.PAL[st.id].land[0];
+      // けしきは、取ったあとも その国の色のまま（島の地面だけが その子の色に塗りかわる。どの国か分からなくならない）
+      c = { a: pal.g[1], hi: pal.g[0], lo: pal.near, d: pal.gate, ink: INK, warm: st.id === 'umi' ? '#e8553d' : '#ffb03a', snow: '#ffffff' };
       if (st.state === 'done') { top = model.col.hi; low = model.col.main; d = model.col.lo; }
       else if (st.state === 'open') { top = pal.g[0]; low = pal.g[2]; d = pal.g[4]; }
-      else { top = mix(pal.g[0], '#2a3080', 0.74); low = mix(pal.g[2], '#252b78', 0.8); d = mix(pal.g[4], '#1f2468', 0.84); }
-      T.ell(g, k.x, k.y + R * 0.64, R * 0.78, R * 0.1, 'rgba(10,12,50,0.4)');
-      T.blob(g, cs, low, st.state === 'lock' ? '#141a4a' : INK, R * 0.055);
+      else {
+        top = mix(pal.g[0], '#2a3080', 0.74); low = mix(pal.g[2], '#252b78', 0.8); d = mix(pal.g[4], '#1f2468', 0.84);
+        c = { a: mix(pal.g[1], '#2a3080', 0.7), hi: mix(pal.g[0], '#303690', 0.66), lo: mix(pal.near, '#1f2468', 0.7), d: mix(pal.gate, '#1a1e5c', 0.7), ink: '#141a4a', warm: null, snow: '#7c86c8' };
+      }
+      // 島のかげ（下の雲の海に落ちる）と、島の下の岩（浮かんでいる）
+      T.ell(g, k.x, k.y + R * 0.98, R * 0.62, R * 0.07, 'rgba(10,12,50,0.32)');
+      g.beginPath(); g.moveTo(k.x - R * 0.7, k.y + R * 0.2); g.lineTo(k.x - R * 0.36, k.y + R * 0.7); g.lineTo(k.x - R * 0.16, k.y + R * 0.56); g.lineTo(k.x + R * 0.04, k.y + R * 0.8);
+      g.lineTo(k.x + R * 0.26, k.y + R * 0.58); g.lineTo(k.x + R * 0.42, k.y + R * 0.68); g.lineTo(k.x + R * 0.72, k.y + R * 0.2); g.closePath();
+      g.lineJoin = 'round'; g.strokeStyle = c.ink; g.lineWidth = R * 0.055; g.stroke(); g.fillStyle = mix(d, '#1b2050', 0.42); g.fill();
+      T.blob(g, cs, low, c.ink, R * 0.055);
       g.save();
       T.blobPath(g, cs, 0); g.clip();
       T.disc(g, k.x - R * 0.3, k.y - R * 0.5, R * 0.75, top);
       T.ell(g, k.x, k.y + R * 0.72, R * 1.1, R * 0.3, d);
       g.restore();
-      if (st.state === 'lock') { g.globalAlpha = 0.5; motif(g, st.id, k.x - R * 0.02, k.y - R * 0.3, R * 0.24, d, low); g.globalAlpha = 1; sleeper(g, k.x, k.y + R * 0.16, R * 0.5); continue; }
-      if (st.state === 'done') { g.globalAlpha = 0.5; motif(g, st.id, k.x - R * 0.3, k.y - R * 0.3, R * 0.24, model.col.lo, model.col.main); g.globalAlpha = 1; flag(g, k.x + R * 0.1, k.y - R * 0.2, R * 0.5, model.col); }
-      else motif(g, st.id, k.x, k.y - R * 0.32, R * 0.28, pal.near, pal.g[0]);
+      scenery(g, st.id, k.x, k.y - R * 0.06, R * 0.86, c);      // 島の上に立つ けしき（国ごとの形）
+      if (st.state === 'lock') { sleeper(g, k.x, k.y + R * 0.16, R * 0.5); continue; }
+      if (st.state === 'done') flag(g, k.x - R * 0.74, k.y - R * 0.08, R * 0.5, model.col);
       for (j = 0; j < 3; j++) {
         n = k.nodes[j];
         fort(g, n.x, n.y, R * (j === 2 ? 0.25 : 0.24), j === 2 ? 1 : 0, st.stars[j] > 0 ? 2 : (st.cur === j || (j === 0 && st.state === 'open' && st.stars[0] === 0)) ? 1 : 0, model.col);
@@ -159,15 +223,12 @@
   // ------------------------------------------------------------ 主人公（止め絵）。(x, y) = 足もと、k = 倍率
   M.heroTo = function (g, x, y, k) {
     var i, nx = x + Art.heroNeck.x * k, ny = y + Art.heroNeck.y * k, hx = x + Art.heroHand.x * k, hy = y + Art.heroHand.y * k, an = -1.05, b = Art.brush;
+    var pts = [];
     g.lineCap = 'round'; g.lineJoin = 'round';
-    g.beginPath(); g.moveTo(nx, ny);
-    for (i = 1; i < 8; i++) g.lineTo(nx + i * 8.6 * k, ny + (i * 2.4 + Math.sin(i * 1.1) * 4) * k);
-    g.strokeStyle = INK; g.lineWidth = 13 * k; g.stroke();
-    g.strokeStyle = Art.scarf || Art.color.scarf; g.lineWidth = 7.5 * k; g.stroke();
+    for (i = 0; i < 8; i++) pts.push({ x: nx + i * 8.6 * k, y: ny + (i * 2.4 + Math.sin(i * 1.1) * 4) * k });
+    Art.ribbon(g, pts, k, Art.scarf || Art.color.scarf);
     Art.put(g, Art.hero, x, y, k);
-    g.beginPath(); g.moveTo(x + Art.heroShoulder.x * k, y + Art.heroShoulder.y * k); g.lineTo(hx + Math.cos(an) * 40 * k, hy + Math.sin(an) * 40 * k);
-    g.strokeStyle = INK; g.lineWidth = 17 * k; g.stroke();
-    g.strokeStyle = Art.color.main; g.lineWidth = 10.5 * k; g.stroke();
+    Art.sleeve(g, x + Art.heroShoulder.x * k, y + Art.heroShoulder.y * k, hx + Math.cos(an) * 40 * k, hy + Math.sin(an) * 40 * k, k, Art.color);
     g.save(); g.translate(hx, hy); g.rotate(an);
     g.globalAlpha = 0.7; Art.put(g, Art.glowP, Art.brushTip * k, 0, k * 1.8); g.globalAlpha = 1;
     g.drawImage(b.c, -b.ax * k, -b.ay * k, b.w * k, b.h * k);

@@ -48,10 +48,12 @@
   }
 
   // 「よーい」：問題を並べなおして、決まった1問（その種目のいちばん上の式）を出す
-  function arm(now, state) {
+  // lastKey = 直前に答えた式（ゴールの直後）。よーいの1問がそれと同じなら、次の式にする（答えたのに同じ式が残って見えないように）
+  function arm(now, state, lastKey) {
     var rng = S.rng || Math.random;
     D.list = L.drill(learn(), D.id, rng);
-    D.warm = L.drill(learn(), D.id, function () { return 0.9999999; })[0];     // 並べかえなし＝種目の定義の順の1問目
+    var def = L.drill(learn(), D.id, function () { return 0.9999999; });       // 並べかえなし＝種目の定義の順
+    D.warm = lastKey && def.length > 1 && def[0].key === lastKey ? def[1] : def[0];
     // よーいの1問が、そのまま計る1問目にならないようにする（同じ式を続けて出さない）
     if (D.list.length > 1 && D.list[0].key === D.warm.key) { var t = D.list[0]; D.list[0] = D.list[1]; D.list[1] = t; }
     D.state = state;
@@ -79,6 +81,7 @@
     V.reset(D);
     Sfx.startBgm(1);
     Sfx.calm();
+    Sfx.drillReady();                // よーい
     ev('drill', { id: id, n: D.n, best: D.bestMs });
     return true;
   }
@@ -173,7 +176,7 @@
     I.setScene('drillend');          // 結果のカードは、ゴールの瞬間を見せてから drillview.js が出す
     ev('drillend', { id: D.id, ms: Math.round(total), n: D.n, misses: D.misses, reveals: D.reveals, medal: rep.medal, best: !!rep.best, prevBest: rep.prevBest });
     // 次の回の「よーい」をもう出しておく（答えたら もう1回）
-    arm(now, 'end');
+    arm(now, 'end', D.item ? D.item.p.key : null);
     Sfx.calm();
   }
 
@@ -268,6 +271,7 @@
         D.assisted = true;
         D.nudged = true;
         UI.hint(j.assist(now));
+        Sfx.assist();
         ev('assist', { key: D.item.p.key });
       }
       if (!D.revealed && idle >= par.revealAt) reveal(now);

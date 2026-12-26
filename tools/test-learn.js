@@ -971,6 +971,20 @@ section('うでだめし（drill）・集計（summary）・セッション', ()
     const h = L.summary(st, now + 60000).highlight;
     ok(h.kind === 'speed' && /7のだん .*びょう → .*びょう/.test(h.text), `のびの表示 ${JSON.stringify(h)}`);
   }
+  // 「はやく なった」は、きのうまでの いちばん速かった日を こえた日だけ（きのうが たまたま遅かっただけの日に 言わない）
+  {
+    const { st } = placed(2, 'slowok', 114); let now = T0 + DAY;
+    const day = (ms, n) => { for (let i = 0; i < n; i++) L.report(st, L.problemFromKey('mul_7', `7×${2 + (i % 8)}`), { ms: ms + 400, firstKeyMs: ms, misses: 0, now: now + i * 5000 }); const h = L.summary(st, now + n * 5000).highlight; now += DAY; return h; };
+    day(3000, 12);
+    ok(day(4200, 12).kind !== 'speed', '遅くなった日は「はやく なった」と言わない');
+    ok(day(3000, 12).kind !== 'speed', 'もとの速さに もどっただけの日も 言わない');
+    ok(day(2850, 12).kind !== 'speed', '5% のちがいは はかりのゆれ（言わない）');
+    const h = day(2300, 12);
+    ok(h.kind === 'speed' && h.skill === 'mul_7', `いちばん速かった日を こえたら言う ${JSON.stringify(h)}`);
+    const old = clone(st); for (const id in old.skills) delete old.skills[id].hb;
+    L.migrate(old); ok(L.summary(old, now).highlight.kind !== undefined, 'hb の無い古い保存も読める');
+    old.skills.mul_7.hb = 'x'; L.migrate(old); ok(old.skills.mul_7.hb === undefined, 'こわれた hb は捨てる');
+  }
   // セッション：startSession を呼び忘れても、時間があけば次のセッションになる
   {
     const { st, rng } = placed(2, 'fast', 115); let now = T0 + DAY;

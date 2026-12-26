@@ -111,7 +111,7 @@
     wearLong: { w: function (n) { return n; }, s: function (n) { return n + 'の マフラー'; }, h: function (n) { return n + 'の かざり'; }, t: function (n) { return n + 'の ひかり'; } },
     dress: 'きがえ', dressTitle: 'きがえ', flags: 'はたちょう', isNew: 'あたらしい', lockLv: function (n) { return 'レベル' + n; }, wearing: 'つけている',
     // ---- 本陣・旗ちょう
-    nakamaN: function (n) { return 'なかま ' + n + '人'; }, nigeN: function (n) { return 'にげぶしょう ' + n + '人'; },
+    nakamaN: function (n) { return 'なかま ' + n + '人'; }, nigeN: function (n) { return 'にげぶしょう ' + n + '人'; }, nin: function (n) { return n + '人'; },
     campHint: 'かちつづけると なかまに なる',
     secSkill: 'わざの はた', secNige: 'にげぶしょう', secNakama: 'なかま', secRec: 'きろく',
     flagName: ['まだ', 'どう', 'ぎん', 'きん'],
@@ -216,7 +216,7 @@
     wear_t_base: 'いつもの色', wear_t_kin: '黄金色', wear_t_sakura: '桜色', wear_t_honoo: '水色', wear_t_gin: '銀色',
     wearLong: { w: function (n) { return n; }, s: function (n) { return n + 'のマフラー'; }, h: function (n) { return n + 'の飾り'; }, t: function (n) { return n + 'の光'; } },
     dress: '着がえ', dressTitle: '着がえ', flags: '旗帳', isNew: '新しい', lockLv: function (n) { return 'レベル' + n; }, wearing: '装備中',
-    nakamaN: function (n) { return '仲間 ' + n + '人'; }, nigeN: function (n) { return '逃げ武将 ' + n + '人'; },
+    nakamaN: function (n) { return '仲間 ' + n + '人'; }, nigeN: function (n) { return '逃げ武将 ' + n + '人'; }, nin: function (n) { return n + '人'; },
     campHint: '勝ち続けると仲間になる',
     secSkill: '技の旗', secNige: '逃げ武将', secNakama: '仲間', secRec: '記録',
     flagName: ['まだ', '銅', '銀', '金'],

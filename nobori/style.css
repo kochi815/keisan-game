@@ -296,24 +296,26 @@
 .nb-streak i {
   position: absolute;
   left: 0;
-  top: -7px;
+  top: calc(var(--kg-u) * -12);
   width: 100%;
-  height: 14px;
-  border-radius: 7px;
+  height: calc(var(--kg-u) * 24);
   transform-origin: 0 50%;
   opacity: 0;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--nb-me) 35%, #ffffff 100%);
+  /* ほうき星の形：キーの側は細く、キャラクターの側が太い。ふちはやわらかく、しんは白 */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, var(--nb-me) 28%, #ffffff 44%, #ffffff 56%, var(--nb-me) 72%, rgba(255, 255, 255, 0) 100%);
+  -webkit-clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
 }
 
 .nb-streak b {
   position: absolute;
-  left: -22px;
-  top: -22px;
-  width: 44px;
-  height: 44px;
+  left: calc(var(--kg-u) * -30);
+  top: calc(var(--kg-u) * -30);
+  width: calc(var(--kg-u) * 60);
+  height: calc(var(--kg-u) * 60);
   border-radius: 50%;
   opacity: 0;
-  background: radial-gradient(circle, #ffffff 0%, rgba(255, 255, 255, 0.85) 30%, rgba(255, 255, 255, 0) 70%);
+  background: radial-gradient(circle, #ffffff 0%, #ffffff 20%, var(--nb-me) 38%, rgba(255, 255, 255, 0) 68%);
 }
 
 /* ---------------------------------------------------------------- ひとことの吹き出し（待機・結果） */
@@ -419,6 +421,7 @@
 }
 
 /* ---------------------------------------------------------------- タイトル */
+/* 絵は画面いっぱいの canvas（rendertitle.js が本編と同じ部品で1回だけ描く）。その上に、ロゴ・札・ボタン */
 .nb-title {
   position: absolute;
   left: 0;
@@ -432,14 +435,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 34% 20% at 8% 96%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(ellipse 26% 17% at 30% 104%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(ellipse 30% 19% at 94% 98%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(ellipse 24% 15% at 70% 106%, #ffffff 0%, #ffffff 60%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(ellipse 20% 9% at 12% 20%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.55) 60%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(ellipse 16% 8% at 88% 30%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.5) 60%, rgba(255, 255, 255, 0) 62%),
-    linear-gradient(180deg, #2f8de8 0%, #62bcff 55%, #c4ecff 100%);
+  background: linear-gradient(180deg, #2581e4 0%, #4fb0fa 42%, #9bdcff 80%, #dff5ff 100%);
 }
 
 .nb-app[data-scene="title"] .nb-title {
@@ -447,52 +443,117 @@
 }
 
 .nb-title-art {
-  width: calc(var(--kg-u) * 300);
-  height: calc(var(--kg-u) * 230);
-  animation: nb-bob 2.6s ease-in-out infinite;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.nb-title > :not(.nb-title-art) {
+  position: relative;
+  z-index: 1;
 }
 
 .nb-title .kg-btn {
-  margin-top: calc(var(--kg-u) * 10);
+  margin-top: calc(var(--kg-u) * 6);
 }
 
-/* そらランクの印（上がったことのある子だけ） */
+/* そらランクの印（上がったことのある子だけ）。ロゴの上 */
 .nb-title-rank {
   display: none;
+  order: -1;
+  margin-bottom: calc(var(--kg-u) * -6);
   padding: 0.2em 1em;
   border-radius: 999px;
   font-size: calc(var(--kg-u) * 22);
   color: var(--nb-ink);
-  background: #ffe066;
-  box-shadow: 0 4px 0 rgba(39, 51, 110, 0.3);
+  background: linear-gradient(180deg, #fff3b0 0%, #ffd84a 100%);
+  box-shadow: 0 4px 0 rgba(39, 51, 110, 0.3), inset 0 0 0 3px rgba(255, 255, 255, 0.6);
 }
 
 .nb-title-rank.nb-on {
   display: block;
 }
 
+/* ロゴ：1文字ずつ（ふちどりの層 .nb-l-out と、色の層 .nb-l-in）。「ほし」は星の色、「のぼり」は白。順番にはずむ。
+   下に、キャラクターの絵のための あき をとる */
 .nb-logo {
+  margin-bottom: calc(var(--kg-u) * 232);
   font-family: var(--kg-font-pop);
-  font-size: calc(var(--kg-u) * 104);
-  line-height: 1.15;
-  letter-spacing: 0.04em;
+  font-size: calc(var(--kg-u) * 108);
+  line-height: 1.12;
+  letter-spacing: 0.02em;
   text-align: center;
+  white-space: nowrap;
   color: #ffffff;
-  text-shadow: 0 7px 0 var(--nb-ink), 0 -3px 0 var(--nb-ink), 4px 2px 0 var(--nb-ink), -4px 2px 0 var(--nb-ink), 0 16px 26px rgba(20, 40, 120, 0.35);
 }
 
-.nb-logo span {
+.nb-logo > span {
   display: inline-block;
+}
+
+.nb-l {
+  position: relative;
+  display: inline-block;
+  animation: nb-logo-hop 2.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.14s);
+}
+
+.nb-l:nth-child(odd) {
+  rotate: -4deg;
+}
+
+.nb-l:nth-child(even) {
+  rotate: 3deg;
+  translate: 0 0.04em;
+}
+
+.nb-l i {
+  font-style: normal;
+}
+
+.nb-l-out {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--nb-ink);
+  -webkit-text-stroke: 0.2em var(--nb-ink);
+  text-shadow: 0 0.085em 0 var(--nb-ink), 0 0.2em 0.22em rgba(16, 30, 110, 0.4);
+}
+
+.nb-l-in {
+  position: relative;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ffffff 0%, #ffffff 52%, #cfe9ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.nb-l-star .nb-l-in {
+  background-image: linear-gradient(180deg, #fffbd0 0%, #ffe066 45%, #ffb01f 100%);
+}
+
+@keyframes nb-logo-hop {
+  0%, 62%, 100% { transform: translateY(0) scale(1, 1); }
+  70% { transform: translateY(0.02em) scale(1.06, 0.92); }
+  80% { transform: translateY(-0.13em) scale(0.96, 1.06); }
+  90% { transform: translateY(0) scale(1.03, 0.97); }
 }
 
 .nb-logo small {
   display: block;
-  margin-top: 0.5em;
+  width: max-content;
+  margin: 0.55em auto 0;
+  padding: 0.18em 1.1em 0.24em;
+  border-radius: 999px;
   font-family: var(--kg-font);
-  font-size: 0.24em;
-  letter-spacing: 0.08em;
+  font-size: 0.215em;
+  letter-spacing: 0.1em;
   color: #ffffff;
-  text-shadow: 0 3px 0 var(--nb-ink), 0 -2px 0 var(--nb-ink), 2px 1px 0 var(--nb-ink), -2px 1px 0 var(--nb-ink);
+  background: rgba(30, 44, 130, 0.72);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28);
 }
 
 /* ---------------------------------------------------------------- 一時停止 */

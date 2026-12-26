@@ -88,6 +88,13 @@
       if (md && mode !== 'ready') row.appendChild(md);
       box.appendChild(row);
     }
+    // じこベスト（待機の画面だけ。ものさしの星の印と同じ絵。相手が じこベスト のときは、上の行が同じことを言っている）
+    if (mode === 'ready' && info.best > 0 && !(info.ghost && info.ghost.kind === 'gold')) {
+      row = el('div', 'nb-todo-row');
+      row.appendChild(icon(Art.spr.starSmall, 26));
+      row.appendChild(el('span', '', tx.todoBest(info.best)));
+      box.appendChild(row);
+    }
     if (info.due > 0) {
       row = el('div', 'nb-todo-row');
       row.appendChild(icon(Art.starLv[0], 26));

@@ -1,13 +1,11 @@
 /*
  * ほしのぼり — 絵の部品 その2（art.js の続き。起動時に1回だけ描く）。
- * たびで なかまになるキャラクター（ペンギン・きつね・ロケット）、図鑑の 12 まい、くもり星、星のみがき具合（6 だん）、
- * ゾーンのしかけ（わたり鳥・オーロラのたんざく・大きな月と地球）。
+ * 図鑑の 12 まい、くもり星、星のみがき具合（6 だん）。
+ * （キャラクターは artchara.js、ゾーンのしかけの部品＝わたり鳥・オーロラ・大きな月と地球は artsky.js）
  *
- *   NB.Art.chara.penguin / kitsune / rocket     キャラクター（art.js と同じ形）
  *   NB.Art.zoo[id]                              図鑑の絵（96×96）。NB.Art.shade(canvas) で影の絵を作れる
  *   NB.Art.spr.stepCloudy                       くもった ふみきり星
  *   NB.Art.starLv[0〜5]                         星のみがき具合（0＝くもり → 5＝星座のひとつ前）
- *   NB.Art.spr.birdA / birdB / auroraA / auroraB / moonBig / earth
  */
 (function () {
   'use strict';
@@ -16,108 +14,6 @@
   var TAU = Math.PI * 2, INK = Art.INK;
 
   function tri(g, a, b, c) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.closePath(); }
-
-  // ---------------------------------------------------------------- キャラクター
-
-  function penguin() {
-    var body = mk(96, 92, function (g) {
-      H.outlined(g, [
-        { fill: '#ffa52e', path: function (g) { ell(g, 36, 86, 11, 5); } },
-        { fill: '#ffa52e', path: function (g) { ell(g, 60, 86, 11, 5); } },
-        { fill: '#2f3f8f', path: function (g) { ell(g, 21, 60, 7, 17, 0.4); } },         // はね
-        { fill: '#2f3f8f', path: function (g) { ell(g, 75, 60, 7, 17, -0.4); } },
-        { fill: '#2f3f8f', path: function (g) { ell(g, 48, 60, 26, 26); } },             // 体
-        { fill: '#2f3f8f', path: function (g) { ell(g, 48, 32, 26, 24); } },             // 頭
-      ], 2.6);
-      g.fillStyle = '#ffffff';
-      ell(g, 48, 64, 18, 20); g.fill();
-      ell(g, 39, 35, 12, 13); g.fill();
-      ell(g, 57, 35, 12, 13); g.fill();
-      g.fillStyle = 'rgba(190,210,245,0.6)';
-      ell(g, 48, 78, 14, 5); g.fill();
-      // 目とほっぺ（口はくちばしにする）
-      g.fillStyle = INK;
-      ell(g, 39, 33, 3.2, 4.4); g.fill();
-      ell(g, 57, 33, 3.2, 4.4); g.fill();
-      g.fillStyle = '#ffffff';
-      ell(g, 38, 31.5, 1.2, 1.4); g.fill();
-      ell(g, 56, 31.5, 1.2, 1.4); g.fill();
-      g.fillStyle = 'rgba(255,140,170,0.6)';
-      ell(g, 31, 41, 5, 3.2); g.fill();
-      ell(g, 65, 41, 5, 3.2); g.fill();
-      g.fillStyle = '#ffa52e';
-      g.strokeStyle = '#c96f0a';
-      g.lineWidth = 1.6;
-      tri(g, [42, 39], [54, 39], [48, 46]); g.fill(); g.stroke();
-    });
-    return { body: body, ax: 48, ay: 89, neck: [48, 54], h: 92 };
-  }
-
-  function kitsune() {
-    var C = '#ff9a3c';
-    var body = mk(108, 92, function (g) {
-      function earPath(x, dir) {
-        return function (g) {
-          g.beginPath();
-          g.moveTo(x - 13 * dir, 26); g.quadraticCurveTo(x - 9 * dir, -6, x + 1 * dir, 3); g.quadraticCurveTo(x + 12 * dir, 14, x + 13 * dir, 30);
-          g.closePath();
-        };
-      }
-      H.outlined(g, [
-        { fill: C, path: function (g) { g.beginPath(); g.moveTo(70, 76); g.bezierCurveTo(106, 84, 110, 44, 92, 30); g.bezierCurveTo(100, 52, 90, 64, 70, 62); g.closePath(); } },   // しっぽ
-        { fill: C, path: function (g) { ell(g, 38, 84, 10, 6); } },
-        { fill: C, path: function (g) { ell(g, 62, 84, 10, 6); } },
-        { fill: C, path: function (g) { ell(g, 50, 68, 23, 19); } },
-        { fill: C, path: earPath(29, 1) },
-        { fill: C, path: earPath(71, -1) },
-        { fill: C, path: function (g) { ell(g, 50, 40, 29, 24); } },
-      ], 2.6);
-      g.fillStyle = '#fff8ee';
-      ell(g, 50, 49, 19, 11); g.fill();                      // 口もと
-      ell(g, 50, 74, 12, 10); g.fill();                      // むね
-      ell(g, 94, 39, 6.5, 9, -0.3); g.fill();                // しっぽの先
-      g.fillStyle = '#7a3b12';
-      g.beginPath(); g.moveTo(23, 22); g.quadraticCurveTo(25, 8, 29, 9); g.quadraticCurveTo(33, 14, 34, 22); g.closePath(); g.fill();
-      g.beginPath(); g.moveTo(77, 22); g.quadraticCurveTo(75, 8, 71, 9); g.quadraticCurveTo(67, 14, 66, 22); g.closePath(); g.fill();
-      H.face(g, 50, 39, 1, 'rgba(255,110,90,0.5)');
-      g.fillStyle = INK;
-      ell(g, 50, 42.5, 2.6, 1.9); g.fill();
-    });
-    return { body: body, ax: 50, ay: 89, neck: [50, 58], h: 92 };
-  }
-
-  function rocket() {
-    var body = mk(84, 106, function (g) {
-      function hull(g) { g.beginPath(); g.moveTo(42, 4); g.bezierCurveTo(68, 24, 67, 56, 62, 90); g.lineTo(22, 90); g.bezierCurveTo(17, 56, 16, 24, 42, 4); g.closePath(); }
-      H.outlined(g, [
-        { fill: '#ff5d6c', path: function (g) { tri(g, [23, 62], [5, 96], [27, 88]); } },
-        { fill: '#ff5d6c', path: function (g) { tri(g, [61, 62], [79, 96], [57, 88]); } },
-        { fill: '#8f9fba', path: function (g) { rrect(g, 30, 88, 24, 11, 3); } },
-        { fill: '#ffffff', path: hull },
-      ], 2.6);
-      g.save();
-      hull(g);
-      g.clip();
-      g.fillStyle = '#ff5d6c';
-      g.fillRect(0, 0, 84, 30);
-      g.fillStyle = '#ffd23e';
-      g.fillRect(0, 74, 84, 7);
-      g.fillStyle = 'rgba(190,210,245,0.5)';
-      g.fillRect(54, 0, 30, 106);
-      g.restore();
-      ell(g, 42, 52, 12.5, 12.5);
-      g.lineWidth = 5.2; g.strokeStyle = INK; g.stroke();
-      g.fillStyle = '#7fd0ff'; g.fill();
-      g.fillStyle = INK;
-      ell(g, 38, 51, 1.9, 2.6); g.fill();
-      ell(g, 46, 51, 1.9, 2.6); g.fill();
-      g.strokeStyle = INK; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(42, 54.5, 2.6, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.7)';
-      ell(g, 37, 46, 3.4, 1.8, -0.6); g.fill();
-    });
-    return { body: body, ax: 42, ay: 101, neck: [42, 96], h: 106, noScarf: true, glowTail: true };
-  }
 
   // ---------------------------------------------------------------- 図鑑（96×96。カードの地は、そのゾーンの空の色）
 
@@ -165,7 +61,7 @@
       g.drawImage(Art.spr.glowWarm, 6, 4, 84, 84);
       g.drawImage(Art.spr.star, 28, 24, 40, 40);
       g.drawImage(Art.spr.spark, 62, 14, 18, 18);
-      g.drawImage(Art.spr.town, 0, 0, 800, 210, -20, 70, 140, 37);
+      g.drawImage(Art.spr.town, -22, 58, 140, 44);
     },
     meteor: function (g) {
       g.save(); g.translate(30, 68); g.rotate(-2.3);
@@ -193,14 +89,11 @@
       g.drawImage(Art.spr.spark, 70, 66, 14, 14);
     },
     aurora: function (g) {
-      var cols = [['rgba(120,255,200,0)', 'rgba(120,255,200,0.85)'], ['rgba(110,210,255,0)', 'rgba(110,210,255,0.75)'], ['rgba(200,140,255,0)', 'rgba(200,140,255,0.75)']], i, k;
-      for (k = 0; k < 3; k++) for (i = 0; i < 12; i++) {
-        var x = 6 + i * 7 + k * 2, y = 14 + k * 14 + Math.sin(i * 0.8 + k * 1.7) * 9;
-        g.fillStyle = lin(g, 0, y, 0, y + 46, [0, cols[k][1], 1, cols[k][0]]);
-        g.fillRect(x, y, 7.5, 46);
-      }
+      var A = Art.spr.auroraA, B = Art.spr.auroraB;
+      g.drawImage(B, 60, 0, 300, 256, 2, 2, 92, 58);
+      g.drawImage(A, 200, 0, 300, 256, 2, 22, 92, 62);
       g.drawImage(Art.spr.spark, 12, 8, 12, 12);
-      g.drawImage(Art.spr.spark, 74, 70, 10, 10);
+      g.drawImage(Art.spr.spark, 74, 74, 10, 10);
     },
     comet: function (g) {
       g.save(); g.translate(66, 30); g.rotate(2.2);
@@ -300,41 +193,14 @@
     });
   }
 
-  // ---------------------------------------------------------------- ゾーンのしかけ
-
-  function birdSpr(up) {
-    return mk(44, 26, function (g) {
-      g.strokeStyle = '#4a2f6e'; g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round';
-      g.beginPath();
-      if (up) { g.moveTo(3, 5); g.quadraticCurveTo(13, 6, 22, 16); g.quadraticCurveTo(31, 6, 41, 5); }
-      else { g.moveTo(3, 20); g.quadraticCurveTo(12, 8, 22, 14); g.quadraticCurveTo(32, 8, 41, 20); }
-      g.stroke();
-    });
-  }
-  function auroraStrip(c0, c1) {
-    return mk(8, 128, function (g) {
-      g.fillStyle = lin(g, 0, 0, 0, 128, [0, 'rgba(' + c0 + ',0)', 0.22, 'rgba(' + c0 + ',0.75)', 0.55, 'rgba(' + c1 + ',0.4)', 1, 'rgba(' + c1 + ',0)']);
-      g.fillRect(0, 0, 8, 128);
-    });
-  }
-
   Art.shade = shade;
   Art.zoo = {};
   Art.starLv = [];
   // art.js の init の最後に呼ばれる
   Art.more = function () {
     var s = Art.spr, k, i;
-    Art.chara.penguin = penguin();
-    Art.chara.kitsune = kitsune();
-    Art.chara.rocket = rocket();
     for (k in ZOO) Art.zoo[k] = mk(96, 96, ZOO[k]);
     s.stepCloudy = stepCloudy(210, 120);
     for (i = 0; i <= 5; i++) Art.starLv[i] = starLevel(i);
-    s.birdA = birdSpr(true);
-    s.birdB = birdSpr(false);
-    s.auroraA = auroraStrip('120,255,200', '90,200,255');
-    s.auroraB = auroraStrip('200,150,255', '255,150,210');
-    s.moonBig = H.moon(260);
-    s.earth = Art.zoo.earth;
   };
 })();

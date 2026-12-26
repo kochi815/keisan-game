@@ -65,8 +65,28 @@
     if (!isObj(s.wear)) s.wear = JSON.parse(JSON.stringify(SAVE0.wear));
     if (!isObj(s.day)) s.day = { k: '', n: 0 };
     if (!isObj(s.last)) s.last = { t: 0, stage: '', k: '' };
+    tidy(s);
     return s;
   };
+
+  // こわれた値を直す（手で書きかえた控えを読みこんだ・途中で切れた保存）。数は 0 以上の整数に、入れものは正しい形に。
+  // 正しい保存は何も変わらない。直さないと、文字の入った totalStars に星を「足して」文字列になる・pace が数でなくて前線が動かない、などが起きる
+  function num(v, max) { v = Math.floor(+v); return isFinite(v) && v > 0 ? Math.min(v, max || 1e9) : 0; }
+  function tidy(s) {
+    ['battles', 'bestStars', 'bestRush', 'totalStars', 'fracOk', 'nigeWon'].forEach(function (k) { s[k] = num(s[k]); });
+    s.maxIkioi = num(s.maxIkioi, 4); s.got = num(s.got, Tune.unlocks.length); s.seen = num(s.seen, Tune.unlocks.length);
+    if (s.pace != null && !(typeof s.pace === 'number' && s.pace > 0 && isFinite(s.pace))) delete s.pace;
+    ['best', 'star3', 'took'].forEach(function (k) {
+      if (!isObj(s[k])) s[k] = {};
+      Object.keys(s[k]).forEach(function (id) { s[k][id] = k === 'star3' ? num(s[k][id], 3) : k === 'took' ? num(s[k][id], 1e14) : num(s[k][id]); });
+    });
+    s.nakama = (Array.isArray(s.nakama) ? s.nakama : []).filter(function (x) { return isObj(x) && typeof x.k === 'string' && typeof x.n === 'string'; });
+    if (typeof s.day.k !== 'string') s.day.k = '';
+    s.day.n = num(s.day.n);
+    if (typeof s.last.k !== 'string') s.last.k = '';
+    if (typeof s.last.stage !== 'string') s.last.stage = '';
+    s.last.t = num(s.last.t, 1e14);
+  }
 
   // ------------------------------------------------------------ 地図
   M.cleared = function (save, id) { return (save.star3 && save.star3[id]) > 0; };

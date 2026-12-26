@@ -219,7 +219,10 @@
   padding: calc(var(--kg-u) * 2) calc(var(--kg-u) * 14) calc(var(--kg-u) * 2) calc(var(--kg-u) * 8);
   border-radius: 999px;
   font-size: calc(var(--kg-u) * 19);
-  white-space: nowrap;
+  line-height: 1.25;
+  /* 長い知らせ（「ずかんに「ひこうきぐも」が ふえた！」）は、空白の所で2行にする（キャラクターの上にのびない） */
+  white-space: normal;
+  word-break: keep-all;
   color: var(--nb-ink);
   background: #ffffff;
   box-shadow: 0 5px 0 rgba(39, 51, 110, 0.3);
@@ -238,13 +241,14 @@
 .nb-res-stars {
   display: none;
   align-items: center;
-  gap: 0.4em;
+  flex-wrap: wrap;               /* 2つの知らせが横に入らない画面では、知らせごとに行をかえる */
+  gap: 0 1.2em;
   width: max-content;
   max-width: 100%;
   box-sizing: border-box;
   margin-top: calc(var(--kg-u) * 13);
   padding: calc(var(--kg-u) * 3) calc(var(--kg-u) * 14) calc(var(--kg-u) * 3) calc(var(--kg-u) * 10);
-  border-radius: 999px;
+  border-radius: calc(var(--kg-u) * 20);
   font-size: calc(var(--kg-u) * 18);
   white-space: nowrap;
   color: #ffffff;
@@ -261,8 +265,15 @@
   height: 1.5em !important;
 }
 
+.nb-res-stars > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
 .nb-res-stars em {
-  margin-left: 0.8em;
+  margin-left: 0;                /* 知らせの間は、親の gap であける（行をかえたとき、字下げにならない） */
   font-style: normal;
   color: rgba(255, 255, 255, 0.75);
 }

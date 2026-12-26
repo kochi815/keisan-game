@@ -21,29 +21,49 @@
     g.closePath();
   }
 
+  // 主人公の目：藍の だ円の上を まっすぐ切り、白い光を2つ（大きいのと小さいの）
+  function eye(g, x, y) {
+    g.save();
+    g.beginPath(); g.rect(x - 7, y - 4.6, 14, 13); g.clip();
+    ell(g, x, y, 4.5, 6.8, INK);
+    g.restore();
+    disc(g, x - 1.3, y - 1.7, 1.7, '#ffffff');
+    disc(g, x + 1.4, y + 3.2, 0.9, '#9fb4ff');
+  }
+
   // ------------------------------------------------------------ 主人公（150×150、足もと 75,142。頭の上に かぶと飾りのぶんの余白を足して使う）
   // scarf = マフラーの色、orn = かぶと飾り（'none' | 'mikazuki' | 'hoshi' | 'tsuno' | 'kanmuri'）
   function drawHero(g, col, scarf, orn) {
-    ell(g, 75, 142, 44, 6, 'rgba(22,24,72,0.3)');
-    // 足（白いたび）
-    ell(g, 49, 136, 13, 6.5, '#f6f2e4', INK, 3);
-    ell(g, 99, 136, 13, 6.5, '#f6f2e4', INK, 3);
-    // はかま
-    poly(g, [57, 94, 95, 94, 113, 131, 85, 131, 76, 114, 67, 131, 37, 131]);
-    fillStroke(g, '#2f3780', INK, 6); g.fill();
-    line(g, 64, 100, 52, 128, '#4852aa', 2);
-    line(g, 88, 100, 99, 128, '#4852aa', 2);
-    // うしろの そで
-    disc(g, 101, 78, 12.5, INK); disc(g, 101, 78, 9.5, col.lo);
-    // はっぴ
+    ell(g, 73, 142, 50, 6.5, 'rgba(22,24,72,0.3)');
+    // 足（白いたび と ぞうり）。前の足（左＝敵のほう）をふみ出した かまえ
+    ell(g, 43, 137.5, 15, 4.2, INK);
+    ell(g, 105, 137.5, 15, 4.2, INK);
+    ell(g, 44, 134.5, 13, 6.2, '#f6f2e4', INK, 3);
+    ell(g, 104, 134.5, 13, 6.2, '#f6f2e4', INK, 3);
+    // はかま（前の足は明るく、うしろの足は かげの色：切り絵の2色）
+    poly(g, [56, 93, 96, 93, 119, 130, 91, 130, 79, 112, 66, 130, 30, 130]);
+    fillStroke(g, '#2f3780', INK, 5.6); g.fill();
+    poly(g, [79, 112, 88, 96, 96, 93, 119, 130, 91, 130]);
+    g.fillStyle = '#262d6c'; g.fill();
+    line(g, 62, 99, 47, 127, '#4852aa', 2);
+    line(g, 71, 99, 62, 127, '#4852aa', 2);
+    line(g, 92, 99, 104, 127, '#3a438f', 2);
+    // うしろの そで（そで口に白い山形）
+    poly(g, [94, 68, 117, 76, 114, 95, 96, 91]);
+    fillStroke(g, col.lo, INK, 5.6); g.fill();
+    poly(g, [110.5, 74, 117, 76, 114, 95, 107.5, 93.5, 111, 89, 106.5, 84.5, 110.5, 80, 106.5, 77]);
+    g.fillStyle = '#ffffff'; g.fill();
+    // はっぴ（うしろ側に かげの色）
     poly(g, [53, 66, 99, 66, 103, 100, 51, 100]);
-    fillStroke(g, col.main, INK, 6); g.fill();
-    poly(g, [51.5, 92, 102.5, 92, 103, 100, 51, 100]);
+    fillStroke(g, col.main, INK, 5.6); g.fill();
+    poly(g, [88, 66, 99, 66, 103, 100, 91, 100]);
     g.fillStyle = col.lo; g.fill();
     poly(g, [63, 66, 76, 88, 89, 66, 83, 66, 76, 78, 69, 66]);       // えり
     g.fillStyle = '#ffffff'; g.fill();
-    rrect(g, 52, 89, 50, 8.5, 3);                                    // おび
+    T.starPath(g, 60.5, 80, 5.2, 2.3); g.fillStyle = '#ffffff'; g.fill();    // むねの星じるし
+    rrect(g, 51.5, 89, 51, 8.5, 3);                                  // おび
     fillStroke(g, GOLD, INK, 4.4); g.fill();
+    g.fillStyle = '#c98a1e'; g.fillRect(91, 90.2, 10, 6.2);
     // 頭
     g.beginPath(); circ(g, 72, 41, 30);
     fillStroke(g, SKIN, INK, 6); g.fill();
@@ -55,22 +75,75 @@
     g.moveTo(41, 42); g.quadraticCurveTo(37, 7, 73, 7); g.quadraticCurveTo(108, 7, 104, 50);
     g.lineTo(97, 39); g.lineTo(92, 53); g.lineTo(84, 37); g.lineTo(73, 34); g.lineTo(66, 43); g.lineTo(60, 31); g.lineTo(51, 41); g.lineTo(46, 33);
     g.closePath(); fillStroke(g, HAIR, INK, 6); g.fill();
-    g.beginPath(); g.moveTo(52, 18); g.quadraticCurveTo(64, 11, 80, 13);
-    g.strokeStyle = '#4a55b8'; g.lineWidth = 3; g.stroke();
+    // かみの つや（切り絵の明るい面）
+    g.beginPath(); g.moveTo(47, 24); g.quadraticCurveTo(58, 9.5, 79, 10.5); g.quadraticCurveTo(62, 14, 54, 25); g.closePath();
+    g.fillStyle = '#3d48a8'; g.fill();
+    // はちまき（白い帯と金の星の板。うしろで結んで、たばの根もとに金の玉）
+    g.beginPath(); g.moveTo(40.5, 31.5); g.quadraticCurveTo(70, 15.5, 104, 27.5);
+    g.strokeStyle = INK; g.lineWidth = 10.4; g.lineCap = 'butt'; g.stroke();
+    g.strokeStyle = '#ffffff'; g.lineWidth = 5.6; g.stroke();
+    g.lineCap = 'round';
+    T.starPath(g, 59, 24.2, 7.2, 3.2);
+    fillStroke(g, GOLD, INK, 3.6); g.fill();
     disc(g, 100, 25, 5.4, INK); disc(g, 100, 25, 3.2, GOLD);
-    // 顔（きりっと）
-    ell(g, 55.5, 47, 4, 6.2, INK);
-    ell(g, 77.5, 47, 4, 6.2, INK);
-    disc(g, 54.4, 44.6, 1.5, '#ffffff');
-    disc(g, 76.4, 44.6, 1.5, '#ffffff');
-    line(g, 47.5, 36.5, 60, 40.5, INK, 3);
-    line(g, 86.5, 37, 73.5, 40.5, INK, 3);
-    line(g, 61.5, 59.5, 69, 58.2, INK, 2.3);
-    ell(g, 47.5, 55, 4, 2.4, 'rgba(255,150,140,0.65)');
+    // 顔（きりっと：上まぶたを まっすぐ切った目、太いまゆ、口もとは少しだけ上がる）
+    eye(g, 55.5, 47.5); eye(g, 77.5, 47.5);
+    line(g, 46.5, 37.2, 60.5, 41.2, INK, 3.4);
+    line(g, 87.5, 37.6, 73, 41.2, INK, 3.4);
+    g.beginPath(); g.moveTo(60.5, 59.2); g.quadraticCurveTo(65, 61.2, 70, 57.6);
+    g.strokeStyle = INK; g.lineWidth = 2.4; g.stroke();
+    ell(g, 46.5, 55.5, 4.2, 2.4, 'rgba(255,150,140,0.6)');
     // くびに まいたマフラー（なびく部分は render.js）
     ell(g, 76, 69, 23, 8, scarf || col.scarf, INK, 3);
     drawOrnament(g, orn, 66, 9);
   }
+
+  // なびくマフラー：点の鎖（pts = [{x, y}…]）を「帯」にして描く。つけ根は細く、すぐ広がって、先は二またに割れる（切り絵の はちまき・マフラーの形）。
+  // 毎フレーム呼ばれる（戦場の主人公）。パスは1本・点は 20 こほど
+  var rbL = [], rbR = [];
+  Art.ribbon = function (g, pts, k, col) {
+    var n = pts.length, i, p, q, dx, dy, d, w;
+    if (n < 3) return;
+    for (i = 0; i < n; i++) {
+      p = pts[i ? i - 1 : 0]; q = pts[i < n - 1 ? i + 1 : n - 1];
+      dx = q.x - p.x; dy = q.y - p.y; d = Math.sqrt(dx * dx + dy * dy) || 1;
+      w = (2.6 + 4.2 * Math.min(1, i / 2.2) + (i === n - 1 ? 1.4 : 0)) * k;
+      rbL[i * 2] = pts[i].x - dy / d * w; rbL[i * 2 + 1] = pts[i].y + dx / d * w;
+      rbR[i * 2] = pts[i].x + dy / d * w; rbR[i * 2 + 1] = pts[i].y - dx / d * w;
+    }
+    p = pts[n - 1]; q = pts[n - 2];
+    g.beginPath();
+    g.moveTo(rbL[0], rbL[1]);
+    for (i = 1; i < n; i++) g.lineTo(rbL[i * 2], rbL[i * 2 + 1]);
+    g.lineTo(p.x + (q.x - p.x) * 0.7, p.y + (q.y - p.y) * 0.7);          // 二またの谷
+    for (i = n - 1; i >= 0; i--) g.lineTo(rbR[i * 2], rbR[i * 2 + 1]);
+    g.closePath();
+    g.lineJoin = 'round';
+    g.strokeStyle = INK; g.lineWidth = 5 * k; g.stroke();
+    g.fillStyle = col; g.fill();
+    // 先のほうに白い帯を1本（ひらひらの向きが見える）
+    i = n - 3;
+    g.beginPath();
+    g.moveTo(rbL[i * 2], rbL[i * 2 + 1]); g.lineTo(rbL[i * 2 + 2], rbL[i * 2 + 3]); g.lineTo(rbR[i * 2 + 2], rbR[i * 2 + 3]); g.lineTo(rbR[i * 2], rbR[i * 2 + 1]);
+    g.closePath();
+    g.fillStyle = 'rgba(255,255,255,0.42)'; g.fill();
+  };
+
+  // そで：かた (sx, sy) から、武器をにぎる手 (gx, gy) へ。先が広がる はっぴの そでと、白い そで口。毎フレーム呼ばれる
+  Art.sleeve = function (g, sx, sy, gx, gy, k, col) {
+    var dx = gx - sx, dy = gy - sy, d = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / d, ny = dx / d, w0 = 6.2 * k, w1 = 9.4 * k;
+    var ex = sx + dx * 0.84, ey = sy + dy * 0.84, bx = sx + dx * 0.62, by = sy + dy * 0.62, wb = w0 + (w1 - w0) * 0.74;
+    g.beginPath();
+    g.moveTo(sx + nx * w0, sy + ny * w0); g.lineTo(ex + nx * w1, ey + ny * w1); g.lineTo(ex - nx * w1, ey - ny * w1); g.lineTo(sx - nx * w0, sy - ny * w0);
+    g.closePath();
+    g.lineJoin = 'round';
+    g.strokeStyle = INK; g.lineWidth = 5.5 * k; g.stroke();
+    g.fillStyle = col.main; g.fill();
+    g.beginPath();
+    g.moveTo(bx + nx * wb, by + ny * wb); g.lineTo(ex + nx * w1, ey + ny * w1); g.lineTo(ex - nx * w1, ey - ny * w1); g.lineTo(bx - nx * wb, by - ny * wb);
+    g.closePath();
+    g.fillStyle = '#ffffff'; g.fill();
+  };
 
   // かぶと飾り（頭のてっぺんの少し前に立つ。金の切り絵）。(x, y) = つけ根
   function drawOrnament(g, orn, x, y) {
@@ -170,8 +243,18 @@
     nige: { body: '#9aa4c4', hi: '#c2cae2', lo: '#727c9e', armor: '#2f7a55', armorLo: '#1f5a3e', helm: '#2f7a55', helmLo: '#1f5a3e' },
   };
 
-  function drawBossBase(g, p) {
-    ell(g, 100, 206, 78, 9, 'rgba(22,24,72,0.32)');
+  function drawBossBase(g, p, kind) {
+    ell(g, 100, 206, kind === 'gen' ? 104 : 78, 9, 'rgba(22,24,72,0.32)');
+    if (kind === 'gen') {                                            // 総大将だけ：うしろに ひろがる 朱の マント（金の ふち）。ひと目で 格がちがう
+      g.beginPath();
+      g.moveTo(64, 70); g.quadraticCurveTo(0, 96, -24, 190); g.lineTo(-4, 204); g.lineTo(20, 190); g.lineTo(44, 206); g.lineTo(72, 194); g.lineTo(100, 204);
+      g.lineTo(128, 194); g.lineTo(156, 206); g.lineTo(180, 190); g.lineTo(204, 204); g.lineTo(224, 190); g.quadraticCurveTo(200, 96, 136, 70); g.closePath();
+      fillStroke(g, '#a3263c', INK, 5.5); g.fill();
+      g.beginPath(); g.moveTo(-16, 186); g.lineTo(-4, 195); g.lineTo(20, 181); g.lineTo(44, 197); g.moveTo(156, 197); g.lineTo(180, 181); g.lineTo(204, 195); g.lineTo(216, 186);
+      g.strokeStyle = GOLD; g.lineWidth = 3.6; g.stroke();
+      g.beginPath(); g.moveTo(64, 70); g.quadraticCurveTo(22, 92, 4, 150); g.lineTo(30, 160); g.quadraticCurveTo(40, 110, 74, 88); g.closePath(); g.fillStyle = '#7c1a30'; g.fill();
+      g.beginPath(); g.moveTo(136, 70); g.quadraticCurveTo(178, 92, 196, 150); g.lineTo(170, 160); g.quadraticCurveTo(160, 110, 126, 88); g.closePath(); g.fill();
+    }
     ell(g, 72, 203, 22, 9, INK);
     ell(g, 128, 203, 22, 9, INK);
     T.blob(g, BOSS_BODY, p.body, INK, 5.5);
@@ -215,11 +298,17 @@
       g.strokeStyle = GOLD; g.lineWidth = 4; g.stroke();
       T.starPath(g, 100, 177, 10, 4.5); g.fillStyle = GOLD; g.fill();
     },
-    function (g, p, kind) {                                         // かぶと
-      g.beginPath(); g.moveTo(100, 50); g.quadraticCurveTo(70, 40, 62, 6);
-      g.moveTo(100, 50); g.quadraticCurveTo(130, 40, 138, 6);
-      g.strokeStyle = INK; g.lineWidth = 17; g.stroke();
-      g.strokeStyle = GOLD; g.lineWidth = 10; g.stroke();
+    function (g, p, kind) {                                         // かぶと（総大将は、大きく ひらいた くわがた）
+      g.beginPath();
+      if (kind === 'gen') {
+        g.moveTo(100, 52); g.bezierCurveTo(60, 50, 40, 26, 44, -12);
+        g.moveTo(100, 52); g.bezierCurveTo(140, 50, 160, 26, 156, -12);
+      } else {
+        g.moveTo(100, 50); g.quadraticCurveTo(70, 40, 62, 6);
+        g.moveTo(100, 50); g.quadraticCurveTo(130, 40, 138, 6);
+      }
+      g.strokeStyle = INK; g.lineWidth = kind === 'gen' ? 19 : 17; g.stroke();
+      g.strokeStyle = GOLD; g.lineWidth = kind === 'gen' ? 12 : 10; g.stroke();
       g.beginPath(); g.ellipse(100, 70, 48, 34, 0, Math.PI, 0); g.closePath();
       fillStroke(g, p.helm, INK, 5.5); g.fill();
       rrect(g, 46, 63, 108, 14, 7);
@@ -274,9 +363,12 @@
   var bodies = {}, banners = new Map();
   function bodyOf(kind) {
     var p = BOSS_PAL[kind] || BOSS_PAL.duel, list = kind === 'nige' ? [plateHood] : PLATES;
+    // 総大将は、マントと大きな くわがた のぶん、絵のまわりに余白を足す（基準点は同じ足もと）
+    var px = kind === 'gen' ? 30 : 0, py = kind === 'gen' ? 26 : 0;
+    function spr(fn) { return T.sprite(200 + px * 2, 220 + py, 100 + px, 206 + py, function (g) { g.translate(px, py); fn(g); }); }
     return bodies[kind] || (bodies[kind] = {
-      base: T.sprite(200, 220, 100, 206, function (g) { drawBossBase(g, p); }),
-      plates: list.map(function (fn) { return T.sprite(200, 220, 100, 206, function (g) { fn(g, p, kind); }); }),
+      base: spr(function (g) { drawBossBase(g, p, kind); }),
+      plates: list.map(function (fn) { return spr(function (g) { fn(g, p, kind); }); }),
       // 部品が割れて飛ぶときの中心（基準点からの位置）
       plateAt: kind === 'nige' ? [[0, -150]] : [[-70, -64], [70, -64], [0, -30], [0, -150]],
     });

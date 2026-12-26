@@ -284,7 +284,13 @@
       var sr = $('resStars');
       sr.textContent = '';
       sr.classList.toggle('nb-on', r.polished > 0 || r.clouded > 0);
-      if (r.polished > 0) { sr.appendChild(NB.Home.icon(NB.Art.spr.star, 28)); sr.appendChild(document.createTextNode(tx.resPolished(r.polished))); }
+      if (r.polished > 0) {
+        // 1つの知らせ＝絵と文字をひとまとめ（せまい画面では、知らせごとに行をかえる。キャラクターの上にのびない）
+        var po = document.createElement('span');
+        po.appendChild(NB.Home.icon(NB.Art.spr.star, 28));
+        po.appendChild(document.createTextNode(tx.resPolished(r.polished)));
+        sr.appendChild(po);
+      }
       if (r.clouded > 0) {
         var cl = document.createElement('em');
         cl.appendChild(NB.Home.icon(NB.Art.starLv[0], 28));

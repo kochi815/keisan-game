@@ -7,10 +7,14 @@
   var ZB = window.ZB;
   var Art = ZB.Art, F = ZB.Field, R = ZB.Render;
   var INK = ZB.Ink;
-  var PIP = ['#ffd84a', '#ffb03a', '#ff7a3a', '#ff4f4f'];
   var PLATE = 'rgba(20,24,74,0.62)';
 
   function rrect(g, x, y, w, h, r) { Art.tools.rrect(g, x, y, w, h, r); }
+  // 札（切り絵の うすい藍の板。上のふちに明るい線を1本）
+  function plate(g, x, y, w, h, r, u) {
+    rrect(g, x, y, w, h, r); g.fillStyle = PLATE; g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 2 * u; g.stroke();
+  }
 
   function outlined(g, text, x, y, px, fill, lw) {
     g.font = Art.font(px, 'impact');
@@ -30,7 +34,7 @@
 
     // ---- 星カウンター（回る数字）
     k = Math.max(0, 1 - hud.starPulse * 6);
-    rrect(g, x0, y0, 142 * u, 46 * u, 23 * u); g.fillStyle = PLATE; g.fill();
+    plate(g, x0, y0, 142 * u, 46 * u, 23 * u, u);
     Art.put(g, Art.star, x0 + 25 * u, y0 + 23 * u, 36 * u / 48 * (1 + 0.35 * k));
     g.textAlign = 'left';
     outlined(g, String(hud.stars), x0 + 50 * u, y0 + 24 * u - k * 3 * u, 28 * u, k > 0.05 ? '#ffe45c' : '#ffffff', 6 * u);
@@ -53,17 +57,22 @@
 
     // ---- いきおい（4つの火）と おまもり
     w = 204 * u; x = W - (mir ? 74 : 10) * u - w;
-    rrect(g, x, y0, w, 46 * u, 23 * u); g.fillStyle = PLATE; g.fill();
+    plate(g, x, y0, w, 46 * u, 23 * u, u);
     var lb = Art.label(ZB.T('ikioi'), 'note');
     Art.put(g, lb, x + 12 * u + lb.w * 0.39 * u, y0 + 23 * u, 0.78 * u);
     for (i = 0; i < 4; i++) {
       var on = i < hud.ikioi, px = x + w - 20 * u - (3 - i) * 21 * u, py = y0 + 23 * u;
       k = on && i === hud.ikioi - 1 ? Math.max(0, 1 - hud.ikioiPulse * 3) : 0;
       var r = (on ? 9.5 : 6.5) * u * (1 + k * 0.8) * (on ? 1 + Math.sin(t * 9 + i) * 0.07 : 1);
-      g.beginPath();                               // ほのおの形（しずく）
-      g.moveTo(px, py - r * 1.5); g.quadraticCurveTo(px + r * 1.3, py - r * 0.1, px, py + r); g.quadraticCurveTo(px - r * 1.3, py - r * 0.1, px, py - r * 1.5);
-      if (on) { g.strokeStyle = INK; g.lineWidth = 3 * u; g.stroke(); g.fillStyle = PIP[i]; g.fill(); }
-      else { g.fillStyle = 'rgba(255,255,255,0.22)'; g.fill(); }
+      if (on) {                                    // ともった火：切り絵の ほのお（段が上がるほど大きい）。うしろに藍の かげ
+        var fk = r / 9.5 * (0.56 + 0.05 * i);
+        g.beginPath(); g.moveTo(px, py - r * 1.75); g.quadraticCurveTo(px + r * 1.5, py - r * 0.1, px, py + r * 1.12); g.quadraticCurveTo(px - r * 1.5, py - r * 0.1, px, py - r * 1.75);
+        g.fillStyle = INK; g.fill();
+        Art.putX(g, Art.flameR, px, py + r * 0.95, fk * (1 + Math.sin(t * 13 + i * 2) * 0.06), fk);
+      } else {                                     // まだの火：小さな しずくの あと
+        g.beginPath(); g.moveTo(px, py - r * 1.5); g.quadraticCurveTo(px + r * 1.3, py - r * 0.1, px, py + r); g.quadraticCurveTo(px - r * 1.3, py - r * 0.1, px, py - r * 1.5);
+        g.fillStyle = 'rgba(255,255,255,0.22)'; g.fill();
+      }
     }
     // おまもり（1合戦に1回、いきおいを守る）
     x -= 34 * u;

@@ -138,7 +138,7 @@
       // はじめて分数の答えが出る子には、打ち方を小さく出しておく（ARCHITECTURE 11.2）
       note: c.frac && !(X.profile.settings && X.profile.settings.fracIntro) ? T('form') : '',
     });
-    log('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill, timed: c.timed, phase: B.phase, review: !!p.review, w: par.w });
+    log('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill, timed: c.timed, phase: B.phase, review: !!p.review, w: par.w, quick: !!p.quick, T: Math.round(par.T) });
   }
 
   // ------------------------------------------------------------ キー入力（pointerdown と同じティックで呼ばれる）
@@ -272,7 +272,7 @@
     } catch (e) { console.warn('KG.Learn.report', e); res = { rank: null }; }
     var rank = res.rank || null;
     B.n++;
-    B.recent.push(j.misses > 0 ? 1 : 0);
+    B.recent.push(j.misses > 0 || c.revealed ? 1 : 0);   // 答えを見て打った問題も「つまずき」に数える（固まっていた子にも 立て直しが来るように）
     if (B.recent.length > 5) B.recent.shift();
     if (clean) {
       B.ok++; B.streak++; B.omaStreak++;
@@ -365,6 +365,7 @@
       if (!c.assisted && !c.revealed && idle >= c.par.assistAt) {
         c.assisted = c.nudged = true;
         X.ui.hint(j.assist(now));
+        Sfx.assist();
         log('assist', { key: c.p.key });
       }
       if (!c.revealed && idle >= c.par.revealAt) reveal(c, now);
@@ -373,10 +374,17 @@
     ZB.Acts.tick(dt, now, c);                      // 流星タイムの時計・考えている間の「ため」
     // 前線が動くのは、時間の圧をかけてよい問題が出ている間だけ（先陣と大乱戦）
     var press = !!c && !c.done && c.pressed && c.timed;
+    // 1問で寄ってくるのは「はやい」の時間（目安の 1.6 倍）まで。それを過ぎたら群れは止まって待つ（考えこんだ1問だけで押し切られない。
+    // 正解の押し返しは今までどおり）。止まったあとは、ほかの圧のない問題と同じ「ため」の絵になる
+    if (press && now - c.shownAt >= clamp(c.par.T * Tune.holdK, Tune.holdMin, Tune.holdMax)) {
+      c.timed = false; press = false;
+      X.ui.calm();
+      log('hold', { key: c.p.key });
+    }
     if (press) {
       B.front += B.frontV * (now < B.rallyUntil ? Tune.rallySlow : 1) * dt;
-      // はじめての合戦の最初の 30 秒は、押し切られを起こさない（寄ってくるが、あと一歩で止まる）
-      if (B.firstEver && now - B.t0 < Tune.quietMs) B.front = Math.min(B.front, Tune.quietCap);
+      // はじめての合戦の最初の 30 秒・どの合戦も出だしの 12 秒は、押し切られを起こさない（寄ってくるが、あと一歩で止まる）
+      if (now - B.t0 < (B.firstEver ? Tune.quietMs : Tune.openMs)) B.front = Math.min(B.front, Tune.quietCap);
       if (B.front >= 1) oshikura();
     }
     if ((B.phase === 'van' || B.phase === 'melee') && B.front <= 0) kuzure();

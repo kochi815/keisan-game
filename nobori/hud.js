@@ -12,7 +12,8 @@
   var time = 0;
   var st = { altPop: 0, gearPop: 0, overPop: 0, banner: null, queue: [], lastAlt: 0, runAt: 0 };
   var MEDAL = { bronze: ['#e9a05c', '#a8612a'], silver: ['#eef3fb', '#8f9fba'], gold: ['#ffe066', '#d99a12'] };
-  var ZONE_TICK = { cloud: '#ffffff', sunset: '#ffc08a', stars: '#9db4ff', aurora: '#8ff5cf', moon: '#fff3b0' };
+  // 高度ものさしの色：そのゾーンの空の色
+  var ZONE_COL = { town: '#58b4fb', cloud: '#e6f5ff', sunset: '#ff9db2', stars: '#3b3a94', aurora: '#27a394', moon: '#ffe9a6' };
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 
@@ -84,7 +85,7 @@
 
     // ---- 時計：月が空を左から右へ渡る（数字は出さない）。止まっている間は月が光る
     var x0 = geo.left + (geo.flip ? 56 : 104) * u, x1 = geo.left + geo.vis - (geo.flip ? 104 : 56) * u, f = clamp(S.clockMs / (T.PLAY_SEC * 1000), 0, 1);
-    var mx = x0 + (x1 - x0) * f, my = 46 * u - Math.sin(f * Math.PI) * 18 * u, ms = Art.spr.moon.w * u * 0.78;
+    var mx = x0 + (x1 - x0) * f, my = 46 * u - Math.sin(f * Math.PI) * 18 * u, cm = Art.spr.clockMoon, ms = cm.w * u * 1.02;
     ctx.strokeStyle = S.phase === 'main' ? 'rgba(255,255,255,0.4)' : 'rgba(255,226,120,0.7)';
     ctx.lineWidth = 2.5 * u;
     ctx.setLineDash([2 * u, 9 * u]);
@@ -101,15 +102,15 @@
     if (S.clockStopped && S.scene === 'play') {
       var pg = 0.6 + 0.4 * Math.sin(time * 4);
       ctx.globalAlpha = 0.55 + 0.35 * pg;
-      ctx.drawImage(Art.spr.glowWarm, mx - ms * (1.1 + 0.2 * pg), my - ms * (1.1 + 0.2 * pg), ms * (2.2 + 0.4 * pg), ms * (2.2 + 0.4 * pg));
+      ctx.drawImage(Art.spr.glowWarm, mx - ms * (0.95 + 0.18 * pg), my - ms * (0.95 + 0.18 * pg), ms * (1.9 + 0.36 * pg), ms * (1.9 + 0.36 * pg));
       ctx.globalAlpha = 1;
-      text(tx.clockStop, mx + (f > 0.6 ? -1 : 1) * (ms * 0.62 + 4 * u), my - 2 * u, 17 * u, '#fff3b0', 5 * u, null, f > 0.6 ? 'right' : 'left');
+      text(tx.clockStop, mx + (f > 0.6 ? -1 : 1) * (ms * 0.5 + 4 * u), my - 2 * u, 17 * u, '#fff3b0', 5 * u, null, f > 0.6 ? 'right' : 'left');
     } else if (S.over) {
       ctx.globalAlpha = 0.5 + 0.4 * Math.sin(time * 9);
-      ctx.drawImage(Art.spr.glowWarm, mx - ms * 1.2, my - ms * 1.2, ms * 2.4, ms * 2.4);
+      ctx.drawImage(Art.spr.glowWarm, mx - ms, my - ms, ms * 2, ms * 2);
       ctx.globalAlpha = 1;
     }
-    ctx.drawImage(Art.spr.moon, mx - ms / 2, my - ms / 2, ms, ms);
+    ctx.drawImage(cm, mx - ms / 2, my - ms / 2, ms, ms);
 
     if (S.scene === 'result' && !(S.ending > 0)) return;      // 結果のカードが同じ数字を大きく出している
 
@@ -191,10 +192,10 @@
         var sc = b.t < 0.1 ? 0.5 + 0.65 * (b.t / 0.1) : b.t < 0.2 ? 1.15 - 0.15 * ((b.t - 0.1) / 0.1) : 1;
         ctx.globalAlpha = b.t > b.life - 0.25 ? (b.life - b.t) / 0.25 : 1;
         // キャラクターの列にかからない幅におさめる（長いことばは小さくする）
-        var avail = geo.vis - 172 * u - 130 * u - 38 * u, bfont = "'KG Pop', 'KG Round', sans-serif", bs = b.size * u;
+        var avail = geo.vis - 172 * u - 130 * u - 50 * u, bfont = "'KG Pop', 'KG Round', sans-serif", bs = b.size * u;
         var bw = textW(b.text, bs, bfont);
         if (bw > avail) bs *= avail / bw;
-        var bxc = geo.flip ? geo.left + geo.vis - 38 * u - avail / 2 : geo.left + 38 * u + avail / 2;   // 高度のものさし（端の線）にかけない
+        var bxc = geo.flip ? geo.left + geo.vis - 50 * u - avail / 2 : geo.left + 50 * u + avail / 2;   // 高度のものさし（端の線と、じぶんの印）にかけない
         text(b.text, bxc, geo.gearY + 96 * u, bs * sc, b.color, 9 * u, bfont);
         ctx.globalAlpha = 1;
       }
@@ -205,34 +206,55 @@
 
   // じぶん・ゴースト（相手）・自己ベストの星・ゾーンの境目（印だけ。m の数字は出さない）
   function ruler() {
-    var u = geo.u, x = geo.flip ? geo.left + geo.vis - 26 * u : geo.left + 26 * u, y0 = geo.h * 0.94, y1 = geo.h * 0.2, i;
+    // 上のはしは、ギアの行（高い画面では はしに寄る）より下から
+    var u = geo.u, x = geo.flip ? geo.left + geo.vis - 26 * u : geo.left + 26 * u, y0 = geo.h * 0.94, y1 = Math.max(geo.h * 0.2, geo.gearY + 36 * u), i;
     var best = S.save ? S.save.best || 0 : 0, playing = S.scene === 'play' || S.scene === 'pause';
     var gh = S.scene === 'ready' || (S.scene === 'result' && !(S.ending > 0)) ? S.nextGhost : S.ghost;
     var z = S.zones ? S.zones.list : [];
     // ものさしの上の端：月の境目が入る高さ（その子の基準高度の 1.45 倍の少し上）。それをこえて登ったら伸びる
     var top = Math.max(200, z.length ? z[z.length - 1].from * 1.06 : 0, gh ? gh.alt * 1.1 : 0, best * 1.04, S.alt * 1.1);
     function yy(m) { return y0 + (y1 - y0) * clamp(m / top, 0, 1); }
-    var dir = geo.flip ? -1 : 1;
+    var dir = geo.flip ? -1 : 1, zi, za, zb;
+    // 台（紺のふち）
     ctx.lineCap = 'round';
     ctx.strokeStyle = Art.INK;
-    ctx.lineWidth = 9 * u;
+    ctx.lineWidth = 15 * u;
     ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 5 * u;
-    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-    // のぼったぶんを色で
+    // ゾーンごとの空の色（これから行く空が、下から順に見えている）。上と下のはしは丸く
+    ctx.lineWidth = 9.5 * u;
+    ctx.lineCap = 'butt';
+    var topCol = ZONE_COL.town;
+    for (zi = 0; zi < Math.max(1, z.length); zi++) {
+      za = z.length ? z[zi].from : 0;
+      if (za > top) break;
+      zb = zi + 1 < z.length ? Math.min(top, z[zi + 1].from) : top;
+      topCol = ctx.strokeStyle = ZONE_COL[z.length ? z[zi].id : 'town'] || '#ffffff';
+      ctx.beginPath(); ctx.moveTo(x, yy(za) + 0.5); ctx.lineTo(x, yy(zb)); ctx.stroke();
+    }
+    ctx.fillStyle = ZONE_COL.town;
+    ctx.beginPath(); ctx.arc(x, y0, 4.75 * u, 0, TAU); ctx.fill();
+    ctx.fillStyle = topCol;
+    ctx.beginPath(); ctx.arc(x, y1, 4.75 * u, 0, TAU); ctx.fill();
+    ctx.lineCap = 'round';
+    // まだ登っていない所は、少し暗くしておく（登ったぶんだけ、色があざやかになる）
+    ctx.strokeStyle = 'rgba(22,28,90,0.24)';
+    ctx.lineWidth = 9.5 * u;
+    if (yy(S.camAlt) - 4 * u > y1) { ctx.beginPath(); ctx.moveTo(x, yy(S.camAlt) - 4 * u); ctx.lineTo(x, y1); ctx.stroke(); }
+    // のぼったぶん：まん中に、プレイヤーの色のしん
     ctx.strokeStyle = color;
+    ctx.lineWidth = 4 * u;
     ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, yy(S.camAlt)); ctx.stroke();
-    // ゾーンの境目（その空の色の印）。いちばん上は月
+    // ゾーンの境目（白い きざみ）。いちばん上は月
     for (i = 1; i < z.length; i++) {
       if (z[i].from > top) break;
       var zy = yy(z[i].from);
       ctx.fillStyle = Art.INK;
-      ctx.fillRect(x - 10 * u, zy - 3 * u, 20 * u, 6 * u);
-      ctx.fillStyle = ZONE_TICK[z[i].id] || '#ffffff';
-      ctx.fillRect(x - 8.5 * u, zy - 1.5 * u, 17 * u, 3 * u);
-      if (i === z.length - 1) ctx.drawImage(Art.spr.moon, x - dir * 26 * u - 9 * u, zy - 9 * u, 18 * u, 18 * u);
+      ctx.fillRect(x - 10.5 * u, zy - 2.5 * u, 21 * u, 5 * u);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - 9 * u, zy - 1.2 * u, 18 * u, 2.4 * u);
     }
+    // いちばん上は、めざす月
+    if (z.length) ctx.drawImage(Art.spr.moon, x - 13 * u, y1 - 15 * u, 26 * u, 26 * u);
     if (best > 0) {
       var by = yy(best);
       ctx.drawImage(Art.spr.starSmall, x - 11 * u, by - 11 * u, 22 * u, 22 * u);
@@ -256,11 +278,13 @@
     }
     var my = yy(S.camAlt);
     ctx.fillStyle = Art.INK;
+    ctx.beginPath(); ctx.arc(x, my, 12.5 * u, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(x, my, 10 * u, 0, TAU); ctx.fill();
     ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, my, 7.5 * u, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(x - 2 * u, my - 2.5 * u, 2.4 * u, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, my, 7.2 * u, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.arc(x - 2.2 * u, my - 2.6 * u, 2.2 * u, 0, TAU); ctx.fill();
   }
 
   function push(b) {

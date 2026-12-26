@@ -14,7 +14,7 @@
  * - VERSION を上げると、古い版の控えを activate で消す（ファイルを消した・名前を変えたときに上げる）。
  */
 'use strict';
-var VERSION = 'v2';
+var VERSION = 'v3';
 var CACHE = 'kg-cache-' + VERSION;
 var NAV_TIMEOUT = 4000;
 var CORE = [

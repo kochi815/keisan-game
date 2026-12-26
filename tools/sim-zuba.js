@@ -40,7 +40,9 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 const ROOT = path.join(__dirname, '..');
 const KIDS = args.kid ? String(args.kid).split(',') : ['aoi', 'yuki', 'aoi_slow', 'yuki_slow'];
-const SEEDS = Number(args.seeds || 8), BATTLES = Number(args.battles || 10), SPEEDUP = Number(args.speedup || 0.03);
+// 乱数は 16 通り：8 通りだと、合戦ごとの平均のぶれ（標準誤差 7% ほど）だけで「横ばい ±15%」を出たり入ったりする
+// （ゆっくりな小5役の 3日目の最初の合戦は、復習がまとまって戻るぶん 本当に 13% ほど低い。そこに ぶれが乗る）
+const SEEDS = Number(args.seeds || 16), BATTLES = Number(args.battles || 10), SPEEDUP = Number(args.speedup || 0.03);
 const STAGE = args.stage || 'kusa3', PER_DAY = Number(args['per-day'] || 2), DETAIL = !!args.detail;
 const DAYS = args.days ? String(args.days).split(',').map(Number) : null;      // 合戦ごとの日付（省くと PER_DAY から）
 const MAP = STAGE === 'map' || STAGE === 'auto';

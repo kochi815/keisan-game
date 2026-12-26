@@ -159,6 +159,8 @@
  *   pt は 0 で切るので、速さが変わらない子でも ms のゆれのぶん（1スキルあたり 8〜10）は足される。日によって合計が下がることもある。
  *   summary().skills[] に tk（典型的なキー数）・baseMs（まだなら null）・pt ＝ max(0, round((baseMs÷ms − 1)×100)) を足した。
  *   summary().nobi = { total（pt の合計）, top: [{ id, short, baseMs, ms, pt }]（大きい順に5つまで）}。
+ * - summary().highlight の 'speed'（きょう はやく なった計算）は、きのうまでの「1日の終わりの速さ」でいちばん速かったもの（state.skills[id].hb）を
+ *   10% 以上こえ、その日の正解が4問以上のときだけ。速さの変わらない子で出る日は 15%、のびる子で 37%（前は 60% と 70%）。
  * - 成長ノート用の集計（summary）：tables ＝ 小5の表（3.14・平方数・分数と小数。マスごとに key・text・parts・answer・n・ms・acc）、
  *   weakAll ＝ 復習待ちの全項目（stage: 箱3未満 'practice'／3以上 'near'。parts・answer つき）、weakCount ＝ { total, practice, near }。
  *   weak は今までどおり先頭12件。1つの事実の記録は factStat(st, key) → { n, ms, acc }。
@@ -1580,7 +1582,7 @@
       if (!DEF[id] || !isObj(r)) { delete st.skills[id]; continue; }
       for (k in n) { if (Array.isArray(n[k])) r[k] = (Array.isArray(r[k]) ? r[k] : []).filter(isNum).slice(-12); else r[k] = Math.max(0, numOr(r[k], n[k])); }
       r.acc = clamp(r.acc, 0, 1); r.u = r.u ? 1 : 0; r.pp = clamp(Math.floor(r.pp), 0, 2);
-      ['dd', 'dm', 'dc'].forEach(function (x) { if (r[x] !== undefined && !isNum(r[x])) delete r[x]; });
+      ['dd', 'dm', 'dc', 'hb'].forEach(function (x) { if (r[x] !== undefined && !isNum(r[x])) delete r[x]; });
       r.stars = clamp(Math.floor(r.stars), 0, 3);
       r.stars = calcStars(r, DEF[id].T);
       // 古い保存データ：baseMs（のびポイントのもと）が無いスキルは、いまの値から始める（ポイントは 0 から）
@@ -3103,6 +3105,7 @@
 
   var GAP = [0, 0, 1, 3, 7, 16];
   var BASE_AFTER = 16;               // baseMs（のびポイントのもと）を決めはじめるのは、通算でこの問題数から
+  var HL_MIN = 4, HL_GAIN = 0.9;     // 「はやく なった」と言う条件：その日の正解が4問以上・きのうまでの いちばん速かった日の 0.9 倍より速い
   var BASE_MAX = 120000;             // baseMs の上限（保存データがこわれて とても大きい数になっていたら入れ直す）
   function box0Slot(st) {            // 同じセッション内で 3〜6 問あと。ほかの項目と重ならない所を選ぶ
     var used = {}, c = [], i, q;
@@ -3172,7 +3175,10 @@
     st.mr = clean || quick ? 0 : Math.min(9, (st.mr | 0) + 1);
     if (!st.mr) st.bq = 0;
     if (!st.td || st.td.d !== di) st.td = { d: di, up: [] };
-    if (!bridge && s.dd !== di) { s.dd = di; s.dm = s.c >= 5 ? s.ms : 0; s.dc = s.c; }     // きょうの出発点（のびの表示用）
+    if (!bridge && s.dd !== di) {                                // きょうの出発点（のびの表示用）。hb＝きのうまでの「1日の終わりの速さ」で、いちばん速かったもの
+      s.dd = di; s.dm = s.c >= 5 ? s.ms : 0; s.dc = s.c;
+      if (s.dm > 0) s.hb = s.hb > 0 ? Math.min(s.hb, s.dm) : s.dm;
+    }
 
     // ---- 速さ（本人基準）
     if (clean && !noTime) {
@@ -3410,7 +3416,9 @@
     var di = dayIndex(now), tr = TRACK[st.grade], best = null, bg = 0, i, d, s, g, unit = st.grade >= 5 ? '秒' : 'びょう';
     for (i = 0; i < tr.length; i++) {
       d = tr[i]; s = st.skills[d.id];
-      if (!s || s.dd !== di || !s.dm || s.c - s.dc < 4 || s.ms >= s.dm * 0.95) continue;
+      // きのうまでの いちばん速かった日を 10% 以上こえた日だけ「はやく なった」と言う。きのうとだけ くらべると、速さの変わらない子でも、
+      // はかりのゆれで2日に1回は「はやく なった」になってしまう（ほめ言葉が うそになる）
+      if (!s || s.dd !== di || !s.dm || s.c - s.dc < HL_MIN || s.ms >= Math.min(s.dm, s.hb > 0 ? s.hb : s.dm) * HL_GAIN) continue;
       g = (s.dm - s.ms) / s.dm;
       if (g > bg) { bg = g; best = d; }
     }

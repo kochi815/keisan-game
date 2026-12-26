@@ -62,7 +62,10 @@
     ctx.setTransform(R.dpr(), 0, 0, R.dpr(), 0, 0);
     // ---- 空（星空）と星
     ctx.globalAlpha = 1;
-    ctx.drawImage(Art.sky.stars, 0, 0, 4, 256, 0, 0, w, h);
+    // 本編の星空と同じ背景（天の川・星座つきの1まい絵。写すだけ）。作れないときは、空の色の帯だけ
+    var back = NB.Sky && NB.Sky.night ? NB.Sky.night('stars') : null;
+    if (back) ctx.drawImage(back, 0, 0, w, h);
+    else ctx.drawImage(Art.sky.stars, 0, 0, 4, 256, 0, 0, w, h);
     for (i = 0; i < 40; i++) {
       var sx = (hash(i, 3) * (w + 200) - v.cam * 10 * u * (0.4 + hash(i, 9))) % (w + 40), sy = hash(i, 7) * h, ss = (2 + hash(i, 5) * 5) * u;
       if (sx < -20) sx += w + 40;
@@ -104,7 +107,7 @@
       if (gx > geo.left - 60 * u && gx < geo.left + geo.vis + 60 * u && gy > -80 * u && gy < h + 80 * u) {
         ctx.globalAlpha = 0.3;
         ctx.drawImage(Art.spr.glow, gx - 54 * u, gy - 96 * u, 108 * u, 108 * u);
-        R.chara(gx, gy, 0.4, true);
+        R.chara(gx, gy, 0.4, true, ghop > 2 * u ? 'up' : 'stand');
         // 名前は、はじめの間だけ（のぼりはじめたら、ことばが重ならないように消す）
         if (!running || v.runT < 3) Hud.text(tx.drGhost, gx - (geo.flip ? -1 : 1) * 20 * u, gy - 122 * u, 15 * u, 'rgba(255,255,255,0.9)', 4 * u);
       }
@@ -118,7 +121,8 @@
       ctx.drawImage(Art.spr.glowMe, c.x - 60 * u, c.y - 100 * u, 120 * u, 120 * u);
       ctx.globalAlpha = 1;
     }
-    R.chara(c.x, c.y, 1, false);
+    // とんでいる間は、とび上がるポーズ
+    R.chara(c.x, c.y, 1, false, v.hopT < 1 ? 'up' : null);
     R.fx();
     Hud.labels();
 

@@ -231,6 +231,23 @@
     Art.put(ctx, Art.star, x - fw * 0.5, top + fh * 0.4, 17 * s / 48);
   }
 
+  // 一騎打ちの舞台：武将と主人公の足もとだけ、地面が ほんのり明るい（群れが引いて、ふたりの間に目が集まる）。絵だけの状態（stageA）
+  var stageA = 0, stageT = 0;
+  function drawStage(t) {
+    var b = F.boss, want = b && b.dying < 0 && b.flee < 0 && b.x > 0.12 ? 1 : 0, dt = Math.min(0.05, Math.max(0, t - stageT));
+    stageT = t;
+    stageA += (want - stageA) * Math.min(1, dt * 5);
+    if (stageA < 0.02) return;
+    var bx = (b ? b.x : Tune.bossX) * W, hx = F.hero.x * W, cx = (bx + hx) / 2, cy = F.gy(Tune.heroZ) + 6 * u;
+    var rx = Math.max(170 * u, (hx - bx) / 2 + 130 * u), ry = 64 * u;
+    ctx.fillStyle = '#fff3c4';
+    ctx.globalAlpha = 0.1 * stageA;
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.283); ctx.fill();
+    ctx.globalAlpha = 0.12 * stageA;
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.72, ry * 0.66, 0, 0, 6.283); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
   // ------------------------------------------------------------ モクモク・武将・主人公
   function drawMob(m) {
     var s = F.sc(m.z) * m.big * Tune.mobSize * u / 64, x = m.x * W, y = F.gy(m.z);
@@ -266,16 +283,34 @@
     if (b.stun) x += Math.sin(t * 9) * 3 * u;
     else if (b.charge > 0.05) x += Math.sin(t * 31) * 1.6 * u * b.charge;
     if (b.dying >= 0) { kx = k * (1 + b.dying * 2.2); ky = k * (1 - b.dying * 2.6); }
-    if (b.charge > 0.02 && b.dying < 0) {          // ための光：足もとの輪と、体のまわりの朱い光
-      ctx.globalAlpha = 0.25 + 0.4 * b.charge;
-      Art.putX(ctx, Art.ringRed, x, y - 4 * k, k * (0.9 + 0.5 * b.charge + (1 - b.pulse) * 0.5), k * (0.3 + 0.16 * b.charge + (1 - b.pulse) * 0.16));
-      ctx.globalAlpha = 0.22 * b.charge + 0.3 * b.pulse;
+    var by0 = F.gy(b.z), ch = b.charge;
+    if (ch > 0.02 && b.dying < 0) {
+      // ための絵：足もとの輪（たまるほど大きい）と ひろがっていく輪・朱い光・体のまわりから立ちのぼる ほのお（たまるほど多く、高く）
+      var nf = Math.round(Math.min(Tune.tameFlames, 3 + Math.round(ch * 5)) * (Fx.low ? 0.5 : 1)), fl = b.kind === 'nige' ? Art.flameB : Art.flameR, ph, fa, fs, w2 = (t * 0.75) % 1;
+      ctx.globalAlpha = 0.3 + 0.45 * ch;
+      Art.putX(ctx, Art.ringRed, x, by0 - 4 * k, k * (0.9 + 0.5 * ch + (1 - b.pulse) * 0.5), k * (0.3 + 0.16 * ch + (1 - b.pulse) * 0.16));
+      ctx.globalAlpha = (1 - w2) * (0.25 + 0.45 * ch);
+      Art.putX(ctx, Art.ringRed, x, by0 - 4 * k, k * (0.7 + 1.3 * w2), k * (0.22 + 0.42 * w2));
+      ctx.globalAlpha = 0.24 * ch + 0.3 * b.pulse;
       Art.put(ctx, Art.glowR, x, y - 105 * k, k * (5.5 + 1.5 * b.pulse));
+      for (i = 0; i < nf; i++) {
+        ph = (t * (0.62 + 0.1 * (i % 3)) + i * 0.37) % 1;
+        fa = i / nf * 6.283 + 0.6;
+        fs = k * (0.95 + 0.6 * ch) * (1.25 - 0.55 * ph);
+        ctx.globalAlpha = Math.sin(ph * Math.PI) * (0.6 + 0.4 * ch);
+        Art.putX(ctx, fl, x + Math.cos(fa) * (64 + 12 * (i % 2)) * k + Math.sin(t * 7 + i * 2) * 4 * k,
+          y - (26 + (Math.sin(fa) * 0.5 + 0.5) * 70) * k - ph * (70 + 80 * ch) * k, i % 2 ? -fs : fs, fs * 1.15);
+      }
       ctx.globalAlpha = 1;
     }
     Art.put(ctx, b.art.banner, x - 66 * k, y - 26 * k + Math.sin(t * (3 + 6 * b.pulse)) * (2 + 4 * b.pulse) * u, k);
     Art.putX(ctx, b.art.base, x, y, kx, ky);
     for (i = b.broken; i < n; i++) Art.putX(ctx, b.art.plates[i], x, y, kx, ky);
+    if (ch > 0.3 && b.dying < 0 && !b.stun && b.kind !== 'nige') {       // いかりの しるし（ぴくぴく）
+      ctx.globalAlpha = Math.min(1, (ch - 0.3) * 3);
+      Art.put(ctx, Art.anger, x + 62 * k, y - 172 * k, k * (1.5 + 0.5 * ch) * (1 + Math.sin(t * 11) * 0.12));
+      ctx.globalAlpha = 1;
+    }
     if (b.flinch > 0.4 || b.dying >= 0) {          // 当たった瞬間は白く光る
       ctx.globalAlpha = b.dying >= 0 ? 0.9 : (b.flinch - 0.4) * 1.3;
       Art.put(ctx, Art.glowW, x, y - 105 * k, k * 5.2);
@@ -320,21 +355,28 @@
     var h = F.hero, col = Art.color, k = Tune.heroH * u / 150;
     var x = h.x * W + h.lunge, y = F.gy(h.z) - (h.victory ? Math.abs(Math.sin(h.bob * 6)) * 10 * u : 0), i, p;
     var breathe = Math.sin(h.bob * 2.4) * 1.2 * u;
-    // マフラー
+    // マフラー（点の鎖を、先が二またの帯にして描く）
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath();
-    p = h.scarf[0]; ctx.moveTo(p.x, p.y);
-    for (i = 1; i < h.scarf.length; i++) { p = h.scarf[i]; ctx.lineTo(p.x, p.y); }
-    ctx.strokeStyle = INK; ctx.lineWidth = 13 * k; ctx.stroke();
-    ctx.strokeStyle = Art.scarf || col.scarf; ctx.lineWidth = 7.5 * k; ctx.stroke();
+    Art.ribbon(ctx, h.scarf, k, Art.scarf || col.scarf);
+    if (h.focus > 0.02) {                          // 考えている間：足もとに金の輪がひろがり、光の粒が立ちのぼる（力が集まってくる絵）
+      var gy0 = F.gy(h.z), w3 = (t * 0.7) % 1;
+      ctx.globalAlpha = 0.3 + 0.5 * h.focus;
+      Art.putX(ctx, Art.ringGold, x, gy0 - 2 * k, k * (0.42 + 0.14 * h.focus + 0.1 * h.focusPulse), k * (0.13 + 0.05 * h.focus + 0.03 * h.focusPulse));
+      ctx.globalAlpha = (1 - w3) * (0.3 + 0.5 * h.focus);
+      Art.putX(ctx, Art.ringGold, x, gy0 - 2 * k, k * (0.3 + 0.75 * w3), k * (0.09 + 0.23 * w3));
+      for (i = 0; i < 5; i++) {
+        var pr = (t * 0.75 + i * 0.2) % 1;
+        ctx.globalAlpha = Math.sin(pr * Math.PI) * (0.45 + 0.55 * h.focus);
+        Art.put(ctx, Art.spark, x + Math.cos(i * 2.4 + 1) * 48 * k, gy0 - 6 * k - pr * (60 + 70 * h.focus) * k, k * (0.45 + 0.45 * h.focus));
+      }
+      ctx.globalAlpha = 1;
+    }
     Art.put(ctx, Art.hero, x, y + breathe, k);
     // そで と 武器
     var hx = x + Art.heroHand.x * k, hy = y + Art.heroHand.y * k + breathe;
     var sx = x + Art.heroShoulder.x * k, sy = y + Art.heroShoulder.y * k + breathe;
     var gx = hx + Math.cos(h.angle) * 40 * k, gy2 = hy + Math.sin(h.angle) * 40 * k;
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(gx, gy2);
-    ctx.strokeStyle = INK; ctx.lineWidth = 17 * k; ctx.stroke();
-    ctx.strokeStyle = col.main; ctx.lineWidth = 10.5 * k; ctx.stroke();
+    Art.sleeve(ctx, sx, sy, gx, gy2, k, col);
     ctx.save();
     ctx.translate(hx, hy);
     ctx.rotate(h.angle);
@@ -343,7 +385,12 @@
     ctx.globalAlpha = 0.25 + 0.6 * h.glow;
     Art.put(ctx, Art.glowP, tip, 0, k * (1.5 + 0.5 * h.glow + h.charge * 0.35 + h.focus * 1.1 + h.focusPulse * 0.9));
     ctx.globalAlpha = 1;
-    if (h.focus > 0.02) {                          // 考えている間：光の粒が穂先に集まってくる（たまる絵。残り時間ではない）
+    if (h.focus > 0.02) {                          // 考えている間：穂先のうしろで光の すじが回り、光の粒が集まってくる（たまる絵。残り時間ではない）
+      var rs = k * (0.7 + 0.8 * h.focus + 0.45 * h.focusPulse);
+      ctx.save(); ctx.translate(tip, 0); ctx.rotate(t * 0.9);
+      ctx.globalAlpha = Math.min(1, 0.3 + 0.5 * h.focus + 0.3 * h.focusPulse);
+      ctx.drawImage(Art.rays.c, -64 * rs, -64 * rs, 128 * rs, 128 * rs);
+      ctx.restore();
       for (i = 0; i < 5; i++) {
         var ph = (t * 0.9 + i * 0.2) % 1, rr = (1 - ph) * (46 + 26 * h.focus) * k, an = i * 1.2566 + t * 2.2;
         ctx.globalAlpha = ph * (0.35 + 0.6 * h.focus);
@@ -548,11 +595,22 @@
   // タイトルのロゴ（太い輪郭つきの文字は Canvas で描く）
   function drawLogo(t) {
     var a = Art.label('ズバッと！', 'logoA'), b = Art.label('ほしがえし', 'logoB');
-    var k = Math.min(u, (W - 40 * u) / (b.w + 40)), y = H * 0.2 + Math.sin(t * 1.6) * 4 * u;
+    var k = Math.min(u, (W - 40 * u) / (b.w + 40)), y = H * 0.2 + Math.sin(t * 1.6) * 4 * u, i, ph, sw = 1.12 * k;
     ctx.save();
     ctx.translate(W / 2, y);
     ctx.rotate(-0.06);
     Art.put(ctx, Art.glow, 0, 30 * k, k * 13);
+    // ロゴのうしろを走る ひとふり（三日月の斬撃）と、こぼれる星
+    ctx.save(); ctx.translate(-292 * k, 4 * k); ctx.rotate(0.3);
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(Art.crescent.c, -128 * sw, -128 * sw * 1.25, 256 * sw, 256 * sw * 1.25);
+    ctx.restore();
+    for (i = 0; i < 6; i++) {
+      ph = (t * 0.35 + i * 0.167) % 1;
+      ctx.globalAlpha = Math.sin(ph * Math.PI);
+      Art.put(ctx, i % 2 ? Art.star : Art.spark, (-330 + i * 34 + ph * 60) * k, (-150 + i * 62 - ph * 40) * k, k * (i % 2 ? 0.55 : 1.1));
+    }
+    ctx.globalAlpha = 1;
     Art.put(ctx, a, -40 * k, -34 * k, k);
     Art.put(ctx, b, 46 * k, 70 * k, k);
     ctx.restore();
@@ -562,7 +620,12 @@
   function drawMid(t) {
     for (var i = 0; i < F.leaving.length; i++) drawBoss(t, F.leaving[i]);
     drawBoss(t, F.boss);
-    drawHero(t);
+    if (ZB.Game && ZB.Game.scene === 'title') {    // タイトルでは主人公を大きく見せる（足もとを中心に、絵だけ大きくする。戦場の中身は変えない）
+      var hx = F.hero.x * W, hy = F.gy(F.hero.z), k = Tune.titleHero || 1.5;
+      ctx.save(); ctx.translate(hx, hy); ctx.scale(k, k); ctx.translate(-hx, -hy);
+      drawHero(t);
+      ctx.restore();
+    } else drawHero(t);
   }
 
   // ------------------------------------------------------------ 1フレーム
@@ -578,6 +641,7 @@
     drawSky(t);
     drawFlag(W * 0.93, 0.06, t, Art.color.main, 150);
     drawFlag(W * 0.985, 0.3, t, Art.color.hi, 165);
+    drawStage(t);
     drawSlashes(true);
     for (i = 0; i < F.lanes.length; i++) {
       lane = F.lanes[i];

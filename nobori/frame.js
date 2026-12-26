@@ -95,7 +95,7 @@
   // 「あと少し」を1行だけ（いちばん近いもの）。無理にほめない：とどいた事実か、次の目標までの距離だけを言う
   function nearest(r) {
     var cands = [];
-    if (r.ghost && !r.ghost.win) cands.push({ d: r.ghost.diff + 1, text: tx.nearGhost(r.ghost.diff + 1, tx.ghostName(r.ghost.kind, r.ghost.far)) });
+    // 相手に負けた回は、すぐ上の行が「◯◯まで あと Nm」と言っている。同じことを2行に書かない（ここは じこベスト か 次の空）
     if (r.best > r.alt) cands.push({ d: r.best - r.alt + 1, text: tx.nearBest(r.best - r.alt + 1) });
     if (r.nextZone && r.nextZone.from > r.alt) cands.push({ d: r.nextZone.from - r.alt, text: tx.nearZone(r.nextZone.from - r.alt, tx.zones[r.nextZone.id]) });
     cands.sort(function (a, b) { return a.d - b.d; });
@@ -152,6 +152,7 @@
         st.stoppedMs += dms;
         // 止めた合計が上限を大きくこえたら、ふみきり星の途中でも時計を動かす（1問に 20 秒かかった回でも、1プレイが 115 秒をこえない）
         if (st.stoppedMs >= T.STOP_HARD_MS) S.clockStopped = false;
+        if (!S.clockStopped) Sfx.hush(false);           // 時計が動きだしたら、BGM の静けさも開く
       }
 
       // ---- ギア5「ながれ星モード」：燃料が時計といっしょに減る（ラストスパート・延長フライト・ふみきり星・ランチ連鎖の間は減らない）
@@ -170,6 +171,7 @@
       if (S.over) {
         S.over.left -= dms;
         UI.setGrace(clamp(S.over.left / S.over.total, 0, 1));
+        Sfx.grace(S.over.left / S.over.total);          // 猶予が残り少なくなったら、小さな「コッ コッ」
         // 打っている最中には終わらせない
         if (S.over.left <= 0 && now - S.lastKeyAt >= T.SWAP_QUIET_MS) { endPlay(now, 'timeout'); return; }
       } else if (it.timed && it.kind !== 'launch') {
@@ -194,6 +196,7 @@
         S.assisted = true;
         S.nudged = true;
         UI.hint(j.assist(now));
+        Sfx.assist();
         ev('assist', { key: it.p.key });
       }
       if (!S.revealed && idle >= it.par.revealAt) I.reveal(now);
@@ -276,6 +279,17 @@
     }
     S.driftV += (want - S.driftV) * (1 - Math.exp(-dt * 3));
     S.drift += S.driftV * fdt;
+    // ---- はじめて遊ぶ子の、待機の画面：しばらく何も打たなければ、答えの1文字目のキーをそっと光らせる
+    // （「こたえたら スタート！」が読めない・テンキーで答えると分からない子の、最初の1歩。2回目からは出さない）
+    if (S.scene === 'ready' && S.item && S.judge && !S.assisted && S.save && !S.save.flights &&
+        S.judge.count === 0 && now - S.shownAt >= T.READY_HINT_MS && now >= S.guardUntil) {
+      S.assisted = true;
+      S.nudged = true;
+      UI.hint(S.judge.assist(now));
+      Sfx.assist();
+      ev('assist', { key: S.item.p.key, scene: 'ready' });
+    }
+
     // 時計が止まっている・重い問題を考えている間：星にのって横へすべる（雲が横に流れつづける。高さは変えない＝うそをつかない）
     var cr = 0;
     if (S.scene === 'play' && S.item) {
@@ -329,6 +343,8 @@
     if (S.lastKeyAt) S.lastKeyAt += d;
     S.guardUntil = Math.max(S.guardUntil, performance.now() + 350);
     if (S.item) S.pausedInProblem = true;
+    // 止まっていた時間は、その回の長さ（遊んだ時間の記録 sec）にも入れない
+    if (S.scene === 'pause' && S.stats && S.stats.wallStart) S.stats.wallStart += d;
     S.inputGt = S.gt;
     if (S.scene === 'pause') { I.setScene(S.sceneBefore || 'play'); Sfx.resume(); }
     ev('resume', { reason: reason });

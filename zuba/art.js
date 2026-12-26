@@ -231,6 +231,45 @@
     blob(g, cs, col, edge, 1.2);
   }
 
+  // 「ため」の絵：切り絵の ほのお（武将が力をためる間、体のまわりから立ちのぼる）。c0 = 外、c1 = 中
+  function drawFlame(g, c0, c1) {
+    function leaf(k, c) {
+      g.beginPath();
+      g.moveTo(24, 62);
+      g.bezierCurveTo(24 - 22 * k, 62 - 6 * k, 24 - 17 * k, 62 - 30 * k, 24 - 5 * k, 62 - 40 * k);
+      g.bezierCurveTo(24 - 9 * k, 62 - 50 * k, 24 - 1 * k, 62 - 56 * k, 24 + 3 * k, 62 - 60 * k);
+      g.bezierCurveTo(24 + 3 * k, 62 - 48 * k, 24 + 20 * k, 62 - 36 * k, 24 + 17 * k, 62 - 16 * k);
+      g.bezierCurveTo(24 + 16 * k, 62 - 6 * k, 24 + 8 * k, 62, 24, 62);
+      g.closePath(); g.fillStyle = c; g.fill();
+    }
+    leaf(1, c0); leaf(0.58, c1);
+  }
+  // 「ため」の絵：いかりの しるし（まんがの 十字の すじ）
+  function drawAnger(g) {
+    var i;
+    g.lineCap = 'round';
+    for (i = 0; i < 4; i++) {
+      g.save(); g.translate(20, 20); g.rotate(i * Math.PI / 2);
+      g.beginPath(); g.moveTo(4, -15); g.quadraticCurveTo(4.5, -4.5, 15, -4);
+      g.strokeStyle = INK; g.lineWidth = 7.4; g.stroke();
+      g.strokeStyle = '#ff4f4f'; g.lineWidth = 3.8; g.stroke();
+      g.restore();
+    }
+  }
+  // 「ため」の絵：主人公の武器の先に集まる光の すじ（金の細い ひし形が 8 本、放射に）
+  function drawRays(g) {
+    var i, a, w;
+    g.fillStyle = '#fff3b0';
+    for (i = 0; i < 8; i++) {
+      a = i * Math.PI / 4; w = i % 2 ? 0.07 : 0.11;
+      g.beginPath();
+      g.moveTo(64 + Math.cos(a) * 14, 64 + Math.sin(a) * 14);
+      g.lineTo(64 + Math.cos(a - w) * (i % 2 ? 44 : 62), 64 + Math.sin(a - w) * (i % 2 ? 44 : 62));
+      g.lineTo(64 + Math.cos(a + w) * (i % 2 ? 44 : 62), 64 + Math.sin(a + w) * (i % 2 ? 44 : 62));
+      g.closePath(); g.fill();
+    }
+  }
+
   // ------------------------------------------------------------ 斬撃（白い芯＋プレイヤー色のふち）
   // 三日月：円から、ずらした円をくりぬく
   function crescentLayer(g, w, cx, cy, r, off, col, alpha) {
@@ -395,6 +434,11 @@
     Art.ringRed = sprite(256, 256, 128, 128, function (g) { drawRing(g, { hi: '#ff7a5a' }, '#ffd0a0'); }, 1);       // 武将が力をためる輪
     Art.ringGold = sprite(256, 256, 128, 128, function (g) { drawRing(g, { hi: '#ffd84a' }, '#fff6c4'); }, 1);
     Art.glowR = sprite(64, 64, 32, 32, function (g) { drawGlow(g, '255,120,90', 64); }, 1);
+    // 考えている間の「ため」の絵（render.js が、武将と主人公のまわりに重ねる）
+    Art.flameR = sprite(48, 64, 24, 62, function (g) { drawFlame(g, '#ff6a3c', '#ffd24a'); });
+    Art.flameB = sprite(48, 64, 24, 62, function (g) { drawFlame(g, '#8fb0ff', '#eef4ff'); });      // 気絶している相手・にげ武将は 青白い ゆげ
+    Art.anger = sprite(40, 40, 20, 20, drawAnger);
+    Art.rays = sprite(128, 128, 64, 64, drawRays, 1);
     if (Art.buildChars) Art.buildChars(col);
     Art.setWear(Art.wear);                         // 斬撃の絵と主人公（尾の色・マフラー・かぶと飾り・武器）
   };

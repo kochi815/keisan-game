@@ -1,17 +1,18 @@
 /*
  * ほしのぼり — 高度ゾーンのしかけ（spec §9-2。ゾーンごとに「色以外のもの」を1つ）。絵と飛び方だけで、高さ・ギアの数字は変えない。
- *   町の空   気球（sky.js）
- *   雲の上   にじの足場：跳びうつる先の足場に、にじがかかる
+ *   町の空   気球・かもめ（sky.js）
+ *   雲の上   にじの足場：跳びうつる先の足場に、にじがかかる（足もとには、つきぬけた雲の海。sky.js）
  *   夕やけ   追い風：わたり鳥がいっしょに飛ぶ。続けて正解するほど群れが大きくなる（ミスで ちる）
  *   星空     星座の道：跳んだ跡が星になって、線でつながる
  *   オーロラ 光の帯：ギアが高いほど大きくゆれ、正解のたびに明るくなる
- *   月       ふわふわジャンプ：低重力（game.js の launch）。大きな月が のぼってきて、下に地球が見える
- * render.js の frame() から、空（sky.js）のすぐあと・足場とキャラクターより奥に描く。量は tune.js の上限で落とせる。
+ *   月       ふわふわジャンプ：低重力（game.js の launch）。大きな月が近づいてきて、下に地球が見える
+ * render.js の frame() から、back（空のすぐあと。月・地球・オーロラ＝雲より奥）と draw（雲のあと。にじ・星座の道・わたり鳥）で呼ばれる。
+ * 月は星空のゾーンから小さく見えはじめ、登るほど大きくなる（「あそこまで行きたい」）。量は tune.js の上限で落とせる。
  */
 (function () {
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
-  var R, geo, Art, T, S;
+  var R, geo, Art, T, S, Sky;
   var bows = [];                 // にじ { alt, x }
   var trail = [];                // 星座の点 { alt, x }
   var birds = [];                // わたり鳥 { x, y, ph }（画面上の位置。群れの形へ寄っていく）
@@ -74,6 +75,7 @@
     var u = geo.u, i, p, q, n = trail.length;
     if (!n) return;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.lineWidth = 2.6 * u;
     ctx.strokeStyle = 'rgba(220,230,255,' + (0.7 * a).toFixed(3) + ')';
     ctx.beginPath();
@@ -86,8 +88,10 @@
     ctx.stroke();
     for (i = 0; i < n; i++) {
       q = trail[i];
-      var s = (15 + 4 * Math.sin(time * 3 + i * 1.7)) * u, y = screenY(q.alt);
+      var s = (17 + 4 * Math.sin(time * 3 + i * 1.7)) * u, y = screenY(q.alt);
       if (y > geo.h + 30 * u) continue;
+      ctx.globalAlpha = a * 0.55;
+      ctx.drawImage(Art.spr.glow, q.x - s, y - s, s * 2, s * 2);
       ctx.globalAlpha = a;
       ctx.drawImage(Art.spr.starSmall, q.x - s / 2, y - s / 2, s, s);
     }
@@ -95,46 +99,89 @@
     while (trail.length && screenY(trail[0].alt) > geo.h * 1.6) trail.shift();
   }
 
+  // オーロラ：よこにつながる「光の布」の絵を、たてに切って波の形にならべる。となりどうしは ずらし（せん断）でつなぐので、
+  // つなぎ目に段ができない。布の絵そのものも、ゆっくり横へ流れる（すじが ゆらめく）
+  // オーロラ：光のカーテン。よこにつながる絵を n 枚に切り、となりと高さをつないで（ななめにずらして）波うたせる。
+  // 広い面を、ななめにずらしながら直接ぬると重いので、小さな紙（512×160）に先に描いて、それを1回だけ引きのばして写す。
+  // （もとの絵も よこ 512 なので、よこの細かさは変わらない。たては なめらかな ぼかしなので、あらくてよい）
+  var AW = 512, AH = 160, aur = null, aurG = null;
   function drawAurora(ctx, a, time) {
-    var u = geo.u, n = T.AURORA_STRIPS, bands = T.AURORA_BANDS, g = S.scene === 'play' ? S.gear : 2, b, i;
-    var bp = NB.Sfx.beatPhase(), beat = bp == null ? 0.5 : (1 - bp) * (1 - bp), sw = geo.vis / n;
-    var amp = (10 + 8 * g + 26 * kick) * u;
+    var u = geo.u, n = clamp(T.AURORA_SEG | 0, 4, 32), bands = T.AURORA_BANDS, g = S.scene === 'play' ? S.gear : 2, b, i;
+    if (!aur) { aur = document.createElement('canvas'); aur.width = AW; aur.height = AH; aurG = aur.getContext('2d'); }
+    var bp = NB.Sfx.beatPhase(), beat = bp == null ? 0.5 : (1 - bp) * (1 - bp);
+    var amp = (26 + 9 * g + 30 * kick) * u, h = geo.h, RH = h * 0.82, ky = AH / RH;
+    aurG.setTransform(1, 0, 0, 1, 0, 0);
+    aurG.clearRect(0, 0, AW, AH);
     for (b = 0; b < bands; b++) {
-      var spr = b % 2 ? Art.spr.auroraB : Art.spr.auroraA, base = geo.h * (0.06 + 0.17 * b);
-      ctx.globalAlpha = a * clamp(0.3 + 0.09 * g + 0.25 * kick + 0.08 * beat, 0, 0.95);
+      var spr = b % 2 ? Art.spr.auroraB : Art.spr.auroraA, half = spr.width / 2, srcW = half / n;
+      var base = h * (0.03 + 0.19 * b), hh = h * (0.37 + 0.03 * b) * (0.9 + 0.04 * g) * ky;
+      var scroll = ((time * (9 + 6 * b) + b * 170) % half + half) % half;
+      var w1 = time * (0.5 + 0.17 * b) + b * 2.1, w2 = time * 1.3 + b;
+      aurG.globalAlpha = clamp(0.62 + 0.07 * g + 0.2 * kick + 0.07 * beat, 0, 1);
+      var y0 = (base + Math.sin(w1) * amp + Math.sin(w2) * amp * 0.4) * ky, y1, x0 = 0, x1;
       for (i = 0; i < n; i++) {
-        var y = base + Math.sin(time * (0.6 + 0.2 * b) + i * 0.42 + b * 2.1) * amp + Math.sin(time * 1.7 + i * 0.19) * amp * 0.4;
-        var hh = (170 + 60 * Math.sin(time * 0.9 + i * 0.6 + b)) * u * (0.8 + 0.08 * g);
-        ctx.drawImage(spr, 0, 0, spr.width, spr.height, geo.left + i * sw, y, sw + 1, hh);
+        y1 = (base + Math.sin(w1 + (i + 1) * 5.2 / n) * amp + Math.sin(w2 + (i + 1) * 12.4 / n) * amp * 0.4) * ky;
+        x1 = Math.round((i + 1) * AW / n);                 // つなぎ目は、点のさかいめにそろえる（すきまも重なりも出ない）
+        aurG.setTransform(1, (y1 - y0) / (x1 - x0), 0, 1, x0, y0);
+        aurG.drawImage(spr, scroll + i * srcW, 0, srcW, spr.height, 0, 0, x1 - x0, hh);
+        y0 = y1; x0 = x1;
       }
+    }
+    ctx.globalAlpha = a;
+    ctx.drawImage(aur, geo.left, 0, geo.vis, RH);
+    ctx.globalAlpha = 1;
+  }
+
+  // めざす月：星空で小さく見えはじめ、オーロラで大きくなり、月のゾーンでは空いっぱいに近づく。下には地球
+  function drawMoon(ctx, time) {
+    var z = S.zones.list, u = geo.u, n = z.length;
+    if (n < 6) return;
+    var a = Sky.into(3, 2), alt = S.camAlt;
+    if (a <= 0.01) return;
+    // 近づき具合：星空の入口 0 → 月の入口 1 → その先 2 まで
+    var k = alt < z[5].from ? clamp((alt - z[3].from) / Math.max(1, z[5].from - z[3].from), 0, 1)
+      : 1 + clamp((alt - z[5].from) / Math.max(40, S.zones.ref * 0.3), 0, 1);
+    var m = Art.spr.moonBig;
+    var size = (k <= 1 ? 70 + 150 * k * k : 220 + 330 * (k - 1)) * u;
+    // 小さいうちは、高度・ギアの表示にかくれない 上のまん中より（遠くに ぽつんと見える）。近づくにつれて、左上で大きくなる
+    var kk = Math.min(k, 1), e = kk * kk * (3 - 2 * kk), fx = 0.68 - 0.38 * e;
+    var mx = geo.left + geo.vis * (geo.flip ? 1 - fx : fx);
+    var my = geo.h * (0.115 + 0.145 * e) + (k > 1 ? (k - 1) * 40 * u : 0) + Math.sin(time * 0.6) * 3 * u;
+    ctx.globalAlpha = 0.55 * a * T.GLOW_SCALE;
+    // 光の輪は、月のまわりだけ（月より ずっと大きくぬると、それだけで画面いっぱいの面になって重い）
+    var gl = size * (k > 1 ? 0.66 : 0.9);
+    ctx.drawImage(Art.spr.glowWarm, mx - gl, my - gl, gl * 2, gl * 2);
+    ctx.globalAlpha = a;
+    ctx.drawImage(m, mx - size / 2, my - size / 2, size, size);
+    // 地球（月のゾーン）：ふちから、丸い星へ
+    var e = Sky.into(5);
+    if (e > 0.01) {
+      var es = (230 - 60 * clamp(k - 1, 0, 1)) * u, ex = geo.flip ? geo.left + geo.vis * 0.74 : geo.left + geo.vis * 0.26;
+      ctx.globalAlpha = e;
+      ctx.drawImage(Art.spr.earthBig, ex - es / 2, geo.h * (0.86 + 0.05 * clamp(k - 1, 0, 1)) - es / 2 + (1 - e) * 80 * u, es, es);
     }
     ctx.globalAlpha = 1;
   }
 
-  function drawMoon(ctx, a, time) {
-    var u = geo.u, z = S.zones.list, from = z[z.length - 1].from, up = clamp((S.camAlt - from) / Math.max(40, S.zones.ref * 0.25), 0, 1);
-    var m = Art.spr.moonBig, ms = m.w * u * 1.25, e = Art.spr.earth, es = 150 * u;
-    var mx = geo.flip ? geo.left + geo.vis * 0.72 : geo.left + geo.vis * 0.3, my = geo.h * (0.02 + 0.2 * up) + Math.sin(time * 0.6) * 4 * u;
-    ctx.globalAlpha = 0.5 * a;
-    ctx.drawImage(Art.spr.glowWarm, mx - ms * 0.8, my - ms * 0.8, ms * 1.6, ms * 1.6);
-    ctx.globalAlpha = a;
-    ctx.drawImage(m, mx - ms / 2, my - ms / 2, ms, ms);
-    ctx.globalAlpha = a * 0.95;
-    ctx.drawImage(e, (geo.flip ? geo.left + geo.vis * 0.8 : geo.left + geo.vis * 0.16) - es / 2, geo.h * (0.84 + 0.06 * up) - es / 2, es, es);
-    ctx.globalAlpha = 1;
-  }
-
   NB.ZoneFx = {
-    init: function () { R = NB.Render; geo = R.geo; Art = NB.Art; T = NB.Tune; S = NB.Game.S; },
+    init: function () { R = NB.Render; geo = R.geo; Art = NB.Art; T = NB.Tune; S = NB.Game.S; Sky = NB.Sky; },
 
-    draw: function (dt, time) {
+    // 雲より奥：オーロラ・月と地球
+    back: function (dt, time) {
       if (!S.zones || !geo.w) return;
       if (S.stats !== lastStats) { lastStats = S.stats; bows.length = 0; trail.length = 0; birds.length = 0; kick = 0; }   // 新しい回
-      var ctx = R.ctx(), a;
       kick = Math.max(0, kick - dt * 1.8);
-      if (S.camAlt < S.zones.list[1].from - S.zones.blend) return;          // 町の空（気球は sky.js）
+      var ctx = R.ctx(), a;
+      if (S.camAlt < S.zones.list[1].from - S.zones.blend) return;          // 町の空
+      // 月は、オーロラより手前に描く（めざす場所なので、光のカーテンにすけて ぼやけないように）
       if ((a = fade('aurora')) > 0.01) drawAurora(ctx, a, time);
-      if ((a = fade('moon')) > 0.01) drawMoon(ctx, a, time);
+      drawMoon(ctx, time);
+    },
+    // 雲より手前：にじ・星座の道・わたり鳥
+    draw: function (dt, time) {
+      if (!S.zones || !geo.w) return;
+      var ctx = R.ctx(), a;
+      if (S.camAlt < S.zones.list[1].from - S.zones.blend) return;
       if ((a = fade('cloud')) > 0.01 || bows.length) drawBows(ctx, Math.max(a, 0.01));
       if ((a = fade('stars')) > 0.01 || trail.length) drawTrail(ctx, Math.max(a, 0.01), time);
       if ((a = fade('sunset')) > 0.01 || birds.length) drawBirds(ctx, Math.max(a, 0.01), dt, time);

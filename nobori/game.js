@@ -96,6 +96,7 @@
     S.charmUsedHere = false;
     S.gearCut = false;
     S.clockStopped = item.kind === 'step';
+    Sfx.hush(S.clockStopped, !!item.p.review);           // ふみきり星の間は BGM が静まる（くもり星は、くもった音）
     S.stallGt = S.gt + item.par.T * T.STALL_FIRST;
     UI.showProblem(item, mode);
     ev('problem', { key: item.p.key, text: item.p.text, tier: item.p.tier, skill: item.p.skill, kind: item.kind, timed: item.timed, T: Math.round(item.par.T), w: item.par.w });
@@ -372,7 +373,10 @@
     if (air) st.air++;
     if (it.kind === 'step') { st.steps++; st.stepMs += ms; }
     if (spring) st.springs++;
-    if (rep.parBefore && rep.parAfter && rep.parAfter < rep.parBefore) {
+    // のびた所：そのスキルの本人ベスト（中央値）が縮んだ。結果に出すのは、はっきり縮んだものだけ（tune.js の GREW_MIN_*。
+    // 「3.0 → 2.9びょう」のような ゆれの範囲では出さない）。はじめて遊ぶ子の最初の数問（記録が少なく、数字がゆれるだけ）も数えない
+    var gain = rep.parBefore && rep.parAfter ? rep.parBefore - rep.parAfter : 0;
+    if (gain >= T.GREW_MIN_MS && gain >= rep.parBefore * T.GREW_MIN_RATE && !loose) {
       if (!st.grew || rep.parBefore - rep.parAfter > st.grew.before - st.grew.after) st.grew = { skill: p.skill, before: rep.parBefore, after: rep.parAfter };
     }
     // くもり星（復習）：きれいに答えると みがかれる。卒業（箱5で正解）で星座に加わる。新しくくもった数も数えておく

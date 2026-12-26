@@ -121,9 +121,11 @@
   function zones(save, grade) {
     var tn = T(), fixed = save.ref > 0;
     var ref = fixed ? save.ref : (grade >= 4 ? tn.REF_PROVISIONAL.g5 : tn.REF_PROVISIONAL.g2);
+    // 基準高度が決まるまでは、上の2つ（オーロラ・月）を遠くに置く（tune.js の ZONE_AT_PROVISIONAL）
+    var at = fixed ? tn.ZONE_AT : (tn.ZONE_AT_PROVISIONAL || tn.ZONE_AT);
     var list = [{ id: ZONE_IDS[0], from: 0 }], i, v;
-    for (i = 0; i < tn.ZONE_AT.length; i++) {
-      v = nice(ref * tn.ZONE_AT[i]);
+    for (i = 0; i < at.length; i++) {
+      v = nice(ref * at[i]);
       if (v <= list[i].from) v = list[i].from + (v < 100 ? 5 : 10);
       list.push({ id: ZONE_IDS[i + 1], from: v });
     }

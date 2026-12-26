@@ -126,8 +126,10 @@
     // しるしは島の肩に（上の国の名前や「つぎは ここ！」と重ならない側）
     if (tag && !pre && tag.p !== L.kuni[next.ki]) {  // つぎに行く国と同じなら出さない（「つぎは ここ！」と重なる。旗は立っている）
       var nx = L.kuni[next.ki].x, sideK = nx > tag.p.x + 1 ? -0.62 : nx < tag.p.x - 1 ? 0.62 : (tag.p.x > w * 0.5 ? -0.62 : 0.62);    // つぎの国と反対の側
-      tagEl.textContent = tag.text;
-      tagEl.style.left = Math.max(74, Math.min(w - 74, tag.p.x + sideK * R)) + 'px'; tagEl.style.top = tag.p.y - R * 0.5 + 'px'; tagEl.style.display = '';
+      tagEl.textContent = tag.text; tagEl.style.display = '';
+      // ふだの半分の幅ぶんは画面のはしから離す（文字は画面に合わせて大きくなる。決め打ちの 74px だと、大きい画面で左はしが切れた）
+      var half = Math.max(74, tagEl.offsetWidth / 2 + 10);
+      tagEl.style.left = Math.max(half, Math.min(w - half, tag.p.x + sideK * R)) + 'px'; tagEl.style.top = tag.p.y - R * 0.5 + 'px';
     }
     else tagEl.style.display = 'none';
     // つぎに行く所：光の輪と主人公
@@ -266,10 +268,16 @@
     sec = section(body, weak.length ? T('nigeN', weak.length) + ((sum.due | 0) > 0 ? '　　' + T('dueToday', sum.due | 0) : '') : T('secNige'), 'zb-sec-nige');
     if (!weak.length) sec.appendChild(el('p', 'zb-empty', T('nigeEmpty')));
     grid = el('div', 'zb-grid'); sec.appendChild(grid);
-    weak.slice(0, 30).forEach(function (w) {
+    // 名前も旗も同じ相手（手順型は式でなくスキルの名前になる）は 1枚にまとめて「◯人」と書く。まとめないと「ぎゃくさん丸」が 6枚ならぶ
+    var groups = [], seen = {};
+    weak.forEach(function (w) {
+      var name = Meta.nigeName(w), k = name + '|' + (w.box | 0);
+      if (seen[k]) seen[k].n++; else groups.push(seen[k] = { name: name, box: w.box | 0, n: 1 });
+    });
+    groups.slice(0, 30).forEach(function (w) {
       var f = Score.flag(w.box), c = el('div', 'zb-chip zb-nige zb-f' + f);
       c.appendChild(icon(Art.nigeMob, 34));
-      c.appendChild(el('span', '', Meta.nigeName(w)));
+      c.appendChild(el('span', '', w.name + (w.n > 1 ? ' ' + T('nin', w.n) : '')));
       c.appendChild(icon(Art.flags[f], 28, 'zb-mini'));
       c.appendChild(el('em', '', T('nigeLeft', Math.max(1, 6 - (w.box | 0)))));
       grid.appendChild(c);

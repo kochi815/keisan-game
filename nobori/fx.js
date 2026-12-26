@@ -7,9 +7,9 @@
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
 
-  var parts = [];      // { x, y, vx, vy, g, t, life, size, spr, world, to, x0, y0, spin, rot, a }
+  var parts = [];      // { x, y, vx, vy, g, t, life, size, spr, world, to, x0, y0, spin, rot, a, grow（消えながら ふくらむ＝雲のかけら） }
   var rings = [];      // { x, y, r0, r1, t, life, w, color, world, squash }
-  var labels = [];     // { x, y, text, t, life, size, color, big, vy }
+  var labels = [];     // { x, y, text, t, life, size, color, big, vy, sub, slot }
   var waves = [];      // { t, life, color }  下から上へ塗り替わる色の波
   var flash = { a: 0, color: '255,255,255' };
   var pool = [];
@@ -48,6 +48,7 @@
         p.rot = Math.random() * 6.28;
         p.spin = o.spin ? (Math.random() - 0.5) * o.spin : 0;
         p.a = o.alpha == null ? 1 : o.alpha;
+        p.grow = !!o.grow;
         parts.push(p);
       }
     },
@@ -66,6 +67,7 @@
       p.world = o.world !== false;
       p.to = null; p.rot = 0; p.spin = 0;
       p.a = o.alpha == null ? 1 : o.alpha;
+      p.grow = false;
       parts.push(p);
     },
 
@@ -84,7 +86,7 @@
         p.size = 13;
         p.spr = spr || 'dotMe';
         p.world = false;
-        p.rot = 0; p.spin = 0; p.a = 1;
+        p.rot = 0; p.spin = 0; p.a = 1; p.grow = false;
         parts.push(p);
       }
     },
@@ -95,10 +97,12 @@
       rings.push({ x: x, y: y, r0: o.r0 || 6, r1: o.r1 || 60, t: 0, life: o.life || 0.35, w: o.w || 5, color: o.color || '255,255,255', world: o.world !== false, squash: o.squash == null ? 1 : o.squash });
     },
 
+    // ことば。o.slot を付けると、同じ slot の前のことばを消してから出す（2つが重なって読めなくなるのを防ぐ）
     label: function (x, y, text, o) {
       o = o || {};
+      if (o.slot) for (var i = labels.length - 1; i >= 0; i--) if (labels[i].slot === o.slot) labels.splice(i, 1);
       if (labels.length >= T().MAX_LABELS) labels.shift();
-      labels.push({ x: x, y: y, text: text, t: 0, life: o.life || 0.9, size: o.size || 26, color: o.color || '#ffffff', big: !!o.big, vy: o.vy == null ? -28 : o.vy, sub: o.sub || '' });
+      labels.push({ x: x, y: y, text: text, t: 0, life: o.life || 0.9, size: o.size || 26, color: o.color || '#ffffff', big: !!o.big, vy: o.vy == null ? -28 : o.vy, sub: o.sub || '', slot: o.slot || '' });
     },
 
     wave: function (color) { if (waves.length < 3) waves.push({ t: 0, life: 0.55, color: color || '255,255,255' }); },

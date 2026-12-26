@@ -21,7 +21,7 @@
   // ------------------------------------------------------------ 合戦のはじめ
   A.begin = function (B) {
     var st = X.stage, gk = G.gradeKey(), gen = st.gen || {};
-    B.duel = { left: 0, total: 0, made: false, startAt: 0 };
+    B.duel = { left: 0, total: 0, made: false, startAt: 0, pre: false, preAt: 0 };
     B.rush = { on: false, done: false, startAt: 0, lastTick: 0, left: Tune.rushMs, count: 0, best: false };
     B.melee = { on: !!st.melee, ms: Tune.meleeMs, i: 0 };
     // 総大将のくせ（stages.js の gen）：連撃の数・層・即答型だけか。tiers があれば、層を順にくり返す（ふたご）
@@ -86,7 +86,12 @@
 
   A.onPresent = function (c, now) {
     var B = X.B, p = c.p;
-    if (B.phase === 'duel' && !B.duel.made) makeDuelBoss(p, now);
+    if (B.phase === 'duel' && !B.duel.made) {
+      // 一騎打ちの1問目が復習（この合戦で逃げた相手・期限の来た相手）だった：武将の問題にまぜずに、にげ武将として先に1回だけ出す。
+      // まぜると「7+6丸が にげた！」のあと だまって武将の問題になり、武将の名前（1問目のスキル）と そのあとの問題が食いちがう
+      if (p.review && !B.duel.pre) { B.duel.pre = true; nigeEnter(c); }
+      else makeDuelBoss(p, now);
+    }
     if (B.phase === 'rush' && !B.rush.on && !B.rush.done) startRush(now);
     if (B.phase === 'gen' && !B.gen.startAt) B.gen.startAt = now;
     if (B.phase === 'van' || B.phase === 'melee') {
@@ -98,7 +103,7 @@
   // hit = { vr, n, ms, combo, stamp, clean, tier, pw, kind }。戻り値＝この正解で返した星
   A.strike = function (c, hit, t, res) {
     var B = X.B, S = ZB.Strike, n = hit.n, got = n, h = G.hud;
-    if (c.phase === 'duel') c.last = B.duel.left <= 1 || t - B.duel.startAt >= Tune.duelSoftMs;
+    if (c.phase === 'duel' && !c.nige) c.last = B.duel.left <= 1 || t - B.duel.startAt >= Tune.duelSoftMs;
     if (c.phase === 'gen' && c.step > B.gen.combo) {             // とどめ：必ず決まる（答えを見て打っても、総大将はたおれる）
       got = n + Tune.genBonus + Tune.finAll;
       hit.kind = 'fin';
@@ -138,6 +143,7 @@
         if (t - B.phaseAt >= Tune.vanMs) enterDuel(t);
         break;
       case 'duel':
+        if (c.nige) { B.duel.preAt = t; break; }   // 一騎打ちの前の にげ武将：武将のよろいは へらない（次の問題で武将が名乗る）
         B.duel.left--;
         if (c.last) {
           B.stars += Tune.bossBowl;
@@ -200,7 +206,9 @@
     F.bossEnter('duel', markOf(p), B.duel.total);
     G.hud.bossName = name;
     Sfx.bossIn();
-    Fx.setBanner(label(T('bossIn', name), 'banner'), label(T('bossInSub'), 'sub'), 1.5);
+    // 直前に にげ武将をたおしたところなら、その知らせ（「うちとったり！」「どうの はた！」）を読むひまを残してから名乗る（名前は上の札にすぐ出る）
+    var show = function () { if (X.B === B && B.phase === 'duel') Fx.setBanner(label(T('bossIn', name), 'banner'), label(T('bossInSub'), 'sub'), 1.5); };
+    if (B.duel.preAt && now - B.duel.preAt < 1000) G.after(850, show); else show();
     G.log('boss', { state: 'in', kind: 'duel', name: name, skill: p.skill });
   }
 

@@ -9,7 +9,7 @@
  *   NB.Collect.tabi(save, grade)   → { total, goal, lap, into, left, frac, marks:[{ id, at, open }] }
  *   NB.Collect.zooList(save)       → [{ id, zone, kind, open, left（あと何日。kind が 'days' のとき）}]
  *   NB.Collect.charaList(save, grade) → [{ id, open, left（あと何 m）}]
- *   NB.Collect.today(save, learn, grade, now, opp)  → { flights, ghost, cont, due, tabi, medals, dock:{…}, fresh:{…} }
+ *   NB.Collect.today(save, learn, grade, now, opp)  → { flights, ghost, cont, due, tabi, best, medals, dock:{…}, fresh:{…} }
  *   NB.Collect.drillList(learn, save, now)          → [{ id, name, n, best, medal, next, last, when, plays, rec }]（その子に合う種目だけ）
  *   NB.Collect.drillDone(save, id, run, rep)        タイムアタック1回ぶんを控える（ゴースト用の、1問ごとの通過タイム）
  *   NB.Collect.drillGhost(save, id, n, bestMs)      → [ms…] | null  ベストの回の通過タイム
@@ -146,7 +146,7 @@
     var extra = 0;
     EXTRA_CHARAS.forEach(function (id) { if (save.charas[id]) extra++; });
     return {
-      flights: f, ghost: opp || null, cont: cont, due: due, stars: stars, tabi: tabi(save, grade),
+      flights: f, ghost: opp || null, cont: cont, due: due, stars: stars, tabi: tabi(save, grade), best: Math.round(save.best || 0),
       medals: save.today && save.today.medals ? save.today.medals.slice() : [],
       rungs: M().rungs(save).map(function (r) { return r.kind; }),
       // 入口は、遊んだ回数で1つずつ出す。ほしぞらは、星が1つでもできてから
