@@ -23,7 +23,12 @@
   F.simT = 0; F.rt = 0;
   F.front = Tune.front0;         // 0〜1（game.js が決める）
   F.arena = false;               // 一騎打ち：群れがさがって見ている
+  F.hush = false;                // にげ武将との一騎打ち：群れが一歩引く
+  F.dense = false;               // 大乱戦：密度最大
   F.marching = false;            // 群れが迫っている間だけ足ぶみが速い
+  F.gust = 0;                    // 旗がはためく強さ（考えている間の「ため」）
+  F.leaving = [];                // 去っていく武将（倒れた・逃げた）。次の武将が出てきても、最後まで描く
+  F.runners = [];                // 逃げていく覆面のモクモク・駆け抜ける なかま
   F.night = 0; F.dawn = 0; F.nightT = 0; F.dawnT = 0;
   F.boss = null;
   F.sky = { stars: [], seq: 0 };
@@ -36,7 +41,7 @@
   F.sc = function (z) { return 0.6 + 0.4 * z; };                        // 奥ほど小さい
   F.frontX = function () {
     var x = Tune.frontX0 + (Tune.frontX1 - Tune.frontX0) * F.front;
-    return F.arena ? Math.min(x, Tune.arenaX) : x;
+    return F.arena ? Math.min(x, Tune.arenaX) : F.hush ? Math.min(x, Tune.nigeX) : x;
   };
 
   F.resize = function (W, H, u) {
@@ -48,7 +53,8 @@
   };
 
   // ------------------------------------------------------------ モクモク
-  function gapOf(m) { return Tune.mobGap * F.u * F.sc(m.z) * m.big / F.W; }
+  function gapOf(m) { return (F.dense ? Tune.mobGapMelee : Tune.mobGap) * F.u * F.sc(m.z) * m.big / F.W; }
+  function mobCap() { return F.dense ? Tune.mobMaxMelee : Tune.mobMax; }
 
   function addMob(lane, x) {
     var m = free.pop() || {};
@@ -61,7 +67,7 @@
     m.gap = gapOf(m) * rnd(0.9, 1.25);
     m.ph = rnd(0, 6.28);
     m.spd = rnd(0.8, 1.25);        // 足の速さをばらつかせる（列がそろって縦のすじに見えないように）
-    m.amp = 0; m.st = WALK; m.d = 0; m.sq = 0; m.rot = 0; m.jump = 0;
+    m.amp = 0; m.st = WALK; m.d = 0; m.sq = 0; m.rot = 0; m.jump = 0; m.wave = 0;
     lanes[lane].push(m);
     F.alive++;
     return m;
@@ -76,7 +82,8 @@
     lanes.length = 0;
     F.alive = 0;
     F.front = front == null ? Tune.front0 : front;
-    F.arena = false; F.marching = false; F.boss = null; F.spawning = true; F.party = 0;
+    F.arena = false; F.hush = false; F.dense = false; F.marching = false; F.boss = null; F.spawning = true; F.party = 0; F.gust = 0;
+    F.leaving.length = 0; F.runners.length = 0;
     F.simT = 0; flinchUntil = 0;
     F.night = F.nightT = 0; F.dawn = F.dawnT = 0;
     F.sky.stars.length = 0; F.sky.seq++;
@@ -88,7 +95,7 @@
     }
     for (i = 0; i < n; i++) {                      // 最初から群れがいる
       x = laneLimit(i);
-      while (x > SPAWN_X && F.alive < Tune.mobMax) { m = addMob(i, x); x -= m.gap; }
+      while (x > SPAWN_X && F.alive < mobCap()) { m = addMob(i, x); x -= m.gap; }
     }
     heroReset();
   };
@@ -124,10 +131,11 @@
         m.amp += (want - m.amp) * Math.min(1, simDt * 7);
         m.ph += simDt * (m.mv === 2 ? 15 : m.mv || F.marching ? 10.5 : 3.4);
         if (m.jump > 0) m.jump = Math.max(0, m.jump - simDt * 3.2);
+        if (m.wave > 0) { m.wave -= simDt; if (m.wave <= 0) m.jump = 1; }       // ざわざわの波
       }
       // 左の門から次が流れ込む
       last = lane[lane.length - 1];
-      if (F.spawning && F.alive < Tune.mobMax && (!last || last.x - SPAWN_X >= last.gap)) addMob(i, SPAWN_X - (last ? 0 : rnd(0, 0.05)));
+      if (F.spawning && F.alive < mobCap() && (!last || last.x - SPAWN_X >= last.gap)) addMob(i, SPAWN_X - (last ? 0 : rnd(0, 0.05)));
     }
     // ざわざわ：止まっている間も、あちこちで1体ずつ はねる（戦場が止まった絵に見えないように）
     if (!F.marching && Math.random() < simDt * 7) {
@@ -202,11 +210,12 @@
     // 地平線をこえて空まで舞い上がる速さ（0.25 秒で 200〜350px）。形ごとに飛ぶ向きを変える
     if (shape === 'thrust') { m.vx = -rnd(520, 940) * u * h; m.vy = -rnd(640, 1180) * u * k; }      // 左へ つきぬける
     else if (shape === 'quake') { m.vx = rnd(-170, 110) * u; m.vy = -rnd(1150, 1650) * u * k; }      // まっすぐ上へ ふき上がる
+    else if (shape === 'whirl') { m.vx = rnd(-360, 320) * u; m.vy = -rnd(1020, 1560) * u * k; }      // たつまき：うずを巻いて まき上がる
     else if (shape === 'meteor') { m.vx = rnd(-300, 220) * u; m.vy = -rnd(900, 1450) * u; }
     else if (shape === 'bowl') { m.vx = -rnd(260, 640) * u; m.vy = -rnd(760, 1350) * u; }
     else if (shape === 'all') { m.vx = rnd(-420, 260) * u; m.vy = -rnd(900, 1600) * u; }
     else { m.vx = rnd(-600, 190) * u * h; m.vy = -rnd(820, 1400) * u * k; }                          // おうぎ形に ひろがる
-    m.vr = rnd(-13, 13);
+    m.vr = shape === 'whirl' ? rnd(-24, 24) : rnd(-13, 13);
     m.rot = 0;
     m.fly = 0;                     // 飛んでいる時間（大きさの変化に使う）
     m.life = rnd(0.2, 0.34);
@@ -215,13 +224,13 @@
   }
 
   // 一撃：n 体を吹き飛ばす。戻り値 { hit, cx, cy（まとまりの中心 px）, far / near（いちばん左／右の x。0〜1）}
-  //   shape: 'sweep' 横なぎ / 'thrust' つきぬけ / 'triple' 三連 / 'quake' 衝撃波 / 'meteor' 流星 / 'bowl' 武将の星 / 'all' 総くずれ
+  //   shape: 'sweep' 横なぎ / 'thrust' つきぬけ / 'triple' 三連 / 'quake' 衝撃波 / 'whirl' たつまき / 'meteor' 流星 / 'bowl' 武将の星 / 'all' 総くずれ
   //   o = { delay: 全体を遅らせる秒, pw: 強さ 0〜1, k: 飛ぶ速さの倍率（あれば pw より優先）, tilt: -1〜1（横なぎのとき、奥／手前のどちらを深くえぐるか）}
   F.strike = function (shape, n, o) {
     o = o || {};
     var mid = Math.round(F.hero.z * Tune.lanes - 0.5), L = Tune.lanes, list, i, m, tilt = o.tilt || 0;
     if (shape === 'thrust' || shape === 'bowl') list = pick(n, function (l) { return -Math.abs(l - mid) * 0.085; });
-    else if (shape === 'quake') list = pick(n, function (l) { return -Math.abs(l - mid) * 0.03; });
+    else if (shape === 'quake' || shape === 'whirl') list = pick(n, function (l) { return -Math.abs(l - mid) * 0.03; });
     else if (shape === 'meteor' || shape === 'all') list = pickAny(n, shape === 'all');
     else list = pick(n, function (l) { return tilt * (l - mid) * 0.022; });
     var res = { hit: list.length, cx: 0, cy: 0, far: 1, near: 0 };
@@ -236,7 +245,7 @@
       // 総くずれ：総大将から外へ波のように。スローモーションの間（戦場の時間で 0.2 秒ほど）に全部が打ち上がる
       else if (shape === 'all') d = 0.01 + Math.abs(m.x - Tune.bossX) * 0.36 + rnd(0, 0.03);
       else if (shape === 'triple') d = Math.floor(m.lane * 3 / L) * 0.075 + col * 0.02;
-      else if (shape === 'quake') d = col * 0.04;
+      else if (shape === 'quake' || shape === 'whirl') d = col * 0.04;
       else if (shape === 'bowl') d = col * 0.035;
       else d = col * 0.03;           // 手前から奥へ、将棋倒しのように
       launch(m, Math.min(0.22, d) + rnd(0, 0.02) + (o.delay || 0), shape, i, o.pw, o.k);
@@ -272,6 +281,12 @@
     for (var i = 0; i < lanes.length; i++) for (var j = 0; j < lanes[i].length; j++) lanes[i][j].jump = Math.min(1, k * rnd(0.6, 1));
   };
 
+  // ざわざわ：群れのはしからはしへ、波のように はねる（考えている間の「ため」）
+  F.crowdWave = function () {
+    var fx = F.frontX(), i, j, m;
+    for (i = 0; i < lanes.length; i++) for (j = 0; j < lanes[i].length && j < 14; j++) { m = lanes[i][j]; m.wave = 0.02 + Math.max(0, fx - m.x) * 1.5 + i * 0.012; }
+  };
+
   // 左の画面外から星だけが飛んでくる（画面にいる数より多く倒したぶん）
   F.extraStars = function (n, delay) {
     for (var i = 0; i < n; i++) {
@@ -291,7 +306,7 @@
   };
   F.landStar = function (s) {
     var sky = F.sky.stars;
-    if (sky.length < 1400) sky.push({ fx: s.x1 != null ? s.x1 / F.W : s.x / F.W, fy: (s.y1 != null ? s.y1 : s.y) / F.hz, size: s.size, big: !!s.big, ph: Math.random() * 6.28 });
+    if (sky.length < Tune.skyStarMax) sky.push({ fx: s.x1 != null ? s.x1 / F.W : s.x / F.W, fy: (s.y1 != null ? s.y1 : s.y) / F.hz, size: s.size, big: !!s.big, ph: Math.random() * 6.28 });
   };
 
   // ------------------------------------------------------------ 主人公
@@ -299,6 +314,7 @@
     var h = (F.hero = F.hero || { scarf: [] });
     h.x = Tune.heroX; h.z = Tune.heroZ;
     h.swing = -1; h.shape = 'sweep'; h.charge = 0; h.recoil = 0; h.lunge = 0; h.angle = -1.05; h.victory = 0; h.bob = 0; h.glow = 1;
+    h.focus = 0; h.focusPulse = 0;
     scarfReset(h);
   }
   function scarfReset(h) {
@@ -315,6 +331,8 @@
     triple: { a0: -2.3, a1: -4.0, lunge: -14, d: 0.24 },
     quake: { a0: -3.3, a1: -4.25, lunge: -8, d: 0.1 },
     meteor: { a0: -1.75, a1: -1.5, lunge: 0, d: 0.12 },
+    jab3: { a0: -3.14, a1: -3.14, lunge: -50, d: 0.24 },       // やりの三段づき
+    fan: { a0: -1.9, a1: -4.0, lunge: -10, d: 0.15 },          // 大うちわを大きく あおぐ
   };
   // v = 同じ形の中での ふり方のちがい（0 / 1 / 2）
   F.heroSwing = function (shape, v) {
@@ -324,11 +342,14 @@
     h.swing = 0; h.charge = 0; h.recoil = 0;
   };
   F.heroCharge = function (n) { F.hero.charge = n; };
+  // 大筆に光がたまっていく（考えている間の「ため」。残り時間ではなく、たまる絵）。k = 0 で消す、それ以外は足す
+  F.heroFocus = function (k) { var h = F.hero; if (!k) { h.focus = 0; h.focusPulse = 0; } else { h.focus = Math.min(1, h.focus + k); h.focusPulse = 1; } };
   F.heroRecoil = function () { F.hero.recoil = 0.26; F.hero.charge = 0; };
 
   function updateHero(dt, simDt) {
     var h = F.hero, u = F.u, sw, k, i, p, q, dx, dy, d, rest;
     h.bob += simDt;
+    if (h.focusPulse > 0) h.focusPulse = Math.max(0, h.focusPulse - dt * 1.8);
     var idle = -1.05 + Math.sin(h.bob * 2.1) * 0.04 - h.charge * 0.13 + (h.charge ? Math.sin(F.rt * 40) * 0.02 : 0);
     if (h.victory) idle = -1.45 + Math.sin(h.bob * 3) * 0.06;
     h.lunge = 0;
@@ -339,7 +360,7 @@
         k = h.swing / sw.d;
         h.angle = sw.a0 + (sw.a1 - sw.a0) * (1 - (1 - k) * (1 - k));
         if (h.shape === 'triple') h.angle = sw.a0 + (sw.a1 - sw.a0) * (0.5 - 0.5 * Math.cos(k * Math.PI * 3));
-        h.lunge = sw.lunge * u * Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5);
+        h.lunge = sw.lunge * u * (h.shape === 'jab3' ? 0.35 + 0.65 * Math.abs(Math.sin(k * Math.PI * 3)) : Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5));
       } else if (h.swing < sw.d + 0.1) {
         h.angle = sw.a1; h.lunge = sw.lunge * u;
       } else if (h.swing < sw.d + 0.36) {
@@ -370,31 +391,41 @@
     }
   }
 
-  // ------------------------------------------------------------ 武将
-  // kind: 'duel' | 'gen'。total = たおすまでの問題数
-  F.bossEnter = function (kind, mark, total) {
+  // ------------------------------------------------------------ 武将（一騎打ち 'duel'・総大将 'gen'・にげ武将 'nige'）
+  var SIZE = { duel: 172, gen: 210, nige: 128 };
+  // total = たおすまでの問題数（よろいの数）。flag = にげ武将の旗（0 なし / 1 銅 / 2 銀 / 3 金）
+  F.bossEnter = function (kind, mark, total, flag) {
+    var old = F.boss;
+    if (old && (old.dying >= 0 || old.flee >= 0)) F.leaving.push(old);       // 去っていく途中の相手は、最後まで描く
     F.boss = {
-      kind: kind, art: ZB.Art.makeBoss(kind, mark), x: -0.22, tx: Tune.bossX, z: Tune.heroZ + 0.01,
-      t: 0, hits: 0, total: total, broken: 0, flinch: 0, stun: false, dying: -1, hop: 0, landed: 0, size: kind === 'gen' ? 210 : 172,
+      kind: kind, art: ZB.Art.makeBoss(kind, mark, flag | 0), x: -0.22, tx: kind === 'nige' ? Tune.nigeBossX : Tune.bossX, z: Tune.heroZ + 0.01,
+      t: 0, hits: 0, total: total, broken: 0, flinch: 0, stun: false, dying: -1, flee: -1, hop: 0, landed: 0, size: SIZE[kind] || 172,
+      charge: 0, pulse: 0, bubble: 0, flag: flag | 0, inMs: kind === 'nige' ? 0.6 : 0.95,
     };
-    F.arena = true;
+    if (kind === 'nige') F.hush = true; else F.arena = true;
     return F.boss;
   };
-  // 1問ぶんの一撃。よろいが割れ、星を n こ吐き出す。spread = 星が出つづける秒数（とどめは長く）
-  F.bossHit = function (n, last, spread) {
-    var b = F.boss, u = F.u;
-    if (!b) return null;
-    b.hits++;
-    b.flinch = 1;
-    b.stomp = -rnd(2.4, 3.4);                      // 打たれた直後は足ぶみしない
-    var bx = b.x * F.W, by = F.gy(b.z), k = b.size * u / 220, i;
-    var want = last ? 4 : Math.min(3, Math.round(b.hits / b.total * 4));
-    while (b.broken < want) {                      // よろいの部品が大きな破片になって飛ぶ
-      var at = b.art.plateAt[b.broken];
+  function breakPlates(b, want) {                  // よろいの部品が大きな破片になって飛ぶ
+    var u = F.u, bx = b.x * F.W, by = F.gy(b.z), k = b.size * u / 220, at, n = b.art.plates.length;
+    want = Math.min(want, n);
+    while (b.broken < want) {
+      at = b.art.plateAt[b.broken];
       Fx.shards(bx + at[0] * k, by + at[1] * k, u, 12, 1.7);
       Fx.sparks(bx + at[0] * k, by + at[1] * k, u, 6, 1);
       b.broken++;
     }
+  }
+  // 1問ぶんの一撃。よろいが割れ、星を n こ吐き出す。spread = 星が出つづける秒数（とどめは長く）
+  F.bossHit = function (n, last, spread) {
+    var b = F.boss, u = F.u, i, np;
+    if (!b) return null;
+    np = b.art.plates.length;
+    b.hits++;
+    b.flinch = 1;
+    b.charge = 0; b.bubble = 0;                    // ためていた力が ふきとぶ
+    b.stomp = -rnd(2.4, 3.4);                      // 打たれた直後は足ぶみしない
+    var bx = b.x * F.W, by = F.gy(b.z), k = b.size * u / 220;
+    breakPlates(b, last ? np : Math.min(np - 1, Math.round(b.hits / b.total * np)));
     for (i = 0; i < n; i++) {
       var slot = F.starSlot();
       Fx.starFly(bx + rnd(-40, 40) * k, by - rnd(60, 170) * k, slot.x, slot.y, slot.size, rnd(0.02, 0.3 + (spread || 0)));
@@ -403,23 +434,44 @@
     F.startle(1);
     return { x: bx, y: by - 110 * k };
   };
-  F.bossDie = function () { if (F.boss) F.boss.dying = 0; };
+  // 連撃を切り上げた：そのぶんのよろいも割る
+  F.bossSkip = function (n) { var b = F.boss; if (!b || n <= 0) return; b.hits += n; breakPlates(b, Math.round(b.hits / b.total * b.art.plates.length)); };
+  F.bossStun = function () { if (F.boss) { F.boss.stun = true; F.boss.charge = 0; } };
+  F.bossDie = function () { var b = F.boss; if (b) { b.dying = 0; if (b.kind === 'nige') F.hush = false; } };
+  // にげ武将が また逃げる（左へ走り去る）
+  F.bossFlee = function () { var b = F.boss; if (b) { b.flee = 0; b.stun = false; F.hush = false; Fx.dust(b.x * F.W, F.gy(b.z), F.u, 8, 1.2); } };
+  // 考えている間の「ため」：武将が力をためる（体がふくらみ、光の輪がひろがり、旗がはためく）。気絶中は鼻ちょうちん
+  F.bossCharge = function (k) {
+    var b = F.boss;
+    if (!b || b.dying >= 0 || b.flee >= 0) return false;
+    if (b.stun) { b.bubble = b.bubble > 0.75 ? 0.01 : b.bubble + 0.4; b.pulse = 0.5; return true; }
+    b.charge = Math.min(1, b.charge + (k || 0.34));
+    b.pulse = 1;
+    Fx.sparks(b.x * F.W, F.gy(b.z) - b.size * F.u * 0.45, F.u, 7, 0.7);        // 火の粉
+    return true;
+  };
   F.bossPos = function () {
     var b = F.boss;
     if (!b) return { x: F.frontX() * F.W, y: F.gy(0.5) - 40 * F.u };
     return { x: b.x * F.W, y: F.gy(b.z) - b.size * F.u * 0.5 };
   };
 
-  function updateBoss(simDt) {
-    var b = F.boss, u = F.u;
-    if (!b) return;
+  function stepBoss(b, simDt) {
+    var u = F.u;
     b.t += simDt;
+    if (b.pulse > 0) b.pulse = Math.max(0, b.pulse - simDt * 1.5);
+    if (b.flee >= 0) {                             // ぴょんぴょん はねて、左へ走り去る
+      b.flee += simDt;
+      b.x -= simDt * (0.5 + b.flee * 1.6);
+      b.hop = Math.abs(Math.sin(b.flee * 13)) * 26 * u;
+      return b.x > -0.3;
+    }
     if (b.x < b.tx - 0.002 && b.dying < 0) {       // ずしん、ずしんと入ってくる
-      var prev = Math.sin(Math.min(1, b.t / 0.95) * Math.PI * 3);
-      b.x = -0.22 + (b.tx + 0.22) * Math.min(1, b.t / 0.95);
+      var prev = Math.sin(Math.min(1, b.t / b.inMs) * Math.PI * 3);
+      b.x = -0.22 + (b.tx + 0.22) * Math.min(1, b.t / b.inMs);
       b.hop = Math.abs(prev) * 34 * u;
-      var step = Math.floor(Math.min(1, b.t / 0.95) * 3);
-      if (step > b.landed) { b.landed = step; Fx.dust(b.x * F.W, F.gy(b.z), u, 10, 1.2); Fx.shake(5); }
+      var step = Math.floor(Math.min(1, b.t / b.inMs) * 3);
+      if (step > b.landed) { b.landed = step; Fx.dust(b.x * F.W, F.gy(b.z), u, b.kind === 'nige' ? 5 : 10, 1.2); Fx.shake(b.kind === 'nige' ? 2 : 5); }
     } else if (b.dying < 0) {
       b.hop = b.stun ? 0 : Math.abs(Math.sin(b.t * 3.2)) * 5 * u;
       // 足ぶみ：ときどき大きくとんで「ずしん」。子どもが考えている間も、にらみ合いが続いて見えるように
@@ -431,14 +483,38 @@
           Fx.dust(b.x * F.W, F.gy(b.z), u, 8, 1.1);
           Fx.shake(2.5);
           F.startle(0.45);
-          if (F.onStomp) F.onStomp();
+          if (F.onStomp) F.onStomp(b.kind);
         } else if (b.stomp >= 0) b.hop = Math.sin(b.stomp / 0.34 * Math.PI) * 30 * u;
       }
     }
     if (b.flinch > 0) b.flinch = Math.max(0, b.flinch - simDt * 3.4);
     if (b.dying >= 0) {
       b.dying += simDt;
-      if (b.dying > 0.2) F.boss = null;
+      if (b.dying > 0.2) return false;
+    }
+    return true;
+  }
+  function updateBoss(simDt) {
+    var i;
+    if (F.boss && !stepBoss(F.boss, simDt)) F.boss = null;
+    for (i = F.leaving.length - 1; i >= 0; i--) if (!stepBoss(F.leaving[i], simDt)) F.leaving.splice(i, 1);
+  }
+
+  // ------------------------------------------------------------ 走っていく小さな相手
+  // kind: 'nige'（式を持って左の門へ逃げる覆面のモクモク）/ 'friend'（なかま。右から左へ駆け抜ける）。sign = 持っている札（スプライト。無くてもよい）
+  F.runner = function (kind, x, z, sign, delay) {
+    if (F.runners.length >= 14) return;
+    F.runners.push({ kind: kind, x: x, z: z, t: -(delay || 0), sign: sign || null, v: kind === 'friend' ? rnd(0.75, 1.0) : 0.5, ph: rnd(0, 6) });
+  };
+  function updateRunners(simDt) {
+    var i, r, u = F.u;
+    for (i = F.runners.length - 1; i >= 0; i--) {
+      r = F.runners[i];
+      r.t += simDt;
+      if (r.t < 0) continue;
+      r.x -= simDt * (r.kind === 'nige' ? Math.min(0.9, 0.12 + r.t * 0.55) : r.v);   // はじめは ゆっくり（式が読める）、だんだん速く
+      if (Math.random() < simDt * 9) Fx.dust(r.x * F.W + 14 * u, F.gy(r.z), u, 1, 0.6);
+      if (r.x < -0.12) F.runners.splice(i, 1);
     }
   }
 
@@ -449,6 +525,8 @@
     updateMobs(simDt);
     updateHero(dt, simDt);
     updateBoss(simDt);
+    updateRunners(simDt);
+    if (F.gust > 0) F.gust = Math.max(0, F.gust - dt * 0.9);
     if (F.party) {                                 // 夜明け：星を返したモクモクが、白い小雲になって気持ちよさそうに浮かぶ
       F.party -= dt;
       if (F.party <= 0) {

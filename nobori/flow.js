@@ -3,13 +3,16 @@
  *
  *   var flow = NB.Flow.create({ learn: profile.learn, L: KG.Learn, tune: NB.Tune, rng, now: function () { return Date.now(); } });
  *   var item = flow.begin();                  // 新しい1プレイ。待機・結果の画面に出す1問目（ランチ連鎖の1手目）
- *   item = flow.next({ phase: 'main'|'spurt'|'over', misses: n, revealed: bool, noStep: bool });   // 直前の問題の結果を渡して、次の1問
+ *   item = flow.next({ phase: 'main'|'spurt'|'over', misses: n, revealed: bool, stopLeftMs: ms, stepMs: ms, clockMs: ms });   // 直前の問題の結果を渡して、次の1問
+ *   flow.end(shown);                          // その回の終わり・やめるとき。出したが使わなかった問題を取り消す（shown = 出ていて答えなかった1問）
  *   item = { p（problem）, par, kind:'launch'|'chain'|'dash'|'step'|'over', timed, light,
- *            first（連鎖の1手目＝式が全部入れ替わる）, last（連鎖の最後＝決めるとばね雲）, pos, preview:[item…]（つぎの予告。最大2） }
+ *            first（連鎖の1手目＝式が全部入れ替わる）, last（連鎖の最後＝決めるとばね雲）, pos, len, preview:[item…]（つぎの予告。最大2） }
  *
- * 連鎖は予告を出すために、始めるときに最後まで作っておく。エンジンがきれいに続けられない手を返したときは、
- * その手を選び直し → だめならそこで切る（目安が長すぎる手・息つぎの連続・同じ数にもどる手）。
- * 短く切れた出だしは、連鎖ごと選び直す（いちばん長く続いたものを使う）。
+ * 連鎖は予告を出すために、始めるときに最後まで作っておく。連鎖の質（通った数にもどらない・つなぎを続けない・重い手やきたない数を
+ * 出さない・行き止まりを避ける）は KG.Learn.nextChain が守るので、ここでは選び直さない（ARCHITECTURE 12.4・13.1）。
+ * 重さの上限（maxMs。その子の記録で動かない std）だけを場面ごとに渡す。null が返ったら、そこで連鎖を切る。
+ * 使わなかった手（2回ミスで切った残り・回の終わりの残り）は、うしろから順に KG.Learn.discard で取り消す。
+ * 単発の問題は、流星ダッシュ＝即答型（next の quick:true）、ふみきり星＝復習 → のばしたい問題。
  */
 (function () {
   'use strict';
@@ -21,82 +24,48 @@
     var g5 = st.grade >= 5;
     var keys = g5 ? T.MAX_KEYS.g5 : T.MAX_KEYS.g2;
 
-    var group = null;          // いまの組 { kind, left, queue:[item], seen:{}, lightRun, n, tierFlip, cut }
+    var group = null;          // いまの組 { kind, left, queue:[item], n, len, cut, stepsAfter }
     var lastKinds = [];        // 直近の組（同じ組を3回続けない）
-    var sinceStep = 0;         // 前のふみきり星から何手たったか
     var stepsOwed = 0;         // このあと続けて出すふみきり星の数
-    var overCount = 0;
-    var counts = { chain: 0, dash: 0, step: 0, launch: 0, over: 0, cut: 0, reroll: 0, broke: 0 };
+    var counts = { chain: 0, dash: 0, step: 0, launch: 0, over: 0, cut: 0, broke: 0, discard: 0, short: 0, probeStep: 0 };
 
     function ri(a, b) { return a + Math.floor(rng() * (b - a + 1)); }
 
-    function timedOf(p, par) {
-      // 時間の圧をかけてよい問題（ARCHITECTURE 11.1-3）
-      return (p.tier === 'sure' || p.tier === 'easy') && !p.review && par.T <= 6000;
+    // 時間の圧をかけてよい問題（ARCHITECTURE 12.3・13.1）：即答型で、復習でなく、時計が動いている場面のもの
+    function timedOf(p, kind) {
+      return kind !== 'step' && !!p.quick && !p.review && (p.tier === 'sure' || p.tier === 'easy');
     }
 
     function wrap(p, kind) {
-      var par = L.par(st, p);
       var light = !!(p.chain && (p.chain.bridge || p.chain.light));
-      return { p: p, par: par, kind: kind, timed: timedOf(p, par), light: light, first: false, last: false, pos: 0, preview: [] };
+      return { p: p, par: L.par(st, p), kind: kind, timed: timedOf(p, kind), light: light, first: false, last: false, pos: 0, len: 1, preview: [] };
     }
 
-    // ---- 連鎖の1手。きれいに続かない手は選び直し、だめなら null（＝ここで切る）
-    function chainStep(g, from, tier) {
-      var avoid = [], tries, p, par, light, val;
-      for (tries = 0; tries <= T.CHAIN_REROLL; tries++) {
-        p = L.nextChain(st, { from: from, tier: tier, maxKeys: keys.chain, now: clock(), rng: rng, avoid: avoid });
-        if (!p) return null;
-        par = L.par(st, p);
-        light = !!(p.chain.bridge || p.chain.light);
-        val = p.answer.text;
-        var bad = par.T > (g.kind === 'over' ? T.OVER_T_MAX_MS : T.CHAIN_T_MAX_MS) ||   // テンポが止まる重い手
-          (g.kind === 'chain' && light && g.lightRun >= T.CHAIN_LIGHT_RUN) ||    // 息つぎ・つなぎばかり（本編の連鎖だけ見る）
-          g.seen[val] ||                                                // この連鎖で通った数にもどる
-          p.answer.type === 'rem' || p.answer.type === 'frac';          // 次の手の先頭にできない答え
-        if (!bad) return p;
-        counts.reroll++;
-        avoid.push(p.key);
-      }
-      return null;
-    }
+    function drop(p) { if (L.discard(st, p)) counts.discard++; }
 
-    // 連鎖は始めるときに最後まで作る（予告を出すため。行き止まりの出だしを引いたら選び直すため）
-    function build(kind, len) {
-      var g = { kind: kind, queue: [], seen: {}, lightRun: 0, n: 0, shown: 0, cut: false };
+    // ---- 連鎖。始めるときに最後まで作る（予告を出すため）。選び直しはしない
+    function build(kind, len, maxMs) {
+      var g = { kind: kind, queue: [], n: 0, cut: false };
       var from = null, flip = false;
       while (g.queue.length < len) {
         var tier = kind === 'launch' || kind === 'over' ? 'sure' : (flip = !flip) ? 'sure' : 'easy';
-        var p = chainStep(g, from, tier);
+        var p = L.nextChain(st, { from: from, tier: tier, maxKeys: keys.chain, maxMs: maxMs, now: clock(), rng: rng });
         if (!p) { g.cut = true; break; }
+        // 次の手の先頭にできない答え（あまり・分数。ふつう出ない）は、取り消してそこで切る
+        if (p.answer.type === 'rem' || p.answer.type === 'frac') { drop(p); g.cut = true; break; }
         var it = wrap(p, kind);
         it.first = g.n === 0;
         it.pos = g.n++;
-        if (it.first && p.chain) g.seen[p.chain.from] = 1;
-        g.seen[p.answer.text] = 1;
-        g.lightRun = it.light ? g.lightRun + 1 : 0;
         g.queue.push(it);
         from = p.answer.text;
       }
       g.len = g.queue.length;
-      return g;
-    }
-
-    // 行き止まりの出だし（まっさらな小2の「2×2=4 → 続かない」など）は、選び直す。いちばん長く続いたものを使う
-    function startChain(kind, len) {
-      var best = null, i, g;
-      for (i = 0; i < T.CHAIN_STARTS; i++) {
-        g = build(kind, len);
-        if (!best || g.len > best.len) best = g;
-        if (best.len >= len) break;
-        counts.cut++;
-      }
-      return best && best.len ? best : null;
+      if (g.cut) counts.cut++;
+      return g.len ? g : null;
     }
 
     function popChain(g) {
       var it = g.queue.shift();
-      g.shown++;
       // 短すぎる連鎖は、ばね雲なし
       it.last = !g.queue.length && g.kind !== 'over' && g.len >= T.CHAIN_MIN;
       it.preview = g.queue.slice(0, 2);
@@ -104,27 +73,51 @@
       return it;
     }
 
-    // 単発の問題。選び直しはしない（出したことになった問題を捨てると、エンジンの「のびる問題が足りているか」の見張りがくるう）。
-    // 重い問題が返ってきたら、演出のほうを合わせる（timed でなければ、ただよって待つ）
-    function single(kind, tier, maxKeys) {
+    // いまの連鎖の残りを取り消す（うしろから順に）
+    function dropQueue() {
+      if (!group || !group.queue) return;
+      for (var i = group.queue.length - 1; i >= 0; i--) drop(group.queue[i].p);
+      group.queue.length = 0;
+    }
+
+    // 単発の問題。選び直しはしない。重い問題が返ってきたら、演出のほうを合わせる（timed でなければ、ただよって待つ）
+    // room = 時計を止めてよい残り（ふみきり星として出せるか。わからなければ null）
+    function single(kind, tier, maxKeys, room) {
       var now = clock(), p;
       if (kind === 'step') {
         p = L.next(st, { tier: 'review', now: now, rng: rng }) ||
             L.next(st, { tier: rng() < T.HARD_STEP_RATE && !placing() ? 'hard' : 'core', now: now, rng: rng });
-      } else {
+      } else if (kind === 'dash' && placing()) {
+        // 腕だめし中の流星ダッシュ：ふつうの easy でたのむ（即答型の関門が通る。関門が 8 問出ていなければ重い型も 1 問まざる）。
+        // quick だけでたのむと、関門はふみきり星でしか進まず、このゲームだけで遊ぶ子の腕だめしが 10 プレイこえても終わらなかった。
         p = L.next(st, { tier: tier, maxKeys: maxKeys, now: now, rng: rng });
+        if (!(p.quick && !p.review) && L.par(st, p).std > T.CHAIN_MAX_MS.main) {
+          // 重い型（「1/4 + 1/3」など）は流れを止めるので、ダッシュの中には出さない。
+          // 時計を止められるなら ふみきり星として出し、止められないなら取り消して即答型にする
+          if (room != null && room >= T.STEP_NEED_MS) { kind = 'step'; counts.step++; counts.probeStep++; }
+          else { drop(p); p = L.next(st, { tier: tier, quick: true, maxKeys: maxKeys, now: now, rng: rng }); }
+        }
+      } else {
+        // 流星ダッシュ・延長フライト：即答型だけ（null を返さない）
+        p = L.next(st, { tier: tier, quick: true, maxKeys: maxKeys, now: now, rng: rng });
       }
       var it = wrap(p, kind);
       it.first = true;
       return it;
     }
 
-    function placing() { return !!L.summary(st, clock()).placing; }
+    // 腕だめしの途中か。summary() は重い（1回 1ms 前後）ので、組を決めるときにだけ読み直し、組の中では控えを使う
+    var placingNow = null;
+    function placing(fresh) {
+      if (fresh || placingNow == null) placingNow = !!L.summary(st, clock()).placing;
+      return placingNow;
+    }
 
     // ---- 次の組を決める
     function pickGroup(phase) {
-      var pl = placing(), due = L.peekDue(st, clock());
-      var short = pl || due >= T.DUE_MANY;
+      var pl = placing(true), due = L.peekDue(st, clock());
+      // 短い組にするのは、復習の多い日だけ（腕だめし中も短くすると、3 手ごとにばね雲が来て 2〜4 回目だけ高度が高く出た）
+      var short = due >= T.DUE_MANY;
       var kind;
       var c2 = lastKinds.slice(-2);
       if (c2.length === 2 && c2[0] === c2[1]) kind = c2[0] === 'chain' ? 'dash' : 'chain';   // 同じ組を3回続けない
@@ -133,26 +126,34 @@
       if (lastKinds.length > 4) lastKinds.shift();
       var g = null;
       if (kind === 'chain') {
-        g = startChain('chain', short ? T.CHAIN_LEN_SHORT : ri(T.CHAIN_LEN[0], T.CHAIN_LEN[1]));
-        if (g) counts.chain++;
+        g = build('chain', short ? T.CHAIN_LEN_SHORT : ri(T.CHAIN_LEN[0], T.CHAIN_LEN[1]), phase === 'main' ? T.CHAIN_MAX_MS.main : T.CHAIN_MAX_MS.spurt);
+        if (g) { counts.chain++; if (g.len < T.CHAIN_MIN) counts.short++; }
       }
       if (!g) {
-        g = { kind: 'dash', left: short ? T.DASH_LEN_SHORT : ri(T.DASH_LEN[0], T.DASH_LEN[1]), queue: [], n: 0 };
+        g = { kind: 'dash', left: short ? T.DASH_LEN_SHORT : ri(T.DASH_LEN[0], T.DASH_LEN[1]), queue: null, n: 0 };
         counts.dash++;
       }
       // この組のあとに出すふみきり星の数（腕だめし中は 3 手に 1 回、ふだんは 6 手に 1 回以上）
-      g.stepsAfter = phase === 'main' ? (pl ? (g.kind === 'chain' ? 2 : 1) : due >= T.DUE_MANY ? 2 : rng() < 0.35 ? 2 : 1) : 0;
+      g.stepsAfter = phase === 'main' ? (pl ? (g.kind === 'chain' ? 2 : 1) : due >= T.DUE_MANY ? 2 : rng() < T.STEP_TWO_RATE ? 2 : 1) : 0;
       return g;
     }
 
-    function fromGroup(g) {
+    function fromGroup(g, info) {
       if (g.kind === 'dash') {
         g.left--;
-        var it = single('dash', 'easy', keys.dash);
+        var it = single('dash', 'easy', keys.dash, info.phase === 'main' && info.stopLeftMs != null ? info.stopLeftMs : null);
         it.pos = g.n++;
         return it;
       }
       return popChain(g);
+    }
+
+    // 組のあとの ふみきり星の数。時計を止めた合計が「ここまでの進み」に足りなければ 1 問足す
+    // （速い子は 1 問 2〜3 秒で解くので、止まる合計が 6 秒ほどにしかならず、のばしたい問題が少ないまま 75 秒で終わっていた）
+    function stepsFor(info, base) {
+      if (info.clockMs == null || info.stopLeftMs == null) return base;
+      var used = T.STOP_BUDGET_MS - info.stopLeftMs, pace = T.STOP_TARGET_MS * Math.min(1, info.clockMs / T.STOP_PACE_MS);
+      return used < pace - T.STOP_BEHIND_MS ? Math.min(T.STEP_MAX_RUN, base + 1) : base;
     }
 
     function groupDone(g) { return !g || (g.kind === 'dash' ? g.left <= 0 : !g.queue.length); }
@@ -162,31 +163,28 @@
 
       begin: function () {
         lastKinds = [];
-        sinceStep = 0;
         stepsOwed = 0;
-        overCount = 0;
-        group = startChain('launch', T.LAUNCH_LEN);
+        placingNow = null;
+        group = build('launch', T.LAUNCH_LEN, T.CHAIN_MAX_MS.launch);
         counts.launch++;
-        if (group) group.stepsAfter = 1;
-        if (!group) {            // 連鎖が作れない（ふつう起きない）：確実に解ける単発で始める
-          return single('launch', 'sure', keys.dash);
-        }
+        if (!group) return single('launch', 'sure', keys.dash);     // 連鎖が作れない（ふつう起きない）：確実に解ける単発で始める
+        group.stepsAfter = 1;
         return popChain(group);
       },
 
-      // info = { phase, misses, revealed, noStep }：直前の問題の結果。noStep = もう ふみきり星を出さない
+      // info = { phase, misses, revealed, stopLeftMs, stepMs, clockMs, lastMs }：直前の問題の結果（lastMs = その問題にかかった時間）。
+      //   stopLeftMs = 時計を止めてよい残り（ms）、stepMs = この回のふみきり星1問にかかった時間の平均（まだなら 0）、clockMs = 時計の進み
       next: function (info) {
         info = info || {};
         var phase = info.phase || 'main';
         // 2回ミス・答えを見た直後は連鎖を切る（次はエンジンの「ひと息」が出る）
         // （ランチ連鎖は切らない。確実に解ける手だけなので、最初の加速を最後まで体験させる）
-        if (group && group.kind === 'chain' && group.queue.length && (info.revealed || info.misses >= 2)) { group.queue.length = 0; group.cut = true; counts.broke++; }
+        if (group && group.kind === 'chain' && group.queue.length && (info.revealed || info.misses >= 2)) { dropQueue(); group.cut = true; counts.broke++; }
 
         if (phase === 'over') {
-          // 延長フライト：確実に解ける連鎖でつなぐ（途中だった連鎖は、そのまま走り切らせる）
-          overCount++;
+          // 延長フライト：確実に解ける軽い連鎖でつなぐ（途中だった連鎖は、そのまま走り切らせる）
           counts.over++;
-          if (!group || group.kind === 'dash' || !group.queue.length) group = startChain('over', Math.min(6, T.OVER_MAX));
+          if (!group || group.kind === 'dash' || !group.queue.length) group = build('over', T.OVER_MAX, T.CHAIN_MAX_MS.over);
           if (group) {
             var c = popChain(group);
             c.last = false;
@@ -197,26 +195,33 @@
         }
 
         if (groupDone(group)) {
-          if (info.noStep) stepsOwed = 0;          // 時計を止めすぎた回は、もう ふみきり星を出さない
-          else if (group && group.stepsAfter && phase === 'main') { stepsOwed = group.stepsAfter; group.stepsAfter = 0; }
-          if (stepsOwed > 0 && phase === 'main') {
+          if (group && group.stepsAfter && phase === 'main') { stepsOwed = stepsFor(info, group.stepsAfter); group.stepsAfter = 0; }
+          // 続けて出す 2 問目から：直前の ふみきり星に長くかかったら、もう出さない（重い 2 問で 20 秒より長く止まると流れが切れる）
+          else if (stepsOwed > 0 && !group && info.lastMs > T.STEP_LONG_MS) stepsOwed = 0;
+          // 時計を止める合計には上限がある（spec §6-3）。残りが「ふみきり星1問ぶん」に足りなければ、もう出さない
+          var room = info.stopLeftMs == null ? Infinity : info.stopLeftMs;
+          if (phase !== 'main' || room < Math.max(T.STEP_NEED_MS, (info.stepMs || 0) - T.STOP_OVERRUN_MS)) stepsOwed = 0;
+          if (stepsOwed > 0) {
             stepsOwed--;
-            sinceStep = 0;
             counts.step++;
             group = null;
             return single('step');
           }
           group = pickGroup(phase);
         }
-        sinceStep++;
-        return fromGroup(group);
+        return fromGroup(group, info);
+      },
+
+      // その回の終わり・やめるとき：出したが使わなかった問題を取り消す（うしろから順に。shown は最後に出ていた1問）
+      end: function (shown) {
+        dropQueue();
+        if (shown && shown.p) drop(shown.p);
+        group = null;
+        stepsOwed = 0;
       },
 
       // 目安の時間は解くたびに変わるので、出す直前に計算し直す
-      refresh: function (it) { it.par = L.par(st, it.p); it.timed = timedOf(it.p, it.par); return it; },
-      // いまの連鎖をここで終わらせる（ゲーム側の都合で切るとき）
-      cut: function () { if (group && group.kind !== 'dash') { group.queue.length = 0; group.cut = true; } },
-      overCount: function () { return overCount; },
+      refresh: function (it) { it.par = L.par(st, it.p); return it; },
       timedOf: timedOf,
     };
   }

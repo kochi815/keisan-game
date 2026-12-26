@@ -2,6 +2,9 @@
  * ズバッと！ほしがえし — 戦場を描く（Canvas）。状態は ZB.Field / ZB.Fx / ZB.Game.hud を読むだけで、変えない。
  * 毎フレームやるのは drawImage と少しの線だけ（グラデーション生成・shadowBlur・getImageData は使わない）。
  * 画面のゆれは戦場の絵にだけかける。文字（スタンプ・のぼり）と HUD はゆらさない。HUD は render-hud.js。
+ * 背景の絵（山と地面）は、画面の大きさかステージの配色が変わったときにだけ作り直す。解像度の自動調整（KG.Platform）で
+ * 内部解像度だけが変わったときは、まとめ用の1枚を取り直すだけ（作り直しに 25ms かかっていたのを、数 ms に）。
+ * 重い準備（次のステージの背景・武将の絵）は R.later(fn) に積むと、1フレームに1つずつ済ませる。
  */
 (function () {
   'use strict';
@@ -11,7 +14,9 @@
   var INK = ZB.Ink;
   var ctx = null, cv = null;
   var W = 0, H = 0, dpr = 1, u = 1;
-  var skyCv = null, skyCtx = null, baked = 0, bakedSeq = -1;
+  var skyCv = null, skyCtx = null, baked = 0, bakedSeq = -1, skySS = 0;
+  var pal = 'kusa', builtPal = '';
+  var jobs = [];                 // あとでやる準備（1フレームに1つ）
   // 動かない背景（空・太陽・星・山と地面）は1枚にまとめておき、ふだんは毎フレーム1回の drawImage ですませる
   var backCv = null, backCtx = null, backNight = -1, backM = 0;
   var twinkle = [];
@@ -21,21 +26,60 @@
     ctx = canvas.getContext('2d', { alpha: false });
   };
 
+  // 背景の絵は「幅×高さ×配色」ごとに取っておく（タイトルの大きさと合戦の大きさ、いまと次の配色）。4枚まで
+  var bgs = {}, bgKeys = [];
+  function bgKey(w, h, p) { return w + 'x' + h + '|' + p; }
+  function keep(key, bg) {
+    if (!bgs[key]) bgKeys.push(key);
+    bgs[key] = bg;
+    while (bgKeys.length > 4) delete bgs[bgKeys.shift()];
+  }
+  function horizon(h) { return Math.round(h * Tune.horizon); }
+
   R.resize = function (w, h, d) {
+    var sized = w !== W || h !== H, key = bgKey(w, h, pal);
     W = w; H = h; dpr = d;
     var s = KG.Platform.size();
     u = Math.min(s.w / 1024, s.h / 768);
     R.u = u; R.W = W; R.H = H;
-    F.resize(W, H, u);
-    Art.buildBackdrop(W, H, F.hz, u, dpr);
-    skyCv = Art.tools.canvas(W * dpr, F.hz * dpr);
-    skyCtx = skyCv.getContext('2d');
-    baked = 0; bakedSeq = -1;
+    if (sized) F.resize(W, H, u);
     backM = Math.ceil(20 * u);                     // 画面のゆれで端が見えないための余白
+    if (!skySS) skySS = Math.min(2, Math.max(1, d));
+    if (sized || builtPal !== pal || !Art.bg) {    // 大きさか配色が変わった：背景の絵を取り出す（無ければ作る）
+      if (!bgs[key]) Art.backdropSteps(W, H, F.hz, u, skySS, pal, function (bg) { keep(key, bg); }).forEach(function (f) { f(); });
+      Art.bg = bgs[key];
+      skyCv = Art.tools.canvas(W * skySS, F.hz * skySS);
+      skyCtx = skyCv.getContext('2d');
+      baked = 0; bakedSeq = -1;
+      builtPal = pal;
+    }
+    // 内部解像度だけが変わった（解像度の自動調整）：まとめ用の1枚を取り直すだけ
     backCv = Art.tools.canvas((W + 2 * backM) * dpr, (H + 2 * backM) * dpr);
     backCtx = backCv.getContext('2d', { alpha: false });
     backNight = -1;
   };
+
+  // これから使う大きさ・配色の背景を、先に少しずつ作っておく（1フレームに1枚）。
+  // タイトルの間に「合戦の大きさ」ぶんを、結果の画面の間に「次のステージの配色」ぶんを作る
+  R.prepare = function (w, h, palName) {
+    var p = palName || pal, key = bgKey(w, h, p);
+    if (bgs[key] || !w || !h) return;
+    bgs[key] = null;                               // 予約（二重に作らない）
+    var s = KG.Platform.size(), uu = Math.min(s.w / 1024, s.h / 768);
+    Art.backdropSteps(w, h, horizon(h), uu, skySS || 1, p, function (bg) { keep(key, bg); }).forEach(function (f) { jobs.push(f); });
+  };
+
+  // ステージの配色と敵の見た目に合わせる（合戦のはじめに呼ぶ。背景は R.prepare で作ってあれば、取り出すだけ）
+  R.setStage = function (stage) {
+    var name = (stage && (stage.bg || stage.pal)) || 'kusa';
+    Art.setMobs((stage && stage.mobs) || 'kusa');
+    if (name === pal && builtPal === pal) return;
+    pal = name;
+    if (W) { var w = W; W = 0; R.resize(w, H, dpr); }
+  };
+  R.later = function (fn) { jobs.push(fn); };
+  R.busy = function () { return jobs.length; };
+  R.pump = function () { if (jobs.length) jobs.shift()(); };     // 戦場を描かない間（地図・旗ちょう・きがえ）も、準備を1フレームに1つ進める
 
   // ------------------------------------------------------------ 空
   function starAlpha(night, dawn) { return (0.78 + 0.22 * night) * (1 - dawn * 0.55); }
@@ -52,7 +96,7 @@
       baked = 0; bakedSeq = sky.seq; backNight = -1;
     }
     if (baked >= list.length) return;
-    skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    skyCtx.setTransform(skySS, 0, 0, skySS, 0, 0);
     skyCtx.globalAlpha = 1;
     var live = backNight >= 0;
     if (live) { backCtx.setTransform(dpr, 0, 0, dpr, backM * dpr, backM * dpr); backCtx.globalAlpha = starAlpha(backNight, 0); }
@@ -175,7 +219,7 @@
     ctx.moveTo(x, top);
     for (i = 0; i <= seg; i++) {                   // 旗は主人公のうしろ（左）へなびく
       yy = top + fh * i / seg;
-      wv = Math.sin(t * 4.4 + i * 0.95 + x * 0.05) * 3.4 * s * (0.4 + i / seg);
+      wv = Math.sin(t * (4.4 + F.gust * 5) + i * 0.95 + x * 0.05) * (3.4 + F.gust * 5.5) * s * (0.4 + i / seg);
       ctx.lineTo(x - fw + wv, yy);
     }
     ctx.lineTo(x, top + fh);
@@ -214,22 +258,62 @@
     ctx.restore();
   }
 
-  function drawBoss(t) {
-    var b = F.boss;
+  function drawBoss(t, b) {
     if (!b) return;
     var k = b.size * u / 220, x = b.x * W - b.flinch * 16 * u, y = F.gy(b.z) - b.hop;
-    var kx = k * (1 + 0.16 * b.flinch), ky = k * (1 - 0.18 * b.flinch), i;
+    // 力をためている間は、体が少しふくらんで ふるえる
+    var puff = 1 + b.charge * 0.07 + b.pulse * 0.05, kx = k * puff * (1 + 0.16 * b.flinch), ky = k * puff * (1 - 0.18 * b.flinch), i, n = b.art.plates.length;
     if (b.stun) x += Math.sin(t * 9) * 3 * u;
+    else if (b.charge > 0.05) x += Math.sin(t * 31) * 1.6 * u * b.charge;
     if (b.dying >= 0) { kx = k * (1 + b.dying * 2.2); ky = k * (1 - b.dying * 2.6); }
-    Art.put(ctx, b.art.banner, x - 66 * k, y - 26 * k + Math.sin(t * 3) * 2 * u, k);
+    if (b.charge > 0.02 && b.dying < 0) {          // ための光：足もとの輪と、体のまわりの朱い光
+      ctx.globalAlpha = 0.25 + 0.4 * b.charge;
+      Art.putX(ctx, Art.ringRed, x, y - 4 * k, k * (0.9 + 0.5 * b.charge + (1 - b.pulse) * 0.5), k * (0.3 + 0.16 * b.charge + (1 - b.pulse) * 0.16));
+      ctx.globalAlpha = 0.22 * b.charge + 0.3 * b.pulse;
+      Art.put(ctx, Art.glowR, x, y - 105 * k, k * (5.5 + 1.5 * b.pulse));
+      ctx.globalAlpha = 1;
+    }
+    Art.put(ctx, b.art.banner, x - 66 * k, y - 26 * k + Math.sin(t * (3 + 6 * b.pulse)) * (2 + 4 * b.pulse) * u, k);
     Art.putX(ctx, b.art.base, x, y, kx, ky);
-    for (i = b.broken; i < 4; i++) Art.putX(ctx, b.art.plates[i], x, y, kx, ky);
+    for (i = b.broken; i < n; i++) Art.putX(ctx, b.art.plates[i], x, y, kx, ky);
     if (b.flinch > 0.4 || b.dying >= 0) {          // 当たった瞬間は白く光る
       ctx.globalAlpha = b.dying >= 0 ? 0.9 : (b.flinch - 0.4) * 1.3;
       Art.put(ctx, Art.glowW, x, y - 105 * k, k * 5.2);
       ctx.globalAlpha = 1;
     }
-    if (b.stun) for (i = 0; i < 3; i++) Art.put(ctx, Art.star, x + Math.cos(t * 5 + i * 2.1) * 50 * k, y - 215 * k + Math.sin(t * 5 + i * 2.1) * 12 * k, k * 0.55);
+    if (b.stun) {
+      for (i = 0; i < 3; i++) Art.put(ctx, Art.star, x + Math.cos(t * 5 + i * 2.1) * 50 * k, y - 215 * k + Math.sin(t * 5 + i * 2.1) * 12 * k, k * 0.55);
+      if (b.bubble > 0.02) {                       // 鼻ちょうちん（ふくらんで、ぱちん）
+        var br = (10 + 30 * b.bubble) * k * (1 + Math.sin(t * 6) * 0.04);
+        ctx.beginPath(); ctx.arc(x + 44 * k + br * 0.8, y - 128 * k - br * 0.3, br, 0, 6.283);
+        ctx.fillStyle = 'rgba(190,230,255,0.55)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 * u; ctx.stroke();
+      }
+    }
+  }
+
+  // 逃げていく覆面のモクモク（式の札を持っている）・駆け抜ける なかま
+  function drawRunners(t) {
+    var list = F.runners, i, r, x, y, s, hop, sg;
+    for (i = 0; i < list.length; i++) {
+      r = list[i];
+      if (r.t < 0) continue;
+      s = F.sc(r.z) * u; x = r.x * W; hop = Math.abs(Math.sin(r.t * 15 + r.ph)) * 16 * s; y = F.gy(r.z) - hop;
+      if (r.kind === 'friend') { Art.put(ctx, Art.friend, x, y - 6 * s, s * 1.25); continue; }
+      s *= 1.5;                                    // ほかのモクモクより ひとまわり大きい（どれが逃げているか、ひと目で分かる）
+      ctx.globalAlpha = 0.5; Art.put(ctx, Art.glowW, x, y - 30 * s, s * 2.6); ctx.globalAlpha = 1;
+      Art.put(ctx, Art.nigeMob, x, y, s);
+      sg = r.sign;
+      if (sg) {                                    // 頭の上に、式の札
+        var k = Math.min(1, 150 / sg.w) * s * 0.8, bw = sg.w * k + 10 * s, bh = 26 * s, by = y - 72 * s;
+        ctx.save();
+        if (R.mirror) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.translate(-x, 0); }   // 戦場を左右反転していても、字は読める向きに
+        Art.tools.rrect(ctx, x - bw / 2, by - bh / 2, bw, bh, 6 * s);
+        ctx.fillStyle = '#fff7e0'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3 * s; ctx.stroke();
+        Art.put(ctx, sg, x, by, k);
+        ctx.restore();
+      }
+    }
   }
 
   function drawHero(t) {
@@ -242,7 +326,7 @@
     p = h.scarf[0]; ctx.moveTo(p.x, p.y);
     for (i = 1; i < h.scarf.length; i++) { p = h.scarf[i]; ctx.lineTo(p.x, p.y); }
     ctx.strokeStyle = INK; ctx.lineWidth = 13 * k; ctx.stroke();
-    ctx.strokeStyle = col.scarf; ctx.lineWidth = 7.5 * k; ctx.stroke();
+    ctx.strokeStyle = Art.scarf || col.scarf; ctx.lineWidth = 7.5 * k; ctx.stroke();
     Art.put(ctx, Art.hero, x, y + breathe, k);
     // そで と 武器
     var hx = x + Art.heroHand.x * k, hy = y + Art.heroHand.y * k + breathe;
@@ -257,8 +341,20 @@
     var b = Art.brush, tip = Art.brushTip * k;
     // 穂先の光：速さの残り時間で静かに弱まる。打った数だけ輪がたまる
     ctx.globalAlpha = 0.25 + 0.6 * h.glow;
-    Art.put(ctx, Art.glowP, tip, 0, k * (1.5 + 0.5 * h.glow + h.charge * 0.35));
+    Art.put(ctx, Art.glowP, tip, 0, k * (1.5 + 0.5 * h.glow + h.charge * 0.35 + h.focus * 1.1 + h.focusPulse * 0.9));
     ctx.globalAlpha = 1;
+    if (h.focus > 0.02) {                          // 考えている間：光の粒が穂先に集まってくる（たまる絵。残り時間ではない）
+      for (i = 0; i < 5; i++) {
+        var ph = (t * 0.9 + i * 0.2) % 1, rr = (1 - ph) * (46 + 26 * h.focus) * k, an = i * 1.2566 + t * 2.2;
+        ctx.globalAlpha = ph * (0.35 + 0.6 * h.focus);
+        Art.put(ctx, Art.spark, tip + Math.cos(an) * rr, Math.sin(an) * rr, k * (0.35 + 0.5 * ph));
+      }
+      if (h.focusPulse > 0.02) {
+        ctx.beginPath(); ctx.arc(tip - 6 * k, 0, (14 + (1 - h.focusPulse) * 46) * k, 0, 6.283);
+        ctx.strokeStyle = '#fff6c4'; ctx.lineWidth = 3 * k; ctx.globalAlpha = h.focusPulse * 0.9; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     ctx.drawImage(b.c, -b.ax * k, -b.ay * k, b.w * k, b.h * k);
     for (i = 0; i < h.charge && i < 5; i++) {
       ctx.beginPath(); ctx.arc(tip - 14 * k, 0, (20 + i * 9) * k * (1 + Math.sin(t * 22 + i) * 0.05), 0, 6.283);
@@ -299,17 +395,16 @@
       n++;
     }
     if (!n) return;
-    ctx.strokeStyle = 'rgba(255,226,120,0.34)'; ctx.lineWidth = 9 * u; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,250,214,0.8)'; ctx.lineWidth = 3.4 * u; ctx.stroke();
+    // 「かるい絵」（解像度の自動調整が大きく下がっている）のときは、尾は細い1本・光なし
+    if (Tune.starTrail && !Fx.low) { ctx.strokeStyle = 'rgba(255,226,120,0.34)'; ctx.lineWidth = 9 * u; ctx.stroke(); }
+    if (Tune.starTrail) { ctx.strokeStyle = 'rgba(255,250,214,0.8)'; ctx.lineWidth = 3.4 * u; ctx.stroke(); }
     for (i = 0; i < list.length; i++) {
       s = list[i];
       if (s.t < 0) continue;
       land = s.size * u / 40;
       fly = (s.big ? 1.25 : 0.4 + s.size * 0.022) * u;
       k = s.k < 0.12 ? fly * (0.4 + 5 * s.k) : s.k < 0.62 ? fly : fly + (land * 1.3 - fly) * ((s.k - 0.62) / 0.38);
-      ctx.globalAlpha = 0.8;
-      Art.put(ctx, Art.glow, s.x, s.y, k * 1.9);
-      ctx.globalAlpha = 1;
+      if (!Fx.low) { ctx.globalAlpha = 0.8; Art.put(ctx, Art.glow, s.x, s.y, k * 1.9); ctx.globalAlpha = 1; }
       Art.put(ctx, Art.star, s.x, s.y, k);
     }
   }
@@ -338,19 +433,45 @@
           ctx.globalAlpha = a;
           ctx.drawImage(Art.streak.c, x, o.y0 - o.size * u * 0.5, o.x0 - x, o.size * u);
           break;
-        case 'crack':                              // 地面を走るひび
-          var n = Math.max(2, Math.ceil(o.pts.length / 2 * Math.min(1, k * 2.2))), j;
+        case 'crack':                              // 地面を走るひび（太い藍のふち＋金の光。小さい一撃でも はっきり見える太さ）
+          var n = Math.max(2, Math.ceil(o.pts.length / 2 * Math.min(1, k * 2.6))), j, cw = (o.w || 1);
           ctx.beginPath(); ctx.moveTo(o.pts[0], o.pts[1]);
           for (j = 1; j < n; j++) ctx.lineTo(o.pts[j * 2], o.pts[j * 2 + 1]);
           ctx.globalAlpha = a; ctx.lineJoin = 'miter';
-          ctx.strokeStyle = INK; ctx.lineWidth = 11 * u; ctx.stroke();
-          ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 4.5 * u; ctx.stroke();
+          ctx.strokeStyle = INK; ctx.lineWidth = 19 * u * cw; ctx.stroke();
+          ctx.strokeStyle = '#ffb03a'; ctx.lineWidth = 11 * u * cw; ctx.stroke();
+          ctx.strokeStyle = '#fff6c4'; ctx.lineWidth = 4.5 * u * cw; ctx.stroke();
           ctx.lineJoin = 'round';
+          // ひびの角から、光の柱が ふき上がる
+          ctx.fillStyle = '#fff3b0';
+          for (j = 1; j < n - 1; j += 2) {
+            var ph2 = Math.min(1, Math.max(0, k * 2.6 - j / n)), hh = Math.sin(ph2 * Math.PI) * (40 + 60 * cw) * u, ww = (5 + 4 * cw) * u;
+            if (hh <= 1) continue;
+            ctx.globalAlpha = a * 0.75;
+            ctx.beginPath(); ctx.moveTo(o.pts[j * 2] - ww, o.pts[j * 2 + 1]); ctx.lineTo(o.pts[j * 2], o.pts[j * 2 + 1] - hh); ctx.lineTo(o.pts[j * 2] + ww, o.pts[j * 2 + 1]); ctx.closePath(); ctx.fill();
+          }
           break;
         case 'ring':                               // 衝撃波の輪（地面にねかせる）
           s = (o.r0 + (o.r1 - o.r0) * e) * u / 128;
           ctx.globalAlpha = (1 - k) * (o.a || 1);
-          Art.putX(ctx, Art.ring, o.x, o.y, s, s * (o.flat || 0.3));
+          Art.putX(ctx, o.gold ? Art.ringGold : Art.ring, o.x, o.y, s, s * (o.flat || 0.3));
+          break;
+        case 'pillar':                             // 光の柱が地面から ふき上がる
+          var ph3 = Math.sin(k * Math.PI), pw3 = o.w * u * (0.5 + 0.5 * ph3), hh3 = o.h * u * Math.min(1, k * 3);
+          ctx.globalAlpha = 0.85 * ph3;
+          ctx.fillStyle = '#fff6c4';
+          ctx.beginPath(); ctx.moveTo(o.x - pw3, o.y); ctx.lineTo(o.x - pw3 * 0.35, o.y - hh3); ctx.lineTo(o.x + pw3 * 0.35, o.y - hh3); ctx.lineTo(o.x + pw3, o.y); ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 0.5 * ph3;
+          Art.putX(ctx, Art.glow, o.x, o.y, pw3 / 14, pw3 / 40);
+          break;
+        case 'icon':                               // 小さな絵が ぽんと出て、ゆっくり上がる（旗・なかま）
+          s = (o.size || 1) * u * (k < 0.12 ? 0.4 + 5 * k : 1 + 0.12 * Math.max(0, 0.3 - k) / 0.3);
+          ctx.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : 1;
+          ctx.save();
+          if (R.mirror) { ctx.translate(o.x, 0); ctx.scale(-1, 1); ctx.translate(-o.x, 0); }
+          Art.put(ctx, Art.glow, o.x, o.y - o.rise * u * e - 14 * s, s * 1.6);
+          Art.put(ctx, o.spr, o.x, o.y - o.rise * u * e, s);
+          ctx.restore();
           break;
         case 'meteor':
           ctx.globalAlpha = 1;
@@ -365,6 +486,8 @@
           ctx.drawImage(Art.star.c, -24 * s, -24 * s, 48 * s, 48 * s);
           ctx.restore();
           break;
+        default:                                   // 武器ごとの技の絵（たつまき など）は render-x.js
+          if (R.slashX) R.slashX(ctx, o, k, e, a, u);
       }
     }
     ctx.globalAlpha = 1;
@@ -382,6 +505,11 @@
         s = t.t < 0.085 ? 1.65 - 0.71 * (t.t / 0.085) : t.t < 0.16 ? 0.94 + 0.06 * ((t.t - 0.085) / 0.075) : 1;
         s *= t.k * u;
         if (t.burst) { ctx.globalAlpha = a * 0.55 * Math.max(0, 1 - k * 1.6); Art.put(ctx, Art.glow, tx, t.y, s * 7.5); }
+        if (t.plate) {                             // 筆のひとはけ（はやい・しんそく）。左から右へ さっと のびる
+          var pk = Math.min(1, t.t / 0.09), pw2 = Math.max(t.spr.w + 30, 190) / 300 * s;
+          ctx.globalAlpha = a * 0.92;
+          ctx.drawImage(t.plate.c, 0, 0, t.plate.c.width * pk, t.plate.c.height, tx - 150 * pw2, t.y - 38 * s * 0.92 + 4 * s, 300 * pw2 * pk, 76 * s * 0.92);
+        }
         ctx.globalAlpha = a * Math.min(1, t.t / 0.03 + 0.4);
         if (t.rot) {
           ctx.save(); ctx.translate(tx, t.y); ctx.rotate(t.rot);
@@ -430,10 +558,20 @@
     ctx.restore();
   }
 
+  // 主人公と同じ奥行きに立つもの：去っていく武将 → 武将 → 主人公
+  function drawMid(t) {
+    for (var i = 0; i < F.leaving.length; i++) drawBoss(t, F.leaving[i]);
+    drawBoss(t, F.boss);
+    drawHero(t);
+  }
+
   // ------------------------------------------------------------ 1フレーム
   R.draw = function (t) {
     if (!ctx || !W) return;
     var i, j, lane, drawn = false, hz = F.hero.z, m;
+    if (jobs.length) jobs.shift()();               // あとでやる準備を1つ（次のステージの背景・武将の絵など）
+    // 解像度の自動調整が大きく下がっていたら「かるい絵」に（粒と飛ぶ星をへらす。fx.js が Fx.low を見る）
+    Fx.low = !!(KG.Platform.perf && KG.Platform.perf.scale <= Tune.lowScale);
     // きき手が左のときは、戦場の絵だけ左右を入れかえる（主人公がテンキーのそばに立つ）
     if (R.mirror) ctx.setTransform(-dpr, 0, 0, dpr, (W + Fx.shakeX) * dpr, Fx.shakeY * dpr);
     else ctx.setTransform(dpr, 0, 0, dpr, Fx.shakeX * dpr, Fx.shakeY * dpr);
@@ -443,10 +581,11 @@
     drawSlashes(true);
     for (i = 0; i < F.lanes.length; i++) {
       lane = F.lanes[i];
-      if (!drawn && lane.length && lane[0].z > hz) { drawBoss(t); drawHero(t); drawn = true; }
+      if (!drawn && lane.length && lane[0].z > hz) { drawMid(t); drawn = true; }
       for (j = lane.length - 1; j >= 0; j--) drawMob(lane[j]);
     }
-    if (!drawn) { drawBoss(t); drawHero(t); }
+    if (!drawn) drawMid(t);
+    drawRunners(t);                                // 逃げる覆面のモクモク・なかまは、群れにうもれないよう上に描く
     for (i = 0; i < F.fliers.length; i++) { m = F.fliers[i]; drawFlier(m); }
     drawParts();
     drawStars();

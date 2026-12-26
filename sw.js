@@ -7,21 +7,27 @@
  * - 控えのキーは「オリジン＋パス」（?player= や ?seed= などの問い合わせ部分は見ない）。
  * - インストール時に、ランチャー・共通部品・フォント・アイコンと、2本のゲームの入口のページ、
  *   そのページが読み込む js / css を先に控える（1つ失敗しても止めない）。ほかは開いたときに控える。
+ *   入口のページの src / href は「?v=3」のような問い合わせつきでも拾う（控えのキーはパスだけ）。
+ *   ゲームに js / css が足されても、入口のページに書いてあれば自動で控えに入る。入口のページに書かずに
+ *   スクリプトから読み込むファイル（いまは無い）を足したときは、下の EXTRA に書く。
  * - ページの移動で 4 秒たってもネットワークが答えないとき（つながっているようで、つながっていない）は、控えがあればそれを返す。
  * - VERSION を上げると、古い版の控えを activate で消す（ファイルを消した・名前を変えたときに上げる）。
  */
 'use strict';
-var VERSION = 'v1';
+var VERSION = 'v2';
 var CACHE = 'kg-cache-' + VERSION;
 var NAV_TIMEOUT = 4000;
 var CORE = [
   './', 'index.html', 'manifest.webmanifest',
   'shared/core.css', 'shared/platform.js', 'shared/store.js', 'shared/learn.js', 'shared/pad.js', 'shared/audio.js', 'shared/growth.js',
   'shared/fonts/MPLUSRounded1c-ExtraBold.woff2', 'shared/fonts/DelaGothicOne.woff2', 'shared/fonts/MochiyPopOne.woff2',
-  'launcher/launcher.css', 'launcher/text.js', 'launcher/art.js', 'launcher/parent.js', 'launcher/launcher.js',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
+  'launcher/launcher.css', 'launcher/home.css', 'launcher/warm.css', 'launcher/note.css', 'launcher/parent.css',
+  'launcher/text.js', 'launcher/art.js', 'launcher/note.js', 'launcher/note-pages.js', 'launcher/note-speed.js',
+  'launcher/parent.js', 'launcher/launcher.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'
 ];
 var GAMES = ['zuba/', 'nobori/'];
+var EXTRA = [];                         // 入口のページに書かれていないが要るファイル（スクリプトから読み込むもの）
 var LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/.test(self.location.hostname);
 
 function keyOf(url) { return url.origin + url.pathname; }
@@ -47,7 +53,7 @@ function precacheGame(cache, dir) {
     // 「zuba/」でも「zuba/index.html」でも同じページが出るように、両方の名前で控える
     var same = put(cache, new URL(dir + 'index.html', self.registration.scope), got.res.clone());
     return same.then(function () { return got.res.text(); }).then(function (html) {
-      var list = [], re = /(?:src|href)\s*=\s*["']([^"'#?]+\.(?:js|css))["']/g, m;
+      var list = [], re = /(?:src|href)\s*=\s*["']([^"'#?]+\.(?:js|css))(?:\?[^"'#]*)?(?:#[^"']*)?["']/g, m;
       while ((m = re.exec(html))) list.push(new URL(m[1], got.url).href);
       return Promise.all(list.filter(function (u) { return u.indexOf(self.location.origin) === 0; }).map(function (u) { return precacheOne(cache, u); }));
     });
@@ -57,7 +63,7 @@ function precacheGame(cache, dir) {
 self.addEventListener('install', function (e) {
   if (LOCAL) { self.skipWaiting(); return; }
   e.waitUntil(caches.open(CACHE).then(function (cache) {
-    return Promise.all(CORE.map(function (p) { return precacheOne(cache, p); }).concat(GAMES.map(function (g) { return precacheGame(cache, g); })));
+    return Promise.all(CORE.concat(EXTRA).map(function (p) { return precacheOne(cache, p); }).concat(GAMES.map(function (g) { return precacheGame(cache, g); })));
   }).then(function () { return self.skipWaiting(); }));
 });
 

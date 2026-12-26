@@ -1,0 +1,186 @@
+/*
+ * ズバッと！ほしがえし — 国とステージの設定（合戦を「設定」で切りかえるための1か所）
+ * 国とり地図：8つの国 × 3合戦（一のとりで・二のとりで・城）＝ 24 ステージ。地図の道順は KUNI の並び順。
+ *   ステージ id ＝ 国の id ＋ 1〜3（kusa1 / kusa2 / kusa3 / take1 …）。3 が城。
+ *   1つのステージ ＝ { id, kuni（国の id）, ki（国の番号 0〜7）, n（1〜3）, kind: 'toride'|'shiro', pal（配色）, bg（背景の鍵。城は門が城になる）,
+ *                     mobs（敵の見た目）, melee（④大乱戦を入れるか）, gen（総大将のくせ）}
+ *   gen = { combo: 連撃の問題数（省くと tune.genCombo）, comboAdd: 学年の標準に足す数, tier: 連撃の層（省くと tune.genTier。'review' なら にげ武将を先に）,
+ *           tiers: 層を順にくり返す（ふたご）, quick: 即答型だけにするか, kuse: くせの名前（text.js の genSub_<kuse>）}
+ *   総大将のくせが付くのは城だけ。とりでは標準の形。国1のとりで2つだけ ④ のない短い合戦（はじめの2合戦）。
+ * 配色は「夕やけ・夜・夜明け」の3つの時間帯ぶん（art-bg.js がこのとおりに背景を作る）。国1〜3は かざり（草・竹・雪）まで作り込み、
+ * 4〜8 は配色と くせの差し替え（かざりは山の形を少し変えるだけ）。
+ * DOM に触らない（tools/sim-zuba.js が Node で読む）。
+ */
+(function () {
+  'use strict';
+  var ZB = (window.ZB = window.ZB || {});
+
+  // ---- 配色。sky[時間帯] = [[位置, 色]…]、land[時間帯] = { far, near, gate, g:[帯5本], tuft, edge }、cloud = [夕やけ[2色], 夜[2色]]
+  var PAL = {
+    kusa: {      // 夕やけの草原（朱・桃・金）
+      sky: [
+        [[0, '#33276f'], [0.32, '#7c3a86'], [0.6, '#dd5a56'], [0.84, '#ff9a4f'], [1, '#ffd27a']],
+        [[0, '#060a2a'], [0.5, '#121a54'], [0.85, '#2a3384'], [1, '#474c9e']],
+        [[0, '#3a6cc0'], [0.45, '#8db0e8'], [0.76, '#ffd6a0'], [1, '#fff0b8']],
+      ],
+      land: [
+        { far: '#8a4283', near: '#5e2f70', gate: '#3a2356', g: ['#ee8a5c', '#dd6f54', '#c65a52', '#aa4a53', '#8f3d54'], tuft: '#7a3350', edge: 'rgba(255,225,170,0.5)' },
+        { far: '#1e2768', near: '#171e56', gate: '#0f1440', g: ['#4048a2', '#383f94', '#303684', '#292e74', '#222766'], tuft: '#1a1e54', edge: 'rgba(150,165,255,0.35)' },
+        { far: '#9cb3e6', near: '#7a94d2', gate: '#6a7dbe', g: ['#f6d07a', '#eebc64', '#e2a658', '#d39250', '#c07e4a'], tuft: '#a86a40', edge: 'rgba(255,255,255,0.6)' },
+      ],
+      cloud: [['#ffc2a0', '#ff9f8c'], ['#2a3484', '#222a70']],
+      sun: '#fff1b8', decor: '',
+    },
+    take: {      // 竹林（深い緑と金）
+      sky: [
+        [[0, '#143a4a'], [0.35, '#2f6b5e'], [0.65, '#9dbb5a'], [0.86, '#f2d36a'], [1, '#fff1a8']],
+        [[0, '#04121e'], [0.5, '#0c2a3a'], [0.85, '#1d4a55'], [1, '#33686a']],
+        [[0, '#3f8fb0'], [0.45, '#9fd0c8'], [0.76, '#ffe3a0'], [1, '#fff4c0']],
+      ],
+      land: [
+        { far: '#2f6a5a', near: '#1f5248', gate: '#173a36', g: ['#b7c95a', '#9db552', '#7f9f4a', '#638744', '#4c6f3e'], tuft: '#3a5a34', edge: 'rgba(255,245,170,0.5)' },
+        { far: '#123644', near: '#0e2a38', gate: '#0a1e2a', g: ['#2f6a66', '#285c5c', '#214e52', '#1b4046', '#16343c'], tuft: '#123034', edge: 'rgba(150,235,220,0.35)' },
+        { far: '#9fd0c0', near: '#7fbaa6', gate: '#63a08e', g: ['#e9e08a', '#d9cf74', '#c4bb62', '#aca654', '#948f48'], tuft: '#7a7a3c', edge: 'rgba(255,255,255,0.6)' },
+      ],
+      cloud: [['#e8f0a8', '#c6dc8a'], ['#1d4a55', '#163c46']],
+      sun: '#fff6c0', decor: 'bamboo',
+    },
+    yuki: {      // 雪山（うす紫と白）
+      sky: [
+        [[0, '#2a2f6e'], [0.35, '#6a5aa0'], [0.65, '#e08aa8'], [0.86, '#ffc0a0'], [1, '#ffe6c8']],
+        [[0, '#070b2c'], [0.5, '#141c58'], [0.85, '#2c3a8c'], [1, '#5560b0']],
+        [[0, '#4a80d0'], [0.45, '#a8c8f0'], [0.76, '#ffe0c0'], [1, '#fff4e0']],
+      ],
+      land: [
+        { far: '#b8a8d8', near: '#8f86c4', gate: '#5a5296', g: ['#f4eef8', '#e6def0', '#d4cbe6', '#bfb6da', '#a9a0cc'], tuft: '#8a80b8', edge: 'rgba(255,255,255,0.7)' },
+        { far: '#3a4290', near: '#2c3378', gate: '#1c2258', g: ['#7c86cc', '#6c76bc', '#5c66aa', '#4e5898', '#424a86'], tuft: '#363e78', edge: 'rgba(200,210,255,0.4)' },
+        { far: '#c8d8f4', near: '#a8c0ea', gate: '#88a4d8', g: ['#ffffff', '#f2f4fc', '#e2e8f8', '#d0daf2', '#bccaea'], tuft: '#9ab0dc', edge: 'rgba(255,255,255,0.8)' },
+      ],
+      cloud: [['#ffd8d0', '#f0b4c4'], ['#2c3a8c', '#222e74']],
+      sun: '#fff4e0', decor: 'snow',
+    },
+    umi: {       // 夕なぎの海（空の色をうつす水面）
+      sky: [
+        [[0, '#1f3a6e'], [0.35, '#4a6a9c'], [0.62, '#e8866a'], [0.85, '#ffb866'], [1, '#ffe09a']],
+        [[0, '#040c26'], [0.5, '#0c1f4c'], [0.85, '#1c3a78'], [1, '#2f5a98']],
+        [[0, '#3a86c8'], [0.45, '#92cdea'], [0.76, '#ffe2b0'], [1, '#fff4cc']],
+      ],
+      land: [
+        { far: '#4a5a94', near: '#34467c', gate: '#23305c', g: ['#f2b07a', '#d6917e', '#a8808f', '#76709c', '#525f96'], tuft: '#3f4c84', edge: 'rgba(255,235,190,0.6)' },
+        { far: '#16245a', near: '#101c4a', gate: '#0a1236', g: ['#2c4a8c', '#26407e', '#203670', '#1b2d62', '#162554'], tuft: '#12204a', edge: 'rgba(150,190,255,0.4)' },
+        { far: '#8fb8dc', near: '#74a2cc', gate: '#5a88b8', g: ['#bfe6f0', '#a4d8ea', '#8cc8e2', '#76b6d8', '#62a4cc'], tuft: '#4e90bc', edge: 'rgba(255,255,255,0.7)' },
+      ],
+      cloud: [['#ffd0a8', '#ffab90'], ['#1c3a78', '#162e64']],
+      sun: '#fff0c0', decor: '',
+    },
+    kazan: {     // 火山（赤い空と黒い岩）
+      sky: [
+        [[0, '#2a1238'], [0.35, '#6a1f3c'], [0.62, '#c8382e'], [0.85, '#ff7a2e'], [1, '#ffc04a']],
+        [[0, '#0c0616'], [0.5, '#24102c'], [0.85, '#4a1a34'], [1, '#7a2a34']],
+        [[0, '#5a6cb8'], [0.45, '#b0a8d8'], [0.76, '#ffd0a0'], [1, '#fff0c0']],
+      ],
+      land: [
+        { far: '#5a1e34', near: '#3e1528', gate: '#280e1c', g: ['#c8503a', '#a84034', '#88342f', '#6c2a2c', '#542228'], tuft: '#3c1820', edge: 'rgba(255,200,120,0.55)' },
+        { far: '#2a1028', near: '#1e0c1e', gate: '#140814', g: ['#5a2440', '#4e1f38', '#421a30', '#36162a', '#2c1224'], tuft: '#220e1c', edge: 'rgba(255,140,110,0.4)' },
+        { far: '#b89ab8', near: '#9c80a4', gate: '#80668c', g: ['#f0c890', '#e2b47e', '#d2a070', '#c08c64', '#ac7a5a'], tuft: '#946850', edge: 'rgba(255,255,255,0.6)' },
+      ],
+      cloud: [['#ff9a6a', '#e86a50'], ['#4a1a34', '#3a142a']],
+      sun: '#ffd88a', decor: 'volcano',
+    },
+    machi: {     // 城下町（ちょうちんの あかり）
+      sky: [
+        [[0, '#2c2a66'], [0.35, '#70508c'], [0.62, '#e07a80'], [0.85, '#ffb070'], [1, '#ffe0a0']],
+        [[0, '#080a28'], [0.5, '#161a50'], [0.85, '#30307c'], [1, '#504a98']],
+        [[0, '#4a7cc8'], [0.45, '#a0c0ec'], [0.76, '#ffdcb0'], [1, '#fff2c8']],
+      ],
+      land: [
+        { far: '#6a4a80', near: '#4a3468', gate: '#33244e', g: ['#e8b070', '#d89a62', '#c48658', '#ac7450', '#946448'], tuft: '#7a5240', edge: 'rgba(255,230,170,0.55)' },
+        { far: '#221e5a', near: '#1a1648', gate: '#120f36', g: ['#4a4488', '#403a7a', '#36306c', '#2e285e', '#262252'], tuft: '#1e1a46', edge: 'rgba(190,180,255,0.38)' },
+        { far: '#a8b4e0', near: '#8c9cd0', gate: '#7084be', g: ['#f4dca0', '#e8ca8c', '#dab87c', '#caa46e', '#b89262'], tuft: '#a08056', edge: 'rgba(255,255,255,0.6)' },
+      ],
+      cloud: [['#ffc8a8', '#f8a098'], ['#30307c', '#262668']],
+      sun: '#fff0b8', decor: 'town',
+    },
+    kumo: {      // 雲の上（白と桃色の雲の原）
+      sky: [
+        [[0, '#3a4a9c'], [0.35, '#7a78c8'], [0.62, '#f0a0b8'], [0.85, '#ffc8a8'], [1, '#fff0d0']],
+        [[0, '#060a2c'], [0.5, '#121c5c'], [0.85, '#283c94'], [1, '#4a60b8']],
+        [[0, '#58a0e8'], [0.45, '#a8d4f8'], [0.76, '#ffe8c8'], [1, '#fff8e4']],
+      ],
+      land: [
+        { far: '#c8a8d8', near: '#a890cc', gate: '#7a68a8', g: ['#fff4f0', '#f8e0e4', '#ecccd8', '#dcb8cc', '#caa4c0'], tuft: '#b890b4', edge: 'rgba(255,255,255,0.8)' },
+        { far: '#4a50a0', near: '#3a408c', gate: '#282c6c', g: ['#98a4e0', '#8894d4', '#7884c6', '#6a76b8', '#5c68a8'], tuft: '#505c9c', edge: 'rgba(220,228,255,0.5)' },
+        { far: '#d8e4f8', near: '#c0d4f2', gate: '#a0bce6', g: ['#ffffff', '#f6f8ff', '#eaf0fc', '#dce6f8', '#ccdaf2'], tuft: '#b8caea', edge: 'rgba(255,255,255,0.9)' },
+      ],
+      cloud: [['#ffe0d8', '#f8c0cc'], ['#283c94', '#1e3080']],
+      sun: '#fff8e0', decor: '',
+    },
+    hoshi: {     // 星の都（藍とむらさきの水晶）
+      sky: [
+        [[0, '#1a1450'], [0.35, '#4a2a8c'], [0.62, '#a04aa8'], [0.85, '#f08a90'], [1, '#ffd890']],
+        [[0, '#04041c'], [0.5, '#0e0c40'], [0.85, '#241c70'], [1, '#40309c']],
+        [[0, '#4868d0'], [0.45, '#a0b0f0'], [0.76, '#ffd8d0'], [1, '#fff4d8']],
+      ],
+      land: [
+        { far: '#5a3a98', near: '#40287c', gate: '#2a1a5c', g: ['#b888e0', '#9c70cc', '#8460b8', '#6c50a4', '#584290'], tuft: '#48347c', edge: 'rgba(255,230,160,0.6)' },
+        { far: '#1e1660', near: '#16104c', gate: '#0e0a38', g: ['#4038a0', '#383090', '#302980', '#282270', '#221c62'], tuft: '#1c1656', edge: 'rgba(200,180,255,0.45)' },
+        { far: '#b0b4f0', near: '#98a0e4', gate: '#7c88d4', g: ['#f8e8ff', '#ecd8f8', '#dcc6f0', '#ccb4e6', '#baa2da'], tuft: '#a690cc', edge: 'rgba(255,255,255,0.7)' },
+      ],
+      cloud: [['#f0b0d0', '#d088c0'], ['#241c70', '#1c165c']],
+      sun: '#fff0c8', decor: 'crystal',
+    },
+  };
+
+  // ---- 敵の見た目（色ちがい4種。kind: 0 ふつう / 1 たて持ち / 2 はた持ち）
+  var RED = { helm: '#e8553d', helmLo: '#b93a2a' }, NAVY = { helm: '#3a4190', helmLo: '#272c6b' }, GOLD = { helm: '#f0a23a', helmLo: '#c47a1c' };
+  function mob(body, hi, lo, helm, kind) { return { body: body, hi: hi, lo: lo, helm: helm.helm, helmLo: helm.helmLo, kind: kind }; }
+  var MOBS = {
+    kusa: [mob('#8e96d2', '#b5bcec', '#6b73b2', RED, 0), mob('#e59aa9', '#f8c5ce', '#c7768a', NAVY, 1), mob('#b6a2e2', '#d8caf6', '#9280c6', RED, 2), mob('#7fa6d8', '#a9c9ee', '#5f84ba', GOLD, 0)],
+    take: [mob('#86c2a0', '#b4e2c4', '#5f9c7c', RED, 0), mob('#d8c878', '#f0e4a8', '#b0a052', { helm: '#2f6a5a', helmLo: '#1f4a40' }, 1), mob('#a2b6e2', '#cad8f6', '#7e92c6', RED, 2), mob('#6fb0b8', '#a0d4da', '#4e8e98', GOLD, 0)],
+    yuki: [mob('#c4d0f0', '#eef2ff', '#96a6d6', RED, 0), mob('#f0b8cc', '#ffdce6', '#cc90a8', NAVY, 1), mob('#a8a0e0', '#d0caf6', '#8078c0', RED, 2), mob('#9cc8e8', '#c8e4f8', '#70a2c8', GOLD, 0)],
+    umi: [mob('#6fb6d8', '#a6dcf0', '#4a8eb4', RED, 0), mob('#f0c090', '#ffe0bc', '#cc9868', NAVY, 1), mob('#8f9ce0', '#bcc6f6', '#6a76bc', GOLD, 2), mob('#7fd0c8', '#b0ece4', '#56a8a0', RED, 0)],
+    kazan: [mob('#c88a8a', '#eab4b0', '#a06468', { helm: '#3a2a48', helmLo: '#241830' }, 0), mob('#e8a868', '#ffd09a', '#c08040', RED, 1), mob('#a890c8', '#cfbbea', '#8068a4', GOLD, 2), mob('#d87a6a', '#f6a898', '#b05446', { helm: '#3a2a48', helmLo: '#241830' }, 0)],
+    machi: [mob('#a8a4d8', '#cfccf2', '#807cb8', RED, 0), mob('#f0c878', '#ffe6a8', '#c8a050', NAVY, 1), mob('#e8a0b8', '#fcc8d8', '#c47894', GOLD, 2), mob('#8cb8e0', '#b8d8f4', '#6490bc', RED, 0)],
+    kumo: [mob('#e8ecff', '#ffffff', '#b8c0e8', RED, 0), mob('#ffd0dc', '#ffeef2', '#e0a0b4', NAVY, 1), mob('#c8d8ff', '#eaf0ff', '#98acdc', GOLD, 2), mob('#f8e8b8', '#fff8dc', '#d4c088', RED, 0)],
+    hoshi: [mob('#9a80e0', '#c4b0f8', '#7258bc', GOLD, 0), mob('#e890c8', '#fcbce0', '#c468a4', NAVY, 1), mob('#7890e8', '#a8bcfa', '#5068c4', RED, 2), mob('#b8a0f0', '#dccafc', '#9078cc', GOLD, 0)],
+  };
+
+  // ---- 国（地図の道順）。gen は城の総大将のくせ
+  var KUNI = [
+    { id: 'kusa', gen: {} },                                                               // 基本の形
+    { id: 'take', gen: { combo: 5, tier: 'sure', quick: true, kuse: 'hayauchi' } },         // かんたん5連発の早打ち
+    { id: 'yuki', gen: { comboAdd: 1, kuse: 'katai' } },                                    // よろいが1枚多い
+    { id: 'umi', gen: { comboAdd: 1, tiers: ['easy', 'core'], kuse: 'futago' } },           // ふたご：2種類が交互
+    { id: 'kazan', gen: { combo: 5, tier: 'easy', kuse: 'moukou' } },                       // 5連撃
+    { id: 'machi', gen: { tier: 'review', kuse: 'shinobi' } },                              // にがて（にげ武将）を連れてくる
+    { id: 'kumo', gen: { combo: 6, tier: 'sure', quick: true, kuse: 'hayauchi2' } },        // 6連発の早打ち
+    { id: 'hoshi', gen: { combo: 5, tiers: ['sure', 'core', 'easy', 'core', 'easy'], kuse: 'zenbu' } },   // ぜんぶのせ
+  ];
+
+  var LIST = [], byId = {}, kuniById = {};
+  KUNI.forEach(function (k, ki) {
+    k.i = ki; k.pal = k.id; k.mobs = k.id; k.stages = [];
+    kuniById[k.id] = k;
+    for (var n = 1; n <= 3; n++) {
+      var st = {
+        id: k.id + n, kuni: k.id, ki: ki, n: n, kind: n === 3 ? 'shiro' : 'toride', pal: k.id, bg: k.id + (n === 3 ? '#c' : ''), mobs: k.id,
+        melee: !(ki === 0 && n < 3),                // 国1のとりで2つは ④ のない短い合戦（はじめの2合戦）
+        gen: n === 3 ? k.gen : {}, i: LIST.length,
+      };
+      LIST.push(st); byId[st.id] = st; k.stages.push(st);
+    }
+  });
+
+  ZB.Stages = {
+    PAL: PAL, MOBS: MOBS, KUNI: KUNI, list: LIST,
+    get: function (id) { return byId[id] || null; },
+    kuni: function (id) { return kuniById[id] || null; },
+    // 背景の鍵（'kusa' / 'kusa#c'）→ 配色。'#c' は城（門のかわりに城が立つ）
+    palOf: function (bg) { return PAL[String(bg || '').replace('#c', '')] || PAL.kusa; },
+    // 次の合戦のステージ。want（地図や URL の ?stage= で選んだ id）が無ければ、地図の「つぎに行く所」
+    pick: function (save, want) {
+      if (want && byId[want]) return byId[want];
+      return ZB.Meta ? ZB.Meta.next(save) : LIST[0];
+    },
+  };
+})();

@@ -1,0 +1,598 @@
+/*
+ * ズバッと！ほしがえし — ホーム（国とり地図と本陣）とレベルの棒。旗ちょう・きがえ・タイトルの「つづき」は sheet.css
+ * 左：地図（Canvas の絵の上に、押せる国と名前を DOM で重ねる）／右：本陣の列（合戦の右の列と同じ幅。大きい「しゅつじん！」は指の位置）。
+ * 光や ゆれは CSS のアニメーション（毎フレームの JS はない）。
+ */
+
+/* ------------------------------------------------------------------ ホーム */
+
+.zb-home {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  flex-direction: row;
+  background: #141a4a;
+}
+
+.zb[data-side="left"] .zb-home {
+  flex-direction: row-reverse;
+}
+
+.zb[data-scene="home"] .zb-home,
+.zb[data-scene="flags"] .zb-home,
+.zb[data-scene="dress"] .zb-home {
+  display: flex;
+}
+
+.zb-map {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1c2166;
+}
+
+.zb-map > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.zb-map-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.zb-map-head {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  line-height: 1.2;
+}
+
+.zb-map-head b {
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  font-size: calc(var(--kg-u) * 30);
+  color: #ffffff;
+  text-shadow: 0 3px 0 #141a4a;
+}
+
+.zb-map-head span {
+  margin-top: 2px;
+  padding: 0.1em 0.9em;
+  border-radius: 999px;
+  font-size: max(15px, calc(var(--kg-u) * 18));
+  color: #ffe9a0;
+  background: rgba(20, 24, 74, 0.7);
+}
+
+/* もどる（地図 → ランチャー、旗ちょう・きがえ → 地図） */
+.zb-back {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 96px;
+  height: max(52px, calc(var(--kg-u) * 54));
+  margin: 0;
+  padding: 0 18px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: max(17px, calc(var(--kg-u) * 20));
+  color: #ffffff;
+  background: rgba(20, 24, 74, 0.72);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.55);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zb[data-side="left"] .zb-map .zb-back {
+  left: auto;
+  right: 10px;
+}
+
+.zb-back i {
+  width: 0;
+  height: 0;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  border-right: 13px solid #ffffff;
+}
+
+.zb-back.kg-pressed {
+  transform: scale(0.94);
+  color: #1b2050;
+  background: rgba(255, 201, 60, 0.95);
+}
+
+/* 国：押せる所（絵は Canvas）。えらんでいる国は金の輪 */
+.zb-kuni {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 46%;
+  background: transparent;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zb-kuni.zb-sel {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 0 16px 4px rgba(255, 255, 255, 0.35);
+}
+
+.zb-kuni.kg-pressed {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.zb-kuni-name {
+  position: absolute;
+  transform: translate(-50%, 0);
+  padding: 0.08em 0.7em;
+  border-radius: 999px;
+  white-space: nowrap;
+  line-height: 1.35;
+  color: #ffffff;
+  background: rgba(20, 24, 74, 0.78);
+  pointer-events: none;
+}
+
+.zb-kuni-name.zb-lock {
+  color: rgba(255, 255, 255, 0.45);
+  background: rgba(20, 24, 74, 0.5);
+}
+
+.zb-kuni-name.zb-done {
+  color: #1b2050;
+  background: #ffd84a;
+}
+
+/* つぎに行く所：金の輪が ひろがり、主人公が立って、ふきだしが出る */
+.zb-here {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.zb-here-ring {
+  position: absolute;
+  left: calc(var(--zb-r) * -1);
+  top: calc(var(--zb-r) * -1.4);
+  width: calc(var(--zb-r) * 2);
+  height: calc(var(--zb-r) * 2);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #ffe45c, 0 0 20px 8px rgba(255, 228, 92, 0.75), inset 0 0 16px 4px rgba(255, 228, 92, 0.6);
+  animation: zb-here 1s ease-in-out infinite alternate;
+}
+
+@keyframes zb-here {
+  from { transform: scale(0.82); opacity: 0.6; }
+  to { transform: scale(1.18); opacity: 1; }
+}
+
+.zb-here canvas {
+  position: absolute;
+  animation: zb-hop 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes zb-hop {
+  from { transform: translateY(0); }
+  to { transform: translateY(-7%); }
+}
+
+.zb-here b {
+  position: absolute;
+  left: 0;
+  transform: translate(-50%, 0);
+  padding: 0.12em 0.7em;
+  border-radius: 999px;
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  white-space: nowrap;
+  line-height: 1.35;
+  color: #1b2050;
+  background: #ffe45c;
+  box-shadow: 0 3px 0 #141a4a;
+}
+
+/* きのう・きょう取った国の しるし */
+.zb-took-tag {
+  position: absolute;
+  transform: translate(-50%, -100%) rotate(-5deg);
+  padding: 0.1em 0.7em;
+  border-radius: 8px;
+  font-family: var(--kg-font-pop);
+  font-size: max(14px, calc(var(--kg-u) * 17));
+  white-space: nowrap;
+  color: #ffffff;
+  background: #e8553d;
+  box-shadow: 0 3px 0 #141a4a;
+  pointer-events: none;
+}
+
+/* 国とり：その子の色が ひろがる */
+.zb-splash {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.zb-splash.zb-go {
+  animation: zb-splash 0.75s ease-out both;
+}
+
+@keyframes zb-splash {
+  0% { transform: translate(-50%, -50%) scale(0.1); opacity: 1; }
+  40% { transform: translate(-50%, -50%) scale(1); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(1.5); opacity: 0; }
+}
+
+.zb-map-msg {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 20px);
+  padding: 0.25em 1.1em;
+  border-radius: 999px;
+  font-size: max(17px, calc(var(--kg-u) * 21));
+  white-space: nowrap;
+  color: #ffffff;
+  background: rgba(20, 24, 74, 0.9);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.zb-map-msg.zb-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.zb-map-msg.zb-gold {
+  bottom: 44%;
+  font-family: var(--kg-font-impact);
+  font-size: calc(var(--kg-u) * 38);
+  color: #1b2050;
+  background: #ffe45c;
+  box-shadow: 0 5px 0 #141a4a;
+}
+
+/* ------------------------------------------------------------------ 本陣の列（右） */
+
+.zb-camp {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: clamp(384px, 39%, 520px);
+  height: 100%;
+  padding: 8px 12px 22px 20px;
+  gap: calc(var(--kg-u) * 7);
+  background: linear-gradient(180deg, #252d78 0%, #1b2160 55%, #141a4a 100%);
+  box-shadow: inset 5px 0 0 var(--zb-gold), inset 9px 0 0 var(--zb-ink);
+}
+
+.zb[data-side="left"] .zb-camp {
+  padding: 8px 20px 22px 12px;
+  box-shadow: inset -5px 0 0 var(--zb-gold), inset -9px 0 0 var(--zb-ink);
+}
+
+.zb-camp-top {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 96px;
+  max-height: calc(var(--kg-vh) * 0.24);
+}
+
+.zb-camp-top canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.zb-camp-n {
+  position: absolute;
+  top: 0;
+  padding: 0.05em 0.8em;
+  border-radius: 999px;
+  font-size: max(15px, calc(var(--kg-u) * 17));
+  line-height: 1.4;
+  white-space: nowrap;
+  color: #ffffff;
+  background: rgba(20, 24, 74, 0.82);
+}
+
+.zb-camp-n { right: 4px; color: #ffe9a0; }
+.zb-camp-n:empty { display: none; }
+
+/* 陣幕の上の帯に ひとこと（にげ武将がいて、まだ なかまがいない間だけ） */
+.zb-camp-hint {
+  position: absolute;
+  left: 30%;
+  right: 5%;
+  top: 17%;
+  height: 12%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: max(13px, calc(var(--kg-u) * 14));
+  white-space: nowrap;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+/* レベルの棒と「つぎに ひらく：◯◯　あと◯こ」（ホームと結果で同じ形） */
+.zb-lv {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: calc(var(--kg-u) * 6) 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
+  text-align: left;
+}
+
+.zb-lv b {
+  flex: none;
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  font-size: max(17px, calc(var(--kg-u) * 21));
+  color: #ffe45c;
+  white-space: nowrap;
+}
+
+.zb-lvbar {
+  flex: 1 1 0;
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.zb-lvbar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #ffc93c, #ffe45c);
+}
+
+.zb-lv em {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-style: normal;
+  font-size: max(15px, calc(var(--kg-u) * 17));
+  line-height: 1.3;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.zb-lv em span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* あと◯こ */
+.zb-lv em i {
+  flex: none;
+  font-style: normal;
+  color: #ffe45c;
+}
+
+.zb-camp-btns {
+  display: flex;
+  gap: 10px;
+}
+
+.zb-camp-btns .kg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  padding-left: 0.3em;
+  padding-right: 0.3em;
+  --kg-btn-size: max(17px, calc(var(--kg-u) * 20));
+}
+
+/* 新しく開いたものがある */
+.zb-camp-btns .kg-btn.zb-new::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  top: -7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e8553d;
+  box-shadow: 0 0 0 3px #ffffff;
+  animation: zb-here 0.7s ease-in-out infinite alternate;
+}
+
+.zb-today {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: max(15px, calc(var(--kg-u) * 18));
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.zb-due {
+  color: #ffb9a8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zb-due:empty { display: none; }
+
+.zb-daily {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffffff;
+}
+
+.zb-daily em {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.zb-daily.zb-done em {
+  color: #ffe45c;
+}
+
+.zb-pips {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.zb-pips i {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+
+.zb-pips i.zb-on {
+  background: #ffd84a;
+  box-shadow: inset 0 0 0 2px #ffffff;
+}
+
+/* 合戦えらび：えらんでいる国の 一のとりで・二のとりで・城 */
+.zb-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: calc(var(--kg-u) * 6) 8px calc(var(--kg-u) * 5);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+
+.zb-pick-name {
+  font-family: var(--kg-font-pop);
+  font-size: max(18px, calc(var(--kg-u) * 22));
+  line-height: 1.25;
+  text-align: center;
+  color: #ffffff;
+}
+
+.zb-pick-row {
+  display: flex;
+  gap: 6px;
+}
+
+.zb-stage {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  margin: 0;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: max(15px, calc(var(--kg-u) * 17));
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #ffffff;
+  background: #343c96;
+  box-shadow: inset 0 0 0 2px #5a64c8, 0 4px 0 #0c1034;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zb-stage.zb-on {
+  color: #1b2050;
+  background: #ffe45c;
+  box-shadow: inset 0 0 0 3px #ffffff, 0 4px 0 #0c1034;
+}
+
+.zb-stage.zb-off {
+  color: rgba(255, 255, 255, 0.4);
+  background: #232a72;
+  box-shadow: inset 0 0 0 2px #343c96, 0 4px 0 #0c1034;
+}
+
+.zb-stage.kg-pressed {
+  transform: translateY(3px);
+}
+
+.zb-stage-stars {
+  display: flex;
+  gap: 2px;
+}
+
+.zb-stage-stars i {
+  width: 15px;
+  height: 15px;
+  background: rgba(20, 24, 74, 0.35);
+  clip-path: polygon(50% 0%, 62% 34%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 34%);
+}
+
+.zb-stage:not(.zb-on) .zb-stage-stars i {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.zb-stage .zb-stage-stars i.zb-on {
+  background: #ffc93c;
+}
+
+.zb-stage.zb-on .zb-stage-stars i.zb-on {
+  background: #e8553d;
+}
+
+.zb-pick-best {
+  font-size: max(15px, calc(var(--kg-u) * 17));
+  line-height: 1.3;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* 大きい「しゅつじん！」：列の残りの高さをもらって、指のあるテンキーの位置に来る */
+.zb-go {
+  flex: 1.3 1 0;
+  min-height: 92px;
+  max-height: calc(var(--kg-vh) * 0.3);
+  --kg-btn-size: calc(var(--kg-u) * 50);
+  --kg-btn-radius: 26px;
+  font-family: var(--kg-font-impact);
+}

@@ -1,6 +1,6 @@
 /*
  * ほしのぼり — DOM の部分（式バーとすべり込み・つぎの予告・ひとこと・光の筋・結果・タイトル・一時停止）。
- * 空の中のエフェクトは render.js に頼む。game.js からは NB.UI.xxx() の形で呼ばれる。
+ * 空の中のエフェクトは render.js に頼む。game.js / frame.js からは NB.UI.xxx() の形で呼ばれる。
  *
  * 式バーの式そのものは KG.ProblemView に描かせ、その要素を動かして「すべり込み」「入れ替え」を見せる
  * （分数・□・あまり・薄い答え・カーソルは ProblemView のまま使える）。式は出した瞬間から最終位置にあり、
@@ -23,14 +23,9 @@
     try { return node.animate(frames, opts); } catch (e) { return null; }
   }
 
-  // 演算＋数 を入れる（マイナスは式と同じ「描いた棒」にそろえる）
+  // 演算＋数 を入れる（「−」はただの文字 U+2212。同梱フォントに字形がある）
   function fillChip(el, it) {
-    el.textContent = '';
-    if (!it || !it.p.chain) return;
-    var op = it.p.chain.op, m;
-    if (op === '\u2212') { m = document.createElement('span'); m.className = 'kg-p-minus'; el.appendChild(m); }
-    else el.appendChild(document.createTextNode(op));
-    el.appendChild(document.createTextNode(it.p.chain.operand));
+    el.textContent = it && it.p.chain ? it.p.chain.op + it.p.chain.operand : '';
   }
 
   function setPreview(item) {
@@ -85,6 +80,14 @@
     anim($('barNext'), [{ opacity: 0 }, { opacity: 1 }], { duration: T.SLIDE_MS });
   }
 
+  // メダルの丸（色だけ。絵文字は使わない）
+  function medal(kind, on) {
+    var i = document.createElement('i');
+    i.className = 'nb-medal' + (on ? ' nb-on' : '');
+    i.setAttribute('data-kind', kind);
+    return i;
+  }
+
   var UI = {
     init: function (o) {
       app = $('app');
@@ -95,9 +98,7 @@
       $('logoText').textContent = tx.title;
       $('logoSub').textContent = tx.sub;
       $('btnStart').textContent = tx.tapStart;
-      $('btnQuit').textContent = tx.quit;
       $('btnQuit2').textContent = tx.quit;
-      $('btnChara').textContent = tx.chara;
       $('btnResume').textContent = tx.resume;
       $('pauseTitle').textContent = tx.pause;
       $('btnPause').setAttribute('aria-label', tx.pause);
@@ -106,15 +107,35 @@
       $('resGrewTag').textContent = tx.resGrewTag;
       $('balloon').textContent = tx.readyHint;
       fracLeft = profile.settings && profile.settings.fracIntro ? 0 : 3;
+      UI.setRank(o.save ? o.save.rank : 0);
     },
     view: function () { return view; },
 
     setScene: function (name) {
+      var card = $('result').classList.contains('nb-on');
       app.setAttribute('data-scene', name);
+      // 下の入口は、待機の間と、結果のカードが出てから（ラストジャンプの間は出さない）
+      app.setAttribute('data-hub', name === 'ready' || (name === 'result' && card) ? '1' : '0');
       KG.Platform.tapGuard(300);
       if (name === 'ready') $('balloon').textContent = tx.readyHint;
+      // 入口の先の画面からもどった：吹き出しの言葉をもどす
+      if (name === 'result' && card) { $('balloon').textContent = tx.againHint; $('balloon').classList.add('nb-on'); }
       if (name !== 'result') $('balloon').classList.remove('nb-on');
     },
+    // そらランクの印（タイトルと結果に付く。0 のうちは出さない）
+    setRank: function (rank) {
+      var el = $('titleRank');
+      el.textContent = rank > 0 ? tx.rankTag(rank) : '';
+      el.classList.toggle('nb-on', rank > 0);
+    },
+    // この回の相手とゾーンが決まった（描くのは hud.js が NB.Game.S から読む）
+    setRun: function () {},
+    // 結果の画面：次の回の相手は、カードの下の「きょうの やること」（home.js。hub.js の refresh が作る）
+    nextRun: function () {},
+    // 図鑑・なかま・月の知らせ／そらランクのお祝い／くもり星が届いた
+    toast: function (r) { return NB.Home.toast(r); },
+    celebrate: function (ru) { NB.Home.celebrate(ru); R.celebrate(); },
+    cloudy: function () { R.cloudy(); },
 
     // ---- 式バー
     showProblem: function (item, mode) {
@@ -147,6 +168,7 @@
       clearTimeout(unredTimer);
       unredTimer = setTimeout(function () { if (seq === shownSeq && view.problem && view.typed === entered.length) view.setTyped(0); }, 600);
     },
+    // 次に打つキーを光らせる。key は文字・null・judge.assist() の戻り値（{ key, cleared }）のどれでもよい。null で消える
     hint: function (key) { pad.hint(key == null ? null : key); },
     reveal: function () { view.reveal(); },
 
@@ -195,8 +217,8 @@
       R.correct(o);
       if (o.grains > 0.25) NB.Sfx.gauge(0.3);      // 粒がゲージに届く「チン」
       if (o.spring) {
-        // ばね雲：テンキーの面まで色が照り返す
-        anim($('padGlow'), [{ opacity: 0 }, { opacity: 0.85, offset: 0.2 }, { opacity: 0 }], { duration: 520, easing: 'ease-out' });
+        // ばね雲：テンキーのふちまで色が照り返す（キーの数字にはかけない。ふちの光だけ）
+        anim($('padGlow'), [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' });
       }
     },
     landed: function (type) {
@@ -205,12 +227,13 @@
       var row = view.el.querySelector('.kg-problem-row'), first = row ? row.querySelector('.kg-p-n') : null;
       anim(first, [{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
     },
+    stalled: function () { R.stalled(); },
     gearUp: function (g, label) { R.gearUp(g, label); },
     // ギアと延長フライトは、式バーの列のふちの色にも出す（式の上には何も重ねない）
     setGear: function (g) { if (app) app.setAttribute('data-gear', String(g)); },
     setOver: function (on) { if (app) app.setAttribute('data-over', on ? '1' : '0'); },
     banner: function (label, kind) { R.banner(label, kind); },
-    lastJump: function () { R.lastJump(tx.lastJump); },
+    lastJump: function (label) { R.lastJump(label); },
 
     // ---- ミス：テンキーが横に小さく揺れる（赤い点滅や落下はなし）
     miss: function (key) {
@@ -226,17 +249,29 @@
     // 延長フライトを終わらせたミス：押したキーが分かるだけ（ゆれ・「おしい」は出さない）
     missEnd: function (key) { pad.flash(key, 'ng'); },
 
-    // ---- 結果
-    showResult: function (r, near) {
+    // ---- 結果（6 秒以内に次へ行ける。式バーには次の回の1問目がもう出ている）
+    //   高度のカウントアップ → 相手との差（勝ったらメダル）→ 1問あたりの秒数（このプレイの中央値。矢印は付けない）
+    //   → のびた所 → 「あと少し」を1行（新記録・そらランクのときは、その知らせ）
+    showResult: function (r) {
       $('resAlt').textContent = '0';
+      // そらランクの印（上がったことのある子だけ。見出しの左に小さく）
+      $('resRankTag').textContent = r.rank > 0 ? tx.rankTag(r.rank) : '';
+      $('resRankTag').classList.toggle('nb-on', r.rank > 0);
       count = { from: 0, to: r.alt, t: 0, dur: Math.min(1.1, 0.4 + r.alt / 900), last: -1 };
       var gh = $('resGhost');
-      gh.classList.toggle('nb-on', r.ghost != null);
-      if (r.ghost != null) {
-        var win = r.alt >= r.ghost;
-        gh.classList.toggle('nb-win', win);
-        gh.textContent = win ? tx.resWin(r.alt - r.ghost) : tx.resLose(r.ghost - r.alt);
+      gh.classList.toggle('nb-on', !!r.ghost);
+      gh.textContent = '';
+      if (r.ghost) {
+        var name = tx.ghostName(r.ghost.kind, r.ghost.far);
+        gh.classList.toggle('nb-win', r.ghost.win);
+        if (r.medal) gh.appendChild(medal(r.medal, true));
+        gh.appendChild(document.createTextNode(r.ghost.win ? tx.resWin(name, r.ghost.diff) : tx.resLose(name, r.ghost.diff)));
       }
+      // きょうのメダル（ブロンズ → シルバー → ゴールド。取ったものに色がつく）
+      var md = $('resMedals'), i;
+      md.textContent = '';
+      md.classList.toggle('nb-on', r.rungs.length > 0);
+      for (i = 0; i < r.rungs.length; i++) md.appendChild(medal(r.rungs[i], r.medalsToday.indexOf(r.rungs[i]) >= 0));
       $('resPer').textContent = r.medMs ? tx.secs(r.medMs) : '-';
       $('resN').textContent = tx.resN(r.n);
       var grew = $('resGrew');
@@ -245,8 +280,31 @@
         var sk = KG.Learn.skill(r.grew.skill);
         $('resGrewText').textContent = tx.resGrew(sk ? sk.short || sk.name : '', r.grew.before, r.grew.after);
       }
-      $('resNear').textContent = r.newBest ? tx.resBest : near || '';
+      // みがいた星・新しいくもり星（あったときだけ）
+      var sr = $('resStars');
+      sr.textContent = '';
+      sr.classList.toggle('nb-on', r.polished > 0 || r.clouded > 0);
+      if (r.polished > 0) { sr.appendChild(NB.Home.icon(NB.Art.spr.star, 28)); sr.appendChild(document.createTextNode(tx.resPolished(r.polished))); }
+      if (r.clouded > 0) {
+        var cl = document.createElement('em');
+        cl.appendChild(NB.Home.icon(NB.Art.starLv[0], 28));
+        cl.appendChild(document.createTextNode(tx.resClouded(r.clouded)));
+        cl.style.display = 'inline-flex';
+        cl.style.alignItems = 'center';
+        cl.style.gap = '0.3em';
+        if (!(r.polished > 0)) cl.style.marginLeft = '0';
+        sr.appendChild(cl);
+      }
+      var rk = $('resRank');
+      // そらランクが上がった回：知らせは空のまん中のお祝い（home.js の celebrate）と、カードの左上の札が受け持つ。
+      // カードの中の行は出さない（カードが高くなって、キャラクターの頭にかかるので）
+      rk.textContent = '';
+      rk.classList.remove('nb-on');
+      if (r.rankUp) UI.setRank(r.rankUp.rank);
+      $('resNear').textContent = r.newBest ? tx.resBest : r.near || '';
+      $('resNear').classList.toggle('nb-best', !!r.newBest);
       $('result').classList.add('nb-on');
+      app.setAttribute('data-hub', '1');
       $('balloon').textContent = tx.againHint;
       $('balloon').classList.add('nb-on');
       anim($('result'), [{ transform: 'translateY(24px) scale(0.94)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
@@ -254,6 +312,7 @@
     hideResult: function () {
       $('result').classList.remove('nb-on');
       $('balloon').classList.remove('nb-on');
+      $('cele').classList.remove('nb-on');
       count = null;
       R.restart();
     },

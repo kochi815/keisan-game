@@ -2,26 +2,47 @@
 /*
  * ゲームB「ほしのぼり」用の進め方。
  *   node tools/playtest/run.js --url http://127.0.0.1:8080/nobori/ --persona yuki --player yuki --minutes 3 --video \
- *        --script tools/playtest/examples/nobori.js [--look 3500] [--drill-every 3]
+ *        --script tools/playtest/examples/nobori.js [--look 3500] [--drill-every 3] [--drill kuku_7] [--drill-again] [--peek zukan,hoshi]
  *
  * 既定の進め方（--script なし）との違い：
  *   このゲームは、結果の画面に次の回の1問目がもう出ている。既定のボットは問題が出ていれば解くので、結果を1秒も見ずに
  *   次の回を始めてしまう。この進め方は、結果の画面を --look ms（既定 3500）だけ眺めてから答える。
  *   結果の画面は、出た直後（ラストジャンプ中）と答える直前（結果のカードが出ている）の 2 回撮る。
- *   --drill-every N で、N 回に 1 回は結果の画面から「タイムアタック」（drills → 最初の drill-…）を1種目やる。
  *
- * 核の試作（nobori/）で確かめた名前：
+ *   タイムアタック：--drill-every N（既定 3。0 で入らない）。その子の通算のプレイ回数（stats.flights）が N の倍数になった回の
+ *   結果の画面から、drills →（--drill で名前を指定しなければ「おすすめ」の種目。stats.rec）→ 全問 → 結果を眺める → back → back。
+ *   通算で数えるので、--profile-dir で回をまたいでも「数プレイに1回」になる（入口は通算 2 プレイ目から出る。無ければ何もしない）。
+ *   --drill-again を付けると、結果の画面でもう1回（同じ種目）やる。残り時間が 45 秒を切っていたら、タイムアタックには入らない。
+ *   --peek zukan,hoshi,chara で、1回目の結果のあとに その入口をのぞく（開く → 撮る → back）。
+ *
+ * ゲーム（nobori/）で確かめた名前：
  *   scene  title / ready / play / pause / result（ready・result では problem が非 null。result はラストジャンプの間だけ打てない）
- *   act    start / pause / resume / quit / chara
- *   1プレイは時計 60 秒＋ふみきり星で止まっている時間（合計 24 秒をこえたら、その回はもう出ない）＋延長フライト（最大 8 問）で、
- *   実時間は 75〜110 秒。ふみきり星は着地しない（とんでいる間に星がむかえに来る）ので、land は雲に下りたときだけ出る。
- *   1回の実行（4分以内）に入るのは 1〜2 プレイ。回をまたいで測るときは --profile-dir で同じプロフィールを使う。
- * まだ無いもの（次の段階）：drills / drill / back（タイムアタック）。--drill-every を付けても、ボタンが無ければ何もしない。
+ *          drills（種目の一覧）/ zukan（図鑑・つきまでの たび）/ hoshi（わたしの星空）/ chara（キャラクター） … problem は null
+ *          drill（「よーい」の1問が出ている → 答えた瞬間から計る。stats.drill.running）/
+ *          drillend（結果。「よーい」の1問がもう出ていて、答えると もう1回。出てから 1.1 秒は打てない）
+ *   act    start / pause / resume / quit / chara / drills / zukan / hoshi（下の入口。通算のプレイ回数で1つずつ出る）/
+ *          back（入口の先の画面・タイムアタックから1つもどる）/ drill-<種目の id> / chara-<キャラクターの id>
+ *   1プレイは時計 60 秒＋ふみきり星で止まっている時間（合計 24 秒をこえそうなら、その回はもう出ない）＋延長フライト（最大 8 問）で、
+ *   実時間は 85〜115 秒。ふみきり星は着地しない（とんでいる間に星がむかえに来る）ので、land は雲に下りたときだけ出る。
+ *   1回の実行（4分以内）に入るのは 2 プレイまで。回をまたいで測るときは --profile-dir で同じプロフィールを使う
+ *   （ゴースト・メダル・基準高度は 2 回目から出る。「きのうの じぶん」は --day-offset で日をまたぐと出る）。
+ *   タイムアタックは 9〜36 問（小2の「九九 ぜんぶ」・小5の「九九・わり算 ぜんぶ」は 36 問で 1〜3 分かかる）。
+ *   events launch{ghost,ref} / correct{rank,gain,w,…} / airjump / spring / stepjump / land / miss / reveal / gear{to,why} /
+ *          fever / feverend{why,gain} / zone{id} / charm / rush{phase:'spurt'|'over'} / pass（ゴーストをぬいた）/ finisher{why} /
+ *          cloudy（くもり星が来た）/ polish{toSky}（みがいた。toSky＝星座になった）/
+ *          result{alt,n,overN,ghost{kind,win,diff},medal,zone,newBest,rankUp,ref,rank,sec,polished,clouded,zoo,charas,moon,total} /
+ *          medal / rankup / celebrate（そらランクのお祝い）/ toast{kind}（図鑑に増えた・なかまになった・月に着いた）/
+ *          drill{id,n,best} / drillstart / correct{kind:'drill',i,t,diff} / half / spurt{kind:'drill'} / pass{kind:'drill'} /
+ *          drillend{id,ms,n,misses,reveals,medal,best,prevBest} / drillabort{why}
+ *          （タイムアタックでは result イベントは出ない。プレイの数え方は変わらない）
+ *   stats  score(=alt) / gear / timeLeft / clockStopped / overtime / chainLen / air / gear5Sec / zone / ghost / flights（通算のプレイ回数）/
+ *          rec（drills の画面で、おすすめの種目の id）/ drill{id,i,n,running,ms,misses,runs}（タイムアタックの間）
  * dev/stub-game.html?flow=nobori（title / ready / play / result）でも動くので、ボットの動作確認に使える。
  */
 module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) => {
   const look = args.look != null ? Number(args.look) : 3500;
-  const drillEvery = Number(args.drillEvery || 0);
+  const drillEvery = args.drillEvery != null ? Number(args.drillEvery) : 3;
+  const peek = args.peek && args.peek !== true ? String(args.peek).split(',').filter(Boolean) : [];
   let flights = 0;
 
   // 結果の画面を出てから、次に結果の画面になるまで解く（呼んだ時点で結果の画面にいてもよい）
@@ -30,6 +51,37 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
     return bot.playProblems(page, persona, {
       until: { ms: timeLeft(), fn: (st) => { if (st && st.scene !== 'result') left = true; return left && !!st && st.scene === 'result'; } },
     });
+  }
+
+  // タイムアタックを1種目：drills → 種目 →（よーいの1問に答えると計りはじめる）→ 全問 → 結果を眺める → もとの画面へ
+  async function timeAttack(tag) {
+    if (!(await bot.tapAct(page, 'drills'))) return false;
+    await bot.sleep(Math.min(persona.menuDelay() + 600, timeLeft()));
+    await session.shot(`drills-${tag}`);
+    const st = await bot.state(page);
+    const list = (await bot.visibleActs(page)).filter((a) => /^drill-/.test(a.name)).map((a) => a.name);
+    const want = args.drill && args.drill !== true ? 'drill-' + args.drill : st && st.stats && st.stats.rec ? 'drill-' + st.stats.rec : null;
+    const pick = list.indexOf(want) >= 0 ? want : list[0];
+    if (pick && await bot.tapAct(page, pick)) {
+      const rounds = args.drillAgain ? 2 : 1;
+      for (let k = 0; k < rounds && timeLeft() > 8000; k++) {
+        let ran = false;
+        const r = await bot.playProblems(page, persona, {
+          until: { ms: timeLeft(), fn: (s) => { if (s && s.stats && s.stats.drill && s.stats.drill.running) ran = true; return ran && !!s && s.scene !== 'drill'; } },
+        });
+        const end = await bot.state(page);
+        log(`タイムアタック ${pick}${k ? '（もう1回）' : ''}: ${r.reason}（${r.solved} 問）${end && end.stats && end.stats.drill ? ' ' + (end.stats.drill.ms / 1000).toFixed(2) + ' 秒' : ''}`);
+        if (!end || end.scene !== 'drillend') break;
+        await bot.sleep(Math.min(1300, timeLeft()));          // ゴールの瞬間 → 結果のカード
+        await session.shot(`drillend-${tag}${k ? '-again' : ''}`);
+        await bot.sleep(Math.min(look, timeLeft()));
+      }
+      await bot.tapAct(page, 'back');                           // 種目の一覧へ
+      await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
+    }
+    await bot.tapAct(page, 'back');                             // もとの画面（結果・待機）へ
+    await bot.sleep(Math.min(500, timeLeft()));
+    return true;
   }
 
   let looked = false;   // いまの結果の画面を、もう眺めたか
@@ -43,18 +95,25 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
       await bot.sleep(Math.min(look, timeLeft()));
       if (timeLeft() < 300) break;
       await session.shot(`result-${flights}-after`);
-      if (drillEvery > 0 && flights % drillEvery === 0 && await bot.tapAct(page, 'drills')) {
-        // タイムアタック：最初の種目を1回。終わったら（drill の場面を出たら）もどる
-        await bot.sleep(persona.menuDelay());
-        const d = (await bot.visibleActs(page)).find((a) => /^drill-/.test(a.name));
-        if (d && await bot.tapAct(page, d.name)) {
-          const r = await bot.playProblems(page, persona, { until: { ms: timeLeft(), fn: (s) => !!s && s.scene !== 'drill' && s.scene !== 'drills' } });
-          log(`タイムアタック ${d.name}: ${r.reason}`);
-          await session.shot(`drill-${flights}`);
+      // 入口をのぞく（1回目の結果のあとだけ）
+      if (flights === 1) {
+        for (const name of peek) {
+          if (timeLeft() < 6000 || !(await bot.tapAct(page, name))) continue;
+          await bot.sleep(Math.min(persona.menuDelay() + 900, timeLeft()));
+          await session.shot(`sheet-${name}`);
+          await bot.tapAct(page, 'back');
+          await bot.sleep(Math.min(500, timeLeft()));
         }
-        await bot.sleep(Math.min(1500, timeLeft()));
-        await bot.tapAct(page, 'back');
       }
+      const now = await bot.state(page);
+      const total = now && now.stats && now.stats.flights ? now.stats.flights : flights;
+      if (drillEvery > 0 && total % drillEvery === 0 && timeLeft() > 45000) await timeAttack(String(total));
+      continue;
+    }
+    if (st && st.problem && st.accepting && (scene === 'drill' || scene === 'drillend')) {
+      // タイムアタックの途中で時間切れになった回のつづき・行きがかり：もとの画面へもどる
+      await bot.tapAct(page, 'back');
+      await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
       continue;
     }
     if (st && st.problem && st.accepting) {
@@ -66,7 +125,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
       continue;
     }
     if (st && st.problem) { await bot.sleep(50); continue; }   // 問題は出ているが、まだ打てない（演出中）
-    // タイトル・一時停止・行き止まり
+    // タイトル・一時停止・入口の先の画面・行き止まり
     await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
     let pressed = false;
     for (const name of ['resume', 'start', 'back']) {

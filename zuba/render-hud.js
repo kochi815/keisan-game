@@ -43,6 +43,14 @@
       g.fillStyle = hud.rushOn ? '#ffffff' : k >= 1 ? '#ffe45c' : '#ffb03a'; g.fill();
     }
 
+    // ---- 自己ベストまで あと何こ（このステージの記録がある合戦だけ）。こえたら金色の1行に変わる
+    if (hud.prevBest > 0 && !hud.rushOn) {
+      var tb = hud.toBest > 0 ? Art.label(ZB.T('hudToBest'), 'note') : Art.label(ZB.T('hudBest'), 'noteGold');
+      y = y0 + 77 * u;
+      Art.put(g, tb, x0 + 6 * u + tb.w * 0.36 * u, y, 0.72 * u);
+      if (hud.toBest > 0) { g.textAlign = 'left'; outlined(g, String(hud.toBest), x0 + 12 * u + tb.w * 0.72 * u, y + 1 * u, 19 * u, '#ffe45c', 5 * u); }
+    }
+
     // ---- いきおい（4つの火）と おまもり
     w = 204 * u; x = W - (mir ? 74 : 10) * u - w;
     rrect(g, x, y0, w, 46 * u, 23 * u); g.fillStyle = PLATE; g.fill();

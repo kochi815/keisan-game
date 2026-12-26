@@ -1,8 +1,11 @@
 /*
  * 「おうちの人へ」のページ（大人向け）。仕様は docs/spec-launcher.md の 1-4。
  *   KG.LauncherParent.open(root, { profile, toast, confirm, sfx, close(dirty) })
- * 中身：保存できないときの注意／この7日間のまとめ（子どもごと）／設定／バックアップ（書き出し・読み込み・消去）／
- *       ホーム画面に追加の手順と理由／こまったとき（音を直す・保存の状態）。
+ * 中身：保存できないときの注意／この7日間のまとめ（子どもごと：のびた計算・時間がかかっている計算・まちがいが多い計算と復習中の問題・
+ *       克服した問題・のびポイントの実測）／
+ *       設定／バックアップ（書き出し・読み込み・消去）／iPad での はじめかた（ホーム画面に追加・音・記録の場所・バックアップ）／
+ *       こまったとき（音を直す・保存の状態）。
+ * 数字は KG.Growth.week()（今の実測をそのまま。子どもの画面のように「これまでの最高」にはしない）。
  * 押せるもの（data-kg-act）: back / set-who-<id> / set-<項目>-<値> / export-copy / export-file / import-run / reset-<id> / audio-reset
  * 文言は launcher/text.js の parent.* 。
  * 記録を読み込んだ・消したあとは close(true) で閉じ、ランチャーに古い内容を捨てさせる。
@@ -16,6 +19,13 @@
     var e = doc.createElement(tag);
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
+    return e;
+  }
+  // 「見出し：式、式、式 ほか」の段落。式の途中では行を折らない（1つの式を1つのかたまりにする）
+  function exprLine(head, texts, more) {
+    var e = h('p', '', head);
+    texts.forEach(function (t, i) { if (i) e.appendChild(doc.createTextNode('、')); e.appendChild(h('span', 'pr-nb', t)); });
+    if (more) e.appendChild(doc.createTextNode(' ほか'));
     return e;
   }
   function add(parent) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) parent.appendChild(arguments[i]); return parent; }
@@ -71,11 +81,6 @@
         stat(T('wWeak'), w.weakCount, T('wQ'));
         box.appendChild(stats);
         if (w.placing) box.appendChild(h('p', '', T('wPlacing')));
-        // 克服した問題は、数と式を1行で（最初の画面に「苦手」と「克服」の両方が入るように、一覧の上に置く）
-        box.appendChild(h('h3', '', T('wCleared')));
-        box.appendChild(h('p', '', w.cleared.length
-          ? w.cleared.length + T('wQ') + '：' + w.cleared.slice(0, 6).map(function (c) { return c.text; }).join('、') + (w.cleared.length > 6 ? ' ほか' : '')
-          : T('wClearedNone')));
         function list(title, items, none, each) {
           box.appendChild(h('h3', '', title));
           if (!items.length) { box.appendChild(h('p', '', none)); return; }
@@ -83,12 +88,32 @@
           items.forEach(function (it) { ul.appendChild(each(h('li'), it)); });
           box.appendChild(ul);
         }
+        function gainRow(li, g) {
+          return add(li, h('span', '', g.full || g.name), h('b', '', sec1(g.before) + ' → ' + sec1(g.now) + T('wSec')));
+        }
+        // 克服した問題は、数と式を1行で（最初の画面に入るよう、一覧の上に置く）
+        box.appendChild(h('h3', '', T('wCleared')));
+        box.appendChild(w.cleared.length
+          ? exprLine(w.cleared.length + T('wQ') + '：', w.cleared.slice(0, 6).map(function (c) { return c.text; }), w.cleared.length > 6)
+          : h('p', '', T('wClearedNone')));
+        // のびた計算：7日前の控えと いまを、同じ計算どうしでくらべる。控えがまだ無い最初の週は「はじめ → いま」
+        if (w.gainDays > 0) list(T('wGains') + '（' + fill(T('wGainsFrom'), { n: w.gainDays }) + '）', w.gains.slice(0, 3), T('wGainsNone'), gainRow);
+        else {
+          list(T('wGains'), w.nobi.top.slice(0, 3), T('wGainsNone'), gainRow);
+          if (w.nobi.top.length) box.appendChild(h('p', 'pr-small', T('wGainsBase')));
+        }
         list(T('wSlow'), w.slow, T('wSlowNone'), function (li, s) {
           return add(li, h('span', '', s.name), h('b', '', sec1(s.sec) + T('wSec')), h('small', '', T('wGoal') + ' ' + sec1(s.targetSec) + T('wSec')));
         });
-        if (w.gains.length) list(T('wGains'), w.gains, '', function (li, g) {
-          return add(li, h('span', '', g.name), h('b', '', sec1(g.before) + ' → ' + sec1(g.now) + T('wSec')), h('small', '', g.days > 0 ? g.days + '日前から' : ''));
-        });
+        // まちがいが多い所：正答率の低い計算と、復習中の問題（「どこでつまずいているか」の、正確さの側）
+        box.appendChild(h('h3', '', T('wShaky')));
+        box.appendChild(h('p', '', w.shaky.length
+          ? w.shaky.map(function (x) { return x.name + '（' + x.acc + T('wPct') + '）'; }).join('、') : T('wShakyNone')));
+        if (w.weakTop.length) box.appendChild(exprLine(T('wWeakTop') + '：', w.weakTop.map(function (x) { return x.text; }), w.weakCount > w.weakTop.length));
+        // のびポイント：今の実測（下がる日もある）をそのまま
+        box.appendChild(h('h3', '', T('wNobi')));
+        box.appendChild(h('p', '', fill(T('wNobiLine'), { a: w.nobi.count, p: w.nobi.plus, b: w.nobi.slowCount, m: w.nobi.minus, r: w.nobi.raw })));
+        box.appendChild(h('p', 'pr-small', fill(T('wNobiNote'), { s: w.nobi.shown })));
         return box;
       }
 
@@ -220,11 +245,12 @@
             api.confirm({ title: fill(T('eraseAsk'), { name: pl.name }), body: T('eraseAskBody'), yes: T('eraseDo'), no: T('cancel'), danger: true }).then(function (ok) {
               if (!ok) return;
               // 消す前の1人ぶんを控えておく（子どもが開いて消してしまっても、このページを閉じる前なら元にもどせる）
-              var keep = null;
+              var keep = null, had = 0;
               try { keep = JSON.parse(S.exportAll()).profiles[id] || null; } catch (e) { keep = null; }
+              try { had = KG.Learn.summary(S.load(id).learn, Date.now()).totals.n; } catch (e) { had = 0; }
               var g = id === 'guest' ? S.load('guest').grade : undefined;
               S.reset(id, g ? { grade: g } : undefined);
-              undo = keep && keep.learn && keep.learn.tot && keep.learn.tot.n > 0
+              undo = keep && had > 0
                 ? { id: id, name: pl.name, text: JSON.stringify({ app: 'keisan-game', kind: 'backup', v: 1, profiles: (function () { var o = {}; o[id] = keep; return o; })() }) } : null;
               dirty = true;
               render(fill(T('erased'), { name: pl.name }));
@@ -254,11 +280,11 @@
         return s;
       }
 
-      // ---------------------------------------------------------- ホーム画面に追加・こまったとき
-      function homeBox() {
-        var s = section(T('secHome')), ol = h('ol');
-        T('homeBody').forEach(function (line) { ol.appendChild(h('li', '', line)); });
-        return add(s, h('p', '', P.isStandalone() ? T('homeDone') : T('homeNot')), ol, h('p', '', T('homeWhy')));
+      // ---------------------------------------------------------- iPad での はじめかた・こまったとき
+      function startBox() {
+        var s = section(T('secStart')), dl = h('dl', 'pr-steps');
+        T('startBody').forEach(function (q) { add(dl, h('dt', '', q[0]), h('dd', '', q[1])); });
+        return add(s, dl, h('p', 'pr-small', P.isStandalone() ? T('homeDone') : T('homeNot')));
       }
       function helpBox() {
         var s = section(T('secHelp')), msg = h('div', 'pr-msg'), fix = btn('kg-btn kg-btn-small', 'audio-reset', T('soundBtn'));
@@ -269,7 +295,7 @@
         }, { on: 'up', sound: false });
         var ok = S.canSave(), sizes = S.PLAYERS.map(function (pl) { return pl.name + ' ' + Math.max(1, Math.round(S.sizeOf(S.load(pl.id)) / 1024)) + 'KB'; }).join(' ／ ');
         var ul = h('ul', 'pr-list');
-        [[T('status'), ok ? T('stOk') : T('stNg')], [T('stPersist'), P.persisted == null ? T('stUnknown') : P.persisted ? T('stYes') : T('stNo')],
+        [[T('stSave'), ok ? T('stOk') : T('stNg')], [T('stPersist'), P.persisted == null ? T('stUnknown') : P.persisted ? T('stYes') : T('stNo')],
           [T('stStandalone'), P.isStandalone() ? T('homeDone') : T('homeNot')], [T('stSize'), sizes]].forEach(function (q) {
           ul.appendChild(add(h('li'), h('span', '', q[0]), h('b', '', q[1])));
         });
@@ -301,7 +327,7 @@
         add(week, add(cols, kidBox('aoi'), kidBox('yuki')), h('p', '', T('weekNote')));
         week.lastChild.style.margin = '10px 0 0';
         var backup = backupBox();
-        add(body, week, settingsBox(), backup, homeBox(), helpBox(), h('div', 'pr-foot', T('version')));
+        add(body, week, startBox(), settingsBox(), backup, helpBox(), h('div', 'pr-foot', T('version')));
         add(root, add(page, head, body));
         if (message) backup._say(message);
         body.scrollTop = scrollTop;

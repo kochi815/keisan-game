@@ -7,13 +7,21 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>ズバッと！ほしがえし</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <link rel="stylesheet" href="../shared/core.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="sheet.css">
 <!--
-  ゲームA「ズバッと！ほしがえし」（仕様は docs/spec-zuba.md）。いまは核の試作＋短い合戦の一本道。
-  URL の指定：?player=aoi|yuki|guest（遊ぶ人）／?seed=123（出題の乱数を固定）／?debug=1（FPS 表示）／?side=left（テンキーを左に）
-  場面（window.__KG.state().scene）：title / play / pause / result
-  ボタン（data-kg-act）：start / pause / resume / quit / retry
+  ゲームA「ズバッと！ほしがえし」（仕様は docs/spec-zuba.md）。タイトル → ホーム（国とり地図と本陣）→ 合戦（5幕）→ 結果 →「つぎへ！／もう1回！」か「ちずへ」。
+  はじめて遊ぶ子だけは、タイトルから直接 最初の合戦に入る（地図は そのあと）。
+  URL の指定：?player=aoi|yuki|guest（遊ぶ人）／?seed=123（出題の乱数を固定）／?debug=1（FPS 表示）／?side=left（テンキーを左に）／
+              ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。一覧は stages.js）
+  場面（window.__KG.state().scene）：title / home（地図）/ flags（旗ちょう）/ dress（きがえ）/ play / pause / result
+  ボタン（data-kg-act）：start（タイトル）/ battle（しゅつじん！）/ retry（結果の大きいボタン：つぎへ！・もう1回！・おいかける！）/ again（同じ合戦）/
+                        map（ちずへ）/ pause / resume / quit（合戦をやめて地図へ）/ back（旗ちょう・きがえ → 地図、地図 → ランチャー）/
+                        kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）
 -->
 </head>
 <body>
@@ -24,7 +32,7 @@
     <button class="zb-pause" type="button" data-kg-act="pause" aria-label="ひとやすみ"><i></i><i></i></button>
   </div>
 
-  <!-- 右の列：式のパネル（不透明・位置固定）とテンキー。結果のときは同じ場所に「もう1回！」 -->
+  <!-- 右の列：式のパネル（不透明・位置固定）とテンキー。結果のときは同じ場所に「つぎへ！／もう1回！」 -->
   <div class="zb-side" id="side">
     <div class="zb-panel" id="panel">
       <div class="zb-ring" id="ring"></div>
@@ -35,26 +43,84 @@
     <div class="zb-padbox"><div class="zb-pad" id="pad"></div></div>
 
     <div class="zb-result" id="result">
+      <div class="zb-res-stage" id="resStage"></div>
       <div class="zb-res-head" id="resHead"></div>
       <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
+      <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i></div>
       <div class="zb-res-best" id="resBest"></div>
       <div class="zb-res-rows">
         <div><span id="resPerL"></span><b id="resPer">-</b></div>
         <div><span id="resAccL"></span><b id="resAcc">-</b></div>
-        <div><span id="resRushL"></span><b id="resRush">-</b></div>
+        <div><span id="resRushL"></span><span class="zb-res-rush"><em id="resRushD"></em><b id="resRush">-</b></span></div>
       </div>
-      <div class="zb-res-grow" id="resGrow"></div>
-      <button class="kg-btn kg-btn-big zb-retry" type="button" data-kg-act="retry" id="retry"></button>
+      <div class="zb-lv" id="resLv"><b id="resLvN"></b><span class="zb-lvbar"><i id="resLvBar"></i></span><em id="resLvNext"></em></div>
+      <div class="zb-res-lines" id="resLines"></div>
+      <!-- 大きいボタンは指のあるテンキーの位置。国を取った合戦のあとだけ、「ちずへ」と入れかわる（ui.js） -->
+      <div class="zb-res-btns" id="resBtns">
+        <div class="zb-res-sub" id="resSub">
+          <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="map" id="toMap"></button>
+          <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="again" id="again"></button>
+        </div>
+        <button class="kg-btn kg-btn-big zb-retry" type="button" data-kg-act="retry" id="retry"><span id="retryMain"></span><small id="retrySub"></small></button>
+      </div>
     </div>
   </div>
 
-  <!-- タイトル：最初のタップで音を解錠して、すぐ合戦 -->
+  <!-- ホーム：国とり地図（左）と本陣（右）。「しゅつじん！」は指のあるテンキーの位置 -->
+  <div class="zb-home" id="home">
+    <div class="zb-map" id="map">
+      <canvas id="mapCv"></canvas>
+      <div class="zb-map-layer" id="mapLayer"></div>
+      <div class="zb-map-head"><b id="mapTitle"></b><span id="mapCount"></span></div>
+      <button class="zb-back" type="button" data-kg-act="back" id="back"><i></i><span id="backL"></span></button>
+      <div class="zb-map-msg" id="mapMsg"></div>
+    </div>
+    <div class="zb-camp" id="camp">
+      <div class="zb-camp-top">
+        <canvas id="campCv"></canvas>
+        <div class="zb-camp-n" id="campN"></div>
+        <div class="zb-camp-hint" id="campHint"></div>
+      </div>
+      <div class="zb-lv" id="homeLv"><b id="homeLvN"></b><span class="zb-lvbar"><i id="homeLvBar"></i></span><em id="homeLvNext"></em></div>
+      <div class="zb-camp-btns">
+        <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="flags" id="toFlags"></button>
+        <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="dress" id="toDress"></button>
+      </div>
+      <div class="zb-today">
+        <div class="zb-due" id="todayDue"></div>
+        <div class="zb-daily" id="daily"><span id="dailyL"></span><span class="zb-pips" id="dailyPips"></span><em id="dailyR"></em></div>
+      </div>
+      <div class="zb-pick">
+        <div class="zb-pick-name" id="pickName"></div>
+        <div class="zb-pick-row" id="pickRow"></div>
+        <div class="zb-pick-best" id="pickBest"></div>
+      </div>
+      <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"></button>
+    </div>
+  </div>
+
+  <!-- 旗ちょう・きがえ（地図の上に重ねる1枚。中身は home.js が作る） -->
+  <div class="zb-sheet" id="sheet">
+    <div class="zb-sheet-head">
+      <button class="zb-back" type="button" data-kg-act="back" id="sheetBack"><i></i><span id="sheetBackL"></span></button>
+      <b id="sheetTitle"></b>
+    </div>
+    <div class="zb-sheet-body" id="sheetBody"></div>
+  </div>
+
+  <!-- タイトル：最初のタップで音を解錠。はじめての子は すぐ合戦、2回目からは 地図へ -->
   <div class="zb-title" id="title">
     <div class="zb-logo">
       <span class="zb-logo-a">ズバッと！</span>
       <span class="zb-logo-b">ほしがえし</span>
     </div>
     <div class="zb-title-sub" id="titleSub"></div>
+    <!-- 2日目からは「きのうの続き」と「きょうやること」をここに出す -->
+    <div class="zb-cont" id="cont">
+      <div class="zb-cont-head" id="contHead"></div>
+      <div class="zb-cont-next" id="contNext"></div>
+      <div class="zb-cont-row"><span id="contDue"></span><span class="zb-daily"><span id="contDailyL"></span><span class="zb-pips" id="contPips"></span></span></div>
+    </div>
     <button class="kg-btn kg-btn-big zb-start" type="button" data-kg-act="start" id="start"></button>
     <div class="zb-who" id="who"></div>
   </div>
@@ -74,17 +140,26 @@
 <script src="../shared/audio.js"></script>
 <script src="tune.js"></script>
 <script src="text.js"></script>
+<script src="stages.js"></script>
+<script src="score.js"></script>
+<script src="meta.js"></script>
 <script src="sfx.js"></script>
 <script src="art.js"></script>
 <script src="art-chars.js"></script>
 <script src="art-bg.js"></script>
+<script src="art-map.js"></script>
 <script src="fx.js"></script>
 <script src="field.js"></script>
 <script src="render.js"></script>
 <script src="render-hud.js"></script>
+<script src="render-x.js"></script>
 <script src="strike.js"></script>
 <script src="ui.js"></script>
+<script src="home.js"></script>
 <script src="game.js"></script>
+<script src="acts.js"></script>
+<script src="idle.js"></script>
+<script src="result.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

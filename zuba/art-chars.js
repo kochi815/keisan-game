@@ -21,8 +21,9 @@
     g.closePath();
   }
 
-  // ------------------------------------------------------------ 主人公（150×150、足もと 75,142）
-  function drawHero(g, col) {
+  // ------------------------------------------------------------ 主人公（150×150、足もと 75,142。頭の上に かぶと飾りのぶんの余白を足して使う）
+  // scarf = マフラーの色、orn = かぶと飾り（'none' | 'mikazuki' | 'hoshi' | 'tsuno' | 'kanmuri'）
+  function drawHero(g, col, scarf, orn) {
     ell(g, 75, 142, 44, 6, 'rgba(22,24,72,0.3)');
     // 足（白いたび）
     ell(g, 49, 136, 13, 6.5, '#f6f2e4', INK, 3);
@@ -67,7 +68,75 @@
     line(g, 61.5, 59.5, 69, 58.2, INK, 2.3);
     ell(g, 47.5, 55, 4, 2.4, 'rgba(255,150,140,0.65)');
     // くびに まいたマフラー（なびく部分は render.js）
-    ell(g, 76, 69, 23, 8, col.scarf, INK, 3);
+    ell(g, 76, 69, 23, 8, scarf || col.scarf, INK, 3);
+    drawOrnament(g, orn, 66, 9);
+  }
+
+  // かぶと飾り（頭のてっぺんの少し前に立つ。金の切り絵）。(x, y) = つけ根
+  function drawOrnament(g, orn, x, y) {
+    if (!orn || orn === 'none') return;
+    if (orn === 'mikazuki') {                                        // 三日月の前立て
+      g.beginPath(); g.arc(x, y - 12, 17, 0.08 * Math.PI, 0.92 * Math.PI); g.arc(x, y - 20, 16, 0.8 * Math.PI, 0.2 * Math.PI, true); g.closePath();
+      fillStroke(g, GOLD, INK, 5); g.fill();
+    } else if (orn === 'hoshi') {                                    // 星
+      T.starPath(g, x, y - 12, 15, 6.6);
+      fillStroke(g, GOLD, INK, 5); g.fill();
+      T.starPath(g, x - 1, y - 13, 7.5, 3.4); g.fillStyle = '#fff6c4'; g.fill();
+    } else if (orn === 'tsuno') {                                    // 二本の つの
+      g.beginPath(); g.moveTo(x - 9, y + 1); g.quadraticCurveTo(x - 25, y - 6, x - 26, y - 27);
+      g.moveTo(x + 13, y); g.quadraticCurveTo(x + 30, y - 8, x + 30, y - 29);
+      g.strokeStyle = INK; g.lineWidth = 13; g.stroke();
+      g.strokeStyle = GOLD; g.lineWidth = 7; g.stroke();
+    } else if (orn === 'kanmuri') {                                  // かんむり
+      poly(g, [x - 19, y + 2, x - 22, y - 20, x - 10, y - 9, x + 1, y - 25, x + 11, y - 9, x + 24, y - 20, x + 21, y + 2]);
+      fillStroke(g, GOLD, INK, 5); g.fill();
+      disc(g, x + 1, y - 6, 4.2, INK); disc(g, x + 1, y - 6, 2.6, '#e8553d');
+    }
+    rrect(g, x - 17, y - 2, 36, 7, 3.5);                             // つけ根の帯
+    fillStroke(g, GOLD, INK, 4); g.fill();
+  }
+
+  // ------------------------------------------------------------ 武器「星のやり」（276×60、にぎり 64,30、右が穂先）。つきぬける
+  function drawSpear(g, col) {
+    rrect(g, 6, 26, 188, 8, 4);
+    fillStroke(g, '#34408f', INK, 6); g.fill();
+    [18, 96, 146].forEach(function (x) { g.fillStyle = GOLD; g.fillRect(x, 26, 7, 8); });
+    disc(g, 6, 30, 7.5, INK); disc(g, 6, 30, 4.8, GOLD);
+    g.beginPath(); g.moveTo(182, 36); g.quadraticCurveTo(170, 50, 158, 47); g.quadraticCurveTo(170, 42, 174, 34); g.closePath();   // ふさ
+    fillStroke(g, '#e8553d', INK, 4); g.fill();
+    poly(g, [186, 21, 200, 21, 200, 39, 186, 39]);                   // 口金
+    fillStroke(g, GOLD, INK, 5.5); g.fill();
+    poly(g, [200, 30, 216, 14, 268, 30, 216, 46]);                   // 穂（ほそ長い ひし形）
+    fillStroke(g, '#fffbea', INK, 6); g.fill();
+    g.save(); g.clip();
+    poly(g, [200, 30, 268, 30, 216, 48]); g.fillStyle = col.main; g.fill();
+    poly(g, [246, 0, 280, 0, 280, 60, 246, 60]); g.fillStyle = '#ffd84a'; g.fill();
+    g.restore();
+    line(g, 210, 25, 236, 26, '#ffffff', 2.4);
+    disc(g, 64, 30, 10, INK); disc(g, 64, 30, 7.2, SKIN);
+    disc(g, 104, 30, 9.4, INK); disc(g, 104, 30, 6.8, SKIN);
+  }
+
+  // ------------------------------------------------------------ 武器「風の大うちわ」（250×132、にぎり 64,66）。たつまきを起こす
+  function drawFan(g, col) {
+    rrect(g, 8, 61, 126, 10, 5);
+    fillStroke(g, '#a5302e', INK, 6); g.fill();
+    [16, 92].forEach(function (x) { g.fillStyle = GOLD; g.fillRect(x, 61, 8, 10); });
+    disc(g, 8, 66, 8, INK); disc(g, 8, 66, 5.2, GOLD);
+    g.beginPath(); g.ellipse(184, 66, 60, 58, 0, 0, Math.PI * 2);    // うちわの面
+    fillStroke(g, '#fffbea', INK, 6); g.fill();
+    g.save(); g.clip();
+    g.fillStyle = col.main; g.fillRect(124, 98, 130, 40);
+    g.fillStyle = col.hi; g.fillRect(124, 0, 130, 22);
+    g.strokeStyle = 'rgba(27,32,80,0.22)'; g.lineWidth = 2;          // ほね
+    [-0.9, -0.45, 0, 0.45, 0.9].forEach(function (a) { g.beginPath(); g.moveTo(128, 66); g.lineTo(128 + Math.cos(a) * 130, 66 + Math.sin(a) * 130); g.stroke(); });
+    g.restore();
+    T.starPath(g, 190, 66, 24, 10.5, 5, 0);
+    fillStroke(g, '#ffd84a', INK, 4.5); g.fill();
+    poly(g, [120, 54, 136, 50, 136, 82, 120, 78]);                   // 金の つけ根
+    fillStroke(g, GOLD, INK, 5.5); g.fill();
+    disc(g, 64, 66, 10, INK); disc(g, 64, 66, 7.2, SKIN);
+    disc(g, 104, 66, 9.4, INK); disc(g, 104, 66, 6.8, SKIN);
   }
 
   // ------------------------------------------------------------ 武器「流れ星の大筆」（230×60、にぎり 64,30、右が穂先）
@@ -98,6 +167,7 @@
   var BOSS_PAL = {
     duel: { body: '#5a60ac', hi: '#7c83cf', lo: '#40457f', armor: '#e8553d', armorLo: '#b93a2a', helm: '#e8553d', helmLo: '#b93a2a' },
     gen: { body: '#c4486a', hi: '#e2708c', lo: '#96304e', armor: '#2f3580', armorLo: '#20245c', helm: '#2a2f72', helmLo: '#191c4c' },
+    nige: { body: '#9aa4c4', hi: '#c2cae2', lo: '#727c9e', armor: '#2f7a55', armorLo: '#1f5a3e', helm: '#2f7a55', helmLo: '#1f5a3e' },
   };
 
   function drawBossBase(g, p) {
@@ -163,14 +233,26 @@
     },
   ];
 
-  // 旗（スキルの印つき）。mark = '+' '−' '×' '÷' または短い文字
-  function drawBanner(g, mark, kind) {
+  // にげ武将の ほっかむり（緑の ふろしき）。勝つと、はらりと取れる
+  function plateHood(g, p) {
+    g.beginPath(); g.moveTo(36, 96); g.quadraticCurveTo(30, 30, 100, 26); g.quadraticCurveTo(170, 30, 166, 92);
+    g.quadraticCurveTo(132, 76, 100, 84); g.quadraticCurveTo(66, 92, 36, 96); g.closePath();
+    fillStroke(g, p.helm, INK, 5.5); g.fill();
+    g.strokeStyle = '#bfe8cf'; g.lineWidth = 3.4;
+    [[66, 58], [100, 46], [134, 56], [152, 78], [50, 80]].forEach(function (q) { g.beginPath(); g.arc(q[0], q[1], 8, 0.4, 5.2); g.stroke(); });
+    poly(g, [112, 128, 128, 118, 144, 128, 136, 142, 120, 142]);                // はなの下の むすび目
+    fillStroke(g, p.helm, INK, 4.5); g.fill();
+  }
+  var FLAG_BG = ['#fff7e0', '#d9925a', '#dfe6f2', '#ffc93c'];
+
+  // 旗（スキルの印つき）。mark = '+' '−' '×' '÷' または短い文字。flag = にげ武将の旗の色（0 白 / 1 銅 / 2 銀 / 3 金）
+  function drawBanner(g, mark, kind, flag) {
     line(g, 10, 150, 10, 6, INK, 6);
     line(g, 10, 150, 10, 6, '#8a5a2a', 2.6);
     disc(g, 10, 6, 5.5, INK); disc(g, 10, 6, 3.2, GOLD);
     rrect(g, 13, 12, 58, 84, 4);
-    fillStroke(g, kind === 'gen' ? '#262b66' : '#fff7e0', INK, 5.5); g.fill();
-    g.fillStyle = kind === 'gen' ? GOLD : '#e8553d';
+    fillStroke(g, kind === 'gen' ? '#262b66' : kind === 'nige' ? FLAG_BG[flag | 0] : '#fff7e0', INK, 5.5); g.fill();
+    g.fillStyle = kind === 'gen' ? GOLD : kind === 'nige' ? '#2f7a55' : '#e8553d';
     g.fillRect(15.5, 14.5, 53, 9);
     g.fillRect(15.5, 84.5, 53, 9);
     var c = kind === 'gen' ? GOLD : INK, x = 42, y = 54;
@@ -187,24 +269,56 @@
     }
   }
 
-  // 武将ひとりぶんの絵をまとめて作る
-  Art.makeBoss = function (kind, mark) {
-    var p = BOSS_PAL[kind] || BOSS_PAL.duel;
-    return {
+  // 武将ひとりぶんの絵。体とよろいは種類ごとに1回だけ作って使い回す（登場の瞬間に作ると、そのフレームが長くなる）。
+  // main.js が、タイトルのタップの直後に Art.warmBoss() で先に作っておく
+  var bodies = {}, banners = new Map();
+  function bodyOf(kind) {
+    var p = BOSS_PAL[kind] || BOSS_PAL.duel, list = kind === 'nige' ? [plateHood] : PLATES;
+    return bodies[kind] || (bodies[kind] = {
       base: T.sprite(200, 220, 100, 206, function (g) { drawBossBase(g, p); }),
-      plates: PLATES.map(function (fn) { return T.sprite(200, 220, 100, 206, function (g) { fn(g, p, kind); }); }),
-      banner: T.sprite(76, 156, 10, 150, function (g) { drawBanner(g, mark || '★', kind); }),
+      plates: list.map(function (fn) { return T.sprite(200, 220, 100, 206, function (g) { fn(g, p, kind); }); }),
       // 部品が割れて飛ぶときの中心（基準点からの位置）
-      plateAt: [[-70, -64], [70, -64], [0, -30], [0, -150]],
-    };
+      plateAt: kind === 'nige' ? [[0, -150]] : [[-70, -64], [70, -64], [0, -30], [0, -150]],
+    });
+  }
+  Art.makeBoss = function (kind, mark, flag) {
+    var b = bodyOf(kind), key = kind + '|' + (mark || '★') + '|' + (flag | 0), bn = banners.get(key);
+    if (!bn) {
+      bn = T.sprite(76, 156, 10, 150, function (g) { drawBanner(g, mark || '★', kind, flag); });
+      if (banners.size > 24) banners.delete(banners.keys().next().value);
+      banners.set(key, bn);
+    }
+    return { base: b.base, plates: b.plates, plateAt: b.plateAt, banner: bn };
+  };
+  // 先に作っておく（1回に1種類。数 ms ずつ）
+  Art.warmBoss = function (kind) { bodyOf(kind); Art.makeBoss(kind, kind === 'gen' ? '★' : '+', 0); };
+
+  // 武器の絵：{ fn, w, h, ax, ay, tip（にぎりから光る先まで）}
+  var WEAPON = {
+    fude: { fn: drawBrush, w: 236, h: 60, ax: 64, ay: 30, tip: 150 },
+    yari: { fn: drawSpear, w: 276, h: 60, ax: 64, ay: 30, tip: 178 },
+    uchiwa: { fn: drawFan, w: 250, h: 132, ax: 64, ay: 66, tip: 122 },
+  };
+  var HEAD = 34;                           // かぶと飾りのぶんの、頭の上の余白
+
+  // 主人公と武器。wear = { w: 武器, s: マフラー, h: かぶと飾り }（省くと最初の形）。col = その子の色、scarf = マフラーの色
+  Art.buildHero = function (col, scarf, wear) {
+    var wp = WEAPON[wear && wear.w] || WEAPON.fude, orn = (wear && wear.h) || 'none';
+    Art.hero = T.sprite(150, 150 + HEAD, 75, 142 + HEAD, function (g) { g.translate(0, HEAD); drawHero(g, col, scarf, orn); });
+    Art.brush = T.sprite(wp.w, wp.h, wp.ax, wp.ay, function (g) { wp.fn(g, col); });
+    Art.brushTip = wp.tip;                 // にぎりから穂先まで
+  };
+  // きがえの画面の小さな絵：武器（k = 'w'）と かぶと飾り（k = 'h'）
+  Art.wearIcon = function (k, id, col) {
+    var wp;
+    if (k === 'w') { wp = WEAPON[id] || WEAPON.fude; return T.sprite(wp.w, wp.h, wp.w / 2, wp.h / 2, function (g) { wp.fn(g, col); }); }
+    return T.sprite(80, 64, 40, 32, function (g) { if (id === 'none') { g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4; g.beginPath(); g.arc(40, 32, 15, 0, Math.PI * 2); g.stroke(); } else drawOrnament(g, id, 40, 50); });
   };
 
-  Art.buildChars = function (col) {
-    Art.hero = T.sprite(150, 150, 75, 142, function (g) { drawHero(g, col); });
-    Art.brush = T.sprite(236, 60, 64, 30, function (g) { drawBrush(g, col); });
+  Art.buildChars = function () {
+    bodies = {}; banners.clear();              // 主人公と武器の絵は Art.setWear → Art.buildHero が作る
     Art.heroHand = { x: -2, y: -52 };      // 体の基準点から見た にぎりの位置（論理 px）
     Art.heroNeck = { x: 20, y: -73 };      // マフラーのつけ根
     Art.heroShoulder = { x: 18, y: -64 };
-    Art.brushTip = 150;                    // にぎりから穂先まで
   };
 })();

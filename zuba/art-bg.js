@@ -1,6 +1,8 @@
 /*
  * ズバッと！ほしがえし — 背景（夕やけ → 夜 → 夜明け）
- * 空・山と地面・太陽・雲を、画面の大きさが決まったときに1回だけ描いておく（Art.buildBackdrop）。
+ * 空・山と地面・太陽・雲を、画面の大きさかステージの配色が変わったときにだけ描いておく（Art.buildBackdrop）。
+ * 解像度の自動調整（内部解像度だけが変わる）では作り直さない：絵は決まった細かさ（ss）で持っておき、描くときに伸び縮みさせる。
+ * 作り直しは3つの時間帯ぶんで 20ms ほどかかるので、Art.backdropSteps で1枚ずつ（1フレームに1枚）に分けられる。
  * 毎フレームは、3つの時間帯の絵を不透明度でまぜて drawImage するだけ（グラデーションを毎フレーム作らない）。
  */
 (function () {
@@ -9,18 +11,7 @@
   var Art = ZB.Art;
   var T = Art.tools;
 
-  // 0 = 夕やけ、1 = 夜、2 = 夜明け
-  var SKY = [
-    [[0, '#33276f'], [0.32, '#7c3a86'], [0.6, '#dd5a56'], [0.84, '#ff9a4f'], [1, '#ffd27a']],
-    [[0, '#060a2a'], [0.5, '#121a54'], [0.85, '#2a3384'], [1, '#474c9e']],
-    [[0, '#3a6cc0'], [0.45, '#8db0e8'], [0.76, '#ffd6a0'], [1, '#fff0b8']],
-  ];
-  var LAND = [
-    { far: '#8a4283', near: '#5e2f70', gate: '#3a2356', g: ['#ee8a5c', '#dd6f54', '#c65a52', '#aa4a53', '#8f3d54'], tuft: '#7a3350', edge: 'rgba(255,225,170,0.5)' },
-    { far: '#1e2768', near: '#171e56', gate: '#0f1440', g: ['#4048a2', '#383f94', '#303684', '#292e74', '#222766'], tuft: '#1a1e54', edge: 'rgba(150,165,255,0.35)' },
-    { far: '#9cb3e6', near: '#7a94d2', gate: '#6a7dbe', g: ['#f6d07a', '#eebc64', '#e2a658', '#d39250', '#c07e4a'], tuft: '#a86a40', edge: 'rgba(255,255,255,0.6)' },
-  ];
-  var CLOUD = [['#ffc2a0', '#ff9f8c'], ['#2a3484', '#222a70']];
+  // 配色（夕やけ・夜・夜明けの3つの時間帯ぶん）はステージの設定（stages.js の PAL）から
 
   function skyStrip(stops) {
     var c = T.canvas(2, 256), g = c.getContext('2d');
@@ -78,14 +69,83 @@
     g.beginPath(); g.moveTo(x + 1.5 * s, y - 62 * s); g.lineTo(x + 20 * s, y - 56 * s); g.lineTo(x + 1.5 * s, y - 50 * s); g.closePath(); g.fill();
   }
 
-  function landLayer(W, landH, top, u, dpr, p) {
+  // 城（国の3つめの合戦）：門のかわりに、三重の天守のかげ
+  function castle(g, x, y, s, fill, flag) {
+    var i, w, yy = y + 4 * s;
+    g.fillStyle = fill;
+    g.fillRect(x - 62 * s, y - 22 * s, 124 * s, 28 * s);                    // 石がき
+    for (i = 0; i < 3; i++) {
+      w = (46 - i * 11) * s; yy = y - (22 + i * 26) * s;
+      g.fillRect(x - w, yy - 22 * s, w * 2, 22 * s);
+      g.beginPath();                                                        // そり上がった屋根
+      g.moveTo(x - w - 16 * s, yy - 18 * s); g.quadraticCurveTo(x - w - 4 * s, yy - 24 * s, x - w + 4 * s, yy - 34 * s);
+      g.lineTo(x + w - 4 * s, yy - 34 * s); g.quadraticCurveTo(x + w + 4 * s, yy - 24 * s, x + w + 16 * s, yy - 18 * s);
+      g.closePath(); g.fill();
+    }
+    g.fillRect(x - 1.5 * s, yy - 60 * s, 3 * s, 28 * s);
+    g.fillStyle = flag;
+    g.beginPath(); g.moveTo(x + 1.5 * s, yy - 60 * s); g.lineTo(x + 24 * s, yy - 53 * s); g.lineTo(x + 1.5 * s, yy - 46 * s); g.closePath(); g.fill();
+  }
+
+  // 火山：遠くに、口のあいた大きな山と ふき上がる火
+  function volcano(g, W, hz, u, fill) {
+    var x = W * 0.62, w = 190 * u, h = 150 * u;
+    g.fillStyle = fill;
+    g.beginPath(); g.moveTo(x - w, hz + 4); g.lineTo(x - w * 0.22, hz - h); g.lineTo(x - w * 0.06, hz - h * 0.9); g.lineTo(x + w * 0.1, hz - h); g.lineTo(x + w * 0.24, hz - h * 0.94); g.lineTo(x + w, hz + 4); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,150,70,0.85)';
+    g.beginPath(); g.moveTo(x - w * 0.2, hz - h); g.lineTo(x - w * 0.06, hz - h * 0.9); g.lineTo(x + w * 0.1, hz - h); g.lineTo(x + w * 0.04, hz - h * 0.8); g.lineTo(x - w * 0.12, hz - h * 0.82); g.closePath(); g.fill();
+  }
+  // 城下町：地平線に屋根のならび
+  function town(g, W, hz, u, fill) {
+    var r = T.rng(17), x = 150 * u, w, h;
+    g.fillStyle = fill;
+    while (x < W) {
+      w = (34 + r() * 30) * u; h = (22 + r() * 26) * u;
+      g.fillRect(x, hz - h, w, h + 4);
+      g.beginPath(); g.moveTo(x - 9 * u, hz - h); g.lineTo(x + w * 0.5, hz - h - (14 + r() * 8) * u); g.lineTo(x + w + 9 * u, hz - h); g.closePath(); g.fill();
+      x += w + (8 + r() * 46) * u;
+    }
+  }
+  // 星の都：水晶の塔
+  function crystal(g, W, hz, u, fill) {
+    var r = T.rng(29), x = 130 * u, w, h;
+    g.fillStyle = fill;
+    while (x < W) {
+      w = (10 + r() * 14) * u; h = (60 + r() * 110) * u;
+      g.beginPath(); g.moveTo(x - w, hz + 4); g.lineTo(x - w * 0.7, hz - h * 0.8); g.lineTo(x, hz - h); g.lineTo(x + w * 0.7, hz - h * 0.8); g.lineTo(x + w, hz + 4); g.closePath(); g.fill();
+      x += (40 + r() * 80) * u;
+    }
+  }
+
+  // 竹林：地平線に竹の かげ（まっすぐな幹と ふし）
+  function bamboo(g, W, hz, u, fill) {
+    var r = T.rng(41), x = 10 * u, w, h, k;
+    g.fillStyle = fill;
+    while (x < W) {
+      w = (4 + r() * 5) * u; h = (70 + r() * 80) * u;
+      g.fillRect(x, hz - h, w, h + 4);
+      for (k = 1; k < 5; k++) g.fillRect(x - 1.2 * u, hz - h * k / 5, w + 2.4 * u, 1.6 * u);
+      g.beginPath(); g.moveTo(x + w / 2, hz - h); g.lineTo(x + w / 2 + 22 * u, hz - h - 8 * u); g.lineTo(x + w / 2 + 6 * u, hz - h + 9 * u); g.closePath(); g.fill();
+      x += (26 + r() * 58) * u;
+    }
+  }
+
+  function landLayer(W, landH, top, u, dpr, p, decor, shiro) {
     var c = T.canvas(W * dpr, landH * dpr), g = c.getContext('2d');
     g.scale(dpr, dpr);
     var hz = top;                // このレイヤーの中での地平線の y
     var G = landH - hz, i;
     ridge(g, W, hz + 2, 62 * u, 84 * u, 11, p.far);
+    if (decor === 'snow') {      // 雪山：遠い峰の上のほうを白く
+      g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,255,255,0.72)'; g.fillRect(-10, 0, W + 20, hz - 30 * u); g.restore();
+    }
     ridge(g, W, hz + 2, 34 * u, 60 * u, 23, p.near);
-    gate(g, W * 0.085, hz + 3 * u, u * 0.82, p.gate, '#e8553d');
+    if (decor === 'bamboo') bamboo(g, W, hz + 2, u, p.near);
+    else if (decor === 'volcano') volcano(g, W, hz + 2, u, p.near);
+    else if (decor === 'town') town(g, W, hz + 2, u, p.near);
+    else if (decor === 'crystal') crystal(g, W, hz + 2, u, p.near);
+    if (shiro) castle(g, W * 0.105, hz + 3 * u, u * 0.82, p.gate, '#e8553d');
+    else gate(g, W * 0.085, hz + 3 * u, u * 0.82, p.gate, '#e8553d');
     var f = [0, 0.1, 0.27, 0.5, 0.76];
     for (i = 0; i < 5; i++) band(g, W, hz + G * f[i], landH, i ? 3.5 * u : 1.2 * u, 31 + i * 7, p.g[i]);
     // 地平線の紙のふち
@@ -126,18 +186,26 @@
     }, 1);
   }
 
-  Art.buildBackdrop = function (W, H, hz, u, dpr) {
-    dpr = Math.min(dpr || 1, 2);
+  // 作る手順を、1枚ずつの関数の並びで返す（全部呼ぶと done(bg) が呼ばれる。省くと Art.bg が新しくなる）。
+  // ss = 絵の細かさ（1〜2）、pal = 背景の鍵（配色の名前。うしろに '#c' が付くと城）
+  Art.backdropSteps = function (W, H, hz, u, ss, pal, done) {
+    var P = ZB.Stages.palOf(pal), shiro = /#c$/.test(String(pal));      // pal = 背景の鍵（'kusa' / 'kusa#c'＝城）
+    ss = Math.min(Math.max(ss || 1, 1), 2);
     var mount = Math.ceil(72 * u);               // 地平線より上に出る山の高さ
     var landH = Math.ceil(H - hz + mount);
-    Art.bg = {
-      W: W, H: H, hz: hz, landY: hz - mount, landH: landH,
-      sky: SKY.map(skyStrip),
-      land: LAND.map(function (p) { return landLayer(W, landH, mount, u, dpr, p); }),
-      sun: sunSprite(170, '#fff1b8', '#fff6d2'),
-      sunDawn: sunSprite(170, '#ffffff', '#fff8d8'),
-      clouds: CLOUD.map(function (cols) { return [cloudSprite(3, cols[0]), cloudSprite(9, cols[1])]; }),
-    };
+    var bg = { W: W, H: H, hz: hz, ss: ss, pal: pal, landY: hz - mount, landH: landH, sky: null, land: [], sun: null, sunDawn: null, clouds: null };
+    var steps = [function () {
+      bg.sky = P.sky.map(skyStrip);
+      bg.sun = sunSprite(170, P.sun || '#fff1b8', '#fff6d2');
+      bg.sunDawn = sunSprite(170, '#ffffff', '#fff8d8');
+      bg.clouds = P.cloud.map(function (cols) { return [cloudSprite(3, cols[0]), cloudSprite(9, cols[1])]; });
+    }];
+    P.land.forEach(function (lp, i) { steps.push(function () { bg.land[i] = landLayer(W, landH, mount, u, ss, lp, P.decor, shiro); }); });
+    steps.push(function () { if (done) done(bg); else Art.bg = bg; });
+    return steps;
+  };
+  Art.buildBackdrop = function (W, H, hz, u, ss, pal) {
+    Art.backdropSteps(W, H, hz, u, ss, pal).forEach(function (f) { f(); });
     return Art.bg;
   };
 })();

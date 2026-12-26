@@ -1,0 +1,310 @@
+/*
+ * ほしのぼり — 待機・結果の画面まわり（きょうの やること・下の入口・知らせ・お祝い）。
+ * 入口の先の画面とタイムアタックは sheet.css。
+ * 大きさは --kg-u（1024×768 での 1px）で決める。4 つの画面サイズ（1024×768 / 1180×820 / 1180×700 / 1366×1024）で崩れないこと。
+ */
+
+/* ---------------------------------------------------------------- きょうの やること */
+.nb-todo {
+  display: none;
+  box-sizing: border-box;
+  padding: calc(var(--kg-u) * 8) calc(var(--kg-u) * 12) calc(var(--kg-u) * 10);
+  border-radius: calc(var(--kg-u) * 18);
+  font-size: calc(var(--kg-u) * 18);
+  line-height: 1.3;
+  white-space: nowrap;
+  color: #ffffff;
+  background: rgba(30, 38, 110, 0.86);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.22), 0 5px 0 rgba(12, 18, 70, 0.3);
+  pointer-events: none;
+}
+
+.nb-todo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: calc(var(--kg-u) * 3);
+  font-size: calc(var(--kg-u) * 16);
+  color: #ffe78f;
+}
+
+.nb-todo-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--kg-u) * 7);
+  min-height: calc(var(--kg-u) * 30);
+}
+
+.nb-ico {
+  flex: none;
+  display: block;
+}
+
+.nb-todo-row .nb-ico {
+  width: calc(var(--kg-u) * 26) !important;
+  height: calc(var(--kg-u) * 26) !important;
+}
+
+.nb-todo-medals {
+  display: inline-flex;
+  margin-left: calc(var(--kg-u) * 4);
+  font-size: calc(var(--kg-u) * 18);
+}
+
+.nb-todo-medals .nb-medal {
+  margin: 0 0 0 0.2em;
+}
+
+/* つきまでの たび：細い進みの線 */
+.nb-tabibar {
+  height: calc(var(--kg-u) * 8);
+  margin-top: calc(var(--kg-u) * 4);
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.nb-tabibar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd23e, #fff3b0);
+}
+
+/* 待機：空の左がわ（高度とギアの下。吹き出しとキャラクターにかからない所） */
+.nb-todo-ready {
+  position: absolute;
+  left: calc(var(--kg-u) * 62);
+  top: calc(var(--kg-u) * 312);
+  z-index: 2;
+  max-width: calc(100% - var(--nb-side-w) - var(--kg-u) * 300);
+}
+
+.nb-app[data-side="left"] .nb-todo-ready {
+  left: auto;
+  right: calc(var(--kg-u) * 62);
+}
+
+.nb-app[data-scene="ready"] .nb-todo-ready.nb-on {
+  display: block;
+}
+
+/* 結果：空の左下（入口のすぐ上。カード・キャラクター・吹き出しにかからない所） */
+.nb-todo-res {
+  position: absolute;
+  left: calc(var(--kg-u) * 58);
+  bottom: calc(10px + var(--kg-safe-b) + var(--kg-u) * 62);
+  z-index: 2;
+  max-width: calc(100% - var(--nb-side-w) - var(--kg-u) * 76);
+}
+
+.nb-app[data-side="left"] .nb-todo-res {
+  left: auto;
+  right: calc(var(--kg-u) * 58);
+}
+
+.nb-app[data-scene="result"][data-hub="1"] .nb-todo-res.nb-on {
+  display: block;
+}
+
+.nb-todo-res .nb-todo-row {
+  min-height: calc(var(--kg-u) * 27);
+}
+
+/* タイトル：スタートボタンの上に、よこ1列 */
+.nb-todo-title {
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 calc(var(--kg-u) * 18);
+  max-width: 92%;
+  padding: calc(var(--kg-u) * 6) calc(var(--kg-u) * 20) calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 20);
+  background: rgba(30, 38, 110, 0.9);
+}
+
+.nb-todo-title.nb-on {
+  display: flex;
+}
+
+.nb-todo-title .nb-todo-head {
+  flex: 0 0 100%;
+  justify-content: center;
+  margin: 0;
+  text-align: center;
+  font-size: calc(var(--kg-u) * 18);
+}
+
+.nb-todo-title .nb-tabibar {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 下の入口 */
+.nb-dock {
+  position: absolute;
+  left: calc(var(--kg-u) * 56);
+  bottom: calc(10px + var(--kg-safe-b));
+  z-index: 6;
+  display: none;
+  gap: calc(var(--kg-u) * 8);
+}
+
+.nb-app[data-side="left"] .nb-dock {
+  left: auto;
+  right: calc(var(--kg-u) * 56);
+  flex-direction: row-reverse;
+}
+
+.nb-app[data-hub="1"][data-scene="ready"] .nb-dock,
+.nb-app[data-hub="1"][data-scene="result"] .nb-dock {
+  display: flex;
+}
+
+.nb-dockbtn {
+  position: relative;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  min-height: 52px;
+  padding: 0 calc(var(--kg-u) * 13);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 16);
+  font-family: var(--kg-font);
+  font-size: calc(var(--kg-u) * 18);
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: linear-gradient(180deg, #ffffff 0%, #e6ecff 100%);
+  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.9);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-dockbtn.nb-on {
+  display: inline-flex;
+}
+
+.nb-dockbtn.kg-pressed {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 rgba(39, 51, 110, 0.45), 0 0 0 3px rgba(255, 255, 255, 0.8);
+}
+
+/* 「あたらしい」の印（文字ではなく、はずむ丸） */
+.nb-dot {
+  position: absolute;
+  right: -5px;
+  top: -6px;
+  display: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #ff5d6c;
+  box-shadow: 0 0 0 3px #ffffff;
+  animation: nb-bob 1s ease-in-out infinite;
+}
+
+.nb-dockbtn.nb-fresh .nb-dot {
+  display: block;
+}
+
+/* ---------------------------------------------------------------- 結果：知らせ（図鑑・なかま・月） */
+.nb-toast {
+  display: none;
+  align-items: center;
+  gap: calc(var(--kg-u) * 8);
+  width: max-content;
+  max-width: 100%;
+  margin-top: calc(var(--kg-u) * 8);
+  padding: calc(var(--kg-u) * 2) calc(var(--kg-u) * 14) calc(var(--kg-u) * 2) calc(var(--kg-u) * 8);
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 19);
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: #ffffff;
+  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.3);
+}
+
+.nb-toast.nb-on {
+  display: flex;
+}
+
+.nb-toast .nb-ico {
+  width: calc(var(--kg-u) * 42) !important;
+  height: calc(var(--kg-u) * 42) !important;
+}
+
+/* 結果のカードのすぐ下：みがいた星・新しいくもり星（カードは高くしない。キャラクターの頭にかかるので） */
+.nb-res-stars {
+  display: none;
+  align-items: center;
+  gap: 0.4em;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-top: calc(var(--kg-u) * 13);
+  padding: calc(var(--kg-u) * 3) calc(var(--kg-u) * 14) calc(var(--kg-u) * 3) calc(var(--kg-u) * 10);
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 18);
+  white-space: nowrap;
+  color: #ffffff;
+  background: rgba(30, 38, 110, 0.9);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.22);
+}
+
+.nb-res-stars.nb-on {
+  display: flex;
+}
+
+.nb-res-stars .nb-ico {
+  width: 1.5em !important;
+  height: 1.5em !important;
+}
+
+.nb-res-stars em {
+  margin-left: 0.8em;
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* ---------------------------------------------------------------- そらランクのお祝い */
+.nb-cele {
+  position: absolute;
+  left: calc((100% - var(--nb-side-w)) / 2);
+  top: 44%;
+  z-index: 7;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - var(--nb-side-w) - 40px);
+  margin: 0;
+  padding: calc(var(--kg-u) * 18) calc(var(--kg-u) * 34) calc(var(--kg-u) * 20);
+  border-radius: calc(var(--kg-u) * 30);
+  text-align: center;
+  color: var(--nb-ink);
+  background: linear-gradient(180deg, #fff6c2 0%, #ffe066 100%);
+  box-shadow: 0 0 0 6px #ffffff, 0 10px 0 6px rgba(39, 51, 110, 0.35), 0 0 60px 20px rgba(255, 236, 150, 0.7);
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.nb-app[data-side="left"] .nb-cele {
+  left: calc(var(--nb-side-w) + (100% - var(--nb-side-w)) / 2);
+}
+
+.nb-cele.nb-on {
+  display: flex;
+}
+
+.nb-cele b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 54);
+  font-weight: normal;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.nb-cele span {
+  font-size: calc(var(--kg-u) * 20);
+}

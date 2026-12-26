@@ -1,0 +1,258 @@
+/*
+ * ほしのぼり — 結果の画面（空の側のカード・メダルの丸・きょうのメダル・そらランクの知らせ・次の回の相手）。
+ * 色や大きさの変数は style.css の .nb-app にある。
+ */
+/* ---------------------------------------------------------------- 結果（空の側） */
+.nb-result {
+  position: absolute;
+  left: calc(var(--kg-u) * 58);
+  top: calc(var(--kg-u) * 70);
+  z-index: 2;
+  display: none;
+  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 262);
+  min-width: calc(var(--kg-u) * 340);
+  pointer-events: none;
+}
+
+.nb-app[data-side="left"] .nb-result {
+  left: auto;
+  right: calc(var(--kg-u) * 58);
+  direction: rtl;               /* カードがのびるとき、空の内側（左）へのびる */
+}
+
+.nb-app[data-side="left"] .nb-result > * {
+  direction: ltr;
+}
+
+.nb-app[data-scene="result"] .nb-result.nb-on {
+  display: block;
+}
+
+/* カードは、いちばん長い行（「きのうの じぶんに +41m かち！」）に合わせて横にのびる。空の幅はこえない */
+.nb-res-card {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(59vw - var(--kg-u) * 76);     /* 空の幅（100% − 右の列 41%）から、左右のあきを引いた分 */
+  padding: calc(var(--kg-u) * 14) calc(var(--kg-u) * 20) calc(var(--kg-u) * 16);
+  border-radius: calc(var(--kg-u) * 26);
+  text-align: center;
+  color: #ffffff;
+  background: rgba(30, 38, 110, 0.94);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.22), 0 8px 0 rgba(12, 18, 70, 0.4);
+}
+
+.nb-res-label {
+  font-size: calc(var(--kg-u) * 21);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.nb-res-alt {
+  font-family: var(--kg-font-impact);
+  line-height: 1.1;
+  color: #ffe066;
+}
+
+.nb-res-alt b {
+  font-size: calc(var(--kg-u) * 76);
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-res-alt span {
+  margin-left: 0.15em;
+  font-size: calc(var(--kg-u) * 34);
+}
+
+.nb-res-ghost {
+  display: none;
+  margin: calc(var(--kg-u) * 4) auto 0;
+  padding: 0.16em 0.8em;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 23);
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: #ffffff;
+}
+
+.nb-res-ghost.nb-on {
+  display: block;
+}
+
+.nb-res-ghost.nb-win {
+  background: #ffe066;
+}
+
+.nb-res-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.45em;
+  margin-top: calc(var(--kg-u) * 10);
+  font-size: calc(var(--kg-u) * 19);
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.nb-res-row b {
+  font-size: 1.4em;
+  font-weight: normal;
+  color: #ffffff;
+}
+
+.nb-res-row em {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.nb-res-grew {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  margin-top: calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 20);
+  color: #9dffd0;
+}
+
+.nb-res-grew.nb-on {
+  display: flex;
+}
+
+.nb-res-grew i {
+  padding: 0 0.6em;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.85em;
+  color: #0e4a34;
+  background: #9dffd0;
+}
+
+.nb-res-near {
+  margin-top: calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 20);
+  color: #ffe78f;
+}
+
+.nb-res-near:empty {
+  display: none;
+}
+
+.nb-res-near.nb-best {
+  font-size: calc(var(--kg-u) * 24);
+  color: #ffe066;
+}
+
+/* そらランクが上がった知らせ（お祝いの絵は別。ここは1行だけ） */
+.nb-res-rank {
+  display: none;
+  margin-top: calc(var(--kg-u) * 8);
+  padding: 0.25em 0.8em;
+  border-radius: 0.8em;
+  font-size: calc(var(--kg-u) * 19);
+  line-height: 1.35;
+  color: var(--nb-ink);
+  background: #bfe9ff;
+}
+
+.nb-res-rank.nb-on {
+  display: block;
+}
+
+/* メダルの丸（ブロンズ・シルバー・ゴールド）。色だけで見せる（絵文字は使わない） */
+.nb-medal {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  vertical-align: -0.12em;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 0.12em rgba(255, 255, 255, 0.35);
+}
+
+.nb-medal.nb-on[data-kind="bronze"] {
+  background: radial-gradient(circle at 50% 38%, #f3b377 0%, #e9a05c 55%, #a8612a 100%);
+  box-shadow: inset 0 0 0 0.1em #a8612a, 0 0.08em 0 rgba(39, 51, 110, 0.5);
+}
+
+.nb-medal.nb-on[data-kind="silver"] {
+  background: radial-gradient(circle at 50% 38%, #ffffff 0%, #e3eaf6 55%, #8f9fba 100%);
+  box-shadow: inset 0 0 0 0.1em #8f9fba, 0 0.08em 0 rgba(39, 51, 110, 0.5);
+}
+
+.nb-medal.nb-on[data-kind="gold"] {
+  background: radial-gradient(circle at 50% 38%, #fff3a8 0%, #ffe066 55%, #d99a12 100%);
+  box-shadow: inset 0 0 0 0.1em #d99a12, 0 0.08em 0 rgba(39, 51, 110, 0.5);
+}
+
+/* カードのいちばん上の行：そらランクの印（左）・見出し（まん中）・きょうのメダル（右。3 つまで）。重ならないよう1行に並べる */
+.nb-res-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 10);
+}
+
+.nb-res-top .nb-res-label {
+  flex: 1 1 auto;
+}
+
+.nb-res-ranktag {
+  display: none;
+  flex: none;
+  padding: 0.12em 0.7em;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 16);
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: #ffe066;
+}
+
+.nb-res-ranktag.nb-on {
+  display: block;
+}
+
+.nb-res-medals {
+  display: none;
+  flex: none;
+  font-size: calc(var(--kg-u) * 22);
+}
+
+.nb-res-medals.nb-on {
+  display: flex;
+}
+
+.nb-res-medals .nb-medal {
+  margin: 0 0 0 0.25em;
+}
+
+/* 次の回の相手（カードの下に小さく） */
+.nb-res-next {
+  margin-top: calc(var(--kg-u) * 10);
+  font-size: calc(var(--kg-u) * 19);
+  white-space: nowrap;
+  color: #ffffff;
+  text-shadow: 0 2px 0 var(--nb-ink), 0 -1px 0 var(--nb-ink), 2px 0 0 var(--nb-ink), -2px 0 0 var(--nb-ink);
+}
+
+.nb-res-next:empty {
+  display: none;
+}
+
+.nb-res-btns {
+  display: flex;
+  gap: 12px;
+  margin-top: calc(var(--kg-u) * 16);
+  pointer-events: auto;
+}
+
+.nb-res-btns .kg-btn {
+  min-width: 0;
+  padding-left: 1.1em;
+  padding-right: 1.1em;
+}

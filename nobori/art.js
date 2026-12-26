@@ -512,6 +512,8 @@
     INK: INK,
     CHARA_IDS: ['usagi', 'hoshi', 'neko', 'hikouki'],
     rgb: rgb,
+    // art2.js（あとから増えるキャラクター・図鑑・くもり星・ゾーンのしかけ）と分け合う道具
+    _: { mk: mk, ell: ell, rrect: rrect, starPath: starPath, lin: lin, rad: rad, glow: glow, star5: star5, outlined: outlined, face: face, moon: moon, puffs: puffs, SKY: SKY },
     cloudSet: function (zoneId) { return zoneId === 'sunset' ? 'dusk' : zoneId === 'stars' || zoneId === 'aurora' || zoneId === 'moon' ? 'night' : 'day'; },
 
     init: function (color) {
@@ -593,6 +595,10 @@
       Art.chara.neko = neko();
       Art.chara.hikouki = hikouki();
       Art.chara.hoshi = hoshi();
+      Art.chara.hikouki.noScarf = true;
+      Art.chara.hoshi.noScarf = true;
+      Art.chara.hoshi.glowTail = true;
+      if (Art.more) Art.more();          // art2.js
     },
   };
 

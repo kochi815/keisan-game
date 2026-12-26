@@ -6,13 +6,25 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ほしぞら けいさん">
+<meta name="application-name" content="ほしぞら けいさん">
+<meta name="theme-color" content="#0b0f38">
+<meta name="format-detection" content="telephone=no">
 <title>ほしのぼり</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
 <link rel="stylesheet" href="../shared/core.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="result.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="sheet.css">
 <!--
   ゲームB「ほしのぼり」。仕様は docs/spec-nobori.md。
   URL の指定： ?player=aoi|yuki|guest（遊ぶ人） ?seed=123（出題の乱数を固定） ?debug=1（FPS 表示） ?chara=usagi|hoshi|neko|hikouki
-  ボタン（data-kg-act）： start / pause / resume / quit / chara
+  ボタン（data-kg-act）： start / pause / resume / quit / chara（キャラクターの画面）/ chara-<id> / drills（タイムアタックの種目）/ drill-<id> /
+                         zukan（図鑑）/ hoshi（わたしの星空）/ back
+  場面（data-scene）： title / ready / play / pause / result / drills / drill / drillend / zukan / hoshi / chara
 -->
 </head>
 <body>
@@ -44,23 +56,71 @@
   <!-- 結果（空の側に出す。式バーには次の回の1問目がもう出ている） -->
   <section class="nb-result" id="result">
     <div class="nb-res-card">
-      <div class="nb-res-label" id="resLabel"></div>
+      <div class="nb-res-top">
+        <span class="nb-res-ranktag" id="resRankTag"></span>
+        <div class="nb-res-label" id="resLabel"></div>
+        <div class="nb-res-medals" id="resMedals"></div>
+      </div>
       <div class="nb-res-alt"><b id="resAlt">0</b><span>m</span></div>
       <div class="nb-res-ghost" id="resGhost"></div>
       <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><em id="resN"></em></div>
       <div class="nb-res-grew" id="resGrew"><i id="resGrewTag"></i><span id="resGrewText"></span></div>
+      <div class="nb-res-rank" id="resRank"></div>
       <div class="nb-res-near" id="resNear"></div>
     </div>
-    <div class="nb-res-btns">
-      <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="quit" id="btnQuit"></button>
-      <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="chara" id="btnChara"></button>
+    <!-- カードの下：みがいた星・新しいくもり星／図鑑に増えた・なかまになった（1つだけ） -->
+    <div class="nb-res-stars" id="resStars"></div>
+    <div class="nb-toast" id="toast"></div>
+  </section>
+  <!-- 結果の画面の左下：つぎの回のこと（相手・みがける星・つきまで） -->
+  <div class="nb-todo nb-todo-res" id="resTodo"></div>
+
+  <!-- 待機の画面：きょうの やること（はじめての回は出さない） -->
+  <div class="nb-todo nb-todo-ready" id="readyTodo"></div>
+
+  <!-- 待機・結果の画面の下：小さな入口（遊んだ回数で1つずつ出る） -->
+  <nav class="nb-dock" id="dock">
+    <button class="nb-dockbtn" data-kg-act="quit" id="btnQuit"></button>
+    <button class="nb-dockbtn" data-kg-act="chara" id="btnChara"></button>
+    <button class="nb-dockbtn" data-kg-act="drills" id="btnDrills"></button>
+    <button class="nb-dockbtn" data-kg-act="zukan" id="btnZukan"></button>
+    <button class="nb-dockbtn" data-kg-act="hoshi" id="btnHoshi"></button>
+  </nav>
+
+  <!-- そらランクが上がった瞬間のお祝い（空の側。入力は止めない） -->
+  <div class="nb-cele" id="cele"><i></i><b id="celeBig"></b><span id="celeSub"></span></div>
+
+  <!-- タイムアタック：もどるボタンと結果 -->
+  <button class="nb-iconbtn nb-backbtn" id="btnDrillBack" data-kg-act="back" aria-label="もどる"><i></i></button>
+  <section class="nb-result nb-drillend" id="drillEnd">
+    <div class="nb-res-card">
+      <div class="nb-res-top"><div class="nb-res-label" id="deName"></div><div class="nb-res-medals" id="deMedals"></div></div>
+      <div class="nb-res-alt nb-de-time"><b id="deTime">0.00</b><span id="deUnit"></span></div>
+      <div class="nb-res-ghost" id="deBest"></div>
+      <div class="nb-res-row"><span id="dePer"></span><em id="deMiss"></em></div>
+      <div class="nb-res-near" id="deLast"></div>
+      <div class="nb-res-near nb-de-next" id="deNext"></div>
+      <div class="nb-de-hist" id="deHist"></div>
     </div>
+  </section>
+
+  <!-- 入口の先の画面（タイムアタックの種目・図鑑・わたしの星空・キャラクター）。画面いっぱいにかぶせる -->
+  <section class="nb-sheet" id="sheet">
+    <header class="nb-sheet-head">
+      <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="back" id="btnBack"></button>
+      <h2 class="nb-sheet-title" id="sheetTitle"></h2>
+      <div class="nb-sheet-sub" id="sheetSub"></div>
+    </header>
+    <div class="nb-sheet-body kg-scroll" id="sheetBody"></div>
   </section>
 
   <!-- タイトル -->
   <section class="nb-title" id="title">
     <div class="nb-logo"><span id="logoText"></span><small id="logoSub"></small></div>
+    <div class="nb-title-rank" id="titleRank"></div>
     <canvas class="nb-title-art" id="titleArt" width="600" height="460"></canvas>
+    <!-- 2日目から：きのうの続きと、きょうやること -->
+    <div class="nb-todo nb-todo-title" id="titleTodo"></div>
     <button class="kg-btn kg-btn-big" data-kg-act="start" id="btnStart"></button>
   </section>
 
@@ -83,11 +143,22 @@
 <script src="text.js"></script>
 <script src="sfx.js"></script>
 <script src="art.js"></script>
+<script src="art2.js"></script>
 <script src="fx.js"></script>
 <script src="flow.js"></script>
+<script src="collect.js"></script>
+<script src="meta.js"></script>
 <script src="game.js"></script>
+<script src="frame.js"></script>
+<script src="drill.js"></script>
+<script src="hub.js"></script>
+<script src="hud.js"></script>
+<script src="sky.js"></script>
+<script src="zonefx.js"></script>
 <script src="render.js"></script>
+<script src="drillview.js"></script>
 <script src="ui.js"></script>
+<script src="home.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

@@ -1,0 +1,339 @@
+/*
+ * ズバッと！ほしがえし — ホーム（国とり地図と本陣）・旗ちょう・きがえ・タイトルの「つづき」。docs/spec-zuba.md §8
+ * 押せるものは DOM（data-kg-act）。絵は art-map.js が Canvas に1回だけ描く（毎フレームは何もしない。光や ゆれは CSS）。
+ * 中身の計算は meta.js（地図の進み・レベルと解放・きょうのぶん）。ここは「見せる」と「えらぶ」だけ。
+ *   地図：つぎに行く所が光る／取った国は その子の色＋旗／きのう取った国に しるし。国をタップ → 右の列でその国の合戦をえらぶ → 「しゅつじん！」
+ *   右の列（指のある側）：本陣（なかまが ならぶ）・レベルと「つぎは ◯◯　あと◯こ」・きょう もどってくる にげ武将・きょうの合戦・しゅつじん
+ */
+(function () {
+  'use strict';
+  var ZB = window.ZB, KG = window.KG;
+  var T = ZB.T, Meta = ZB.Meta, Stages = ZB.Stages, Art = ZB.Art, MapArt = ZB.MapArt, Score = ZB.Score, Tune = ZB.Tune;
+  var H = (ZB.Home = {});
+  var $ = function (id) { return document.getElementById(id); };
+
+  var hd = null, profile = null, built = false, seq = 0;
+  var sel = { kuni: '', stage: '' };            // 地図でえらんでいる国と合戦
+  var kuniEls = [], nameEls = [], hereEl = null, tagEl = null, splashEl = null, msgTimer = 0;
+
+  function G() { return ZB.Game; }
+  function save() { return G().X.save; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function dprOf() { return Math.min(2, window.devicePixelRatio || 1); }
+  // スプライトを小さな Canvas の絵にする（旗・なかま・武器）。px = 見た目の高さ
+  function icon(spr, px, cls) {
+    var c = document.createElement('canvas'), d = dprOf(), k = px / spr.h, g;
+    c.width = Math.ceil(spr.w * k * d); c.height = Math.ceil(px * d);
+    c.style.width = Math.ceil(spr.w * k) + 'px'; c.style.height = px + 'px';
+    if (cls) c.className = cls;
+    g = c.getContext('2d'); g.drawImage(spr.c, 0, 0, c.width, c.height);
+    return c;
+  }
+  function pips(node, n, goal) {
+    var i;
+    while (node.firstChild) node.removeChild(node.firstChild);
+    for (i = 0; i < Math.max(goal, Math.min(n, goal + 2)); i++) node.appendChild(el('i', i < n ? 'zb-on' : ''));
+  }
+
+  // handlers = { go(stageId)：しゅつじん, back()：ランチャーへ, picked(stage)：合戦をえらんだ（絵の準備）}
+  H.init = function (prof, handlers) {
+    profile = prof; hd = handlers;
+    var P = KG.Platform, layer = $('mapLayer');
+    Stages.KUNI.forEach(function (k) {
+      var b = el('button', 'zb-kuni'), n = el('div', 'zb-kuni-name');
+      b.type = 'button'; b.setAttribute('data-kg-act', 'kuni'); b.setAttribute('data-kuni', k.id);
+      layer.appendChild(b); layer.appendChild(n);
+      kuniEls.push(b); nameEls.push(n);
+      P.onTap(b, function () { pickKuni(k.id); }, { sound: false });
+    });
+    tagEl = el('div', 'zb-took-tag'); layer.appendChild(tagEl);
+    splashEl = el('div', 'zb-splash'); layer.appendChild(splashEl);
+    hereEl = el('div', 'zb-here');
+    hereEl.appendChild(el('i', 'zb-here-ring'));
+    hereEl.appendChild(document.createElement('canvas'));
+    hereEl.appendChild(el('b', '', T('hereNext')));
+    layer.appendChild(hereEl);
+    $('mapTitle').textContent = T('mapTitle');
+    $('backL').textContent = T('back'); $('sheetBackL').textContent = T('back');
+    $('toFlags').textContent = T('flags');
+    $('go').textContent = T('go');
+    P.onTap($('go'), function () { hd.go(sel.stage); }, { sound: false });
+    P.onTap($('back'), function () { hd.back(); });
+    P.onTap($('toFlags'), function () { H.open('flags'); }, { sound: false });
+    P.onTap($('toDress'), function () { H.open('dress'); }, { sound: false });
+    P.onTap($('sheetBack'), function () { H.close(); }, { sound: false });
+    window.addEventListener('resize', function () { clearTimeout(H._rz); H._rz = setTimeout(function () { var s = G().scene; if (s === 'home') H.refresh(); else if (s === 'dress') drawPortrait(); }, 120); });
+    built = true;
+  };
+
+  // ------------------------------------------------------------ タイトルの「つづき」（2日目からの最初の画面）
+  H.title = function () {
+    var c = Meta.cont(save(), profile.learn, Date.now()), box = $('cont');
+    $('title').classList.toggle('zb-has-cont', c.has);
+    if (!c.has) { box.style.display = 'none'; return c; }
+    box.style.display = '';
+    $('contHead').textContent = c.ago === 0 ? T('contToday') : c.ago === 1 ? T('contYest') : c.ago > 1 && c.ago <= 30 ? T('contAgo', c.ago) : T('contLong');
+    $('contNext').textContent = T('contNext', ZB.Text.stageName(c.next));
+    $('contDue').textContent = c.due > 0 ? T('dueLabel') + '　' + T('dueToday', c.due) : '';
+    $('contDailyL').textContent = c.left > 0 ? T('daily') : T('dailyDone');
+    pips($('contPips'), c.today, Tune.dailyGoal);
+    $('start').textContent = T('startCont');
+    return c;
+  };
+
+  // ------------------------------------------------------------ 地図を出す
+  // news = 直前の合戦の知らせ（meta.js の apply）。国を取った直後なら、塗りかわる所を見せる
+  H.show = function (news) {
+    var next = Meta.next(save()), my = ++seq, tookId = news && news.took;
+    sel.kuni = next.kuni; sel.stage = next.id;
+    H.refresh(tookId ? { pre: tookId } : null);
+    if (!tookId) return;
+    setTimeout(function () {                       // 国とり：その子の色が ひろがって、旗が立つ
+      if (my !== seq || G().scene !== 'home') return;
+      var L = H._L, i = Stages.kuni(tookId).i, k = L.kuni[i];
+      splashEl.style.left = k.x + 'px'; splashEl.style.top = k.y + 'px';
+      splashEl.style.width = splashEl.style.height = L.R * 2.3 + 'px';
+      splashEl.style.background = Art.color.main;
+      splashEl.classList.remove('zb-go'); void splashEl.offsetWidth; splashEl.classList.add('zb-go');
+      ZB.Sfx.took(!!news.all);
+      msg(news.all ? T('tookAll') : T('took', ZB.Text.kuniName(tookId)), 2600, true);
+      setTimeout(function () { if (my === seq && G().scene === 'home') H.refresh(null); }, 240);
+    }, 520);
+  };
+
+  // o.pre = 取る直前の姿で描く国（塗りかわる前）
+  H.refresh = function (o) {
+    if (!built) return;
+    var s = save(), map = $('map'), w = map.clientWidth, h = map.clientHeight, now = Date.now(), pre = o && o.pre ? Stages.kuni(o.pre) : null;
+    if (!w || !h) return;
+    var kunis = Stages.KUNI.map(function (k) { return Meta.kuni(s, k.id); });
+    if (pre) {
+      kunis[pre.i].state = 'open';
+      if (kunis[pre.i + 1]) { kunis[pre.i + 1].state = 'lock'; kunis[pre.i + 1].cur = -1; }
+    }
+    var L = (H._L = MapArt.draw($('mapCv'), w, h, dprOf(), { kunis: kunis, col: Art.color })), R = L.R, next = Meta.next(s), tag = null;
+    kunis.forEach(function (k, i) {
+      var p = L.kuni[i], b = kuniEls[i], n = nameEls[i];
+      b.style.left = p.x - R * 0.92 + 'px'; b.style.top = p.y - R * 0.78 + 'px'; b.style.width = R * 1.84 + 'px'; b.style.height = R * 1.5 + 'px';
+      b.className = 'zb-kuni zb-' + k.state + (sel.kuni === k.id ? ' zb-sel' : '');
+      n.style.left = p.x + 'px'; n.style.top = p.y + R * 0.84 + 'px'; n.style.fontSize = Math.max(13, R * 0.2) + 'px';
+      n.className = 'zb-kuni-name zb-' + k.state;
+      n.textContent = ZB.Text.kuniName(k.id);
+      // きのう・きょう取った国の しるし（いちばん新しい1つ）
+      var at = s.took && s.took[k.id], ago = at > 1 ? Meta.daysAgo(Meta.dayKey(at), now) : -1;
+      if (k.state === 'done' && (ago === 0 || ago === 1) && (!tag || at > tag.at)) tag = { at: at, p: p, text: T(ago === 0 ? 'tookToday' : 'tookYest') };
+    });
+    // しるしは島の肩に（上の国の名前や「つぎは ここ！」と重ならない側）
+    if (tag && !pre && tag.p !== L.kuni[next.ki]) {  // つぎに行く国と同じなら出さない（「つぎは ここ！」と重なる。旗は立っている）
+      var nx = L.kuni[next.ki].x, sideK = nx > tag.p.x + 1 ? -0.62 : nx < tag.p.x - 1 ? 0.62 : (tag.p.x > w * 0.5 ? -0.62 : 0.62);    // つぎの国と反対の側
+      tagEl.textContent = tag.text;
+      tagEl.style.left = Math.max(74, Math.min(w - 74, tag.p.x + sideK * R)) + 'px'; tagEl.style.top = tag.p.y - R * 0.5 + 'px'; tagEl.style.display = '';
+    }
+    else tagEl.style.display = 'none';
+    // つぎに行く所：光の輪と主人公
+    var np = L.kuni[next.ki].nodes[next.n - 1], hc = hereEl.querySelector('canvas'), hs = Math.round(R * 0.66), d = dprOf(), g, lab = hereEl.querySelector('b');
+    hereEl.style.display = pre ? 'none' : '';
+    hereEl.style.left = np.x + 'px'; hereEl.style.top = np.y + 'px';
+    hereEl.style.setProperty('--zb-r', R * 0.33 + 'px');
+    hc.width = hs * d; hc.height = hs * d; hc.style.width = hc.style.height = hs + 'px';
+    hc.style.left = -hs * 0.5 + 'px'; hc.style.bottom = R * 0.2 + 'px';
+    g = hc.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, hs, hs);
+    MapArt.heroTo(g, hs * 0.4, hs * 0.99, hs * 0.72 / 150);
+    lab.style.fontSize = Math.max(14, R * 0.2) + 'px'; lab.style.bottom = R * 0.2 + hs + 'px';
+    $('mapCount').textContent = profile.name + '　' + T('kuniCount', Meta.kuniCount(s), Stages.KUNI.length);
+    side(now);
+    pickPanel();
+  };
+
+  // 右の列：本陣・レベル・きょうのこと
+  function side(now) {
+    var s = save(), sum = null, camp, lv = Meta.level(s), nu = Meta.nextUnlock(s), c, cv = $('campCv'), box = cv.parentNode;
+    try { sum = KG.Learn.summary(profile.learn, now); } catch (e) { sum = null; }
+    camp = Meta.camp(s, sum);
+    MapArt.camp(cv, box.clientWidth, box.clientHeight, dprOf(), { seats: camp.seats, slots: Tune.campSlots, col: Art.color });
+    $('campN').textContent = camp.nakama > 0 ? T('nakamaN', camp.nakama) : camp.nige > 0 ? T('nigeN', camp.nige) : '';
+    $('campHint').textContent = camp.nige > 0 && camp.nakama === 0 ? T('campHint') : '';     // にげ武将がいて、まだ なかまがいない間だけ
+    lvBar('home', lv, nu);
+    var fresh = Meta.unlocked(s) > (s.seen | 0);
+    $('toDress').textContent = T('dress');
+    $('toDress').classList.toggle('zb-new', fresh);
+    c = Meta.cont(s, profile.learn, now);
+    $('todayDue').textContent = c.due > 0 ? T('dueLabel') + '　' + T('dueToday', c.due) : '';
+    $('todayDue').style.visibility = c.due > 0 ? '' : 'hidden';
+    $('dailyL').textContent = T('daily');
+    pips($('dailyPips'), c.today, Tune.dailyGoal);
+    $('dailyR').textContent = c.left > 0 ? T('dailyLeft', c.left) : T('dailyMore');
+    $('daily').classList.toggle('zb-done', c.left === 0);
+  }
+  // レベルの棒と「つぎに ひらく」。where = 'home' | 'res'
+  function lvBar(where, lv, nu, from) {
+    var bar = $(where + 'LvBar'), nx = $(where + 'LvNext'), to = Math.round(lv.have / lv.need * 100);
+    $(where + 'LvN').textContent = T('lv', lv.lv);
+    if (from != null && bar.animate) {             // 結果の画面：ふえたぶんが のびる
+      try { bar.animate([{ width: from + '%' }, { width: to + '%' }], { duration: 700, easing: 'ease-out', delay: 500, fill: 'backwards' }); } catch (e) { /* 動かなくてもよい */ }
+    }
+    bar.style.width = to + '%';
+    while (nx.firstChild) nx.removeChild(nx.firstChild);
+    nx.appendChild(el('span', '', nu ? T('unlockNext') + ' ' + ZB.Text.wearLong(nu.item.k, nu.item.id) : T('unlockAll')));
+    if (nu) nx.appendChild(el('i', '', T('unlockLeft', nu.left)));
+  }
+  H.lvBar = lvBar;
+
+  // えらんでいる国の3つの合戦
+  function pickPanel() {
+    var s = save(), k = Stages.kuni(sel.kuni), row = $('pickRow'), best;
+    $('pickName').textContent = ZB.Text.kuniName(k.id);
+    while (row.firstChild) row.removeChild(row.firstChild);
+    k.stages.forEach(function (st) {
+      var open = Meta.open(s, st.id), b = el('button', 'zb-stage' + (st.id === sel.stage ? ' zb-on' : '') + (open ? '' : ' zb-off') + (st.kind === 'shiro' ? ' zb-shiro' : '')), i, stars = el('span', 'zb-stage-stars');
+      b.type = 'button'; b.setAttribute('data-kg-act', 'stage'); b.setAttribute('data-stage', st.id);
+      b.appendChild(el('span', 'zb-stage-name', ZB.Ti('stageKind', st.n - 1)));
+      for (i = 0; i < 3; i++) stars.appendChild(el('i', i < (s.star3[st.id] | 0) ? 'zb-on' : ''));
+      b.appendChild(stars);
+      row.appendChild(b);
+      KG.Platform.onTap(b, function () { pickStage(st.id); }, { sound: false });
+    });
+    best = s.best[sel.stage] | 0;
+    $('pickBest').textContent = best > 0 ? T('bestOf', best) : T('noBest');
+    kuniEls.forEach(function (b, i) { b.classList.toggle('zb-sel', Stages.KUNI[i].id === sel.kuni); });
+    if (hd && hd.picked) hd.picked(Stages.get(sel.stage));       // 絵の準備（その国の背景）
+  }
+  function pickKuni(id) {
+    var s = save(), ks = Meta.kuni(s, id), k = Stages.kuni(id), i, best = 0;
+    if (ks.state === 'lock') { ZB.Sfx.locked(); msg(T('kuniLocked'), 1600); shake(kuniEls[k.i]); return; }
+    sel.kuni = id;
+    if (ks.cur >= 0) sel.stage = k.stages[ks.cur].id;            // まだ とっていない合戦があれば、そこ
+    else { for (i = 1; i < 3; i++) if (ks.stars[i] < ks.stars[best]) best = i; sel.stage = k.stages[best].id; }   // 取った国は、★の少ない合戦
+    ZB.Sfx.pick();
+    pickPanel();
+  }
+  function pickStage(id) {
+    if (!Meta.open(save(), id)) { ZB.Sfx.locked(); msg(T('stageLocked'), 1600); return; }
+    sel.stage = id;
+    ZB.Sfx.pick();
+    pickPanel();
+  }
+  function shake(node) { if (node && node.animate) { try { node.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }], { duration: 220 }); } catch (e) { /* なくてもよい */ } } }
+  function msg(text, ms, gold) {
+    var m = $('mapMsg');
+    clearTimeout(msgTimer);
+    m.textContent = text; m.className = 'zb-map-msg zb-on' + (gold ? ' zb-gold' : '');
+    msgTimer = setTimeout(function () { m.className = 'zb-map-msg'; }, ms || 1600);
+  }
+  H.selected = function () { return sel.stage; };
+
+  // ------------------------------------------------------------ 旗ちょう・きがえ（地図の上に重ねる1枚）
+  H.open = function (name) {
+    ZB.Sfx.page();
+    $('sheetTitle').textContent = T(name === 'dress' ? 'dressTitle' : 'flags');
+    var body = $('sheetBody');
+    while (body.firstChild) body.removeChild(body.firstChild);
+    body.className = 'zb-sheet-body zb-' + name + (name === 'flags' ? ' kg-scroll' : '');
+    body.scrollTop = 0;
+    G().setScene(name);
+    KG.Platform.tapGuard(250);
+    if (name === 'dress') buildDress(body); else buildFlags(body);
+  };
+  H.close = function () {
+    ZB.Sfx.page();
+    G().setScene('home');
+    KG.Platform.tapGuard(250);
+    H.refresh(null);
+  };
+
+  function section(body, title, cls) {
+    var sec = el('div', 'zb-sec ' + (cls || ''));
+    sec.appendChild(el('h3', '', title));
+    body.appendChild(sec);
+    return sec;
+  }
+  function buildFlags(body) {
+    var s = save(), sum = null, sec, grid, i;
+    try { sum = KG.Learn.summary(profile.learn, Date.now()); } catch (e) { sum = null; }
+    var skills = (sum && sum.skills) || [], weak = ((sum && sum.weakAll) || []).slice().sort(function (a, b) { return b.box - a.box; });
+    // わざの旗（スキルの星 1/2/3 ＝ 銅/銀/金）
+    sec = section(body, T('secSkill'), 'zb-sec-skill');
+    sec.appendChild(el('p', 'zb-legend', T('flagLegend')));
+    grid = el('div', 'zb-grid'); sec.appendChild(grid);
+    skills.forEach(function (sk) {
+      var st = Math.max(0, Math.min(3, sk.stars | 0)), c = el('div', 'zb-chip zb-f' + st);
+      c.appendChild(icon(Art.flags[st], 34));
+      c.appendChild(el('span', '', sk.short || sk.name));
+      if (!ZB.Text.kid && sk.ms) c.appendChild(el('em', '', ZB.sec(sk.ms + (sum.keyMs || 300) * Math.max(0, (sk.tk || 1) - 1))));
+      grid.appendChild(c);
+    });
+    // にげ武将（復習待ち）：旗と、あと何回で なかまか
+    sec = section(body, weak.length ? T('nigeN', weak.length) + ((sum.due | 0) > 0 ? '　　' + T('dueToday', sum.due | 0) : '') : T('secNige'), 'zb-sec-nige');
+    if (!weak.length) sec.appendChild(el('p', 'zb-empty', T('nigeEmpty')));
+    grid = el('div', 'zb-grid'); sec.appendChild(grid);
+    weak.slice(0, 30).forEach(function (w) {
+      var f = Score.flag(w.box), c = el('div', 'zb-chip zb-nige zb-f' + f);
+      c.appendChild(icon(Art.nigeMob, 34));
+      c.appendChild(el('span', '', Meta.nigeName(w)));
+      c.appendChild(icon(Art.flags[f], 28, 'zb-mini'));
+      c.appendChild(el('em', '', T('nigeLeft', Math.max(1, 6 - (w.box | 0)))));
+      grid.appendChild(c);
+    });
+    // なかま（卒業した にげ武将）
+    sec = section(body, s.nakama.length ? T('nakamaN', s.nakama.length) : T('secNakama'), 'zb-sec-nakama');
+    if (!s.nakama.length) sec.appendChild(el('p', 'zb-empty', T('nakamaEmpty')));
+    grid = el('div', 'zb-grid'); sec.appendChild(grid);
+    for (i = s.nakama.length - 1; i >= 0 && i >= s.nakama.length - 40; i--) {
+      var c2 = el('div', 'zb-chip zb-f3');
+      c2.appendChild(icon(Art.friend, 34));
+      c2.appendChild(el('span', '', s.nakama[i].n));
+      grid.appendChild(c2);
+    }
+    // きろく
+    sec = section(body, T('secRec'), 'zb-sec-rec');
+    grid = el('div', 'zb-recs'); sec.appendChild(grid);
+    [[T('recKuni'), Meta.kuniCount(s) + ' / ' + Stages.KUNI.length], [T('recStar3'), Meta.starCount(s) + ' / ' + Stages.list.length * 3],
+      [T('recRush'), T('resQ', s.bestRush | 0)], [T('recIkioi'), T('dan', s.maxIkioi | 0)],
+      [T('recBattles'), T('times', s.battles | 0)], [T('recStars'), T('ko', s.totalStars | 0)]].forEach(function (r) {
+      var row = el('div', 'zb-rec');
+      row.appendChild(el('span', '', r[0])); row.appendChild(el('b', '', r[1]));
+      grid.appendChild(row);
+    });
+  }
+
+  // きがえ：開いている武器・マフラー・かぶと飾り・わざの光をえらぶ（強さは変わらない）
+  var portrait = null;
+  function drawPortrait() { if (portrait) MapArt.portrait(portrait, portrait.parentNode.clientWidth, portrait.parentNode.clientHeight, dprOf()); }
+  function buildDress(body) {
+    var s = save(), left = el('div', 'zb-dress-me'), right = el('div', 'zb-dress-list kg-scroll'), seen = s.seen | 0, lvOf = {}, idx = {};
+    Tune.unlocks.forEach(function (u, i) { lvOf[u.k + ':' + u.id] = u.lv; idx[u.k + ':' + u.id] = i; });
+    portrait = document.createElement('canvas');
+    left.appendChild(portrait);
+    left.appendChild(el('div', 'zb-dress-lv', T('lv', Meta.level(s).lv)));
+    body.appendChild(left); body.appendChild(right);
+    ['w', 's', 'h', 't'].forEach(function (k) {
+      var ids = Array.isArray(ZB.Wear[k]) ? ZB.Wear[k] : Object.keys(ZB.Wear[k]), sec = el('div', 'zb-wear-sec'), row = el('div', 'zb-wear-row');
+      sec.appendChild(el('h3', '', T('wearKind')[k]));
+      ids.forEach(function (id) {
+        var has = Meta.has(s, k, id), key = k + ':' + id, b = el('button', 'zb-wear' + (has ? '' : ' zb-off') + (Meta.wear(s)[k] === id ? ' zb-on' : '')), sw, col;
+        b.type = 'button'; b.setAttribute('data-kg-act', 'wear'); b.setAttribute('data-wear', key);
+        if (k === 'w' || k === 'h') b.appendChild(icon(Art.wearIcon(k, id, Art.color), k === 'w' ? (id === 'uchiwa' ? 44 : 24) : 40, 'zb-wear-pic'));
+        else {
+          col = k === 's' ? (ZB.Wear.s[id] || Art.color.scarf) : (ZB.Wear.t[id] || Art.color).main;
+          sw = el('i', 'zb-swatch' + (k === 't' ? ' zb-swatch-t' : '')); sw.style.background = col; b.appendChild(sw);
+        }
+        b.appendChild(el('span', '', ZB.Text.wearName(k, id)));
+        if (k === 'w') b.appendChild(el('em', '', T('wearHint_w_' + id)));
+        if (!has) b.appendChild(el('em', 'zb-lock', T('lockLv', lvOf[key] || 1)));
+        else if (idx[key] != null && idx[key] >= seen) b.appendChild(el('em', 'zb-newtag', T('isNew')));
+        row.appendChild(b);
+        KG.Platform.onTap(b, function () {
+          if (!Meta.setWear(save(), k, id)) { ZB.Sfx.locked(); shake(b); return; }
+          Art.setWear(Meta.wear(save()));
+          ZB.Sfx.wear();
+          Array.prototype.forEach.call(row.children, function (x) { x.classList.toggle('zb-on', x === b); });
+          drawPortrait();
+          G().softSave();
+        }, { sound: false, on: 'up' });            // 一覧を指で送るときに、まちがって えらばない（離したときに決まる）
+      });
+      sec.appendChild(row); right.appendChild(sec);
+    });
+    drawPortrait();
+    if ((s.seen | 0) !== Meta.unlocked(s)) { s.seen = Meta.unlocked(s); G().softSave(); }      // 見たので「あたらしい」の印を消す
+  }
+})();

@@ -16,9 +16,14 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="stylesheet" href="shared/core.css">
 <link rel="stylesheet" href="launcher/launcher.css">
+<link rel="stylesheet" href="launcher/home.css">
+<link rel="stylesheet" href="launcher/warm.css">
+<link rel="stylesheet" href="launcher/note.css">
+<link rel="stylesheet" href="launcher/parent.css">
 <!--
   ランチャー「ほしぞら けいさん」：だれが あそぶ？ → ホーム（ゲームA・B／せいちょうノート）→ おうちの人へ。
   仕様は docs/spec-launcher.md。画面の中身は launcher/launcher.js が作る（文言は launcher/text.js）。
+  せいちょうノートは shared/growth.js（集計）＋ launcher/note*.js（画面）、おうちの人ページは launcher/parent.js。
   URL の指定（開発用）:
     ?scene=home|growth|parent   その場面から始める（今のプレイヤーが決まっているとき。?player=aoi と併用できる）
     ?tab=speed                  せいちょうノートの最初のタブ
@@ -45,6 +50,9 @@
 <script src="shared/growth.js"></script>
 <script src="launcher/text.js"></script>
 <script src="launcher/art.js"></script>
+<script src="launcher/note.js"></script>
+<script src="launcher/note-pages.js"></script>
+<script src="launcher/note-speed.js"></script>
 <script src="launcher/parent.js"></script>
 <script src="launcher/launcher.js"></script>
 </body>

@@ -33,7 +33,7 @@
   }
 
   var tx = NB.Text.get(profile.grade);
-  var Sfx = NB.Sfx, G = NB.Game, UI = NB.UI, R = NB.Render;
+  var Sfx = NB.Sfx, G = NB.Game, UI = NB.UI, R = NB.Render, Hub = NB.Hub, Home = NB.Home, Drill = NB.Drill, C = NB.Collect;
   // 記号キーは人ごとに固定（小2は数字だけ、小5は ． と 分の）
   var pad = KG.Pad.mount($('pad'), { layout: settings.padLayout === 'calc' ? 'calc' : 'phone', symbols: KG.Pad.symbolsFor(profile) });
 
@@ -41,11 +41,18 @@
   NB.Art.init(color);
   G.init({ profile: profile, rng: rng });
   var save = G.S.save;
-  var ids = NB.Art.CHARA_IDS;
-  var chara = ids.indexOf(P.query('chara')) >= 0 ? P.query('chara') : ids.indexOf(save.chara) >= 0 ? save.chara : profile.grade >= 4 ? 'hoshi' : 'usagi';
-  UI.init({ tx: tx, profile: profile, pad: pad });
+  // キャラクター：?chara= は確認用（まだ なかまでないキャラクターも出せる）。保存にあるものは、なかまになっているときだけ
+  var chara = NB.Art.chara[P.query('chara')] ? P.query('chara') : C.charaOpen(save, save.chara) ? save.chara : profile.grade >= 4 ? 'hoshi' : 'usagi';
+  UI.init({ tx: tx, profile: profile, pad: pad, save: save });
   R.init($('sky'), { tx: tx, color: color, chara: chara });
+  Home.init({ tx: tx, profile: profile });
+  NB.ZoneFx.init();
+  NB.DrillView.init({ tx: tx });
+  Drill.init();
+  Hub.init();
   NB.onProfile = function (p) { profile = p; };
+  // タイトル：2日目からは「きのうの続き」と「きょうやること」が見える
+  Home.titleTodo(Hub.titleInfo());
 
   pad.onKey(G.onKey);
 
@@ -59,12 +66,12 @@
   P.onTap($('btnResume'), function () { G.resume(); }, { on: 'up' });
   P.onTap($('btnQuit'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnQuit2'), function () { G.quit(); }, { on: 'up' });
-  P.onTap($('btnChara'), function () {
-    chara = ids[(ids.indexOf(chara) + 1) % ids.length];
-    R.setChara(chara);
-    G.S.save.chara = chara;
-    KG.Store.saveSoon(G.S.profile);
+  // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる
+  ['chara', 'drills', 'zukan', 'hoshi'].forEach(function (name) {
+    P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
   });
+  P.onTap($('btnBack'), function () { Hub.back(); }, { on: 'up' });
+  P.onTap($('btnDrillBack'), function () { Hub.back(); }, { on: 'up' });
 
   window.__KG = {
     game: 'nobori',
@@ -78,6 +85,12 @@
   P.loadFonts(['KG Round', 'KG Impact', 'KG Pop'], 2500).then(function () {
     R.relayout();
     P.loop(function (dt, now) {
+      if (Drill.active()) {
+        // タイムアタックの間は、階段の絵（drillview.js）
+        Drill.update(dt, now);
+        NB.DrillView.frame(dt);
+        return;
+      }
       G.update(dt, now);
       UI.tick(dt);
       R.frame(dt);

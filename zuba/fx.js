@@ -21,6 +21,7 @@
   Fx.flashA = 0;                 // 白フラッシュ（1〜2フレーム）
   Fx.linesA = 0;                 // 集中線
   Fx.onStarLand = null;          // 星が空に着いたとき fn(star)
+  Fx.low = false;                // 「かるい絵」：粒と飛ぶ星を tune.lowK 倍にへらす（render.js が解像度の自動調整を見て決める）
 
   var shakeAmp = 0, shakeT = 0;
   var stopUntil = 0, slowUntil = 0, slowK = 1;
@@ -49,7 +50,7 @@
   // ------------------------------------------------------------ 粒
   // spr = ZB.Art のスプライト。s0→s1 = 大きさ（倍率）、a0→a1 = 不透明度、g = 重力
   function spawn(spr, x, y, vx, vy, life, s0, s1, a0, a1, g, rot, vr, drag) {
-    if (Fx.pn >= Tune.particleMax) return null;
+    if (Fx.pn >= Tune.particleMax * (Fx.low ? Tune.lowK : 1)) return null;
     var p = parts[Fx.pn] || (parts[Fx.pn] = {});
     Fx.pn++;
     p.spr = spr; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = life; p.t = 0;
@@ -99,7 +100,7 @@
   // (x, y) から空の (tx, ty) へ。飛んでいる間は大きく光り、着く手前で空の星の大きさまで縮む。
   // 尾は「少し前の位置」を同じ曲線から求めて描く（render.js）
   Fx.starFly = function (x, y, tx, ty, size, delay, big) {
-    if (stars.length >= 260) { if (Fx.onStarLand) Fx.onStarLand({ x: tx, y: ty, size: size, big: big, late: true }); return; }
+    if (stars.length >= Tune.starFlyMax * (Fx.low ? Tune.lowK : 1)) { if (Fx.onStarLand) Fx.onStarLand({ x: tx, y: ty, size: size, big: big, late: true }); return; }
     var dx = tx - x;
     stars.push({
       x0: x, y0: y, x1: tx, y1: ty, x: x, y: y, px: x, py: y, size: size, big: !!big, k: 0,
@@ -123,11 +124,12 @@
   };
 
   // ------------------------------------------------------------ 文字
-  // kind: 'stamp'（ランク。叩きつける）/ 'num'（+18。浮き上がる）
+  // kind: 'stamp'（ランク。叩きつける）/ 'num'（+18。浮き上がる）。o.plate = 下に敷く絵（筆のひとはけ）
   Fx.text = function (kind, spr, x, y, o) {
     if (texts.length >= Tune.textMax) texts.shift();
     var t = { kind: kind, spr: spr, x: x, y: y, t: 0, d: (o && o.d) || (kind === 'stamp' ? 0.85 : 0.8), sub: (o && o.sub) || null,
-      rot: (o && o.rot) || 0, k: (o && o.k) || 1, burst: !!(o && o.burst) };
+      rot: (o && o.rot) || 0, k: (o && o.k) || 1, burst: !!(o && o.burst), plate: (o && o.plate) || null };
+    if (kind === 'stamp') for (var i = texts.length - 1; i >= 0; i--) if (texts[i].kind === 'stamp') texts.splice(i, 1);   // スタンプは同時に1つ（重なると読めない）
     texts.push(t);
     return t;
   };

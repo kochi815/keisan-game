@@ -97,12 +97,7 @@
   };
 
   // ------------------------------------------------------------ モクモク（雲のこども）
-  var MOB_VARIANTS = [
-    { body: '#8e96d2', hi: '#b5bcec', lo: '#6b73b2', helm: '#e8553d', helmLo: '#b93a2a', kind: 0 },
-    { body: '#e59aa9', hi: '#f8c5ce', lo: '#c7768a', helm: '#3a4190', helmLo: '#272c6b', kind: 1 },
-    { body: '#b6a2e2', hi: '#d8caf6', lo: '#9280c6', helm: '#e8553d', helmLo: '#b93a2a', kind: 2 },
-    { body: '#7fa6d8', hi: '#a9c9ee', lo: '#5f84ba', helm: '#f0a23a', helmLo: '#c47a1c', kind: 0 },
-  ];
+  // 色ちがい4種はステージの設定（stages.js の MOBS）から
   var MOB_BODY = [[32, 38, 17.5], [17.5, 43, 11], [46.5, 43, 11], [23, 28, 11], [40, 27, 12.5]];
 
   function drawMob(g, v) {
@@ -145,6 +140,55 @@
       disc(g, 53, 47, 4, '#fff1bf');
       disc(g, 53, 47, 1.8, '#c47a1c');
     }
+  }
+
+  // にげ武将の手下：ほっかむり（緑の ふろしき）をかぶった覆面のモクモク。式の札を持って逃げる（札は render.js が描く）
+  function drawNigeMob(g) {
+    ell(g, 32, 60.5, 22, 3.6, 'rgba(22,24,72,0.26)');
+    ell(g, 23, 58.5, 7, 3.8, INK);
+    ell(g, 41, 58.5, 7, 3.8, INK);
+    blob(g, MOB_BODY, '#aab2cc', INK, 2.6);
+    g.save();
+    blobPath(g, MOB_BODY, 0); g.clip();
+    disc(g, 21, 19, 17, '#ccd3e8');
+    ell(g, 32, 61, 31, 9.5, '#8088a8');
+    g.fillStyle = '#2f7a55';                      // ほっかむり：頭から ほおまで
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(64, 0); g.lineTo(64, 27); g.quadraticCurveTo(48, 21, 32, 26); g.quadraticCurveTo(16, 31, 0, 26); g.closePath(); g.fill();
+    g.fillRect(4, 22, 10, 26); g.fillRect(50, 22, 10, 26);
+    g.strokeStyle = '#bfe8cf'; g.lineWidth = 1.6;  // からくさ もよう
+    [[14, 12], [28, 9], [44, 11], [54, 20], [9, 30], [55, 36]].forEach(function (q) { g.beginPath(); g.arc(q[0], q[1], 3.2, 0.4, 5.2); g.stroke(); });
+    g.restore();
+    g.beginPath(); g.moveTo(26, 46); g.lineTo(32, 42); g.lineTo(38, 46); g.lineTo(34, 51); g.lineTo(30, 51); g.closePath();   // はなの下の むすび目
+    fillStroke(g, '#2f7a55', INK, 2.2); g.fill();
+    ell(g, 24.5, 34.5, 5.6, 6.2, INK); ell(g, 40.5, 34.5, 5.6, 6.2, INK);        // 目だけ出ている（左＝逃げる先を見ている）
+    ell(g, 24.5, 34.5, 4.2, 4.8, '#ffffff'); ell(g, 40.5, 34.5, 4.2, 4.8, '#ffffff');
+    disc(g, 22.8, 35.2, 2.4, INK); disc(g, 38.8, 35.2, 2.4, INK);
+  }
+  // なかまになったモクモク：白い小雲に、主人公の色の はちまき
+  function drawFriend(g, col) {
+    drawCloudlet(g);
+    g.fillStyle = col.main; g.fillRect(11, 15.5, 26, 4.2);
+    g.strokeStyle = INK; g.lineWidth = 1.4; g.strokeRect(11, 15.5, 26, 4.2);
+    g.beginPath(); g.moveTo(37, 16); g.lineTo(45, 12); g.lineTo(44, 19); g.closePath(); g.fillStyle = col.main; g.fill(); g.stroke();
+  }
+  // 旗（にげ武将に勝つたびに 銅 → 銀 → 金）
+  var FLAG_COL = ['#ffffff', '#d9925a', '#dfe6f2', '#ffc93c'];
+  function drawFlag(g, level) {
+    line(g, 6, 46, 6, 3, INK, 4.2);
+    line(g, 6, 46, 6, 3, '#8a5a2a', 1.8);
+    g.beginPath(); g.moveTo(8, 5); g.lineTo(34, 9); g.lineTo(27, 15); g.lineTo(34, 22); g.lineTo(8, 25); g.closePath();
+    fillStroke(g, FLAG_COL[level] || FLAG_COL[0], INK, 3.4); g.fill();
+    if (level > 0) { starPath(g, 18, 15, 5.2, 2.3); g.fillStyle = level === 3 ? '#fff6c4' : '#ffffff'; g.fill(); }
+  }
+  // スタンプの下に敷く筆のひとはけ（「はやい」以上。ナイスには無い＝ひと目で見分けがつく）
+  function drawRibbon(g, c0, c1) {
+    var r = rng(3), i;
+    g.fillStyle = c1;
+    g.beginPath(); g.moveTo(6, 34); g.quadraticCurveTo(110, 6, 282, 22); g.lineTo(296, 40); g.quadraticCurveTo(170, 70, 14, 58); g.closePath(); g.fill();
+    g.fillStyle = c0;
+    g.beginPath(); g.moveTo(14, 36); g.quadraticCurveTo(110, 14, 270, 26); g.lineTo(284, 40); g.quadraticCurveTo(170, 62, 22, 54); g.closePath(); g.fill();
+    g.strokeStyle = c1; g.lineWidth = 2;
+    for (i = 0; i < 7; i++) { g.beginPath(); g.moveTo(250 + r() * 30, 20 + i * 5); g.lineTo(296 + r() * 4, 18 + i * 6); g.stroke(); }
   }
 
   // 星を返して、白い小雲になったモクモク（にっこり）
@@ -215,10 +259,10 @@
     lance(10, 150, 376, 22, col.main, 1);
     lance(24, 150, 370, 12, '#ffffff', 1);
   }
-  function drawRing(g, col) {         // 衝撃波の輪
+  function drawRing(g, col, core) {   // 衝撃波の輪
     g.beginPath(); circ(g, 128, 128, 108);
     g.strokeStyle = col.hi; g.lineWidth = 22; g.globalAlpha = 0.45; g.stroke();
-    g.globalAlpha = 1; g.strokeStyle = '#ffffff'; g.lineWidth = 10; g.stroke();
+    g.globalAlpha = 1; g.strokeStyle = core || '#ffffff'; g.lineWidth = 10; g.stroke();
   }
   function drawPopRing(g) {
     g.beginPath(); circ(g, 32, 32, 25);
@@ -246,9 +290,14 @@
     round: "'KG Round',sans-serif",
   };
   var STYLES = {
+    // スタンプ：しんそく（金＋朱）/ 続いたとき（白金＋プレイヤーの色）/ 節目（大きい金）/ はやい（白＋プレイヤーの色）/ ナイス（小さい白・ふちなし）
     stampS: { font: 'impact', size: 56, fill: '#ffe45c', edge: '#e8362a', ew: 9, ink: 17 },
-    stampA: { font: 'impact', size: 50, fill: '#ffffff', edge: null, ew: 8, ink: 15 },      // edge はプレイヤーの色
-    stampB: { font: 'impact', size: 40, fill: '#ffffff', edge: null, ew: 0, ink: 12 },
+    stampS2: { font: 'impact', size: 54, fill: '#fffbe0', edge: null, ew: 9, ink: 17 },
+    stampS3: { font: 'impact', size: 62, fill: '#ffe45c', edge: '#e8362a', ew: 10, ink: 19 },
+    stampA: { font: 'impact', size: 48, fill: '#ffffff', edge: null, ew: 8, ink: 15 },      // edge はプレイヤーの色
+    stampA2: { font: 'impact', size: 48, fill: '#ffe9a0', edge: null, ew: 8, ink: 15 },
+    stampB: { font: 'pop', size: 34, fill: '#eef1ff', edge: null, ew: 0, ink: 10 },
+    sign: { font: 'round', size: 22, fill: '#1b2050', edge: null, ew: 0, ink: 0 },
     time: { font: 'round', size: 27, fill: '#ffffff', edge: null, ew: 0, ink: 8 },
     num: { font: 'impact', size: 32, fill: '#ffe45c', edge: null, ew: 0, ink: 9 },
     banner: { font: 'impact', size: 50, fill: '#ffffff', edge: '#e8553d', ew: 9, ink: 17 },
@@ -256,6 +305,7 @@
     sub: { font: 'round', size: 25, fill: '#ffe9a0', edge: null, ew: 0, ink: 8 },
     name: { font: 'pop', size: 27, fill: '#ffffff', edge: null, ew: 0, ink: 8 },
     note: { font: 'round', size: 22, fill: '#ffffff', edge: null, ew: 0, ink: 7 },
+    noteGold: { font: 'round', size: 22, fill: '#ffe45c', edge: null, ew: 0, ink: 7 },
     logoA: { font: 'impact', size: 104, fill: '#ffe45c', edge: '#e8362a', ew: 13, ink: 28 },
     logoB: { font: 'pop', size: 74, fill: '#ffffff', edge: null, ew: 12, ink: 26 },
   };
@@ -274,14 +324,16 @@
       g.font = font;
       g.textBaseline = 'middle';
       g.textAlign = 'center';
-      g.strokeStyle = INK; g.lineWidth = st.ink;
-      g.strokeText(text, w / 2, h / 2 + st.size * 0.06);       // 影のぶん少し下にも太らせる
-      g.strokeText(text, w / 2, h / 2);
+      if (st.ink) {
+        g.strokeStyle = INK; g.lineWidth = st.ink;
+        g.strokeText(text, w / 2, h / 2 + st.size * 0.06);     // 影のぶん少し下にも太らせる
+        g.strokeText(text, w / 2, h / 2);
+      }
       if (edge) { g.strokeStyle = edge; g.lineWidth = st.ew; g.strokeText(text, w / 2, h / 2); }
       g.fillStyle = st.fill;
       g.fillText(text, w / 2, h / 2);
     });
-    if (labels.size > 70) labels.delete(labels.keys().next().value);   // 古いものから捨てる
+    if (labels.size > 110) labels.delete(labels.keys().next().value);  // 古いものから捨てる
     labels.set(key, s);
     return s;
   };
@@ -289,19 +341,46 @@
 
   // ------------------------------------------------------------ まとめて作る
   Art.color = ZB.Colors.aoi;
-  Art.build = function (playerId, ss) {
+  // 敵の見た目をステージに合わせる（色ちがい4種を描き直すだけ。1ms ほど）
+  Art.setMobs = function (name) {
+    var list = (ZB.Stages && ZB.Stages.MOBS[name]) || ZB.Stages.MOBS.kusa;
+    if (Art.mobSet === name && Art.mobs) return;
+    Art.mobSet = name;
+    Art.mobs = list.map(function (v) { return sprite(64, 64, 32, 61, function (g) { drawMob(g, v); }); });
+  };
+  // 身につけているものを絵に反映する（合戦の外で呼ぶ：きがえの画面・合戦のはじめ）。wear = { w, s, h, t }（meta.js）。
+  // マフラーの色と かぶと飾り・武器は主人公の絵、尾の色は斬撃の絵（三日月・やり・輪・流星・穂先の光）を作り直す。数 ms
+  Art.setWear = function (wear) {
+    var col = Art.color, W = ZB.Wear, w = wear || W.first, tr;
+    Art.wear = { w: w.w || 'fude', s: w.s || 'base', h: w.h || 'none', t: w.t || 'base' };
+    Art.scarf = W.s[Art.wear.s] || col.scarf;
+    tr = Art.trail = W.t[Art.wear.t] || col;
+    Art.crescent = sprite(256, 256, 128, 128, function (g) { drawCrescent(g, tr); });
+    Art.streak = sprite(384, 64, 0, 32, function (g) { drawStreak(g, tr); });
+    Art.ring = sprite(256, 256, 128, 128, function (g) { drawRing(g, tr); }, 1);
+    Art.meteor = sprite(160, 160, 30, 130, function (g) { drawMeteor(g, tr); });
+    Art.glowP = sprite(64, 64, 32, 32, function (g) { drawGlow(g, tr.glow, 64); }, 1);
+    if (Art.buildHero) Art.buildHero(col, Art.scarf, Art.wear);
+  };
+
+  Art.build = function (playerId, ss, stage, wear) {
     SS = ss || 2;
     Art.SS = SS;
     Art.color = ZB.Colors[playerId] || ZB.Colors.guest;
     var col = Art.color;
+    Art.wear = wear || ZB.Wear.first;
+    Art.scarf = ZB.Wear.s[Art.wear.s] || col.scarf;
     labels.clear();
-    Art.mobs = MOB_VARIANTS.map(function (v) {
-      return sprite(64, 64, 32, 61, function (g) { drawMob(g, v); });
-    });
+    Art.mobSet = null;
+    Art.setMobs((stage && stage.mobs) || 'kusa');
+    Art.nigeMob = sprite(64, 64, 32, 61, drawNigeMob);
+    Art.friend = sprite(48, 44, 24, 30, function (g) { drawFriend(g, col); });
+    Art.flags = [0, 1, 2, 3].map(function (lv) { return sprite(38, 48, 6, 46, function (g) { drawFlag(g, lv); }); });
+    Art.ribbonA = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, col.main, col.lo); });
+    Art.ribbonS = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, '#e8362a', '#8f1f1a'); });
     Art.cloudlet = sprite(48, 44, 24, 30, drawCloudlet);
     Art.star = sprite(48, 48, 24, 24, drawStar);
     Art.glow = sprite(64, 64, 32, 32, function (g) { drawGlow(g, '255,236,150', 64); }, 1);
-    Art.glowP = sprite(64, 64, 32, 32, function (g) { drawGlow(g, col.glow, 64); }, 1);
     Art.glowW = sprite(64, 64, 32, 32, function (g) { drawGlow(g, '255,255,255', 64); }, 1);
     Art.spark = sprite(32, 32, 16, 16, drawSpark);
     Art.puff = sprite(32, 32, 16, 17, function (g) { drawPuff(g, '#ffffff', '#c9cff2'); });
@@ -313,10 +392,10 @@
         fillStroke(g, c, INK, 2.4); g.fill();
       });
     });
-    Art.crescent = sprite(256, 256, 128, 128, function (g) { drawCrescent(g, col); });
-    Art.streak = sprite(384, 64, 0, 32, function (g) { drawStreak(g, col); });
-    Art.ring = sprite(256, 256, 128, 128, function (g) { drawRing(g, col); }, 1);
-    Art.meteor = sprite(160, 160, 30, 130, function (g) { drawMeteor(g, col); });
+    Art.ringRed = sprite(256, 256, 128, 128, function (g) { drawRing(g, { hi: '#ff7a5a' }, '#ffd0a0'); }, 1);       // 武将が力をためる輪
+    Art.ringGold = sprite(256, 256, 128, 128, function (g) { drawRing(g, { hi: '#ffd84a' }, '#fff6c4'); }, 1);
+    Art.glowR = sprite(64, 64, 32, 32, function (g) { drawGlow(g, '255,120,90', 64); }, 1);
     if (Art.buildChars) Art.buildChars(col);
+    Art.setWear(Art.wear);                         // 斬撃の絵と主人公（尾の色・マフラー・かぶと飾り・武器）
   };
 })();

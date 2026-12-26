@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * ほしのぼりの早回し。本物の nobori/tune.js・flow.js・meta.js・game.js・frame.js を、DOM なし・時間を早回しで動かす
+ * （ギア・高度・ゴースト・ゾーンの調整用。絵と音は空の受け皿に流す）。子どもの役は tools/playtest/lib/personas.js
+ * （ボットと同じ定義）なので、「あおい役・ゆき役・目安より遅い子」の速さと誤答率はブラウザのボットとそろう。
+ * 最後はかならず本物のボット（tools/playtest/run.js）で確かめること。
+ *
+ *   node tools/sim-nobori.js                              4つの役 × 乱数3つ × 10 プレイ。同じ速さの子（--steady）と
+ *                                                         毎回 3% ずつ速くなる子（--improve 0.03）の両方を回して、合格基準を判定する
+ *   node tools/sim-nobori.js --persona aoi_slow --plays 10 --seeds 5 --steady
+ *   node tools/sim-nobori.js --persona yuki --improve 0.03 --plays 20 --day-every 3
+ *   node tools/sim-nobori.js --persona aoi --seeded 21     tools/seed-profile.js の「3週間遊んだ子」の学習記録から始める
+ *   node tools/sim-nobori.js --persona yuki --dump /tmp/yuki.txt --plays 20   1プレイぶんの出題を1問1行で書き出す（読む用）
+ *   node tools/sim-nobori.js --persona aoi -v --plays 1    1プレイのイベントを時刻順に表示
+ *   node tools/sim-nobori.js --set GEAR_NEED=[0,2,3,6,9]   tune.js の値を差しかえて回す（何個でも）
+ *
+ * オプション:
+ *   --persona 名前[,名前]   aoi / yuki / aoi_slow / yuki_slow / fast / slow（既定は前の4つ）
+ *   --plays N               1人が続けて遊ぶ回数（既定 10）    --seeds N / --seed K   乱数の数（既定 3）／はじめの番号（既定 1）
+ *   --steady                同じ式を何度見ても速く・正確にならない子（＝同じ速さの子。ボットの「覚える」を切る）
+ *   --improve R             プレイごとに考える時間とキー間隔が (1−R) 倍になる子（--steady を含む）
+ *   --day-every N           N プレイごとに次の日にする（既定 3。ゴーストのブロンズ・シルバー・ゴールドが回る）。0 でずっと同じ日
+ *   --look MS               結果の画面を眺める時間（既定 3500）
+ *   --json                  プレイごとの数字を JSON で出す
+ *
+ * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと 1回目の平均が ±10% ほどゆれるので、決めるときは --seeds 20 以上で）:
+ *   同じ速さの子：1回目と 6〜10 回目の平均の差が ±15% 以内／速くなる子：+5% 以上の右上がり／
+ *   遅い子（aoi_slow・yuki_slow）：ギア5 が合計 8 秒以上のプレイが 7 割以上／速い子（aoi・yuki）：ギア3 まで 15 秒以内・
+ *   ギア5 に届くのが中央 20〜45 秒・合計 10 秒以上／実時間の中央 85〜115 秒／時計の停止 31 秒以内
+ *
+ * 「あつめるもの」の行（collect.js）：図鑑の数（3回目まで・さいご）／たびのゴール m／キャラクターと月に届いたプレイ（中央値と、届いた乱数の数）。
+ *   月まで見るには --plays 70 --day-every 3 くらいで回す（判定には使わない）
+ *
+ * 見出しの意味: 高度 m／問・ミス／S%（速さランクつきの正解のうち S の割合）／ギア3・ギア5 に届いた秒（実時間）／
+ *   ギア5計（秒）／実時間（1問目の1打目から結果まで）／停止（ふみきり星で時計が止まっていた秒）／延長の問数／相手と勝ち負け／ゾーン
+ */
+const path = require('path');
+const fs = require('fs');
+const cp = require('child_process');
+const ROOT = path.join(__dirname, '..');
+const T_STOP_MAX = 31;   // ふみきり星で時計が止まる合計の上限（予算 24 秒。30 秒に届いたら、ゲームが途中でも時計を動かす）
+
+function parseArgs(argv) {
+  const a = { set: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i];
+    if (k === '-v') { a.v = true; continue; }
+    if (!k.startsWith('--')) continue;
+    const name = k.slice(2).replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+    const next = argv[i + 1];
+    const val = next != null && !/^--?[a-z]/i.test(next) ? argv[++i] : '1';
+    if (name === 'set') a.set.push(val); else a[name] = val;
+  }
+  return a;
+}
+
+// ====================================================================== 1人ぶん（子プロセスの中）
+function runOne(o) {
+  let simNow = 1000, dayShift = 0;
+  const day0 = new Date(2026, 3, 6, 16, 0, 0).getTime();
+  globalThis.performance = { now: () => simNow };
+  Date.now = () => day0 + dayShift + simNow;
+  const quiet = () => {};
+  const warn = console.warn;
+  console.warn = quiet;                                   // KG.Store の「新しく作った」などの知らせは出さない
+
+  const L = require(path.join(ROOT, 'shared/learn.js'));
+  const Store = require(path.join(ROOT, 'shared/store.js'));
+  const pad = require(path.join(ROOT, 'shared/pad.js'));
+  const personas = require(path.join(ROOT, 'tools/playtest/lib/personas.js'));
+  const KG = (globalThis.KG = globalThis.KG || {});
+  KG.Learn = L; KG.Store = Store; KG.Judge = pad.Judge || KG.Judge;
+  KG.Platform = { paused: false, onPause() {}, onResume() {}, pause() {}, resume() {}, go() {}, tapGuard() {}, query() { return null; } };
+  const NB = (globalThis.NB = globalThis.NB || {});
+  const sink = () => new Proxy({}, { get: (t, k) => (k === 'landNote' ? () => 79 : k === 'beatPhase' ? () => null : k === 'view' ? () => null : quiet) });
+  NB.Sfx = sink(); NB.UI = sink(); NB.Render = sink();
+  ['tune.js', 'text.js', 'fx.js', 'flow.js', 'meta.js', 'game.js', 'frame.js'].forEach((f) => {
+    const file = path.join(ROOT, 'nobori', f);
+    if (fs.existsSync(file)) require(file);
+  });
+  const T = NB.Tune, G = NB.Game, S = G.S;
+  (o.set || []).forEach((s) => { const m = /^([\w.]+)=(.+)$/.exec(s); if (!m) return; const ks = m[1].split('.'); let t = T; while (ks.length > 1) t = t[ks.shift()]; t[ks[0]] = JSON.parse(m[2]); });
+
+  const def = personas.DEFS[o.persona];
+  if (!def || def.kind !== 'solver') throw new Error('知らない役: ' + o.persona);
+  const who = personas.playerOf(o.persona);
+  const steady = !!o.steady || o.improve > 0;
+  const overrides = steady ? { learn: { speed: 0, acc: 0, maxSpeed: 0, maxAcc: 0 } } : {};
+  const bot = personas.persona(o.persona, { seed: o.seed * 7919 + 13, overrides });
+  let a = (o.seed * 2654435761) >>> 0;
+  const rng = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+  // ---- プロフィール（まっさら、または「何日か遊んだ子」）
+  Store._useStorage(Store._memoryStorage());
+  if (o.seeded > 0) {
+    require(path.join(ROOT, 'tools/seed-profile.js')).build({ kid: who, days: o.seeded, end: Date.now() - 20 * 3600000, seed: o.seed, quiet: true });
+    Store._forgetCache();
+  }
+  const profile = Store.load(who);
+  if (o.seeded > 0 && profile.games && profile.games.nobori && o.keepSave !== true) delete profile.games.nobori;   // ゲームの保存はまっさら（学習の記録だけ持ち越す）
+  G.init({ profile, rng });
+  G.start();
+
+  // ---- 役（ボットと同じ考え方：問題を見て計画 → 1キーずつ押す）
+  const isDigit = personas.isDigit;
+  let cur = null, lookUntil = 0, speed = 1, pauses = 0;
+  function plan(h) {
+    const p = h.problem, sk = L.skill(p.skill);
+    const info = { key: p.key, keys: p.keys, tier: p.review ? 'core' : p.tier, targetMs: sk && sk.targetMs > 0 ? sk.targetMs : 0, skillGrade: sk ? sk.grade : null, revealed: p.revealed };
+    const pl = bot.startProblem(info);
+    return { key: p.key, shownAt: p.shownAt, attempt: pl.attempt, copy: pl.copy, nextAt: Math.max(p.shownAt, simNow) + (pl.thinkMs + pl.distractMs) * (pl.copy ? 1 : speed), formI: 0, missesSeen: 0, softSeen: countSoft(), stuckAt: simNow };
+  }
+  function countSoft() { let n = 0; for (let i = S.events.length - 1; i >= 0 && i > S.events.length - 40; i--) { const t = S.events[i].type; if (t === 'form' || t === 'order' || t === 'unreduced') n++; } return n; }
+  function wrongNeighbor(k) { if (!isDigit(k)) return '5'; const d = Number(k); return String(d === 9 ? 8 : d + 1); }
+  let pausedAt = 0;
+  function botStep() {
+    const h = G.hook();
+    // 自動の一時停止（長くさわらなかった）：2.5 秒見てから「つづける」を押す（押さないと、その乱数の残りの回が進まない）
+    if (h.scene === 'pause') {
+      if (!pausedAt) pausedAt = simNow;
+      if (simNow - pausedAt > 2500) { pausedAt = 0; pauses++; G.resume(); }
+      return;
+    }
+    if (!h.problem) { cur = null; return; }
+    if (h.scene === 'result' && simNow < lookUntil) return;
+    if (!cur || cur.key !== h.problem.key || cur.shownAt !== h.problem.shownAt) cur = plan(h);
+    if (!h.accepting) return;
+    const keys = h.problem.keys, typed = h.typed;
+    // 答えが見えた：考えている途中でも、気づいて写す（本物のボットと同じ。考え終わるまで待たせると、重い問題で 40 秒固まった）
+    if (h.problem.revealed && !cur.copy) {
+      const am = bot.afterMiss({ kind: 'wrong', misses: 2, revealed: true, keys });
+      cur.copy = true; cur.attempt = am.attempt; cur.nextAt = simNow + am.waitMs; cur.stuckAt = simNow;
+      return;
+    }
+    if (simNow < cur.nextAt) return;
+    const at = cur.attempt;
+    let key = keys[Math.min(typed, keys.length - 1)], kind = null;
+    if (at.kind === 'form' && typed === at.from + cur.formI && cur.formI < at.seq.length) { key = at.seq[cur.formI++]; kind = 'form'; }
+    else if (at.kind === 'order' && typed === 0) { key = at.wrongKey; kind = 'order'; }
+    else if (at.wrongAt === typed && at.wrongKey != null) { key = at.wrongKey; kind = 'wrong'; }
+    else if (bot.slips()) { key = wrongNeighbor(key); kind = 'slip'; }
+    const missBefore = S.stats.miss, softBefore = countSoft(), nBefore = S.stats.n, typedBefore = typed;
+    G.onKey(key);
+    const h2 = G.hook();
+    const solved = S.stats.n !== nBefore || !h2.problem || h2.problem.key !== cur.key || h2.problem.shownAt !== cur.shownAt;
+    if (solved) { bot.learn(cur.key); cur = null; return; }
+    const missed = S.stats.miss > missBefore, soft = countSoft() > softBefore;
+    if (missed || soft) {
+      const am = bot.afterMiss({ kind: missed ? (kind === 'slip' ? 'slip' : 'wrong') : (kind === 'order' ? 'order' : 'form'), misses: S.judge ? S.judge.misses : 1, revealed: !!h2.problem.revealed, keys });
+      cur.attempt = am.attempt; cur.copy = am.copy; cur.formI = 0;
+      cur.nextAt = simNow + Math.max(420, am.waitMs);
+      cur.stuckAt = simNow;
+      return;
+    }
+    if (kind === 'form' && cur.formI >= at.seq.length) cur.attempt = { wrongAt: -1, wrongKey: null };   // 受理されてしまった：そのまま続きを打つ
+    if (h2.typed !== typedBefore) cur.stuckAt = simNow;
+    cur.nextAt = simNow + bot.keyGap(key, keys[Math.min(h2.typed, keys.length - 1)]) * speed;
+  }
+
+  // ---- 進める
+  const plays = [], dump = [];
+  let ei = 0, frames = 0, ranks = {}, t0 = 0, playNo = 0, curDump = null, discards = 0;
+  const maxFrames = 60 * 60 * 6 * o.plays;
+  if (o.dump) {
+    const d0 = L.discard;
+    L.discard = function (st, p) { const r = d0.call(L, st, p); if (r) discards++; return r; };
+  }
+  while (plays.length < o.plays && frames < maxFrames) {
+    simNow += 1000 / 60; frames++;
+    speed = Math.pow(1 - (o.improve || 0), plays.length);
+    botStep();
+    G.update(1 / 60, simNow);
+    for (; ei < S.events.length; ei++) {
+      const e = S.events[ei];
+      if (e.type === 'launch') { t0 = simNow; playNo++; curDump = { no: playNo, rows: [], notes: [] }; }
+      if (e.type === 'problem' && curDump) curDump.rows.push({ t: simNow - t0, e, item: S.item && S.item.p.key === e.key ? { std: S.item.par.std, w: S.item.par.w, T: S.item.par.T, light: S.item.light, first: S.item.first, last: S.item.last, quick: !!S.item.p.quick, ans: S.item.p.answer.text, review: !!S.item.p.review, pos: S.item.pos } : null });
+      if (e.type === 'correct') {
+        ranks[e.rank || '-'] = (ranks[e.rank || '-'] || 0) + 1;
+        if (curDump && curDump.rows.length) { const r = curDump.rows[curDump.rows.length - 1]; r.res = e; }
+      }
+      if (curDump && /^(gear|spring|rush|zone|pass|charm|reveal|assist|fever|feverend|rankup|medal)$/.test(e.type)) curDump.notes.push({ t: simNow - t0, e });
+      if (e.type === 'result') {
+        const ranked = (ranks.S || 0) + (ranks.A || 0) + (ranks.B || 0);
+        plays.push(Object.assign({}, e, { S: ranked ? Math.round((ranks.S || 0) / ranked * 100) : 0, placing: !!L.summary(profile.learn, Date.now()).placing, probe: (L.pools(profile.learn) || {}).probe || null, ref: S.save && S.save.ref, rank: S.save && S.save.rank, best: S.save && S.save.best, discards, pauses,
+          tabiGoal: S.save && S.save.tabiGoal, zooN: S.save && S.save.zoo ? Object.keys(S.save.zoo).length : 0 }));
+        if (curDump) { curDump.result = e; dump.push(curDump); curDump = null; }
+        ranks = {}; discards = 0; pauses = 0;
+        lookUntil = simNow + 1250 + o.look;
+        if (o.dayEvery > 0 && plays.length % o.dayEvery === 0) dayShift += 86400000;
+      }
+      if (o.v && (o.vPlay ? o.vPlay === playNo : playNo === 1) && /correct|miss|gear|launch|land|result|charm|rush|spring|reveal|assist|fever|zone|pass|medal|rankup/.test(e.type)) {
+        console.log(((simNow - t0) / 1000).toFixed(1).padStart(6), e.type.padEnd(8),
+          e.type === 'correct' ? `${e.key} ${e.kind} rank=${e.rank} ms=${e.ms} +${e.gain}m gear=${e.gear} grains=${S.grains.toFixed(2)}` :
+          e.type === 'gear' ? `→${e.gear} ${e.why}` : e.type === 'miss' ? `${e.problemKey} misses=${e.misses}` : JSON.stringify(Object.assign({}, e, { t: undefined, type: undefined })));
+      }
+    }
+    if (S.events.length > 1500) { S.events.splice(0, ei); ei = 0; }
+    if (S.scene === 'pause') { G.resume(); if (S.scene === 'pause') break; }
+    if (cur && simNow - cur.stuckAt > 40000) {
+      // 行きづまり：同じ問題で 40 秒進まない。-v のときは、直前のイベントと状態を出す（ゲームの不具合か、役の打ち方かを見分ける）
+      if (o.v) {
+        const h = G.hook();
+        console.log(`!! 行きづまり ${cur.key}  scene=${h.scene} accepting=${h.accepting} typed=${h.typed} keys=${JSON.stringify(h.problem && h.problem.keys)} revealed=${h.problem && h.problem.revealed} attempt=${JSON.stringify(cur.attempt)} copy=${cur.copy}`);
+        S.events.slice(-25).forEach((e) => console.log('     ', e.type, JSON.stringify(Object.assign({}, e, { t: undefined, type: undefined })).slice(0, 160)));
+      }
+      plays.push({ stuck: cur.key });
+      break;
+    }
+  }
+  console.warn = warn;
+  return { persona: o.persona, seed: o.seed, plays, dump: o.dump ? dump : null, tune: { BASE_M: T.BASE_M, GEAR_NEED: T.GEAR_NEED } };
+}
+
+// ====================================================================== 表・判定
+const f1 = (x) => (x == null ? '-' : (x / 1000).toFixed(1));
+function table(r) {
+  const out = [];
+  out.push(` 回   高度   問 ミス  S%  ギア3  ギア5 ギア5計 空中 実時間 停止 延長 1問(s) 終わり方 相手          ゾーン   基準/ランク`);
+  r.plays.forEach((p, i) => {
+    if (p.stuck) { out.push(`${String(i + 1).padStart(3)}  行きづまり ${p.stuck}`); return; }
+    const gh = p.ghost ? `${p.ghost.kind}${p.ghost.win ? ' かち' : ' まけ'}${p.medal ? '(' + p.medal + ')' : ''}` : '-';
+    out.push(`${String(i + 1).padStart(3)} ${String(p.alt).padStart(6)} ${String(p.n).padStart(4)} ${String(p.miss).padStart(3)} ${String(p.S).padStart(4)} ${f1(p.gear3At).padStart(6)} ${f1(p.gear5At).padStart(6)} ${p.gear5Sec.toFixed(1).padStart(6)} ${String(p.air).padStart(4)} ${f1(p.wallMs).padStart(6)} ${f1(p.stoppedMs).padStart(5)} ${String(p.overN == null ? '-' : p.overN).padStart(3)} ${f1(p.avgMs).padStart(6)}  ${String(p.why).padEnd(8)} ${gh.padEnd(13)} ${String(p.zone || '-').padEnd(7)} ${p.ref || '-'}/${p.rank || 0}${p.rankUp ? ' ランクアップ' : ''}${p.placing ? ' 腕だめし中' + (p.probe ? '（' + p.probe + '）' : '') : ''}`);
+  });
+  return out.join('\n');
+}
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+function median(a) { const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length ? (b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2) : 0; }
+
+function summarize(label, runs, o) {
+  // runs = 同じ役・同じ条件の、乱数ちがいの結果
+  const ok = runs.filter((r) => r.plays.length >= o.plays && !r.plays.some((p) => p.stuck));
+  const all = [].concat.apply([], ok.map((r) => r.plays));
+  const byPlay = [];
+  for (let i = 0; i < o.plays; i++) byPlay.push(mean(ok.map((r) => r.plays[i].alt)));
+  const first = byPlay[0], late = mean(byPlay.slice(5, 10)), early = mean(byPlay.slice(1, 4)), last3 = mean(byPlay.slice(-3));
+  const g5 = all.filter((p) => p.gear5At != null && p.gear5Sec >= 8).length;
+  const s = {
+    label, n: ok.length, dropped: runs.length - ok.length, byPlay: byPlay.map(Math.round), first: Math.round(first), late: Math.round(late), early: Math.round(early), last3: Math.round(last3),
+    drift: first ? (late - first) / first : 0,                       // 1回目 → 6〜10回目の平均
+    drift2: early ? (late - early) / early : 0,                      // 2〜4回目 → 6〜10回目
+    rise: early ? (last3 - early) / early : 0,                       // 2〜4回目 → 最後の3回
+    gear3: median(all.filter((p) => p.gear3At != null).map((p) => p.gear3At)) / 1000,
+    gear3Late: all.filter((p) => p.gear3At == null || p.gear3At > 15000).length,
+    gear5At: all.filter((p) => p.gear5At != null).map((p) => p.gear5At / 1000),
+    gear5Reach: all.filter((p) => p.gear5At != null).length, gear5Ok: g5, plays: all.length,
+    gear5Sec: median(all.map((p) => p.gear5Sec)), gear5Share: mean(all.map((p) => p.gear5Sec * 1000 / p.wallMs)),
+    wall: all.map((p) => p.wallMs / 1000), stopped: Math.max.apply(null, all.map((p) => p.stoppedMs / 1000)),
+    S: Math.round(mean(all.map((p) => p.S))), S1: Math.round(mean(ok.map((r) => r.plays[0].S))),
+    n1: mean(all.map((p) => p.n)), over: mean(all.map((p) => p.overN || 0)),
+    wins: all.filter((p) => p.ghost && p.ghost.win).length, races: all.filter((p) => p.ghost).length,
+    rankUps: all.filter((p) => p.rankUp).length, zones: {},
+  };
+  all.forEach((p) => { if (p.zone) s.zones[p.zone] = (s.zones[p.zone] || 0) + 1; });
+  // あつめるもの（図鑑・つきまでの たび・キャラクター）の進み：何プレイ目で届いたか（届いた乱数だけの中央値と、届いた数）
+  const at = { penguin: [], kitsune: [], rocket: [], moon: [] };
+  ok.forEach((r) => {
+    const got = {};
+    r.plays.forEach((p, i) => {
+      (p.charas || []).forEach((c) => { if (!got[c]) got[c] = i + 1; });
+      if (p.moon && !got.moon) got.moon = i + 1;
+    });
+    Object.keys(at).forEach((k) => { if (got[k]) at[k].push(got[k]); });
+  });
+  s.collect = {
+    zoo3: median(ok.map((r) => r.plays[Math.min(2, r.plays.length - 1)].zooN || 0)), zooEnd: median(ok.map((r) => r.plays[r.plays.length - 1].zooN || 0)),
+    goal: median(ok.map((r) => r.plays[r.plays.length - 1].tabiGoal || 0)), at,
+  };
+  return s;
+}
+function pct(x) { return (x >= 0 ? '+' : '') + (x * 100).toFixed(0) + '%'; }
+function q(a, f) { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(f * b.length))] : 0; }
+function line(s) {
+  const c = s.collect, when = (k) => (c.at[k].length ? `${median(c.at[k])} 回目（${c.at[k].length}/${s.n}）` : '-');
+  return `${s.label.padEnd(22)} 高度 ${s.byPlay.join(' ')}\n` +
+    `${''.padEnd(22)} 1回目 ${s.first} → 6〜10回目 ${s.late}（${pct(s.drift)}）／2〜4回目 ${s.early} → 6〜10回目（${pct(s.drift2)}）→ 最後の3回 ${s.last3}（${pct(s.rise)}）\n` +
+    `${''.padEnd(22)} S ${s.S}%（1回目 ${s.S1}%） ${s.n1.toFixed(1)} 問／回  ギア3まで 中央 ${s.gear3.toFixed(1)}s（15s こえ ${s.gear3Late}/${s.plays}）  ギア5 ${s.gear5Reach}/${s.plays} 回・届いた秒 ${q(s.gear5At, 0.1).toFixed(0)}〜${q(s.gear5At, 0.5).toFixed(0)}〜${q(s.gear5At, 0.9).toFixed(0)}・合計の中央 ${s.gear5Sec.toFixed(1)}s（1プレイの ${(s.gear5Share * 100).toFixed(0)}%）・8秒以上 ${s.gear5Ok}/${s.plays}\n` +
+    `${''.padEnd(22)} 実時間 ${q(s.wall, 0.05).toFixed(0)}〜${q(s.wall, 0.5).toFixed(0)}〜${q(s.wall, 0.95).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  時計の停止 最長 ${s.stopped.toFixed(1)}s  延長 平均 ${s.over.toFixed(1)} 問  ゴースト ${s.wins}/${s.races} 勝  ランクアップ ${s.rankUps}  ゾーン ${JSON.stringify(s.zones)}` +
+    `\n${''.padEnd(22)} あつめるもの 図鑑 3回目までに ${c.zoo3}・さいご ${c.zooEnd}/12  たびのゴール ${c.goal}m  ペンギン ${when('penguin')}  きつね ${when('kitsune')}  ロケット ${when('rocket')}  月 ${when('moon')}`;
+}
+
+// ====================================================================== 出題の一覧（読む用）
+function dumpText(r) {
+  const out = [];
+  r.dump.forEach((d) => {
+    const res = d.result || {};
+    out.push(`\n===== ${r.persona} 乱数${r.seed} プレイ${d.no}  高度 ${res.alt}m ${res.n}問 ミス${res.miss} 実時間 ${f1(res.wallMs)}s 停止 ${f1(res.stoppedMs)}s 延長 ${res.overN} 問 終わり方 ${res.why}`);
+    let ni = 0;
+    d.rows.forEach((row) => {
+      const e = row.e, it = row.item || {}, c = row.res;
+      while (ni < d.notes.length && d.notes[ni].t <= row.t) { const n = d.notes[ni++]; out.push(`        ${f1(n.t).padStart(6)}   ・${n.e.type}${n.e.gear ? ' ' + n.e.gear : ''}${n.e.phase ? ' ' + n.e.phase : ''}${n.e.zone ? ' ' + n.e.zone : ''}`); }
+      const mark = (it.first ? '┌' : it.last ? '└' : e.kind === 'chain' || e.kind === 'launch' || e.kind === 'over' ? '│' : ' ');
+      out.push(`${f1(row.t).padStart(6)} ${String(e.kind).padEnd(6)} ${mark} ${String(e.tier).padEnd(5)} ${(e.text + ' = ' + it.ans).padEnd(26)} ${String(e.skill).padEnd(15)} std ${String(it.std).padStart(5)} w ${Number(it.w || 0).toFixed(2)} T ${String(Math.round(it.T || 0)).padStart(5)} ${it.light ? '息' : ' '}${it.quick ? 'q' : ' '}${e.timed ? 't' : ' '}${it.review ? 'R' : ' '}` +
+        (c ? `  → ${String(c.rank || '-').padEnd(1)} ${f1(c.ms).padStart(5)}s ミス${c.misses} +${String(c.gain).padStart(3)}m ギア${c.gear}` : '  （答えずに終わり）'));
+    });
+    while (ni < d.notes.length) { const n = d.notes[ni++]; out.push(`        ${f1(n.t).padStart(6)}   ・${n.e.type}${n.e.gear ? ' ' + n.e.gear : ''}${n.e.phase ? ' ' + n.e.phase : ''}`); }
+  });
+  return out.join('\n');
+}
+
+// ====================================================================== 入口
+function child(o) {
+  const r = cp.spawnSync(process.execPath, [__filename, '--child', JSON.stringify(o)], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`早回しが落ちた（${o.persona} 乱数${o.seed}）:\n${r.stderr || r.stdout}`);
+  const i = r.stdout.lastIndexOf('\n@@');
+  if (o.v) process.stdout.write(r.stdout.slice(0, i + 1));
+  return JSON.parse(r.stdout.slice(i + 3));
+}
+
+if (require.main === module) {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.child) {
+    const res = runOne(JSON.parse(args.child));
+    // 書き終わってから終わる（--dump のように出力が大きいと、すぐ exit したときにパイプの途中で切れる）
+    process.stdout.write('\n@@' + JSON.stringify(res), () => process.exit(0));
+    return;
+  }
+  if (args.help) { console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n'use strict';\n\/\*\n?/, '')); process.exit(0); }
+  const names = (args.persona && args.persona !== 'all' ? args.persona : 'aoi,aoi_slow,yuki,yuki_slow').split(',');
+  const base = {
+    plays: Number(args.plays || 10), seeds: Number(args.seeds || 3), seed0: Number(args.seed || 1), set: args.set,
+    dayEvery: args.dayEvery != null ? Number(args.dayEvery) : 3, look: Number(args.look || 3500), seeded: Number(args.seeded || 0),
+    v: !!args.v, vPlay: Number(args.vPlay || 0), dump: !!args.dump,
+  };
+  const explicit = args.steady != null || args.improve != null || args.natural != null || args.dump || args.v;
+  const modes = explicit ? [{ steady: args.steady != null, improve: Number(args.improve || 0) }] : [{ steady: true, improve: 0 }, { steady: true, improve: 0.03 }];
+  const sums = [], dumps = [], json = [];
+  modes.forEach((mode) => {
+    names.forEach((name) => {
+      const runs = [];
+      for (let s = 0; s < base.seeds; s++) {
+        const r = child(Object.assign({}, base, mode, { persona: name, seed: base.seed0 + s }));
+        runs.push(r);
+        if (!args.quiet && !args.json) console.log(`== ${name} 乱数${r.seed}${mode.improve ? ` 毎回 ${mode.improve * 100}% 速くなる` : mode.steady ? ' 同じ速さ' : ''}${base.seeded ? ` ${base.seeded}日遊んだ子から` : ''}\n${table(r)}`);
+        if (r.dump) dumps.push(dumpText(r));
+        json.push(Object.assign({ mode }, r, { dump: undefined }));
+      }
+      const label = `${name}${mode.improve ? ' +' + mode.improve * 100 + '%/回' : mode.steady ? ' 同じ速さ' : ''}`;
+      sums.push(Object.assign(summarize(label, runs, base), { name, mode }));
+    });
+  });
+  if (args.json) { console.log(JSON.stringify(json)); process.exit(0); }
+  if (args.dump) { fs.writeFileSync(args.dump, dumps.join('\n') + '\n'); console.log(`出題の一覧 → ${args.dump}`); }
+  console.log('\n---- まとめ（乱数ちがいの平均）');
+  sums.forEach((s) => console.log(line(s)));
+
+  // 合格基準（docs/spec-nobori.md §5・§6）。10 プレイ以上で、役を指定しなかったときだけ判定する
+  if (!explicit && base.plays >= 10) {
+    const bad = [];
+    sums.forEach((s) => {
+      const slow = /_slow$/.test(s.name);
+      if (!s.mode.improve) {
+        if (Math.abs(s.drift) > 0.15) bad.push(`${s.label}: 1回目と 6〜10 回目の平均の差が ${pct(s.drift)}（±15% 以内）`);
+        if (slow && s.gear5Ok < s.plays * 0.7) bad.push(`${s.label}: ギア5が合計 8 秒以上の回が ${s.gear5Ok}/${s.plays}（7 割以上）`);
+        if (!slow) {
+          if (s.gear3Late > s.plays * 0.1) bad.push(`${s.label}: ギア3 まで 15 秒をこえた回が ${s.gear3Late}/${s.plays}`);
+          const m = q(s.gear5At, 0.5);
+          if (m < 20 || m > 45) bad.push(`${s.label}: ギア5 に届く秒の中央が ${m.toFixed(0)}（20〜45）`);
+          if (s.gear5Sec < 10) bad.push(`${s.label}: ギア5 の合計の中央が ${s.gear5Sec.toFixed(1)}s（10 秒以上）`);
+        }
+        const w = q(s.wall, 0.5);
+        if (w < 85 || w > 115) bad.push(`${s.label}: 実時間の中央が ${w.toFixed(0)}s（85〜115）`);
+        if (s.stopped > T_STOP_MAX) bad.push(`${s.label}: 時計の停止が最長 ${s.stopped.toFixed(1)}s`);
+        if (s.dropped) bad.push(`${s.label}: 行きづまり（同じ問題で 40 秒進まない）で数えなかった乱数が ${s.dropped} 個`);
+      } else if (s.rise < 0.05) bad.push(`${s.label}: 右上がりになっていない（2〜4回目 → 最後の3回 ${pct(s.rise)}）`);
+    });
+    console.log('\n---- 判定');
+    console.log(bad.length ? bad.map((b) => '× ' + b).join('\n') : '○ すべて合格（同じ速さの子は横ばい・速くなる子は右上がり・ギア・実時間）');
+    process.exit(bad.length ? 1 : 0);
+  }
+}
+module.exports = { runOne, summarize, table };

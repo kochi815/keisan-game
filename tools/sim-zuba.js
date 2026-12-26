@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+/*
+ * ゲームA「ズバッと！ほしがえし」の早回し。ブラウザなしで、本物の合戦のロジックを仮想の時計で回す。
+ *
+ *   node tools/sim-zuba.js                     あおい・ゆき・aoi_slow・yuki_slow × 「同じ速さ」「毎回 3% ずつ速くなる」× 乱数 8 通り × 10 合戦
+ *                                              （乱数 4 通りだと、問題数の少ない「遅い子」の役で 横ばいの判定 ±15% が ぶれて × になることがある）
+ *   node tools/sim-zuba.js --kid aoi_slow --seeds 8 --battles 10 --detail
+ *   node tools/sim-zuba.js --stage map         地図の道順どおりに進む（結果の画面の大きいボタンを押し続けた子。最初の2合戦は④なしの短い合戦）。
+ *                                              既定は kusa3（草原の城＝標準の5幕）を くり返す。--stage take3 のように1つのステージも選べる
+ *   node tools/sim-zuba.js --stage map --battles 30 --per-day 3 --mode steady    国とり・レベル・解放・きょうのぶんの進み方を見る
+ *   node tools/sim-zuba.js --speedup 0.03      「速くなる子」が1合戦ごとに速くなる割合
+ *   node tools/sim-zuba.js --per-day 2         1日に何合戦するか（日をまたぐ復習＝にげ武将が出るように、仮想の日付を進める）
+ *   node tools/sim-zuba.js --days 0,0,1,1,2,4,4,8,8,15,15,32,32 --stage map    合戦ごとの日付を指定する（にげ武将が なかまになる所まで回す）
+ *
+ * 回しているもの：zuba/tune.js・text.js・stages.js・score.js・meta.js・game.js・acts.js・result.js と shared/store.js・learn.js・pad.js（判定）を
+ * そのまま読み込む。絵（art / field / fx / render / strike）と音（sfx）と DOM（ui・home）だけが空の代役。
+ * 「かえした星」は絵の状態に左右されない作りなので、ここで出る星の数は本物のゲームと同じ計算になる。
+ *
+ * 子どものモデル：tools/playtest/lib/personas.js（ボットと同じ考える時間・キーの間隔・まちがえ方）。
+ *   同じ速さの子 … 同じ問題を見ても速くならない（personas の learn を 0 にする）。速さ＝ペルソナの係数そのまま。
+ *   速くなる子   … 合戦ごとに、考える時間とキーの間隔を (1 − speedup) 倍にする。
+ *
+ * 確かめること（× があれば終了コード 1）：
+ *   ・同じ速さの子：2〜10 合戦目の星（乱数の平均）が、その平均の ±15% に入る（横ばい）。1合戦目だけ高くない（平均の +15% 以内）
+ *   ・速くなる子：星が右上がり（回帰の傾きが正で、8〜10 合戦目の平均 ＞ 1〜3 合戦目の平均）
+ *   ・合戦の長さ：あおい役・ゆき役は 105〜135 秒、aoi_slow・yuki_slow は 170 秒以内（標準の5幕。乱数の平均と最長）
+ *   ・地図の道順（--stage map）：最初の解放が2合戦目までに開く／どの子も道順どおりに進む（毎合戦1つ先へ）／3合戦ごとに国を取る／
+ *     1日の3合戦目に「きょうのぶん」の知らせが出る／レベルが下がらない
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { persona: makePersona, DEFS } = require('./playtest/lib/personas.js');
+
+const args = {};
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i];
+  if (a.startsWith('--')) { const k = a.slice(2); const v = process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[++i] : '1'; args[k] = v; }
+}
+const ROOT = path.join(__dirname, '..');
+const KIDS = args.kid ? String(args.kid).split(',') : ['aoi', 'yuki', 'aoi_slow', 'yuki_slow'];
+const SEEDS = Number(args.seeds || 8), BATTLES = Number(args.battles || 10), SPEEDUP = Number(args.speedup || 0.03);
+const STAGE = args.stage || 'kusa3', PER_DAY = Number(args['per-day'] || 2), DETAIL = !!args.detail;
+const DAYS = args.days ? String(args.days).split(',').map(Number) : null;      // 合戦ごとの日付（省くと PER_DAY から）
+const MAP = STAGE === 'map' || STAGE === 'auto';
+const MODES = args.mode ? String(args.mode).split(',') : ['steady', 'faster'];
+const TRACE = Number(args.trace || 0);          // --trace N：乱数1の N 合戦目のイベントを全部出す
+const FRAME = 1000 / 60;
+
+// ------------------------------------------------------------ 代役（絵・音・DOM）
+// 何を読んでも・呼んでも自分を返し、数として使うと 0 になる「穴」
+function hole() {
+  const store = Object.create(null);
+  const f = function () { return h; };
+  const h = new Proxy(f, {
+    get(t, k) { if (k === Symbol.toPrimitive) return () => 0; if (k === 'length') return 0; return k in store ? store[k] : h; },
+    set(t, k, v) { store[k] = v; return true; },
+    apply() { return h; },
+  });
+  return h;
+}
+
+// ------------------------------------------------------------ ゲームを1人ぶん立ち上げる（仮想の時計つき）
+function boot(playerId, rngSeed) {
+  const clock = { t: 1000, wall0: new Date(2026, 3, 6, 16, 0, 0).getTime(), day: 0 };
+  const timers = [];
+  let timerSeq = 0;
+  class FakeDate extends Date {
+    constructor(...a) { if (a.length) super(...a); else super(FakeDate.now()); }
+    static now() { return clock.wall0 + clock.day * 86400000 + Math.round(clock.t); }
+  }
+  // Math.random も種つきにする（学習の状態の初期値などに使われる。同じ引数なら同じ結果になるように）
+  let ms = (rngSeed * 40503 + 12345) >>> 0;
+  const M = Object.create(Math);
+  M.random = () => { ms = (ms + 0x6D2B79F5) >>> 0; let t = ms; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const sandbox = {
+    console, Math: M, JSON, Date: FakeDate,
+    performance: { now: () => clock.t },
+    setTimeout: (fn, ms) => { timers.push({ at: clock.t + (ms || 0), fn, id: ++timerSeq }); return timerSeq; },
+    clearTimeout: (id) => { const i = timers.findIndex((x) => x.id === id); if (i >= 0) timers.splice(i, 1); },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  const load = (rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), ctx, { filename: rel });
+  ['shared/store.js', 'shared/learn.js', 'shared/pad.js', 'zuba/tune.js', 'zuba/text.js', 'zuba/stages.js', 'zuba/score.js', 'zuba/meta.js'].forEach(load);
+  const { KG, ZB } = sandbox;
+  KG.Platform = { paused: false, pause() {}, resume() {}, tapGuard() {}, perf: { scale: 1 } };
+  ZB.Art = hole(); ZB.Fx = hole(); ZB.Field = hole(); ZB.Sfx = hole(); ZB.Strike = hole(); ZB.Render = { mirror: false };
+  ['zuba/game.js', 'zuba/acts.js', 'zuba/result.js'].forEach(load);
+  const profile = KG.Store.load(playerId);
+  ZB.Text.use(profile.grade);
+  // 出題の乱数（mulberry32）
+  let a = (rngSeed * 2654435761) >>> 0;
+  const rng = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const ui = new Proxy({}, { get: () => () => {} });   // 画面（式のパネル・結果・地図）は、何を呼ばれても何もしない
+  ZB.Game.init({ profile, ui, rng });
+  function step() {                                // 1フレーム進める
+    clock.t += FRAME;
+    for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= clock.t) { const tm = timers.splice(i, 1)[0]; tm.fn(); }
+    ZB.Game.update(FRAME / 1000, clock.t);
+  }
+  return { clock, KG, ZB, G: ZB.Game, profile, step };
+}
+
+// ------------------------------------------------------------ ボット（personas.js の計画どおりにキーを押す）
+const NEAR = { 1: '2', 2: '3', 3: '2', 4: '5', 5: '6', 6: '5', 7: '8', 8: '9', 9: '8', 0: '9', '.': '0', '/': '0' };
+function makeBot(env, per) {
+  const { G, KG, clock } = env;
+  let plan = null;
+  const targetOf = (pr) => { const sk = KG.Learn.skill(pr.skill); return sk ? { ms: sk.targetMs, grade: sk.grade } : { ms: 0, grade: null }; };
+  function afterMiss(kind, pr) {
+    plan.misses++;
+    const r = per.afterMiss({ kind, misses: plan.misses, revealed: !!pr.revealed, keys: pr.keys });
+    plan.attempt = r.attempt; plan.copy = plan.copy || r.copy; plan.form = null;
+    plan.nextAt = clock.t + Math.max(420, r.waitMs);
+  }
+  return function tick() {
+    const st = G.state(), pr = st.problem, now = clock.t;
+    if (st.scene !== 'play' || !pr) { plan = null; return; }
+    if (!plan || plan.key !== pr.key || plan.shownAt !== pr.shownAt) {
+      const tg = targetOf(pr);
+      const p = per.startProblem({ key: pr.key, keys: pr.keys, tier: pr.tier, targetMs: tg.ms, skillGrade: tg.grade, revealed: pr.revealed });
+      plan = { key: pr.key, shownAt: pr.shownAt, attempt: p.attempt, copy: !!p.copy, misses: 0, prev: null,
+        nextAt: pr.shownAt + per.react() * 0 + p.thinkMs + p.distractMs, form: null };
+      if (p.attempt.kind === 'form') plan.form = { seq: p.attempt.seq.slice(), from: p.attempt.from, i: 0 };
+    }
+    if (pr.revealed && !plan.copy) {               // 答えが出た：写す
+      const p = per.startProblem({ key: pr.key, keys: pr.keys, tier: pr.tier, revealed: true });
+      plan.copy = true; plan.attempt = p.attempt; plan.form = null; plan.nextAt = now + p.thinkMs;
+    }
+    if (!st.accepting || now < plan.nextAt) return;
+    const typed = st.typed, at = plan.attempt, miss0 = st.stats.miss;
+    let key, kind = 'ok';
+    if (plan.form && typed >= plan.form.from) {     // 分数の打ち方をまちがえる（分子から・「分の」ぬけ）
+      key = plan.form.seq[plan.form.i++];
+      if (plan.form.i >= plan.form.seq.length) { plan.form = null; kind = 'form'; plan.attempt = { wrongAt: -1, wrongKey: null }; }
+    } else if (at.kind === 'order') { key = at.wrongKey; kind = 'order'; plan.attempt = { wrongAt: -1, wrongKey: null }; }
+    else if (typed === at.wrongAt) { key = at.wrongKey; kind = 'wrong'; }
+    else if (plan.stall) { key = '/'; plan.stall = 0; }   // 打ち方の案内が出た（「分の」が光っている）：光ったキーを押す
+    else if (pr.keys[typed] == null) return;        // 行き止まり：ゲームの助けが入力を消すのを待つ
+    else if (!plan.copy && per.slips()) { key = NEAR[pr.keys[typed]] || '1'; kind = 'slip'; }
+    else key = pr.keys[typed];
+    if (args['debug-bot'] && now - plan.shownAt > 40000 && (plan.dump = (plan.dump || 0) + 1) <= 6) {
+      const c = G.debug.cur();
+      console.log(`      [bot] ${pr.key} keys=${pr.keys.join('')} typed=${typed} judge.typed=${c ? c.judge.typed.join('') : '-'} expected=${c ? c.judge.expected : '-'} press=${key} kind=${kind} at=${JSON.stringify(at)} copy=${plan.copy} revealed=${pr.revealed}`);
+    }
+    G.onKey(key);
+    const s2 = G.state();
+    if (!s2.problem || s2.problem.shownAt !== pr.shownAt) { per.learn(pr.key); plan = null; return; }   // 正解して次へ
+    if (s2.stats.miss > miss0) afterMiss(kind === 'ok' ? 'wrong' : kind === 'form' ? 'wrong' : kind, s2.problem);
+    else if (kind === 'order' || kind === 'form') { const r = per.afterMiss({ kind, misses: plan.misses, revealed: false, keys: pr.keys }); plan.nextAt = now + r.waitMs; }
+    else {
+      if (kind === 'wrong') plan.attempt = { wrongAt: -1, wrongKey: null };
+      // 受理も ミスもされなかった（約分前の分母のあとに数字を打って、打ち方の案内が出た）：案内を読んでから、光ったキーを押す
+      if (kind === 'ok' && s2.typed === typed && pr.keys.indexOf('/') >= 0) { plan.stall = 1; plan.nextAt = now + 900; }
+      else plan.nextAt = now + per.keyGap(key, pr.keys[s2.typed]);
+    }
+    plan.prev = key;
+  };
+}
+
+// ------------------------------------------------------------ 1人 × 10 合戦
+function scaled(base, f, steady) {
+  const d = DEFS[base], o = { coef: {}, keyMs: d.keyMs.map((v) => v * f), minThinkMs: d.minThinkMs * f };
+  Object.keys(d.coef).forEach((k) => { o.coef[k] = d.coef[k] * f; });
+  if (steady) o.learn = { speed: 0, acc: 0, maxSpeed: 0, maxAcc: 0 };
+  return o;
+}
+function runKid(kid, mode, seed) {
+  const env = boot(DEFS[kid].player, seed * 31 + kid.length), { G, clock } = env, rows = [];
+  let nextStage;                                   // 地図の道順：結果の画面の大きいボタンの行き先（result イベントの next）
+  for (let b = 0; b < BATTLES; b++) {
+    const f = mode === 'faster' ? Math.pow(1 - SPEEDUP, b) : 1;
+    const per = makePersona(kid, { seed: seed * 1000 + b, overrides: scaled(kid, f, true) });
+    const bot = makeBot(env, per);
+    clock.day = DAYS ? DAYS[Math.min(b, DAYS.length - 1)] : Math.floor(b / PER_DAY);
+    G.events.length = 0;
+    G.startBattle(MAP ? nextStage : STAGE);
+    const t0 = clock.t;
+    let guard = 0;
+    while (G.scene !== 'result' && clock.t - t0 < 600000 && guard++ < 1e6) { env.step(); bot(); if (G.scene === 'pause') G.resume(); }
+    const ev = G.events.slice(), res = ev.filter((e) => e.type === 'result').pop() || {}, cor = ev.filter((e) => e.type === 'correct');
+    if ((TRACE && seed === 1 && b + 1 === TRACE) || (args['trace-stuck'] && G.scene !== 'result')) {
+      console.log(`      --- ${kid} ${mode} 乱数 ${seed} の ${b + 1} 合戦目 ---`);
+      ev.forEach((e) => {
+        if (e.type === 'key' || e.type === 'scene') return;
+        const o = Object.assign({}, e); delete o.t; delete o.type;
+        console.log(`      [${((e.t - t0) / 1000).toFixed(1).padStart(6)}] ${e.type.padEnd(9)} ${JSON.stringify(o)}`);
+      });
+    }
+    const ph = {}; let last = null, lastT = t0;
+    ev.forEach((e) => { if (e.type === 'problem' || e.type === 'result') { if (last) ph[last] = (ph[last] || 0) + (e.t - lastT); last = e.type === 'result' ? null : e.phase; lastT = e.t; } });
+    const ranked = cor.filter((e) => e.rank), tiers = [0, 0, 0, 0], vanT = [0, 0, 0, 0];
+    cor.forEach((e) => { if (e.kind === 'normal') { tiers[e.tier]++; if (e.phase === 'van') vanT[e.tier]++; } });
+    const big = cor.filter((e) => e.kind === 'normal' || e.kind === 'boss' || e.kind === 'gen' || e.kind === 'nige').map((e) => e.tier);
+    let run3 = 0, cur = 0; big.forEach((t) => { cur = t === 3 ? cur + 1 : 0; run3 = Math.max(run3, cur); });
+    // 絵と音の「何も起きない」最長：ここでは正解・ミス・幕のイベントの間隔（考えている間の「ため」は絵の側なので数えない）
+    rows.push({
+      stars: res.stars || 0, sec: res.sec || Math.round((clock.t - t0) / 1000), n: res.n || 0, ok: res.ok || 0, done: G.scene === 'result',
+      S: ranked.length ? ranked.filter((e) => e.rank === 'S').length / ranked.length : 0, tiers, vanT, run3, rush: res.rush || 0, ph, stage: res.stage,
+      nige: ev.filter((e) => e.type === 'nige').reduce((m, e) => { m[e.state] = (m[e.state] || 0) + 1; return m; }, {}),
+      oshi: ev.filter((e) => e.type === 'oshikura').length, kuzure: ev.filter((e) => e.type === 'kuzure').length,
+      reveal: ev.filter((e) => e.type === 'reveal').length, star3: res.star3 || 0, near: res.near || '', best: !!res.best,
+      firstOshi: (ev.find((e) => e.type === 'oshikura') || { t: Infinity }).t - t0,
+      rushMs: (ev.find((e) => e.type === 'rush' && e.state === 'end') || {}).ms || 0,
+      lv: res.lv || 0, took: res.took || '', unlock: res.unlock || '', daily: res.daily || 0, next: res.next || '', total: res.total || 0, day: clock.day,
+    });
+    nextStage = res.next || undefined;
+    for (let i = 0; i < 210; i++) env.step();      // 結果の画面を 3.5 秒ながめる
+  }
+  return rows;
+}
+
+// ------------------------------------------------------------ 集計と判定
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+const lpad = (s, n) => String(s).padStart(n);
+const pct = (x) => (x * 100).toFixed(0) + '%';
+function slope(ys) { const n = ys.length, mx = (n - 1) / 2, my = mean(ys); let a = 0, b = 0; ys.forEach((y, i) => { a += (i - mx) * (y - my); b += (i - mx) * (i - mx); }); return a / b; }
+
+let bad = 0;
+const check = (cond, text) => { if (!cond) bad++; console.log(`      ${cond ? '○' : '×'} ${text}`); };
+const env0 = boot('guest', 1);                     // ステージの一覧を読むためだけ
+
+console.log(`ゲームA 早回し：ステージ ${MAP ? '地図の道順' : STAGE}、${BATTLES} 合戦 × 乱数 ${SEEDS} 通り、${DAYS ? '日付 ' + DAYS.join(',') : '1日 ' + PER_DAY + ' 合戦'}。星＝かえした星（記録に残る数字）`);
+for (const kid of KIDS) {
+  for (const mode of MODES) {
+    const all = [];
+    for (let s = 1; s <= SEEDS; s++) all.push(runKid(kid, mode, s));
+    const col = (fn) => Array.from({ length: BATTLES }, (_, b) => mean(all.map((r) => fn(r[b]))));
+    const stars = col((r) => r.stars), secs = col((r) => r.sec), ns = col((r) => r.n), Ss = col((r) => r.S), rush = col((r) => r.rush);
+    const flat = all.reduce((a, r) => a.concat(r), []);
+    console.log('');
+    console.log(`■ ${kid}（${DEFS[kid].label}） ${mode === 'steady' ? '同じ速さ' : `毎回 ${(SPEEDUP * 100).toFixed(0)}% ずつ速くなる`}`);
+    console.log('      合戦      ' + stars.map((_, i) => lpad(i + 1, 6)).join(''));
+    console.log('      星        ' + stars.map((v) => lpad(Math.round(v), 6)).join(''));
+    console.log('      長さ 秒   ' + secs.map((v) => lpad(Math.round(v), 6)).join(''));
+    console.log('      問題数    ' + ns.map((v) => lpad(v.toFixed(1), 6)).join(''));
+    console.log('      S %       ' + Ss.map((v) => lpad((v * 100).toFixed(0), 6)).join(''));
+    console.log('      流星 問   ' + rush.map((v) => lpad(v.toFixed(1), 6)).join(''));
+    if (DETAIL) all.forEach((r, i) => console.log(`      乱数${i + 1} 星   ` + r.map((x) => lpad(x.stars, 6)).join('') + '   秒 ' + r.map((x) => x.sec).join(' ')));
+    const tiers = [0, 1, 2, 3].map((t) => flat.reduce((a, r) => a + r.tiers[t], 0)), tt = tiers.reduce((a, b) => a + b, 0) || 1;
+    const vanT = [0, 1, 2, 3].map((t) => flat.reduce((a, r) => a + r.vanT[t], 0)), vt = vanT.reduce((a, b) => a + b, 0) || 1;
+    const phs = ['van', 'duel', 'rush', 'melee', 'gen'].map((p) => `${p} ${(mean(flat.map((r) => (r.ph[p] || 0) / 1000))).toFixed(0)}`).join(' / ');
+    const nige = flat.reduce((m, r) => { Object.keys(r.nige).forEach((k) => { m[k] = (m[k] || 0) + r.nige[k]; }); return m; }, {});
+    console.log(`      ふつうの一撃の段（小/中/大/特大）：全体 ${tiers.map((v) => pct(v / tt)).join(' / ')}   先陣 ${vanT.map((v) => pct(v / vt)).join(' / ')}   特大 1合戦に ${(tiers[3] / flat.length).toFixed(1)} 発・最長の連続 ${Math.max(...flat.map((r) => r.run3))}`);
+    console.log(`      幕の長さ（秒・平均）：${phs}   流星タイムの実時間 ${(mean(flat.map((r) => r.rushMs)) / 1000).toFixed(1)}〜${(Math.max(...flat.map((r) => r.rushMs)) / 1000).toFixed(1)} 秒`);
+    console.log(`      1合戦あたり：にげた ${((nige.fled || 0) / flat.length).toFixed(1)}・あらわれた ${((nige.in || 0) / flat.length).toFixed(1)}・勝った ${((nige.won || 0) / flat.length).toFixed(1)}・また逃げた ${((nige.again || 0) / flat.length).toFixed(1)}・なかま ${((nige.nakama || 0) / flat.length).toFixed(2)}／` +
+      `押し切られ ${(mean(flat.map((r) => r.oshi))).toFixed(2)}・総くずれ ${(mean(flat.map((r) => r.kuzure))).toFixed(2)}・答えを見た ${(mean(flat.map((r) => r.reveal))).toFixed(1)}・★ ${(mean(flat.map((r) => r.star3))).toFixed(1)}・自己ベスト ${flat.filter((r) => r.best).length}/${flat.length}`);
+    check(flat.every((r) => r.done), `どの合戦も結果まで行く（${flat.filter((r) => r.done).length}/${flat.length}）`);
+    const slow = /_slow$/.test(kid), secAll = flat.map((r) => r.sec), secMean = mean(secAll), secMax = Math.max(...secAll), secMin = Math.min(...secAll);
+    if (!MAP && mode === 'steady') {
+      if (slow) check(secMax <= 170, `合戦の長さ：170 秒以内（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}）`);
+      else check(secMean >= 105 && secMean <= 135, `合戦の長さ：平均が 105〜135 秒（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}。範囲内 ${pct(secAll.filter((v) => v >= 105 && v <= 135).length / secAll.length)}）`);
+    } else console.log(`      ・ 合戦の長さ：平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}`);
+    const first = all[0][0];
+    if (first && first.stage) check(Math.min(...all.map((r) => r[0].firstOshi)) >= 30000, `はじめての合戦の最初の 30 秒は押し切られない（最初の押し切られ：${Math.min(...all.map((r) => r[0].firstOshi)) === Infinity ? 'なし' : (Math.min(...all.map((r) => r[0].firstOshi)) / 1000).toFixed(0) + ' 秒'}）`);
+    if (MAP) {                                      // 地図の道順：国とり・レベル・解放・きょうのぶん
+      const r1 = all[0];
+      console.log('      ステージ  ' + r1.map((x) => lpad(x.stage, 7)).join(''));
+      console.log('      日        ' + r1.map((x) => lpad(x.day, 7)).join(''));
+      console.log('      レベル    ' + r1.map((x) => lpad(x.lv, 7)).join(''));
+      console.log('      星の合計  ' + r1.map((x) => lpad(x.total, 7)).join(''));
+      console.log('      解放      ' + r1.map((x) => lpad(x.unlock ? x.unlock.split(',').map((u) => u.split(':')[1]).join('+') : '-', 7)).join(''));
+      console.log('      国とり    ' + r1.map((x) => lpad(x.took || '-', 7)).join(''));
+      console.log('      きょう    ' + r1.map((x) => lpad(x.daily, 7)).join(''));
+      const firstUnlock = all.map((r) => r.findIndex((x) => x.unlock) + 1);
+      check(firstUnlock.every((v) => v >= 1 && v <= 2), `最初の解放は2合戦目までに開く（乱数ごとの合戦：${firstUnlock.join(' ')}）`);
+      const list = env0.ZB.Stages.list;
+      check(all.every((r) => r.every((x, i) => x.stage === list[Math.min(i, list.length - 1)].id || i >= list.length)), `道順どおりに進む（${BATTLES} 合戦で ${r1[Math.min(BATTLES, list.length) - 1].stage} まで）`);
+      check(all.every((r) => r.every((x, i) => (i % 3 === 2 && i < list.length) === !!x.took)), '3合戦ごと（城に勝ったとき）に国を取る');
+      check(all.every((r) => r.every((x, i) => i === 0 || x.lv >= r[i - 1].lv)), `レベルは下がらない（${BATTLES} 合戦で レベル ${Math.min(...all.map((r) => r[r.length - 1].lv))}〜${Math.max(...all.map((r) => r[r.length - 1].lv))}・解放 ${Math.min(...all.map((r) => r.filter((x) => x.unlock).reduce((a, x) => a + x.unlock.split(',').length, 0)))}〜${Math.max(...all.map((r) => r.filter((x) => x.unlock).reduce((a, x) => a + x.unlock.split(',').length, 0)))} こ）`);
+      if (!DAYS) check(all.every((r) => r.every((x, i) => x.daily === (i % PER_DAY) + 1)), `きょうの合戦の数が日ごとに数え直される（1日 ${PER_DAY} 合戦）`);
+      const short = flat.filter((x) => /^kusa[12]$/.test(x.stage)).map((x) => x.sec), std = flat.filter((x) => !/^kusa[12]$/.test(x.stage));
+      const fort = std.filter((x) => !/3$/.test(x.stage)).map((x) => x.sec), shiro = std.filter((x) => /3$/.test(x.stage)).map((x) => x.sec);
+      const rng3 = (a) => (a.length ? `平均 ${mean(a).toFixed(0)}（${Math.min(...a)}〜${Math.max(...a)}）` : '-');
+      console.log(`      ・ 長さ（秒）：短い合戦 ${rng3(short)}／とりで ${rng3(fort)}／城 ${rng3(shiro)}`);
+      const byKuse = {};
+      std.filter((x) => /3$/.test(x.stage)).forEach((x) => { (byKuse[x.stage] = byKuse[x.stage] || []).push(x.sec); });
+      if (Object.keys(byKuse).length) console.log('      ・ 城ごとの長さ：' + Object.keys(byKuse).map((k) => `${k} ${rng3(byKuse[k])}`).join('　'));
+      if (slow) check(Math.max(...flat.map((x) => x.sec)) <= 170, `どの合戦も 170 秒以内（最長 ${Math.max(...flat.map((x) => x.sec))}）`);
+      else if (std.length) check(mean(std.map((x) => x.sec)) >= 105 && mean(std.map((x) => x.sec)) <= 135, `5幕の合戦の長さ：平均が 105〜135 秒（${rng3(std.map((x) => x.sec))}）`);
+      continue;
+    }
+    const rest = stars.slice(1), m = mean(rest), dev = Math.max(...rest.map((v) => Math.abs(v - m) / m));
+    if (mode === 'steady') {
+      check(dev <= 0.15, `横ばい：2〜${BATTLES} 合戦目の星が平均 ${Math.round(m)} の ±15% 以内（最大のずれ ${pct(dev)}。傾き 1合戦あたり ${(slope(rest) / m * 100).toFixed(1)}%）`);
+      check(stars[0] <= m * 1.15, `1合戦目だけ高くない：1合戦目 ${Math.round(stars[0])}（2合戦目からの平均の ${pct(stars[0] / m)}。115% 以下）`);
+    } else {
+      const a = mean(stars.slice(0, 3)), z = mean(stars.slice(-3));
+      check(slope(stars) > 0 && z > a * 1.05, `右上がり：1〜3 合戦目の平均 ${Math.round(a)} → ${BATTLES - 2}〜${BATTLES} 合戦目の平均 ${Math.round(z)}（${pct(z / a - 1)} 増。傾き 1合戦あたり ${(slope(stars) / mean(stars) * 100).toFixed(1)}%）`);
+    }
+  }
+}
+console.log(bad ? `\nゲームA 早回し：× が ${bad} 件` : '\nゲームA 早回し：すべて ○');
+process.exit(bad ? 1 : 0);

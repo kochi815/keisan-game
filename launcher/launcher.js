@@ -12,7 +12,10 @@
  * - ゆびならし：3けたの数を4つ（12打）。画面の数字をそのまま打つ。判定は本物の KG.Judge（まちがえたら最初から）。
  *   2つ目からの「キーとキーの間隔」の中央値を profile.learn.keyMs に入れる（1つ目はキーの場所を光らせて教えるので測らない）。
  *   すんだ印は profile.games.launcher.warm。もう記録のある人（10問以上）には出さない。
- * - 自己ベストは profile.games.<id>.best（無ければ sessions の score の最大）を読む。
+ * - 「だれが あそぶ？」のカードに数字は出さない（きょうだいを並べて比べさせない）。きょう遊んだ人に小さな星のしるしが付くだけ。
+ * - ホームのカード：自己ベストは profile.games.zuba.bestStars／profile.games.nobori.best（無ければ sessions の score の最大）。
+ *   「きのう ◯こ」などの一言は、ゲームが残した記録（sessions のいちばん新しい回の score）から。無ければ出さない。
+ *   「きょう もどってくる ◯人」「きょう みがける ほし ◯こ」は KG.Learn.peekDue（復習は2本のゲームで共通）。
  * - ゲームへ行く前に、そのページがあるかを確かめる（無いときは「じゅんびちゅう」と出して、行き止まりのページへ行かない）。
  */
 (function () {
@@ -243,14 +246,19 @@
     ['aoi', 'yuki'].forEach(function (id) {
       var pl = S.player(id), p = safe(function () { return S.load(id); });
       var sm = p ? safe(function () { return L.summary(p.learn, Date.now()); }) : null;
-      var card = btn('lc-player', 'player-' + id), em = h('canvas', 'lc-emblem'), info = h('div', 'lc-pinfo');
+      var card = btn('lc-player', 'player-' + id), em = h('canvas', 'lc-emblem');
       card.setAttribute('data-p', id);
       art(em, function (c) { Art.emblem(c, id); });
-      if (sm && sm.totals.n > 0) {
-        if (sm.today.n > 0) info.appendChild(h('span', '', TX.t('todayN', 2, { n: sm.today.n })));
-        info.appendChild(h('span', '', TX.t('daysN', 2, { n: sm.totals.days })));
-      } else info.appendChild(h('span', '', TX.t('hello')));
-      add(card, em, h('div', 'lc-pname', pl.name), info);
+      add(card, em, h('div', 'lc-pname', pl.name));
+      // きょう遊んだ人に、小さな星のしるし（数字は出さない。数字は、えらんだあとのホームとノートにだけ）
+      if (sm && sm.today.n > 0) {
+        var mark = h('canvas', 'lc-today');
+        card.appendChild(art(mark, function (c) {
+          var q = Art.prep(c);
+          Art.star(q.c, q.w / 2, q.h / 2, q.w * 0.47, '#ffffff', 0.18);
+          Art.star(q.c, q.w / 2, q.h / 2, q.w * 0.35, '#ffd34d', 0.18);
+        }));
+      }
       P.onTap(card, function () { choose(id, card); }, { on: 'up', sound: false });
       players.appendChild(card);
     });
@@ -302,24 +310,31 @@
   function afterChoose() {
     app.setAttribute('data-p', profile.id);
     applyVolume();
-    var d = launcherData(), n = safe(function () { return profile.learn.tot.n; }) || 0;
+    var d = launcherData(), n = safe(function () { return KG.Learn.summary(profile.learn, Date.now()).totals.n; }) || 0;
     if (P.query('warm') === '1' || (!d.warm && n < 10)) startWarmup();
     else enterHome();
   }
 
   // ------------------------------------------------------------ ホーム
+  // 自己ベスト：ゲームが保存に置く名前（spec-zuba 10章・spec-nobori 11章）。無ければ、残っている回の中の最大
+  var BEST_KEY = { zuba: 'bestStars', nobori: 'best' };
+  function sessionsOf(id) {
+    return (profile.sessions || []).filter(function (s) { return s && s.game === id && typeof s.score === 'number' && isFinite(s.score) && s.t > 0; });
+  }
   function bestOf(id) {
-    var g = profile.games && profile.games[id], best = 0;
-    function see(v) { if (typeof v === 'number' && isFinite(v) && v > best) best = v; }
-    if (g && typeof g === 'object') {
-      ['best', 'bestScore', 'hiScore', 'highScore', 'bestStars', 'bestAlt', 'bestHeight'].forEach(function (k) {
-        var v = g[k];
-        if (v && typeof v === 'object') ['score', 'alt', 'height', 'stars', 'value'].forEach(function (kk) { see(v[kk]); });
-        else see(v);
-      });
-    }
-    (profile.sessions || []).forEach(function (s) { if (s && s.game === id) see(s.score); });
+    var g = profile.games && profile.games[id], best = 0, v = g && typeof g === 'object' ? g[BEST_KEY[id]] : null;
+    // ゲームが持っている数があれば、そのまま使う（ゲームが物差しを変えて 0 にもどしたとき、古い回の数をまぜない）
+    if (typeof v === 'number' && isFinite(v)) return Math.max(0, Math.round(v));
+    sessionsOf(id).forEach(function (s) { if (s.score > best) best = s.score; });
     return Math.round(best);
+  }
+  // いちばん新しい回（「きのう 280こ」）。自己ベストと同じ数のときは出さない（同じ数字を2つ並べない）。
+  // 自己ベストより大きい数（物差しが変わる前の回）も出さない
+  function lastOf(id, best) {
+    var list = sessionsOf(id), s = list[list.length - 1], dk = KG.Growth.util.dayKey, age;
+    if (!s || list.length < 2 || Math.round(s.score) <= 0 || Math.round(s.score) >= best) return null;
+    age = KG.Growth.util.keyNum(dk(Date.now())) - KG.Growth.util.keyNum(dk(s.t));
+    return { score: Math.round(s.score), when: age <= 0 ? 'lastToday' : age === 1 ? 'lastYesterday' : 'lastBefore' };
   }
 
   function enterHome() {
@@ -347,12 +362,13 @@
     var games = h('div', 'lc-games');
     [['zuba', 'a', 'gameA', 'gameASub', 'bestA', 'dueA', Art.gameA, 'zuba/'], ['nobori', 'b', 'gameB', 'gameBSub', 'bestB', 'dueB', Art.gameB, 'nobori/']].forEach(function (q) {
       var card = btn('lc-game lc-game-' + q[1], 'game-' + q[0]), artBox = h('div', 'lc-game-art'), cv = h('canvas');
-      var info = h('div', 'lc-game-info'), meta = h('div', 'lc-game-meta'), go = h('div', 'lc-game-go'), best = bestOf(q[0]);
+      var info = h('div', 'lc-game-info'), meta = h('div', 'lc-game-meta'), go = h('div', 'lc-game-go'), best = bestOf(q[0]), last = lastOf(q[0], best);
       art(cv, q[6]);
       go.appendChild(ico('play', '#7a3d00'));
-      if (best > 0) { var bs = h('span', '', t('best')); bs.appendChild(h('b', '', t(q[4], { n: comma(best) }))); meta.appendChild(bs); }
-      else meta.appendChild(h('span', '', t('noBest')));
-      if (due > 0) meta.appendChild(h('span', 'lc-due', t(q[5], { n: due })));
+      function chip(label, val, cls) { var sp = h('span', cls || '', label); if (val != null) sp.appendChild(h('b', '', val)); meta.appendChild(sp); }
+      if (best > 0) chip(t('best'), t(q[4], { n: comma(best) })); else chip(t('noBest'));
+      if (last) chip(t(last.when), t(q[4], { n: comma(last.score) }));
+      if (due > 0) chip(t(q[5], { n: due }), null, 'lc-due');
       add(info, go, h('div', 'lc-game-title', t(q[2])), h('div', 'lc-game-sub', t(q[3])), meta);
       add(card, add(artBox, cv), info);
       P.onTap(card, function () { launch(q[7], card, q[1]); }, { sound: false });

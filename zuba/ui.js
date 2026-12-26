@@ -14,6 +14,7 @@
   var app, panel, eq, bar, ring, msgEl, pad, view;
   var barAnim = null, ringAnim = null, popAnim = null;
   var msgTimer = 0, sticky = '', countTimer = 0;
+  var swapped = false;           // 結果の画面で、大きいボタンが「ちずを みる！」になっているか（国を取った合戦のあと）
 
   function anim(node, frames, opts) {
     if (!node || typeof node.animate !== 'function') return null;
@@ -21,7 +22,7 @@
   }
   function cancel(a) { if (a) { try { a.cancel(); } catch (e) { /* もう終わっている */ } } return null; }
 
-  // h = { start, retry, pause, resume, quit, key }
+  // h = { start, retry（大きいボタン：つぎへ・もう1回）, again（同じ合戦）, map（ちずへ）, pause, resume, quit, key }
   UI.init = function (profile, h) {
     app = $('app'); panel = $('panel'); eq = $('problem'); bar = $('bar'); ring = $('ring'); msgEl = $('msg');
     var set = profile.settings || {};
@@ -36,7 +37,7 @@
     $('start').textContent = T('start');
     $('titleSub').textContent = T('sub');
     $('who').textContent = profile.name;
-    $('retry').textContent = T('retry');
+    $('again').textContent = T('again');
     $('resHead').textContent = T('resHead');
     $('resPerL').textContent = T('resPer');
     $('resAccL').textContent = T('resAcc');
@@ -48,7 +49,10 @@
     // 最初のタップ（指を離した瞬間）で音が解錠される。画面のどこを押してもよい
     KG.Platform.onTap($('title'), h.start, { on: 'up', sound: false });
     KG.Platform.onTap($('start'), h.start, { on: 'up', sound: false });
-    KG.Platform.onTap($('retry'), h.retry, { sound: false });
+    // 結果のボタン：大きいほう（#retry）は指の位置。国を取った合戦のあとだけ、大きいほうが「ちずを みる！」に入れかわる
+    KG.Platform.onTap($('retry'), function () { (swapped ? h.map : h.retry)(); }, { sound: false });
+    KG.Platform.onTap($('toMap'), function () { (swapped ? h.retry : h.map)(); }, { sound: false });
+    KG.Platform.onTap($('again'), h.again, { sound: false });
     KG.Platform.onTap(document.querySelector('[data-kg-act="pause"]'), h.pause);
     KG.Platform.onTap($('resume'), h.resume);
     KG.Platform.onTap($('quit'), h.quit);
@@ -120,17 +124,54 @@
     });
   };
 
-  // ------------------------------------------------------------ 結果
-  // d = { stars, best, first, toBest, med, n, ok, rush, rushBest, grow }
+  // ------------------------------------------------------------ 結果（docs/spec-zuba.md §7）
+  // d = { stars, best, first, near:{kind,n,to,k,id}|null, star3:{count}, med, n, ok, rush, rushBest, rushPrev, grow, skills[], nigeWon, nigeFled, nakama, chase, stage,
+  //       level, unlock（つぎに開くもの）, news（meta.js の知らせ：国とり・解放・きょうのぶん）, advance（つぎの合戦へ進むか）, target（大きいボタンの行き先）}
+  // 押せるボタンは最初から出ている（カウントアップ中でも押せる）。お世辞は言わない：祝うのは自己ベストのときだけ
+  function line(text, cls) { var el = document.createElement('div'); el.className = cls; el.textContent = text; return el; }
+  // 結果のボタン。ふだん：大「つぎへ！／もう1回！／おいかける！」＋小「ちずへ」「おなじ かっせん」。国を取ったあと：大「ちずを みる！」＋小「つぎへ！」
+  function resultButtons(d, news) {
+    var big = $('retry'), small = $('toMap'), name = ZB.Text.stageName(d.target || d.stage);
+    var goMain = T(d.chase ? 'chase' : d.advance ? 'next' : 'retry');
+    swapped = !!news.took;
+    big.setAttribute('data-kg-act', swapped ? 'map' : 'retry');
+    small.setAttribute('data-kg-act', swapped ? 'retry' : 'map');
+    $('retryMain').textContent = swapped ? T('toMapBig') : goMain;
+    $('retrySub').textContent = swapped ? '' : d.advance ? T('nextTo', name) : T('sameTo', name);
+    small.textContent = swapped ? goMain : T('toMap');
+    $('again').style.display = d.advance ? '' : 'none';
+  }
   UI.showResult = function (d) {
-    var Sfx = ZB.Sfx, el = $('resStars'), best = $('resBest'), i = 0, steps = Math.max(1, Math.min(16, d.stars)), tick = 0;
+    var Sfx = ZB.Sfx, el = $('resStars'), best = $('resBest'), s3 = $('resS3'), lines = $('resLines'), rd = $('resRushD');
+    var i = 0, steps = Math.max(1, Math.min(16, d.stars)), tick = 0, k, L = [];
+    var news = d.news || { unlocks: [] }, lv = d.level, ups = news.unlocks || [];
     view.clear();
     best.className = 'zb-res-best';
     best.textContent = '';
+    s3.className = 'zb-res-s3';
+    s3.setAttribute('data-n', String(d.star3 ? d.star3.count : 0));
+    $('resStage').textContent = ZB.Text.stageName(d.stage);
+    resultButtons(d, news);
+    // レベルの棒（この合戦でふえたぶんが のびる）と「つぎに ひらく：◯◯　あと◯こ」
+    if (lv && ZB.Home) ZB.Home.lvBar('res', lv, d.unlock, news.lvTo > news.lvFrom ? 0 : Math.max(0, Math.round((lv.have - d.stars) / lv.need * 100)));
     $('resPer').textContent = d.med == null ? '-' : ZB.sec(d.med);
     $('resAcc').textContent = d.n ? Math.round(d.ok / d.n * 100) + '%' : '-';
     $('resRush').textContent = T('resQ', d.rush);
-    $('resGrow').textContent = d.grow ? T('resGrow', d.grow.name, (d.grow.a / 1000).toFixed(1), (d.grow.b / 1000).toFixed(1)) : '';
+    // 流星タイム：自己最高との差（最高のときは「さいこう！」、そうでなければ今までの最高を小さく）
+    rd.textContent = d.rushBest ? T('resRushBest') : d.rushPrev > 0 ? T('resRushTo', T('resQ', d.rushPrev)) : '';
+    rd.className = d.rushBest ? 'zb-is-best' : '';
+    while (lines.firstChild) lines.removeChild(lines.firstChild);
+    // 知らせは3行まで（大事な順）：国とり → なかま → 開いたもの → きょうのぶん → のびた所（同じスキルどうしの比較だけ）→ にげ武将 → 小5はスキル別の秒
+    if (news.took) L.push([news.all ? T('tookAll') : T('took', ZB.Text.kuniName(news.took)), 'zb-res-gold zb-res-took']);
+    if (d.nakama > 0) L.push([T('resNakama', d.nakama), 'zb-res-gold']);
+    ups.forEach(function (x) { L.push([T('unlocked', ZB.Text.wearLong(x.k, x.id)), 'zb-res-gold zb-res-open']); });
+    if (news.dailyDone) L.push([T('dailyDone'), 'zb-res-daily']);
+    if (d.grow && d.grow.a - d.grow.b >= 100) L.push([T('resGrow', d.grow.name, (d.grow.a / 1000).toFixed(1), (d.grow.b / 1000).toFixed(1)), 'zb-res-grow']);
+    if (d.nigeWon > 0) L.push([T('resNigeWon', d.nigeWon), 'zb-res-gold']);
+    if (d.nigeFled > 0) L.push([T('resNigeFled', d.nigeFled), 'zb-res-note']);
+    if (!ups.length && news.lvTo > news.lvFrom) L.push([T('lvUp', news.lvTo), 'zb-res-note']);
+    if (!ZB.Text.kid && d.skills && d.skills.length) L.push([d.skills.map(function (x) { return x.name + ' ' + ZB.sec(x.ms); }).join('　'), 'zb-res-skills']);
+    L.slice(0, 3).forEach(function (x) { lines.appendChild(line(x[0], x[1])); });
     el.textContent = '0';
     clearInterval(countTimer);
     // かえした星が、音程を上げながらカウントアップ（その間も「もう1回」は押せる）
@@ -141,10 +182,16 @@
       if (i < steps) return;
       clearInterval(countTimer);
       anim(el.parentNode, [{ transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.5)' });
-      // 自己ベストのときだけ祝う（お世辞は言わない）。そうでなければ「あと少し」を1つだけ
+      s3.className = 'zb-res-s3 zb-on';             // ★が左から順に ともる
+      // 自己ベストのときだけ祝う。そうでなければ「あと少し」を1つだけ（いちばん近いもの）
       if (d.best) { best.textContent = T('resBest'); best.className = 'zb-res-best zb-is-best'; Sfx.best(); }
-      else if (d.first) best.textContent = T('resFirst');
-      else if (d.toBest > 0) best.textContent = T('resToBest', d.toBest);
+      else if (d.near && !(d.first && d.near.kind === 'level' && d.near.n > 50) && !(d.near.kind === 'unlock' && d.near.n > d.stars * 0.6)) {   // つぎの解放は、次の1合戦で届きそうなときだけ言う（いつもの表示はレベルの棒にある）
+        k = d.near;
+        best.textContent = T('near_' + k.kind, k.n, k.to, k.kind === 'unlock' ? ZB.Text.wearLong(k.k, k.id) : '');
+        best.className = 'zb-res-best zb-is-near';
+      } else if (d.first) best.textContent = T('resFirst');
+      // 開いたもの・きょうのぶん の音（自己ベストのファンファーレとは重ねない）
+      if (ups.length) Sfx.unlock(); else if (news.dailyDone && !d.best) Sfx.daily();
     }, 62);
   };
 })();

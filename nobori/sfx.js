@@ -5,7 +5,8 @@
  * れんさ音：連続正解のたびに五音音階を1段上がる。いま鳴っている BGM の小節の和音に合わせた五音音階から選ぶので、
  * いつ打っても濁らない。着地のマリンバは、その2段上（3度上）。
  * BGM はギア連動の5パート：1=ベース＋パッド 2=＋ハット 3=＋キック・クラップ 4=＋アルペジオ 5=＋メロディ・きらめき。
- * テンポもギアで上がる（108 → 126。ラストスパート +8、延長フライト +16）。加速が耳でもわかるように
+ * テンポもギアで上がる（108 → 126。ラストスパート +8、延長フライト +16）。加速が耳でもわかるように。
+ * ミスのこもりは KG.Audio.muffle（BGM の口だけ）。正解の頭で unmuffle する
  */
 (function () {
   'use strict';
@@ -28,12 +29,11 @@
 
   var bgm = null;
   var level = 0;                 // いまの BGM のレイヤー（ギア − 1）
-  var BRIGHT = [['hat', 1], ['clap', 2], ['arp', 3], ['lead', 4], ['twinkle', 4]];   // こもらせるときにしぼる明るいパートと、そのレイヤー
   var BPM = [108, 112, 116, 120, 126];       // レイヤー（ギア − 1）ごとのテンポ
   var boost = 0;                             // ラストスパート・延長フライトで足すテンポ
   function tempo(ramp) { if (bgm) bgm.setBpm(BPM[level] + boost, ramp == null ? 0.8 : ramp); }
   var transpose = 0;
-  var muffleTimer = 0;
+  var muffled = false;           // ミスで BGM をこもらせたまま、まだ開いていない
   var lastNote = 79;
 
   function chordNow() {
@@ -85,11 +85,12 @@
       A().noise({ dur: 0, attack: 0.0005, release: 0.018, vol: 0.08, filter: { type: 'highpass', freq: 3800 }, tag: 'nk' });
     },
 
-    // 正解の瞬間：やわらかいキック＋風切り＋れんさ音。o = { combo, gear, rank, light, air }
+    // 正解の瞬間：やわらかいキック＋風切り＋れんさ音。o = { combo, gear, rank, light, air, over, w（問題の重さ）, streak（しんそくの連続）, launchN（ランチ連鎖の何手目か） }
     launch: function (o) {
       o = o || {};
       var a = A(), g = o.gear || 1, m = chainNote(o.combo || 0, 0), v = o.light ? 0.6 : 1;
       lastNote = m;
+      if (muffled) { muffled = false; a.unmuffle(0.05); }   // ミスでこもっていた BGM が、正解でぱっと開く
       if (!o.light) {
         // iPad のスピーカーは 150Hz より下が出ないので、キックは少し高めに置いて drive で倍音を足す
         a.tone({ type: 'sine', freq: 230, slideTo: 92, slideTime: 0.085, dur: 0.012, attack: 0.001, release: 0.1, vol: 0.36, drive: 0.35, priority: 0.5 });
@@ -103,6 +104,16 @@
       // ギアが上がるほど、きらめきが重なる（ギア5 は「キラリン」と駆け上がる。和音の中の音だけ）
       if (g >= 4 && !o.light) a.note(chainNote((o.combo || 0) + 2, 0), { preset: 'bell', vol: 0.07, delay: 0.04 });
       if (g >= 5 && !o.light) a.note(chainNote((o.combo || 0) + 4, 0), { preset: 'chime', vol: 0.085, delay: 0.085, reverb: 0.3 });
+      // 重い問題を決めた：低い「ドン」と1オクターブ下を重ねる（軽い問題の しんそく と、重い問題の正解が同じ音にならない）
+      var heavy = Math.max(0, Math.min(1, ((o.w || 1) - 1) / 1.5));
+      if (heavy > 0.2 && !o.light) {
+        a.tone({ type: 'sine', freq: 190, slideTo: 84, slideTime: 0.12, dur: 0.02, attack: 0.001, release: 0.16, vol: 0.18 + 0.16 * heavy, drive: 0.4, priority: 0.5 });
+        a.note(m - 12, { preset: 'marimba', vol: 0.1 + 0.1 * heavy, reverb: 0.2 });
+      }
+      // しんそくが続いた：3 連続から、続いた数だけ高い所で「キラ」（毎回同じ最大の音にしない）
+      if ((o.streak | 0) >= 3 && !o.light) a.note(Math.min(108, chainNote((o.combo || 0) + Math.min(o.streak | 0, 8), 0) + 12), { preset: 'chime', vol: 0.085, delay: 0.11, reverb: 0.3 });
+      // ランチ連鎖：1手ごとに、エンジンの風が高くなる（はじめの数手を、音で「発射」にする）
+      if (o.launchN > 0) a.noise({ color: 'pink', dur: 0.12, attack: 0.08, release: 0.24, vol: 0.13 + 0.03 * Math.min(o.launchN, 5), filter: { type: 'bandpass', freq: 300 + 180 * o.launchN, slideTo: 1200 + 700 * o.launchN, slideTime: 0.26, q: 1.4 }, tag: 'rise' });
       // 延長フライト：れんさ音の1オクターブ上を重ねる（和音の中の音なので濁らない。「まだ飛んでいる」が音でわかる）
       if (o.over > 0) a.note(Math.min(m + 12, 108), { preset: 'chime', vol: 0.12, delay: 0.07, reverb: 0.3 });
     },
@@ -138,6 +149,19 @@
       Sfx.setGear(g);
     },
 
+    // ながれ星モードが、もえつきた：下がる音にしない（負けではない）。きらめきが散って、和音におさまる
+    feverEnd: function () {
+      var a = A(), c = CHORDS[chordNow()], r = 72 + c.root + transpose, third = (c.tones[1] - c.root + 12) % 12;
+      a.noise({ dur: 0.05, attack: 0.02, release: 0.7, vol: 0.12, filter: { type: 'highpass', freq: 5000 }, tag: 'cym' });
+      a.arp([r + 19, r + 12 + third, r + 12], 0.07, { preset: 'bell', vol: 0.13, reverb: 0.3 });
+      Sfx.setGear(4);
+    },
+    // 新しいゾーンに入った：その高さの和音が1つ鳴る（上のゾーンほど高い）
+    zone: function (i) {
+      var a = A(), c = CHORDS[chordNow()], r = 60 + c.root + transpose + Math.min(12, (i | 0) * 2), third = (c.tones[1] - c.root + 12) % 12;
+      a.chord([r, r + third, r + 7, r + 12], { preset: 'epiano', dur: 0.5, vol: 0.18, strum: 0.03, reverb: 0.35 });
+    },
+
     // ばね雲：びよーん＋グリッサンド＋和音
     spring: function () {
       var a = A(), c = CHORDS[chordNow()], r = 60 + c.root + transpose;
@@ -156,21 +180,11 @@
       a.arp([r, r + 7, r + 12, r + 19], 0.05, { preset: 'bell', vol: 0.17, reverb: 0.3, delay: 0.04 });
     },
 
-    // ミス：低い「ボッ」＋ BGM が 0.4 秒こもる
+    // ミス：低い「ボッ」＋ BGM がこもる（高い音が閉じる）。次の正解（launch）でぱっと開く。来なくても 3 秒で開く
     miss: function () {
       A().miss({ vol: 1 });
-      Sfx.muffle(0.4);
-    },
-    // BGM をこもらせる。KG.Audio にバスのローパスが無いので、明るいパートを一瞬しぼって近い効果にする
-    muffle: function (sec) {
-      if (!bgm) return;
-      var on = BRIGHT.filter(function (t) { return t[1] <= level; });      // いま鳴っているパートだけ
-      on.forEach(function (t) { bgm.fade(t[0], 0.08, 0.04); });
-      A().duck(0.3, sec);
-      clearTimeout(muffleTimer);
-      muffleTimer = setTimeout(function () {
-        if (bgm) BRIGHT.forEach(function (t) { if (t[1] <= level) bgm.fade(t[0], 1, 0.25); });
-      }, sec * 1000);
+      A().muffle(0.85, { bus: 'bgm', hold: 3, release: 0.6 });
+      muffled = true;
     },
     // ミスではない知らせ（やくぶん・大きい位から・分数の打ち方）
     soft: function () {
@@ -198,10 +212,55 @@
       a.noise({ color: 'pink', dur: 0.4, attack: 0.3, release: 0.6, vol: 0.26, filter: { type: 'bandpass', freq: 400, slideTo: 3800, slideTime: 0.8, q: 1.1 }, tag: 'whoosh' });
       a.duck(0.5, 1.2);
     },
-    result: function (win) {
+    result: function (win, medal) {
       A().phrase(win ? 'C5 E5 G5 C6+E6+G6! - - .' : 'E5 G5 C6+E6! - .', { bpm: 150, div: 4, inst: { preset: 'marimba', vol: 0.34 }, reverb: 0.25 });
+      // メダルを取った：メダルの色ごとに高くなる「キラン」
+      if (medal) A().arp([91, 96, 100].map(function (x) { return x + (medal === 'gold' ? 5 : medal === 'silver' ? 2 : 0) + transpose; }), 0.06, { preset: 'chime', vol: 0.16, delay: 0.75, reverb: 0.35 });
     },
     count: function (i) { A().note(84 + (i % 5) * 2 + transpose, { preset: 'marimba', vol: 0.1 }); },
+
+    // ---- くもり星・お祝い・知らせ
+    // くもり星をみがいた：「キュッ」と上がって「キラン」。星座になったときは和音がつく
+    polish: function (toSky) {
+      var a = A(), c = CHORDS[chordNow()], r = 84 + c.root + transpose, third = (c.tones[1] - c.root + 12) % 12;
+      a.tone({ type: 'sine', freq: 900, slideTo: 2400, slideTime: 0.11, dur: 0.07, attack: 0.004, release: 0.08, vol: 0.13, delay: 0.05 });
+      a.arp([r, r + 7, r + 12], 0.055, { preset: 'chime', vol: 0.15, delay: 0.13, reverb: 0.35 });
+      if (toSky) a.chord([r - 12, r - 12 + third, r - 5, r], { preset: 'epiano', dur: 0.6, vol: 0.2, strum: 0.03, delay: 0.3, reverb: 0.35 });
+    },
+    // そらランクが上がった：ファンファーレ（ギア5の合図よりも長く、1回かぎりの音）
+    rankUp: function () {
+      var a = A();
+      a.phrase('C5 E5 G5 C6 - E6 G6 C7! - - .', { bpm: 190, div: 4, inst: { preset: 'bell', vol: 0.24 }, reverb: 0.35 });
+      a.chord([60, 64, 67, 72].map(function (x) { return x + transpose; }), { preset: 'epiano', dur: 0.9, vol: 0.24, strum: 0.03, delay: 0.55, reverb: 0.35 });
+      a.noise({ dur: 0.05, attack: 0.01, release: 1.2, vol: 0.16, delay: 0.5, filter: { type: 'highpass', freq: 5500 }, tag: 'cym' });
+    },
+    // 結果の知らせ（図鑑に増えた・なかまになった・月に着いた）。結果のフレーズのあとに鳴る
+    unlock2: function (kind) {
+      var up = kind === 'chara' ? 4 : kind === 'moon' ? 7 : 0;
+      A().arp([79, 84, 88, 91].map(function (x) { return x + up + transpose; }), 0.07, { preset: 'chime', vol: 0.15, delay: 1.0, reverb: 0.35 });
+    },
+
+    // ---- タイムアタック
+    drillGo: function () {
+      var a = A();
+      a.tone({ type: 'sine', freq: 200, slideTo: 80, slideTime: 0.12, dur: 0.03, attack: 0.001, release: 0.2, vol: 0.4, drive: 0.4, priority: 0.5 });
+      a.chord([72, 76, 79, 84].map(function (x) { return x + transpose; }), { preset: 'bell', vol: 0.2, strum: 0.008, reverb: 0.25 });
+      a.noise({ dur: 0.02, attack: 0.004, release: 0.5, vol: 0.14, filter: { type: 'highpass', freq: 6000 }, tag: 'cym' });
+      Sfx.setGear(2);
+    },
+    // 1段のぼった：本編の正解と同じ3音（キック＋風切り＋れんさ音）。進むほど音が重なり、BGM のパートも増える
+    drillStep: function (i, n, clean) {
+      var g = Math.max(2, Math.min(5, 2 + Math.floor(3 * i / Math.max(1, n))));
+      if (g - 1 !== level) Sfx.setGear(g);
+      Sfx.launch({ combo: i, gear: g, rank: clean ? 'S' : null, air: clean, w: 1 });
+    },
+    drillGoal: function (medal, best) {
+      var a = A();
+      a.run(72 + transpose, 12, 0.04, { preset: 'bell', vol: 0.16, cresc: 0.7, reverb: 0.35 });
+      a.phrase(best ? 'C5 E5 G5 C6+E6+G6! - - .' : 'E5 G5 C6+E6! - .', { bpm: 150, div: 4, inst: { preset: 'marimba', vol: 0.34 }, reverb: 0.25, delay: 0.3 });
+      if (medal) a.arp([91, 96, 100].map(function (x) { return x + (medal === 'gold' ? 5 : medal === 'silver' ? 2 : 0) + transpose; }), 0.06, { preset: 'chime', vol: 0.16, delay: 1.0, reverb: 0.35 });
+      a.duck(0.4, 0.8);
+    },
 
     // ---- BGM
     startBgm: function (gear) {

@@ -1,0 +1,239 @@
+/*
+ * ほしのぼり — プレイをまたぐ記録（spec §7・§9-2・§11）。DOM に依存しない（Node からも require できる）。
+ * 保存の形（profile.games.nobori）・ゴーストの相手えらびとメダル・その子の基準高度（ref）とゾーンの境目・そらランク。
+ *
+ *   var save = NB.Meta.open(profile);                      // 保存を開く（古い形 v1 は読んで直す）
+ *   var zones = NB.Meta.zones(save, grade);                // { ref, fixed, blend, list:[{ id, from }] }  ゾーンの境目（m）
+ *   var opp = NB.Meta.opponent(save, now);                 // null | { kind:'last'|'bronze'|'silver'|'gold', alt, series, far }  この回の相手
+ *   var res = NB.Meta.finish(save, grade, run, opp, now);  // run = { alt, series, t } を保存に入れる
+ *      → { best（この回の前の自己ベスト）, newBest, first（1回目）, ghost: null | { kind, alt, win, diff, far },
+ *          medal: null | 'bronze'|'silver'|'gold', subbed（3連敗で相手を差し替えた）, refSet（基準高度が決まった）,
+ *          rankUp: null | { rank, ref, before }, zone（この回に届いたゾーンの番号）, nextZone: null | { id, from },
+ *          collect: null | { zoo:[図鑑に増えた id…], charas:[なかまになった id…], moon }（collect.js） }
+ *
+ * 保存の形（v2）:
+ *   plays（遊んだ回数）, flights（いまの物差しで遊んだ回数）, best（1プレイの最高高度 m）, total（累計の高さ＝つきまでの たび）,
+ *   ref（基準高度。0＝まだ決まっていない。一度決めたら、そらランクが上がるまで動かさない）, rank（そらランク）,
+ *   refSamples（2〜4 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
+ *   lastRun / bestRun / dayBest / dayMedian（ゴースト用。{ alt, series:[1秒ごとの高度], t }）, day（dayBest・dayMedian の日）,
+ *   today { date, runs:[run…], rung（きょう次にいどむ段）, losses（同じ相手に続けて負けた数）, sub（差し替え中）, medals:[kind…] },
+ *   medals { bronze, silver, gold }（これまでに取った数）, chara
+ * v1（核の試作）の best / bestRun / lastRun は、高さの物差しがちがう（その子の目安 par.T で重みづけしていた）ので引きつがない
+ * （bestV1 に控えるだけ）。plays・total・chara は引きつぐ。
+ *
+ * 日付の境目は午前3時（KG.Learn と同じ。夜ふかしの回が次の日にならない）。
+ */
+(function () {
+  'use strict';
+  var NB = (globalThis.NB = globalThis.NB || {});
+  var KG = globalThis.KG;
+  var DAY_SHIFT = 3 * 3600000;
+  var ZONE_IDS = ['town', 'cloud', 'sunset', 'stars', 'aurora', 'moon'];
+  var RUNGS = ['bronze', 'silver', 'gold'];
+
+  var DEFAULTS = {
+    v: 2, plays: 0, flights: 0, best: 0, total: 0,
+    ref: 0, rank: 0, refSamples: [], hist: [],
+    lastRun: null, bestRun: null, dayBest: null, dayMedian: null, day: '',
+    today: null, medals: null, chara: '',
+    // あつめるもの（図鑑・たび・キャラクター・タイムアタックの控え）は collect.js
+    zoo: null, zoneDays: null, tabiGoal: 0, charas: null, drills: null, seen: null,
+  };
+
+  function T() { return NB.Tune; }
+  function isRun(r) { return !!r && typeof r.alt === 'number' && isFinite(r.alt) && Array.isArray(r.series) && r.series.length > 0; }
+  function num(x, d) { return typeof x === 'number' && isFinite(x) ? x : d; }
+  function median(a) {
+    if (!a.length) return 0;
+    var b = a.slice().sort(function (x, y) { return x - y; }), m = b.length >> 1;
+    return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dayKey(t) {
+    var d = new Date(t - DAY_SHIFT);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function newToday(date) { return { date: date, runs: [], rung: 0, losses: 0, sub: false, medals: [] }; }
+
+  // ---------------------------------------------------------------- 保存を開く・直す
+
+  function repair(g) {
+    if (num(g.v, 1) < 2) {
+      // v1（核の試作）：高さの物差しがちがうので、最高高度とゴーストは引きつがない
+      if (num(g.best, 0) > 0) g.bestV1 = g.best;
+      g.best = 0; g.bestRun = null; g.lastRun = null;
+      g.flights = 0; g.ref = 0; g.rank = 0;
+      g.v = 2;
+    }
+    g.plays = Math.max(0, Math.floor(num(g.plays, 0)));
+    g.flights = Math.max(0, Math.floor(num(g.flights, 0)));
+    g.best = Math.max(0, Math.round(num(g.best, 0)));
+    g.total = Math.max(0, Math.round(num(g.total, 0)));
+    g.ref = Math.max(0, Math.round(num(g.ref, 0)));
+    g.rank = Math.max(0, Math.floor(num(g.rank, 0)));
+    if (!Array.isArray(g.refSamples)) g.refSamples = [];
+    if (!Array.isArray(g.hist)) g.hist = [];
+    g.refSamples = g.refSamples.filter(function (x) { return num(x, -1) >= 0; }).slice(0, 3);
+    g.hist = g.hist.filter(function (x) { return num(x, -1) >= 0; }).slice(-T().RANK_WINDOW);
+    ['lastRun', 'bestRun', 'dayBest', 'dayMedian'].forEach(function (k) { if (!isRun(g[k])) g[k] = null; });
+    if (typeof g.day !== 'string') g.day = '';
+    if (!g.medals || typeof g.medals !== 'object') g.medals = {};
+    RUNGS.forEach(function (k) { g.medals[k] = Math.max(0, Math.floor(num(g.medals[k], 0))); });
+    var td = g.today;
+    if (!td || typeof td !== 'object' || typeof td.date !== 'string') g.today = null;
+    else {
+      td.runs = Array.isArray(td.runs) ? td.runs.filter(isRun) : [];
+      td.rung = Math.max(0, Math.floor(num(td.rung, 0)));
+      td.losses = Math.max(0, Math.floor(num(td.losses, 0)));
+      td.sub = !!td.sub;
+      td.medals = Array.isArray(td.medals) ? td.medals.filter(function (k) { return RUNGS.indexOf(k) >= 0; }) : [];
+    }
+    if (typeof g.chara !== 'string') g.chara = '';
+    if (NB.Collect) NB.Collect.repair(g);
+    return g;
+  }
+
+  function open(profile) {
+    var g = KG.Store.game(profile, 'nobori', { v: 1 });      // v の無い古い保存は v1 として読む
+    return repair(g);
+  }
+
+  // 日付が変わっていたら、前に遊んだ日のぶんを確定する（その日のベストと、まん中の回）
+  function roll(save, now) {
+    var key = dayKey(now), td = save.today;
+    if (td && td.date === key) return false;
+    if (td && td.runs.length) {
+      var runs = td.runs.slice().sort(function (a, b) { return a.alt - b.alt; });
+      save.dayBest = runs[runs.length - 1];
+      save.dayMedian = runs[(runs.length - 1) >> 1];           // 回数が偶数なら低いほう（「ふつうの回」。勝てる距離にする）
+      save.day = td.date;
+    }
+    save.today = newToday(key);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- ゾーン（その子の基準高度から）
+
+  function nice(x) {
+    var s = x < 100 ? 5 : x < 300 ? 10 : x < 1200 ? 50 : 100;
+    return Math.max(s, Math.round(x / s) * s);
+  }
+  function zones(save, grade) {
+    var tn = T(), fixed = save.ref > 0;
+    var ref = fixed ? save.ref : (grade >= 4 ? tn.REF_PROVISIONAL.g5 : tn.REF_PROVISIONAL.g2);
+    var list = [{ id: ZONE_IDS[0], from: 0 }], i, v;
+    for (i = 0; i < tn.ZONE_AT.length; i++) {
+      v = nice(ref * tn.ZONE_AT[i]);
+      if (v <= list[i].from) v = list[i].from + (v < 100 ? 5 : 10);
+      list.push({ id: ZONE_IDS[i + 1], from: v });
+    }
+    return { ref: ref, fixed: fixed, blend: Math.max(tn.ZONE_BLEND_MIN_M, ref * tn.ZONE_BLEND), list: list };
+  }
+  function zoneOf(list, alt) {
+    var k = 0, i;
+    for (i = 0; i < list.length; i++) if (alt >= list[i].from) k = i;
+    return k;
+  }
+
+  // ---------------------------------------------------------------- ゴースト（相手えらび）
+
+  // きょうの段：前に遊んだ日の「ふつうの回」（ブロンズ）→ その日のベスト（シルバー）→ 自己ベスト（ゴールド）。同じ回は1段にまとめる
+  function rungs(save) {
+    var out = [], m = save.dayMedian, b = save.dayBest, top = save.bestRun;
+    if (!m) return out;
+    out.push({ kind: 'bronze', run: m });
+    if (b && b.t !== m.t && b.alt > m.alt) out.push({ kind: 'silver', run: b });
+    var last = out[out.length - 1].run;
+    if (top && top.t !== last.t && top.alt > last.alt) out.push({ kind: 'gold', run: top });
+    return out;
+  }
+
+  function opponent(save, now) {
+    roll(save, now);
+    var td = save.today, list = rungs(save), last = save.lastRun;
+    var far = !!save.day && dayKey(now - 86400000) !== save.day;          // 「きのう」ではない（何日かあいた）
+    function of(kind, run) { return { kind: kind, alt: run.alt, series: run.series, far: far, t: run.t }; }
+    if (list.length && td.rung < list.length && !(td.sub && last)) return of(list[td.rung].kind, list[td.rung].run);
+    return last ? of('last', last) : null;
+  }
+
+  // ---------------------------------------------------------------- 1プレイの結果を入れる
+
+  function finish(save, grade, run, opp, now) {
+    var tn = T(), alt = Math.round(run.alt);
+    var rolled = roll(save, now), td = save.today;
+    var res = { best: save.best, newBest: false, first: save.flights === 0, ghost: null, medal: null, subbed: false, refSet: false, rankUp: null, zone: 0, nextZone: null, collect: null };
+
+    // ---- ゴーストとの勝ち負け・メダル
+    if (opp) {
+      var win = alt >= opp.alt;
+      res.ghost = { kind: opp.kind, alt: Math.round(opp.alt), win: win, diff: Math.abs(alt - Math.round(opp.alt)), far: !!opp.far };
+      if (!rolled) {
+        if (opp.kind === 'last') {
+          if (td.sub && win) { td.sub = false; td.losses = 0; }           // さっきの じぶんに勝ったら、もとの相手にもどる
+        } else if (win) {
+          td.medals.push(opp.kind);
+          save.medals[opp.kind] = (save.medals[opp.kind] || 0) + 1;
+          res.medal = opp.kind;
+          td.rung++;
+          td.losses = 0;
+        } else {
+          td.losses++;
+          if (td.losses >= tn.GHOST_LOSSES) { td.sub = true; res.subbed = true; }   // 3連敗：次は「さっきの じぶん」
+        }
+      }
+    }
+
+    // ---- 自己ベスト・累計
+    save.plays++;
+    save.flights++;
+    save.total = Math.round(save.total + alt);
+    if (alt > save.best) {
+      res.newBest = save.best > 0;
+      save.best = alt;
+      save.bestRun = run;
+    }
+    save.lastRun = run;
+    td.runs.push(run);
+    if (td.runs.length > tn.DAY_RUNS_MAX) td.runs.shift();
+
+    // ---- 基準高度（2〜4 回目の中央値。1回目は操作になれる回なので入れない。一度決めたら動かさない）
+    var zBefore = zones(save, grade);
+    res.zone = zoneOf(zBefore.list, alt);
+    res.nextZone = res.zone + 1 < zBefore.list.length ? zBefore.list[res.zone + 1] : null;
+    if (!(save.ref > 0)) {
+      if (save.flights >= 2) save.refSamples.push(alt);
+      if (save.refSamples.length >= 3) {
+        save.ref = Math.max(tn.REF_MIN, Math.round(median(save.refSamples)));
+        save.hist = [];
+        res.refSet = true;
+      }
+    } else {
+      // ---- そらランク：直近 10 プレイの中央値が ref の 145% をこえたら1つ上がり、ref をその中央値に置き直す
+      save.hist.push(alt);
+      if (save.hist.length > tn.RANK_WINDOW) save.hist.shift();
+      if (save.hist.length >= tn.RANK_WINDOW) {
+        var med = median(save.hist);
+        if (med > save.ref * tn.RANK_UP) {
+          res.rankUp = { rank: save.rank + 1, ref: Math.round(med), before: save.ref };
+          save.rank++;
+          save.ref = Math.round(med);
+          save.hist = [];
+        }
+      }
+    }
+    // ---- 図鑑・つきまでの たび・キャラクター（collect.js。届いたゾーンは、この回の境目で数える）
+    if (NB.Collect) res.collect = NB.Collect.afterRun(save, grade, alt, res.zone, now);
+    return res;
+  }
+
+  NB.Meta = {
+    DEFAULTS: DEFAULTS, ZONE_IDS: ZONE_IDS, RUNGS: RUNGS,
+    open: open, repair: repair, roll: roll, dayKey: dayKey,
+    zones: zones, zoneOf: zoneOf, rungs: rungs, opponent: opponent, finish: finish,
+  };
+  if (typeof module !== 'undefined' && module.exports) {
+    try { require('./collect.js'); } catch (e) { /* 無くても、ゴーストとゾーンは動く */ }
+    module.exports = NB.Meta;
+  }
+})();
