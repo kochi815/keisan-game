@@ -256,7 +256,7 @@
   var seqs = {}, bgm = null, cfg = KUNI.kusa, mode = 'battle', ikioi = 0;
   function get(id) { return seqs[id] || (seqs[id] = A.seq(build(id))); }
   function stageNow() { var g = ZB.Game; return (g && g.X && g.X.stage) || null; }
-  function cfgNow() { var st = stageNow(); return KUNI[st && st.kuni] || KUNI.kusa; }
+  function cfgNow() { var st = stageNow(); return KUNI[st && (st.bgm || st.kuni)] || KUNI.kusa; }      // 2しゅうめ からは、国と曲の組み合わせが替わる（stages.js の bgm）
   function applyLevel(fade) {
     if (bgm) bgm.setLevel(Math.max(FLOOR[mode] || 0, clamp(ikioi, 0, 4)), fade == null ? 0.4 : fade);
   }

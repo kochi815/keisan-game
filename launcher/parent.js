@@ -75,11 +75,12 @@
         }
         if (!w.totals.n) { box.appendChild(h('p', '', T('wNone'))); return box; }
         // 結論の1〜2文：のびた所 → つまずいている所
-        var gains = (w.gainDays > 0 ? w.gains : w.nobi.top).filter(function (g) { return g.before - g.now >= KG.Growth.NOBI.showGainMs; }), g0 = gains[0], bad = w.shaky[0];
+        // のびた計算は、7日前の控えとくらべたもの → 無ければ はじめて安定して解けたときとくらべたもの（g.base）
+        var gains = w.gains, g0 = gains[0], bad = w.shaky[0];
         // のびた計算と同じ計算は、「時間がかかっている」のほうには書かない（1つの文で話が2つになる）
-        var late = w.slow.filter(function (x) { return !g0 || x.name !== (g0.full || g0.name); })[0];
+        var late = w.slow.filter(function (x) { return !g0 || x.name !== g0.name; })[0];
         box.appendChild(h('p', 'pr-sum', w.placing || w.totals.n < 60 ? T('sFew')
-          : (g0 ? fill(T('sGain'), { a: g0.full || g0.name, x: sec1(g0.before), y: sec1(g0.now) }) : T('sGainNone')) +
+          : (g0 ? fill(T(g0.base ? 'sGainBase' : 'sGain'), { a: g0.name, x: sec1(g0.before), y: sec1(g0.now) }) : T('sGainNone')) +
             (bad ? fill(T('sShaky'), { a: bad.name, p: bad.acc }) : late ? fill(T('sSlow'), { a: late.name, s: sec1(late.sec), g: sec1(late.targetSec) }) : T('sFine'))));
         stat(T('wSolved'), w.n, T('wQ'));
         stat(T('wAcc'), w.acc, T('wPct'));
@@ -97,19 +98,18 @@
           box.appendChild(ul);
         }
         function gainRow(li, g) {
-          return add(li, h('span', '', g.full || g.name), h('b', '', sec1(g.before) + ' → ' + sec1(g.now) + T('wSec')));
+          return add(li, h('span', '', g.name), g.base ? h('small', '', T('wGainsSince')) : null, h('b', '', sec1(g.before) + ' → ' + sec1(g.now) + T('wSec')));
         }
         // まちがいが多い所：正答率の低い計算と、復習中の問題（「どこでつまずいているか」。速さより先に知りたいので、いちばん上）
         box.appendChild(h('h3', '', T('wShaky')));
         box.appendChild(h('p', '', w.shaky.length
           ? w.shaky.map(function (x) { return x.name + '（' + x.acc + T('wPct') + '）'; }).join('、') : T('wShakyNone')));
+        // 学年より上の計算は「つまずき」と分ける（まだ習っていない計算の正答率なので、低くてふつう）
+        if (w.ahead.length) box.appendChild(h('p', '', fill(T('wAhead'), { g: p.grade + 1 }) + '：' + w.ahead.map(function (x) { return x.name + '（' + x.acc + T('wPct') + '）'; }).join('、')));
         if (w.weakTop.length) box.appendChild(exprLine(T('wWeakTop') + '：', w.weakTop.map(function (x) { return x.text; }), w.weakCount > w.weakTop.length));
-        // のびた計算：7日前の控えと いまを、同じ計算どうしでくらべる。控えがまだ無い最初の週は「はじめ → いま」
-        if (w.gainDays > 0) list(T('wGains') + '（' + fill(T('wGainsFrom'), { n: w.gainDays }) + '）', gains.slice(0, 3), T('wGainsNone'), gainRow);
-        else {
-          list(T('wGains'), gains.slice(0, 3), T('wGainsNone'), gainRow);
-          if (gains.length) box.appendChild(h('p', 'pr-small', T('wGainsBase')));
-        }
+        // のびた計算：7日前の控えと いまを、同じ計算どうしでくらべる。控えに無い計算・まだ差の出ていない計算は「はじめ → いま」（行に「はじめ」と書く）
+        list(T('wGains') + (w.gainDays > 0 ? '（' + fill(T('wGainsFrom'), { n: w.gainDays }) + '）' : ''), gains.slice(0, 3), T('wGainsNone'), gainRow);
+        if (gains.slice(0, 3).some(function (g) { return g.base; })) box.appendChild(h('p', 'pr-small', T('wGainsBase')));
         list(T('wSlow'), w.slow, T('wSlowNone'), function (li, s) {
           return add(li, h('span', '', s.name), h('b', '', sec1(s.sec) + T('wSec')), h('small', '', T('wGoal') + ' ' + sec1(s.targetSec) + T('wSec')));
         });
@@ -310,7 +310,8 @@
           ul.appendChild(add(h('li'), h('span', '', q[0]), h('b', '', q[1])));
         });
         ul.lastChild.firstChild.style.flex = 'none';
-        return add(s, h('h3', '', T('soundT')), h('p', '', T('soundNote')), add(h('div', 'pr-row'), fix), msg, h('h3', '', T('status')), ul);
+        return add(s, h('h3', '', T('soundT')), h('p', '', T('soundNote')), add(h('div', 'pr-row'), fix), msg,
+          h('h3', '', T('gestureT')), h('p', '', T('gestureNote')), h('h3', '', T('status')), ul);
       }
 
       // ---------------------------------------------------------- 全体

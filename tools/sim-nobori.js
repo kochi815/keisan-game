@@ -6,7 +6,7 @@
  * （ボットと同じ定義）なので、「あおい役・ゆき役・目安より遅い子」の速さと誤答率はブラウザのボットとそろう。
  * 最後はかならず本物のボット（tools/playtest/run.js）で確かめること。
  *
- *   node tools/sim-nobori.js                              4つの役 × 乱数3つ × 10 プレイ。同じ速さの子（--steady）と
+ *   node tools/sim-nobori.js                              4つの役 × 乱数3つ × 21 プレイ（7日）。同じ速さの子（--steady）と
  *                                                         毎回 3% ずつ速くなる子（--improve 0.03）の両方を回して、合格基準を判定する
  *   node tools/sim-nobori.js --persona aoi_slow --plays 10 --seeds 5 --steady
  *   node tools/sim-nobori.js --persona yuki --improve 0.03 --plays 20 --day-every 3
@@ -17,15 +17,16 @@
  *
  * オプション:
  *   --persona 名前[,名前]   aoi / yuki / aoi_slow / yuki_slow / fast / slow（既定は前の4つ）
- *   --plays N               1人が続けて遊ぶ回数（既定 10）    --seeds N / --seed K   乱数の数（既定 3）／はじめの番号（既定 1）
+ *   --plays N               1人が続けて遊ぶ回数（既定 21）    --seeds N / --seed K   乱数の数（既定 3）／はじめの番号（既定 1）
  *   --steady                同じ式を何度見ても速く・正確にならない子（＝同じ速さの子。ボットの「覚える」を切る）
  *   --improve R             プレイごとに考える時間とキー間隔が (1−R) 倍になる子（--steady を含む）
  *   --day-every N           N プレイごとに次の日にする（既定 3。ゴーストのブロンズ・シルバー・ゴールドが回る）。0 でずっと同じ日
  *   --look MS               結果の画面を眺める時間（既定 3500）
  *   --json                  プレイごとの数字を JSON で出す
  *
- * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと 1回目の平均が ±10% ほどゆれるので、決めるときは --seeds 20 以上で）:
- *   同じ速さの子：1回目と 6〜10 回目の平均の差が ±15% 以内／速くなる子：+5% 以上の右上がり／
+ * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと平均が ±10% ほどゆれるので、決めるときは --seeds 20 以上で）:
+ *   同じ速さの子：1日目の平均と 5〜7 日目の平均の差が ±15% 以内・1日目の最高を1週間こえない子が 25% 以下／速くなる子：+5% 以上の右上がり／
+ *   良い知らせ（勝ち・図鑑・なかま・こくふく・★・のびた・いちばん はやい・見つけた星座）が1つも無い回が 3% 以下・2回続けて負けたあとの勝率 60% 以上／
  *   遅い子（aoi_slow・yuki_slow）：ギア5 が合計 8 秒以上のプレイが 7 割以上／速い子（aoi・yuki）：ギア3 まで 15 秒以内・
  *   ギア5 に届くのが中央 20〜45 秒・合計 10 秒以上／実時間の中央 85〜115 秒／時計の停止 31 秒以内／
  *   並べ方（flow.js。プレイテスト1周目）：ばね雲のすぐ次に ふみきり星が来ない・「ぬいた！」の大きな合図は1プレイに 2 回まで・
@@ -50,8 +51,12 @@ const cp = require('child_process');
 const ROOT = path.join(__dirname, '..');
 // 受験の計算（小5）と小数。数えるだけ
 const EXAM = new Set(['frac_add_same', 'frac_add_diff', 'frac_sub_diff', 'frac_mul', 'frac_mul_int', 'frac_div', 'frac_reduce', 'frac_dec', 'pi_mul', 'inverse', 'mixed_ops', 'sq', 'gcd_lcm',
-  'percent', 'ratio', 'unit_metric', 'unit_time', 'trick_25', 'trick_dist', 'mul_teens']);
-const DEC = new Set(['dec_add', 'dec_sub', 'dec_mul', 'dec_mul_int', 'dec_div']);
+  'percent', 'ratio', 'unit_metric', 'unit_time', 'trick_25', 'trick_dist', 'mul_teens',
+  'inv_easy', 't25_easy', 'pct_easy', 'pct_dec', 'frac_easy', 'ratio_easy', 'unit_easy', 'dist_easy']);      // さいごの8つは「入り口」（learn.js の LANES）
+const DEC = new Set(['dec_add', 'dec_sub', 'dec_mul', 'dec_mul_int', 'dec_div', 'dec_easy']);
+// 小2：2年生の しあげ と 3年生の先取り（flow.js の aheadStep が名指しで出す）、とても軽い計算
+const CARRY = new Set(['sub_2d2d_b', 'add_2d2d_c', 'sub_100', 'mul_blank', 'sub_blank', 'div_basic', 'mul_tens']);
+const LIGHT = new Set(['add_10', 'sub_10', 'comp_10', 'mul_1']);
 const T_STOP_MAX = 31;   // ふみきり星で時計が止まる合計の上限（予算 24 秒。30 秒に届いたら、ゲームが途中でも時計を動かす）
 
 function parseArgs(argv) {
@@ -88,7 +93,7 @@ function runOne(o) {
   const NB = (globalThis.NB = globalThis.NB || {});
   const sink = () => new Proxy({}, { get: (t, k) => (k === 'landNote' ? () => 79 : k === 'beatPhase' ? () => null : k === 'view' ? () => null : quiet) });
   NB.Sfx = sink(); NB.UI = sink(); NB.Render = sink();
-  ['tune.js', 'text.js', 'fx.js', 'flow.js', 'meta.js', 'game.js', 'frame.js'].forEach((f) => {
+  ['tune.js', 'text.js', 'fx.js', 'stardata.js', 'stars.js', 'flow.js', 'collect.js', 'meta.js', 'news.js', 'game.js', 'frame.js'].forEach((f) => {
     const file = path.join(ROOT, 'nobori', f);
     if (fs.existsSync(file)) require(file);
   });
@@ -102,6 +107,9 @@ function runOne(o) {
   const overrides = steady ? { learn: { speed: 0, acc: 0, maxSpeed: 0, maxAcc: 0 } } : {};
   const bot = personas.persona(o.persona, { seed: o.seed * 7919 + 13, overrides });
   let a = (o.seed * 2654435761) >>> 0;
+  // エンジンの中で Math.random を使う所にも種をつける（同じ番号なら、いつ回しても同じ結果になる。運で合否が変わらない）
+  let mr = (o.seed * 40503 + 977) >>> 0;
+  Math.random = () => { mr = (mr + 0x9E3779B9) >>> 0; let t = mr; t = Math.imul(t ^ (t >>> 16), 0x21F0AAAD); t = Math.imul(t ^ (t >>> 15), 0x735A2D97); return ((t ^ (t >>> 15)) >>> 0) / 4294967296; };
   const rng = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
   // ---- プロフィール（まっさら、または「何日か遊んだ子」）
@@ -174,7 +182,8 @@ function runOne(o) {
   // ---- 進める
   const plays = [], dump = [];
   // 並べ方の数字（プレイごと）
-  const newMix = () => ({ exam: 0, dec: 0, dash: [], afterSpring: 0, springs: 0, pass: 0, heavy: 0, early: 0, sunset: null, stars: null });
+  const newMix = () => ({ exam: 0, dec: 0, dash: [], afterSpring: 0, springs: 0, pass: 0, heavy: 0, early: 0, sunset: null, stars: null,
+    carry: 0, light: 0, timedHeavy: 0, starAt: null, dashEnd: 0, words: 0, quiet: 0, lastShow: 0, passAt: null, kukuHead: false });
   let mix = newMix(), sprung = false, curKind = '', curHeavy = false;
   let ei = 0, frames = 0, ranks = {}, t0 = 0, playNo = 0, curDump = null, discards = 0;
   const maxFrames = 60 * 60 * 6 * o.plays;
@@ -197,20 +206,27 @@ function runOne(o) {
         if (curHeavy) mix.heavy++;
       }
       if (e.type === 'reveal' && curHeavy && S.judge && S.judge.misses === 0) mix.early++;
-      if (e.type === 'pass') mix.pass++;
+      if (e.type === 'pass') { mix.pass++; if (mix.passAt == null) mix.passAt = (simNow - t0) / 1000; }
+      if (e.type === 'star') mix.starAt = (simNow - t0) / 1000;
+      if (e.type === 'dashend') mix.dashEnd++;
+      // 見せ場（ギアアップ・ばね雲・空・ふみきり星・スパート・ぬいた・星座・流星ダッシュの しめ・図鑑）が、いちばん長くとぎれた時間
+      if (/^(spring|zone|sky|stepjump|rush|pass|star|dashend|found|fever|final|finisher)$/.test(e.type) || (e.type === 'gear' && e.up)) { mix.quiet = Math.max(mix.quiet, (simNow - Math.max(t0, mix.lastShow)) / 1000); mix.lastShow = simNow; }
       if (e.type === 'zone' && e.zone === 'sunset') mix.sunset = (simNow - t0) / 1000;
       if (e.type === 'zone' && e.zone === 'stars') mix.stars = simNow;
       if (e.type === 'correct') {
         if (curKind === 'dash') mix.dash.push(e.ms);
       }
       if (e.type === 'launch') { t0 = simNow; playNo++; curDump = { no: playNo, rows: [], notes: [] }; }
-      if (e.type === 'problem') { if (EXAM.has(e.skill)) mix.exam++; else if (DEC.has(e.skill)) mix.dec++; }
+      if (e.type === 'problem') {
+        if (EXAM.has(e.skill)) mix.exam++; else if (DEC.has(e.skill)) mix.dec++; else if (CARRY.has(e.skill)) mix.carry++; else if (LIGHT.has(e.skill)) mix.light++;
+        if (e.timed && e.T > 6000) mix.timedHeavy++;
+      }
       if (e.type === 'problem' && curDump) curDump.rows.push({ t: simNow - t0, e, item: S.item && S.item.p.key === e.key ? { std: S.item.par.std, w: S.item.par.w, T: S.item.par.T, light: S.item.light, first: S.item.first, last: S.item.last, quick: !!S.item.p.quick, ans: S.item.p.answer.text, review: !!S.item.p.review, pos: S.item.pos } : null });
       if (e.type === 'correct') {
         ranks[e.rank || '-'] = (ranks[e.rank || '-'] || 0) + 1;
         if (curDump && curDump.rows.length) { const r = curDump.rows[curDump.rows.length - 1]; r.res = e; }
       }
-      if (curDump && /^(gear|spring|rush|zone|pass|charm|reveal|assist|fever|feverend|rankup|medal)$/.test(e.type)) curDump.notes.push({ t: simNow - t0, e });
+      if (curDump && /^(gear|spring|rush|zone|pass|charm|reveal|assist|fever|feverend|rankup|medal|star|dashend|final|finisher)$/.test(e.type)) curDump.notes.push({ t: simNow - t0, e });
       if (e.type === 'result') {
         const ranked = (ranks.S || 0) + (ranks.A || 0) + (ranks.B || 0);
         mix.night = mix.stars != null ? (simNow - mix.stars) / 1000 : null;
@@ -221,7 +237,7 @@ function runOne(o) {
         lookUntil = simNow + 1250 + o.look;
         if (o.dayEvery > 0 && plays.length % o.dayEvery === 0) dayShift += 86400000;
       }
-      if (o.v && (o.vPlay ? o.vPlay === playNo : playNo === 1) && /correct|miss|gear|launch|land|result|charm|rush|spring|reveal|assist|fever|zone|pass|medal|rankup/.test(e.type)) {
+      if (o.v && (o.vPlay ? o.vPlay === playNo : playNo === 1) && /correct|miss|gear|launch|land|result|charm|rush|spring|reveal|assist|fever|zone|pass|medal|rankup|star|dashend|final|finisher/.test(e.type)) {
         console.log(((simNow - t0) / 1000).toFixed(1).padStart(6), e.type.padEnd(8),
           e.type === 'correct' ? `${e.key} ${e.kind} rank=${e.rank} ms=${e.ms} +${e.gain}m gear=${e.gear} grains=${S.grains.toFixed(2)}` :
           e.type === 'gear' ? `→${e.gear} ${e.why}` : e.type === 'miss' ? `${e.problemKey} misses=${e.misses}` : JSON.stringify(Object.assign({}, e, { t: undefined, type: undefined })));
@@ -265,12 +281,14 @@ function summarize(label, runs, o) {
   const all = [].concat.apply([], ok.map((r) => r.plays));
   const byPlay = [];
   for (let i = 0; i < o.plays; i++) byPlay.push(mean(ok.map((r) => r.plays[i].alt)));
-  const first = byPlay[0], late = mean(byPlay.slice(5, 10)), early = mean(byPlay.slice(1, 4)), last3 = mean(byPlay.slice(-3));
+  // はじめ ＝ 1日目（3回）の平均、あと ＝ 5〜7日目（13〜21 回目。短く回したときは うしろの半分）。はじめの1回だけだと ±20〜30% ゆれる
+  const first = mean(byPlay.slice(0, 3)), late = mean(byPlay.length >= 15 ? byPlay.slice(12, 21) : byPlay.slice(byPlay.length >> 1)), early = mean(byPlay.slice(1, 4)), last3 = mean(byPlay.slice(-3));
   const g5 = all.filter((p) => p.gear5At != null && p.gear5Sec >= 8).length;
   const s = {
     label, n: ok.length, dropped: runs.length - ok.length, byPlay: byPlay.map(Math.round), first: Math.round(first), late: Math.round(late), early: Math.round(early), last3: Math.round(last3),
-    drift: first ? (late - first) / first : 0,                       // 1回目 → 6〜10回目の平均
-    drift2: early ? (late - early) / early : 0,                      // 2〜4回目 → 6〜10回目
+    drift: first ? (late - first) / first : 0,                       // 1日目の平均 → 5〜7日目の平均
+    drift2: early ? (late - early) / early : 0,                      // 2〜4回目 → 5〜7日目
+    stuckDay1: ok.filter((r) => Math.max.apply(null, r.plays.slice(3).map((p) => p.alt).concat([0])) <= Math.max.apply(null, r.plays.slice(0, 3).map((p) => p.alt))).length,      // 1日目の最高を、そのあと1度もこえない子
     rise: early ? (last3 - early) / early : 0,                       // 2〜4回目 → 最後の3回
     gear3: median(all.filter((p) => p.gear3At != null).map((p) => p.gear3At)) / 1000,
     gear3Late: all.filter((p) => p.gear3At == null || p.gear3At > 15000).length,
@@ -298,6 +316,23 @@ function summarize(label, runs, o) {
     zoo3: median(ok.map((r) => r.plays[Math.min(2, r.plays.length - 1)].zooN || 0)), zooEnd: median(ok.map((r) => r.plays[r.plays.length - 1].zooN || 0)),
     goal: median(ok.map((r) => r.plays[r.plays.length - 1].tabiGoal || 0)), at,
   };
+  // 結果の知らせ（news.js・stars.js）と、続けて負けたあと
+  const good = (p, i) => !!((p.ghost && p.ghost.win) || (p.zoo || []).length || (p.charas || []).length || p.cleared || (i && p.newBest) || p.rankUp);
+  const goodLine = (p) => !!p.line && ['clear', 'up', 'grew', 'low', 'polish', 'nomiss'].includes(p.line.kind);
+  let after2 = 0, win2 = 0, streak3 = 0, none = 0, noneOld = 0, later = 0, focusSw = 0, focusN = 0;
+  ok.forEach((r) => {
+    let k = 0;
+    r.plays.forEach((p, i) => {
+      if (p.ghost) { if (k >= 2) { after2++; if (p.ghost.win) win2++; } k = p.ghost.win ? 0 : k + 1; if (k === 3) streak3++; }
+      if (i) { later++; if (!good(p, i)) { noneOld++; if (!p.star && !goodLine(p)) none++; } }
+      if (i && p.focus && r.plays[i - 1].focus) { focusN++; if (p.focus.id !== r.plays[i - 1].focus.id) focusSw++; }
+    });
+  });
+  const lines = {}, nears = {};
+  all.forEach((p) => { const a = p.line ? p.line.kind : '-', b = p.near ? p.near.kind : '-'; lines[a] = (lines[a] || 0) + 1; nears[b] = (nears[b] || 0) + 1; });
+  s.news = { none: none / Math.max(1, later), noneOld: noneOld / Math.max(1, later), star: mean(all.map((p) => (p.star ? 1 : 0))), fresh: mean(all.filter((p) => p.star).map((p) => (p.star.first ? 1 : 0))), gold: mean(all.filter((p) => p.star).map((p) => (p.star.gold ? 1 : 0))),
+    starAt: all.map((p) => p.mix.starAt).filter((x) => x != null), after2, win2: win2 / Math.max(1, after2), streak3: streak3 / Math.max(1, ok.length), focusSw: focusSw / Math.max(1, focusN), lines, nears,
+    jump: mean(all.map((p) => (p.jump || 0) / Math.max(1, p.alt))), why: all.reduce((o2, p) => { o2[p.why] = (o2[p.why] || 0) + 1; return o2; }, {}) };
   // 出題の並べ方
   const m = all.map((p) => p.mix), first4 = [].concat.apply([], ok.map((r) => r.plays.slice(0, 4).map((p) => p.mix))), dash = [].concat.apply([], first4.map((x) => x.dash));
   const at2 = (a, b, k) => mean([].concat.apply([], ok.map((r) => r.plays.slice(a, b).map((p) => p.mix[k]))));
@@ -305,7 +340,9 @@ function summarize(label, runs, o) {
     dec: [at2(0, 1, 'dec'), at2(1, 3, 'dec'), at2(3, 10, 'dec')], none1: ok.filter((r) => r.plays[0].mix.exam + r.plays[0].mix.dec === 0).length,
     dashMed: median(dash) / 1000, dash8: dash.filter((x) => x > 8000).length / Math.max(1, dash.length),
     heavy: m.reduce((n, x) => n + x.heavy, 0), early: m.reduce((n, x) => n + x.early, 0),
-    sunset: first4.map((x) => x.sunset).filter((x) => x != null), night: m.map((x) => x.night).filter((x) => x != null) };
+    sunset: first4.map((x) => x.sunset).filter((x) => x != null), night: m.map((x) => x.night).filter((x) => x != null),
+    carry: at2(3, 21, 'carry'), light: at2(3, 21, 'light'), timedHeavy: at2(0, 21, 'timedHeavy'), dashEnd: at2(0, 21, 'dashEnd'), passAt: m.map((x) => x.passAt).filter((x) => x != null),
+    quiet: m.map((x) => x.quiet) };
   return s;
 }
 // 長く遊んだとき、上の空（オーロラ・月）に どのくらい着くか。基準高度が はじめの数回の運で高く決まると「何週間も着かない子」が出る
@@ -340,10 +377,13 @@ function q(a, f) { const b = a.slice().sort((x, y) => x - y); return b.length ? 
 function line(s) {
   const c = s.collect, when = (k) => (c.at[k].length ? `${median(c.at[k])} 回目（${c.at[k].length}/${s.n}）` : '-');
   return `${s.label.padEnd(22)} 高度 ${s.byPlay.join(' ')}\n` +
-    `${''.padEnd(22)} 1回目 ${s.first} → 6〜10回目 ${s.late}（${pct(s.drift)}）／2〜4回目 ${s.early} → 6〜10回目（${pct(s.drift2)}）→ 最後の3回 ${s.last3}（${pct(s.rise)}）\n` +
+    `${''.padEnd(22)} 1日目 ${s.first} → 5〜7日目 ${s.late}（${pct(s.drift)}）／2〜4回目 ${s.early} → 最後の3回 ${s.last3}（${pct(s.rise)}）  1日目の最高を こえない子 ${s.stuckDay1}/${s.n}\n` +
     `${''.padEnd(22)} S ${s.S}%（1回目 ${s.S1}%） ${s.n1.toFixed(1)} 問／回  ギア3まで 中央 ${s.gear3.toFixed(1)}s（15s こえ ${s.gear3Late}/${s.plays}）  ギア5 ${s.gear5Reach}/${s.plays} 回・届いた秒 ${q(s.gear5At, 0.1).toFixed(0)}〜${q(s.gear5At, 0.5).toFixed(0)}〜${q(s.gear5At, 0.9).toFixed(0)}・合計の中央 ${s.gear5Sec.toFixed(1)}s（1プレイの ${(s.gear5Share * 100).toFixed(0)}%）・8秒以上 ${s.gear5Ok}/${s.plays}\n` +
     `${''.padEnd(22)} 実時間 ${q(s.wall, 0.05).toFixed(0)}〜${q(s.wall, 0.5).toFixed(0)}〜${q(s.wall, 0.95).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  時計の停止 最長 ${s.stopped.toFixed(1)}s  延長 平均 ${s.over.toFixed(1)} 問  ゴースト ${s.wins}/${s.races} 勝  ランクアップ ${s.rankUps}  ゾーン ${JSON.stringify(s.zones)}` +
     `\n${''.padEnd(22)} 出題 受験の計算 ${s.mix.exam.map((x) => x.toFixed(1)).join(' / ')} 問（小数 ${s.mix.dec.map((x) => x.toFixed(1)).join(' / ')}）  ダッシュ 中央 ${s.mix.dashMed.toFixed(1)}s・8秒こえ ${(s.mix.dash8 * 100).toFixed(0)}%  重い星の途中で答え ${s.mix.early}/${s.mix.heavy}  夕やけまで ${q(s.mix.sunset, 0.5).toFixed(0)}/${q(s.mix.sunset, 0.9).toFixed(0)}s  星空から終わり ${q(s.mix.night, 0.5).toFixed(0)}s` +
+    `\n${''.padEnd(22)} 名指し（小2）${s.mix.carry.toFixed(1)} 問  とても軽い計算 ${s.mix.light.toFixed(1)} 問  圧つきで目安6秒こえ ${s.mix.timedHeavy.toFixed(2)} 問  流星ダッシュの しめ ${s.mix.dashEnd.toFixed(1)} 回  「ぬいた！」 ${s.mix.passAt.length}/${s.plays} 回・中央 ${q(s.mix.passAt, 0.5).toFixed(0)}s  見せ場のとぎれ（いちばん長い所）中央 ${q(s.mix.quiet, 0.5).toFixed(0)}s・90% ${q(s.mix.quiet, 0.9).toFixed(0)}s` +
+    `\n${''.padEnd(22)} 知らせ 1つも無い回 ${(s.news.none * 100).toFixed(0)}%（星座と★を数えなければ ${(s.news.noneOld * 100).toFixed(0)}%）  星座 ${(s.news.star * 100).toFixed(0)}% の回・見つかる秒 ${q(s.news.starAt, 0.1).toFixed(0)}〜${q(s.news.starAt, 0.5).toFixed(0)}〜${q(s.news.starAt, 0.9).toFixed(0)}・金 ${(s.news.gold * 100).toFixed(0)}%  2連敗のあとの勝率 ${(s.news.win2 * 100).toFixed(0)}%（${s.news.after2} 回）・3連敗 ${s.news.streak3.toFixed(2)}/人  のばす計算が替わった回 ${(s.news.focusSw * 100).toFixed(0)}%` +
+    `\n${''.padEnd(22)} 行 ${Object.entries(s.news.lines).sort((x, y) => y[1] - x[1]).map(([k, v]) => k + ' ' + Math.round(v / s.plays * 100) + '%').join(' ')} ／ 楽しみ ${Object.entries(s.news.nears).sort((x, y) => y[1] - x[1]).map(([k, v]) => k + ' ' + Math.round(v / s.plays * 100) + '%').join(' ')} ／ 終わり方 ${JSON.stringify(s.news.why)}・ラストジャンプ 高度の ${(s.news.jump * 100).toFixed(0)}%` +
     `\n${''.padEnd(22)} あつめるもの 図鑑 3回目までに ${c.zoo3}・さいご ${c.zooEnd}/12  たびのゴール ${c.goal}m  ペンギン ${when('penguin')}  きつね ${when('kitsune')}  ロケット ${when('rocket')}  月 ${when('moon')}` + (s.zoneLong || '');
 }
 
@@ -386,7 +426,7 @@ if (require.main === module) {
   if (args.help) { console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n'use strict';\n\/\*\n?/, '')); process.exit(0); }
   const names = (args.persona && args.persona !== 'all' ? args.persona : 'aoi,aoi_slow,yuki,yuki_slow').split(',');
   const base = {
-    plays: Number(args.plays || 10), seeds: Number(args.seeds || 3), seed0: Number(args.seed || 1), set: args.set,
+    plays: Number(args.plays || 21), seeds: Number(args.seeds || 3), seed0: Number(args.seed || 1), set: args.set,
     dayEvery: args.dayEvery != null ? Number(args.dayEvery) : 3, look: Number(args.look || 3500), seeded: Number(args.seeded || 0),
     v: !!args.v, vPlay: Number(args.vPlay || 0), dump: !!args.dump,
   };
@@ -412,13 +452,17 @@ if (require.main === module) {
   console.log('\n---- まとめ（乱数ちがいの平均）');
   sums.forEach((s) => console.log(line(s)));
 
-  // 合格基準（docs/spec-nobori.md §5・§6）。10 プレイ以上で、役を指定しなかったときだけ判定する
-  if (!explicit && base.plays >= 10) {
+  // 合格基準（docs/spec-nobori.md §5・§6）。15 プレイ以上で、役を指定しなかったときだけ判定する
+  if (!explicit && base.plays >= 15) {
     const bad = checkRef().map((t) => '基準高度：' + t);
     sums.forEach((s) => {
       const slow = /_slow$/.test(s.name);
       if (!s.mode.improve) {
-        if (Math.abs(s.drift) > 0.15) bad.push(`${s.label}: 1回目と 6〜10 回目の平均の差が ${pct(s.drift)}（±15% 以内）`);
+        if (Math.abs(s.drift) > 0.15) bad.push(`${s.label}: 1日目の平均と 5〜7 日目の平均の差が ${pct(s.drift)}（±15% 以内）`);
+        if (s.stuckDay1 > Math.max(1, s.n * 0.25)) bad.push(`${s.label}: 1日目の最高を1週間こえない子が ${s.stuckDay1}/${s.n}（25% 以下。まったく同じ力で ゆれるだけでも、21 回のうち はじめの3回に最高が来る子は 14% いる）`);
+        if (s.news.none > 0.03) bad.push(`${s.label}: 良い知らせが1つも無い回が ${(s.news.none * 100).toFixed(0)}%（3% 以下）`);
+        if (s.news.after2 >= 20 && s.news.win2 < 0.6) bad.push(`${s.label}: 2回続けて負けたあとの勝率が ${(s.news.win2 * 100).toFixed(0)}%（60% 以上）`);
+        if (s.mix.timedHeavy > 0.05) bad.push(`${s.label}: 時間の圧つきで、目安が 6 秒をこえる問題が 1 プレイに ${s.mix.timedHeavy.toFixed(2)} 問`);
         if (slow && s.gear5Ok < s.plays * 0.7) bad.push(`${s.label}: ギア5が合計 8 秒以上の回が ${s.gear5Ok}/${s.plays}（7 割以上）`);
         if (!slow) {
           if (s.gear3Late > s.plays * 0.1) bad.push(`${s.label}: ギア3 まで 15 秒をこえた回が ${s.gear3Late}/${s.plays}`);

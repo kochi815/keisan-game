@@ -3,7 +3,8 @@
  * 毎回同じ中身（順番だけシャッフル）なので、日をまたいで正直に比べられる数字になる。
  *
  * 流れ：「よーい」（その種目の決まった1問が出ている。計らない・記録しない）→ それに答えた瞬間に計時開始 →
- *       全問（1問＝階段1段）→ ゴール → 結果（式バーには「よーい」の1問がもう出ていて、答えると もう1回）。
+ *       全問（1問＝階段1段）→ ゴール（0.85 秒。式バーは空）→ 結果のカードと同時に、次の「よーい」の1問（答えると もう1回）。
+ *       カードが出てから 0.7 秒は受け付けない。たたき続けている間は延ばす（のっている子ほど、記録を見のがしていた）。
  * タイム ＝ 1問目が出てから最後の1打まで。ミスは足さない（打ち直しの時間そのものが損）。答えを見たら +3 秒。
  * 途中で止まった回（一時停止・画面をはなれた・30 秒さわらない）は無かったことにして「よーい」にもどす（記録を汚さない）。
  * 各問は KG.Learn.report にも渡す（まちがえた式は、本編で くもり星になって もどってくる）。全体は KG.Learn.reportDrill。
@@ -27,7 +28,8 @@
     revealed: false, assisted: false, nudged: false,
     t0: 0, penalty: 0, misses: 0, reveals: 0, splits: [],
     ghost: null, bestMs: null, target: null,
-    guardUntil: 0, result: null, runs: 0, lastDiff: null,
+    guardUntil: 0, guardMax: 0, result: null, runs: 0, lastDiff: null,
+    armAt: 0, lastKey: null,     // ゴールのあと、次の「よーい」を出す時刻と、さいごに答えた式
     passed: false,               // 「ベストを ぬいた！」を出した（1回だけ）
     clean: 0,                    // 初回で正解した数
   };
@@ -93,6 +95,7 @@
     D.state = 'off';
     D.item = null;
     D.judge = null;
+    D.armAt = 0;
     UI.clearProblem();
     V.clear();
     I.padOn(true);
@@ -122,14 +125,10 @@
     }
     var ms = now - D.shownAt;
     var clean = j.misses === 0 && !D.revealed;
-    // まちがえずに遅かっただけの式は、時間を記録に使わない（よそ見1回の「10−1」が、あしたの くもり星にならないように。
-    // タイムそのものは変えない。まちがえた・答えを見た・助けが出た式は、今までどおり復習に入る。
-    // ただし 10までの計算・×1 は、助けや答えが出るまで手が止まっても よそ見とみなす。本編の game.js と同じ決まり）
-    var idle = j.misses === 0 && (D.assisted || D.revealed) && !!S.flow && S.flow.trivial(p);
-    var slow = idle || clean && !D.assisted && ms > D.item.par.std * T.SLOW_STD;
+    // （よそ見1回を「にがて」にしない決まりは、エンジンが持っている。ARCHITECTURE 13.1 の report().idle）
     var rep = L.report(learn(), p, {
       ms: ms, firstKeyMs: D.firstKeyAt != null ? D.firstKeyAt - D.shownAt : ms,
-      misses: j.misses, revealed: D.revealed && !idle, assisted: D.assisted && !idle, quickFix: j.quickFix, noTime: slow, wrong: j.wrong, now: Date.now(),
+      misses: j.misses, revealed: D.revealed, assisted: D.assisted, quickFix: j.quickFix, wrong: j.wrong, now: Date.now(),
     }) || {};
     if (clean) D.clean++;
     if (D.revealed) { D.penalty += T.DRILL_REVEAL_MS; D.reveals++; }
@@ -183,15 +182,23 @@
       next: C.nextGoal(D.def, bestNow), history: hist, def: D.def,
     };
     D.guardUntil = now + T.DRILL_GUARD_MS;
+    D.guardMax = now + T.DRILL_GUARD_MAX_MS;
     I.padOn(false);                  // ゴールの直後の受け付けない間は、キーも沈まない（update でもどす）
     Sfx.drillGoal(rep.medal, !!rep.best && rep.prevBest != null);
     V.goal(D.result);
     I.setScene('drillend');          // 結果のカードは、ゴールの瞬間を見せてから drillview.js が出す
     ev('drillend', { id: D.id, ms: Math.round(total), n: D.n, misses: D.misses, reveals: D.reveals, medal: rep.medal, best: !!rep.best, prevBest: rep.prevBest });
-    // 次の回の「よーい」をもう出しておく（答えたら もう1回）
-    arm(now, 'end', D.item ? D.item.p.key : null);
+    // 次の回の「よーい」は、結果のカードと同時に出す（update）。それまで式バーは空（ゴールの瞬間に、もう次の式が見えていた）
+    D.state = 'end';
+    D.lastKey = D.item ? D.item.p.key : null;
+    D.item = null;
+    D.judge = null;
+    D.armAt = now + T.DRILL_CARD_MS;
+    UI.clearProblem();
     Sfx.calm();
   }
+  // 止めている間もテンキーをたたき続けている：もう少しだけ待つ（記録のカードを見ないうちに、次の回が始まらないように）
+  function padTap(now) { D.guardUntil = Math.min(D.guardMax, Math.max(D.guardUntil, now + T.RESULT_GUARD_ADD_MS)); }
 
   // 途中で止まった（一時停止・画面をはなれた・長くさわらない）：その回は無かったことにして「よーい」にもどす
   function interrupted(why) {
@@ -218,14 +225,17 @@
   }
 
   function onKey(key) {
-    var now = performance.now(), open = accepting(now);
+    var now = performance.now(), at = now, open = accepting(now);
+    if (!open && D.judge && D.item && now >= D.guardUntil && accepting(Math.max(now, D.judge.ignoreUntil)) && (at = I.retype(key, now, D.judge, D.item.p))) open = true;
     if (open && I.bounced(key, now, D.judge, D.item.p)) { ev('key', { key: key, accepted: false }); ev('bounce', { key: key }); return; }
     ev('key', { key: key, accepted: open });
     if (!open) return;
     D.inputGt = D.gt;
-    var j = D.judge, r = j.press(key, now);
+    var j = D.judge, r = j.press(key, Math.max(at, now));
     switch (r.status) {
       case 'ok':
+        S.midKey = key;
+        S.midAt = now;
         if (D.firstKeyAt == null) D.firstKeyAt = now;
         D.idleFrom = D.gt;
         D.nudged = false;
@@ -274,6 +284,7 @@
   function update(dt, now) {
     if (D.state === 'off') return;
     D.gt += dt * 1000;
+    if (D.armAt > 0 && now >= D.armAt) { D.armAt = 0; arm(now, 'end', D.lastKey); V.card(); }
     if (S.padOff && now >= D.guardUntil && !P.paused) I.padOn(true);
     if (!D.item || !D.judge) return;
     var j = D.judge, idle = D.gt - D.idleFrom, par = D.item.par;
@@ -306,7 +317,7 @@
       T = NB.Tune; L = KG.Learn; C = NB.Collect; I = NB.Game._; S = I.S; Sfx = NB.Sfx; UI = NB.UI; V = NB.DrillView; Home = NB.Home; P = KG.Platform;
       tx = NB.Text.get(S.profile.grade);
     },
-    open: open, close: close, onKey: onKey, update: update, accepting: accepting, interrupted: interrupted, elapsed: elapsed,
+    open: open, close: close, onKey: onKey, update: update, accepting: accepting, interrupted: interrupted, elapsed: elapsed, padTap: padTap,
     active: function () { return D.state !== 'off'; },
     // 「よーい」の1問が出ていて、答えるのを待っている（吹き出しを押した子への案内を出してよい）
     waiting: function (now) { return (D.state === 'ready' || D.state === 'end') && accepting(now); },

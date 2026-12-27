@@ -500,6 +500,27 @@
       }
     },
 
+    // 星座が つながった：星が下から順にともって（4音）、和音でひらく。金の星座は、上にもう2音。大きい合図と重なったら、そのあとに続ける
+    star: function (gold) {
+      var a = A(), c = CH_now(), k = keyNow(), wait = crowd() ? 0.32 : 0.06, i, run = [2, 4, 5, 7].map(function (d) { return tone(c.set, d) + k; });
+      for (i = 0; i < 4; i++) a.note(run[i], { preset: 'chime', vol: 0.13, delay: wait + i * 0.075, pan: [-0.5, 0.4, -0.2, 0.5][i], reverb: rv(0.4), tag: 'st' + i });
+      a.chord([c.r, c.r + c.t, c.r + 7, c.r + 12], { preset: 'epiano', dur: 0.5, vol: 0.17, strum: 0.025, delay: wait + 0.34, reverb: rv(0.35) });
+      if (gold) a.arp([tone(c.set, 9) + k, tone(c.set, 10) + k], 0.08, { preset: 'chime', vol: 0.13, delay: wait + 0.44, reverb: rv(0.4) });
+    },
+    // 流星ダッシュの しめ：たまった流れ星が、いっせいに流れる。上から下へ さらさらと落ちる音（流れた数だけ）＋風。ノーミスなら、着いた所で鈴がひらく
+    dashEnd: function (n, clean) {
+      var a = A(), c = CH_now(), k = keyNow(), run = [], i, m = clamp(n, 2, 6);
+      for (i = 0; i < m; i++) run.push(tone(c.set, 5 + m - i) + k);
+      a.arp(run, 0.045, { preset: 'bell', vol: 0.12, reverb: rv(0.35), delay: 0.05 });
+      a.noise({ color: 'pink', dur: 0.12, attack: 0.05, release: 0.45, vol: 0.2, filter: { type: 'bandpass', freq: 3600, slideTo: 700, slideTime: 0.42, q: 1.2 }, pan: 0.5, panTo: -0.5, tag: 'fall' });
+      if (clean) a.chord([c.r + 12, c.r + 12 + c.t, c.r + 19], { preset: 'chime', vol: 0.14, strum: 0.03, delay: 0.1 + m * 0.045, reverb: rv(0.4) });
+    },
+    // さいごの1問：曲が静まって、とまった和音がひとつ（まだ決まらない感じ → 答えると ラストジャンプでひらく）
+    finalAsk: function () {
+      Sfx.hush(true, false);
+      A().chord([67, 72, 77].map(function (m) { return m + keyNow(); }), { preset: 'epiano', dur: 0.6, vol: 0.18, strum: 0.05, reverb: rv(0.35) });
+    },
+
     // 星空の後半で、天の川があらわれた：高い所から さらさらと おりてくる鈴（ゾーンの合図より小さく）
     galaxy: function () {
       var c = CH_now(), k = keyNow();

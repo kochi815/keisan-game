@@ -13,13 +13,14 @@
  *   結果の画面から、drills →（--drill で名前を指定しなければ「おすすめ」の種目。stats.rec）→ 全問 → 結果を眺める → back → back。
  *   通算で数えるので、--profile-dir で回をまたいでも「数プレイに1回」になる（入口は通算 2 プレイ目から出る。無ければ何もしない）。
  *   --drill-again を付けると、結果の画面でもう1回（同じ種目）やる。残り時間が 45 秒を切っていたら、タイムアタックには入らない。
+ *   2回目からの結果・待機では、入口のボタンが金色の「さそい」（種目の名前と あと何秒）になることがある。押すと一覧をとばして その種目へ行く。
  *   --peek zukan,hoshi,chara で、1回目の結果のあとに その入口をのぞく（開く → 撮る → back）。
  *
  * ゲーム（nobori/）で確かめた名前：
  *   scene  title / ready / play / pause / result（ready・result では problem が非 null。result はラストジャンプの間だけ打てない）
  *          drills（種目の一覧）/ zukan（図鑑・つきまでの たび）/ hoshi（わたしの星空）/ chara（キャラクター） … problem は null
  *          drill（「よーい」の1問が出ている → 答えた瞬間から計る。stats.drill.running）/
- *          drillend（結果。「よーい」の1問がもう出ていて、答えると もう1回。出てから 1.1 秒は打てない）
+ *          drillend（結果。ゴールの 0.85 秒後に、カードといっしょに「よーい」の1問が出る。ゴールから 1.7 秒は打てない。たたき続けると 3.3 秒まで延びる）
  *   act    start / pause / resume / quit（タイトルの左上・一時停止・下の入口）/ chara / drills / zukan / hoshi（下の入口。通算のプレイ回数で1つずつ出る）/
  *          back（入口の先の画面・タイムアタックから1つもどる）/ drill-<種目の id> / chara-<キャラクターの id>
  *   1プレイは時計 60 秒＋ふみきり星で止まっている時間（合計 24 秒をこえそうなら、その回はもう出ない）＋延長フライト（最大 8 問）で、
@@ -29,10 +30,12 @@
  *   タイムアタックは 9〜36 問（小2の「九九 ぜんぶ」・小5の「九九・わり算 ぜんぶ」は 36 問で 1〜3 分かかる）。
  *   events launch{ghost,ref} / correct{rank,gain,w,…} / airjump / spring / stepjump / land / miss / reveal / gear{to,why} /
  *          fever / feverend{why,gain} / zone{id} / sky{id:'galaxy'}（星空の後半。空の絵だけ）/ found{id}（図鑑のなかまに はじめて会った）/ charm /
- *          rush{phase:'spurt'|'over'} / pass{last}（ゴーストをぬいた。大きな合図は1プレイに1回＋延長での逆転だけ）/ passmini（2回目から。印がはねるだけ）/
- *          bounce（指のはね返りとして捨てたキー）/ poke（吹き出し・キャラクター・式を押した）/ halfrun{alt,n,total}（途中でやめた回を累計に足した）/ finisher{why} /
+ *          rush{phase:'spurt'|'over'} / pass{last}（ゴーストをぬいた。大きな合図は 時計 20 秒から先の1回＋延長での逆転だけ）/ passmini（それ以外。印がはねるだけ）/
+ *          star{id,gold}（星座が つながった）/ dashend{hit,clean}（流星ダッシュの しめ）/ final{why}（さいごの1問。延長の猶予が切れた・まちがえた）/
+ *          bounce（指のはね返りとして捨てたキー）/ poke（吹き出し・キャラクター・式を押した）/ halfrun{alt,n,total}（途中でやめた回を累計に足した）/
+ *          finisher{why:'final'|'max'|'timeout',jump}（ラストジャンプ。jump m は たびに足す分）/
  *          cloudy（くもり星が来た）/ polish{toSky}（みがいた。toSky＝星座になった）/
- *          result{alt,n,overN,ghost{kind,win,diff},medal,zone,newBest,rankUp,ref,rank,sec,polished,clouded,zoo,charas,moon,total} /
+ *          result{alt,n,overN,ghost{kind,win,diff},medal,zone,newBest,rankUp,ref,rank,sec,polished,clouded,zoo,charas,moon,total,jump,star,line,near,focus}（なにを言ったか＝news.js）/
  *          medal / rankup / celebrate（そらランクのお祝い）/ toast{kind}（図鑑に増えた・なかまになった・月に着いた）/
  *          drill{id,n,best} / drillstart / correct{kind:'drill',i,t,diff} / floor（5 段ごと）/ half / spurt{kind:'drill'} / pass{kind:'drill'}（1回だけ）/
  *          drillend{id,ms,n,misses,reveals,medal,best,prevBest} / drillabort{why}
@@ -59,12 +62,17 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
   async function timeAttack(tag) {
     if (!(await bot.tapAct(page, 'drills'))) return false;
     await bot.sleep(Math.min(persona.menuDelay() + 600, timeLeft()));
+    // 入口のボタンが金色（さそい）のときは、種目の一覧をとばして その種目へまっすぐ行く。--drill で名前を指定したときは、一覧へもどる
+    const direct = await bot.state(page);
+    const invited = !!direct && direct.scene === 'drill';
+    if (invited && args.drill && args.drill !== true) { await bot.tapAct(page, 'back'); await bot.sleep(Math.min(700, timeLeft())); }
     await session.shot(`drills-${tag}`);
     const st = await bot.state(page);
     const list = (await bot.visibleActs(page)).filter((a) => /^drill-/.test(a.name)).map((a) => a.name);
     const want = args.drill && args.drill !== true ? 'drill-' + args.drill : st && st.stats && st.stats.rec ? 'drill-' + st.stats.rec : null;
-    const pick = list.indexOf(want) >= 0 ? want : list[0];
-    if (pick && await bot.tapAct(page, pick)) {
+    const go = invited && !(args.drill && args.drill !== true);
+    const pick = go ? 'drill-' + (direct.stats.drill ? direct.stats.drill.id : '?') + '（さそい）' : list.indexOf(want) >= 0 ? want : list[0];
+    if (go || (pick && await bot.tapAct(page, pick))) {
       const rounds = args.drillAgain ? 2 : 1;
       for (let k = 0; k < rounds && timeLeft() > 8000; k++) {
         let ran = false;

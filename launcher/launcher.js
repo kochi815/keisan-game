@@ -9,30 +9,32 @@
  *   または URL に #home か ?player= がある）は、えらび直さずにその人のホームを出す。
  * - プレイヤーのカードは指を離したときに決まる（iOS が音を鳴らしてよいと認めるのは指を離した瞬間から）。
  *   音は KG.Audio.ready を見ずに頼む（解錠と同じタップで鳴る）。
- * - ゆびならし：3けたの数を4つ（12打）。画面の数字をそのまま打つ。判定は本物の KG.Judge（まちがえたら最初から）。
+ * - ゆびならし：3けた・3けた・4けたの数（10打。0〜9 が1回ずつ）。画面の数字をそのまま打つ。判定は本物の KG.Judge（まちがえたら最初から）。
+ *   数字の台とテンキーは、ズバッとの式・テンキーと同じ場所・同じ大きさ（ほしのぼりとも 15px まで）。指に おぼえさせた場所が、次の画面でずれない。
  *   2つ目からの「キーとキーの間隔」の中央値を profile.learn.keyMs に入れる（1つ目はキーの場所を光らせて教えるので測らない）。
  *   すんだ印は profile.games.launcher.warm。もう記録のある人（10問以上）には出さない。
  * - 「だれが あそぶ？」のカードに数字は出さない（きょうだいを並べて比べさせない）。きょう遊んだ人に小さな星のしるしが付くだけ。
  * - ホームのカードは「きょうの手がら」と「つぎの めあて」を出す所：
- *     2行目 … はじめての子には説明、遊んだことのある子には つぎの めあて（KG.LauncherGames.next。「つぎは くさはら・二の とりで」）。
+ *     2行目 … はじめての子には説明、遊んだことのある子には つぎの めあて（KG.LauncherGames.next。「つぎは くさはら・二の とりで」「きのうの じぶん 517mを こえよう」）。
+ *             ほしのぼりの なかまが遠い日は、たびの進みを細い棒で添える。
  *     札1   … 自己ベスト（KG.Growth.gameRecord）。きょう こえた日は金色の「しんきろく！」が1日残る。
  *             きょうの いちばんが自己ベストの8割以上なら「じこベスト ◯こ　あと ◯こで こえる！」（数はゲームの結果の画面と同じ）。低い回の数は出さない（ホームを「負けを見せる所」にしない）。
  *     札2   … きょう まだ遊んでいなければ「きのう ◯こ」（その日の いちばん。自己ベストと同じ数なら出さない）。
- *     札3   … きょうの復習。その日はじめてホームを開いたときの数（games.launcher.due）を控えて、かたづけるたびに「あと ◯人」と減り、
- *             ぜんぶ終わると「みんな もどった！ あしたは ◯人」。きょう新しくまちがえたぶんは「あと」に足さない（たおしたのに減らない、にしない）。
- *             復習の無かった日（はじめの日など）は、つぎの回にもどる数か、あしたの数だけ。
- *             一度も遊んでいないゲームには出さない（だれが もどってくるのか、まだ知らない）。復習は2本のゲームで共通（KG.Learn.peekDue）。
+ *             きょう遊んで、新記録も「あと ◯で こえる！」も出ないときは、きょう本当にあったことを1つ（KG.LauncherDay.facts。「7×8を とりかえした！」「わり算に ほしが ついた！」）。
+ *             ていねいに解いた子ほど高さがのびず、増えた問題数のほかは何も変わらない回が、その日の1回目の3〜5割あった。何も無い日は出さない（無理にほめない）。
+ *     札3   … きょうの復習。数はゲームの地図・待機画面と同じ（KG.Growth.model().review ＝ KG.Learn.peekBack）。朝は、かならず もどってくる式の名前も言う
+ *             （「きょう もどってくる 7×8丸 ほか 2人」）。「あと ◯人」は、その日いちばん少なくなったときだけ。0になったら「みんな もどった！ あしたは ◯人」。
+ *             一度も遊んでいないゲームには出さない（だれが もどってくるのか、まだ知らない）。復習は2本のゲームで共通。
  *   見出し絵には、ゲーム本体の主人公・キャラクターが、いまの着がえで出る（KG.LauncherGames.look）。
- * - 「せいちょうノート」のボタンは、きょうの良い知らせのカードができて まだ見ていないあいだ「きょうの カードが できたよ！」。
- * - 開いたまま置いたホーム：日付が変わったか、20分以上たってもどったら「だれが あそぶ？」から（姉妹が代わっても、前の子のまま遊ばない）。
- *   それより短ければ、ホームを今の数で描き直す。おうちの人のページは、そのまま（控えの貼り付けの途中で戻さない）。
+ * - 名前の横は、きょうの問題数。朝は「きのう：2のだん 3.2 → 2.6びょう！」（きのうの みてみてカードの1行。良い知らせの無い日だけ問題数）。
+ * - 「せいちょうノート」のボタンは、きょうの良い知らせのカードができて まだ見ていないあいだ「きょうの カード：◯◯」。
+ * - 開いたまま置いた iPad：さいごに さわってから20分以上たつか日付が変わったら「だれが あそぶ？」から（姉妹が代わっても、前の子のまま遊ばない）。
+ *   決まりは launcher/away.js の1か所（2本のゲームでも同じ）。それより短ければ、ホームを今の数で描き直す。おうちの人のページは、そのまま（控えの貼り付けの途中で戻さない）。
  * - ゲームへ行く前に、そのページがあるかを確かめる（無いときは「じゅんびちゅう」と出して、行き止まりのページへ行かない）。
  */
 (function () {
   'use strict';
-  var KG = window.KG, P = KG.Platform, S = KG.Store, L = KG.Learn, A = KG.Audio, Art = KG.LauncherArt, TX = KG.LauncherText, Games = KG.LauncherGames;
-  var AWAY_MS = 20 * 60000;              // これ以上 はなれていたら、だれが遊ぶかを聞き直す
-  var NEAR_BEST = 0.8;                   // 「あと ◯で こえる！」を出すのは、きょうの いちばんが自己ベストのこの割合以上のとき
+  var KG = window.KG, P = KG.Platform, S = KG.Store, L = KG.Learn, A = KG.Audio, Art = KG.LauncherArt, TX = KG.LauncherText, Games = KG.LauncherGames, Day = KG.LauncherDay;
   var doc = document;
   var app = doc.getElementById('app');
   var $ = function (id) { return doc.getElementById(id); };
@@ -71,7 +73,7 @@
   var parentFrom = 'who';
   var sky = null;
   var artJobs = [];                      // 大きさが変わったら描き直す絵
-  var PREF_KEY = 'kg1:launcher', BACK_KEY = 'kg1:launcher:out';
+  var PREF_KEY = 'kg1:launcher', BACK_KEY = KG.Away.OUT_KEY;
   var prefs = safe(function () { return JSON.parse(localStorage.getItem(PREF_KEY)); }) || {};
   function savePrefs() { safe(function () { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); }); }
 
@@ -150,9 +152,9 @@
     var s = profile ? profile.settings : { sfx: 1, bgm: 1 };
     safe(function () { A.setVolume({ sfx: s.sfx, bgm: s.bgm }); });
   }
-  var awayAt = 0;                        // 画面が隠れた時刻
-  P.onPause(function () { awayAt = Date.now(); safe(function () { A.pauseAll(); }); });
+  P.onPause(function () { safe(function () { A.pauseAll(); }); });
   P.onResume(function () { safe(function () { A.resumeAll(); }); comeBack(); });
+  KG.Away.watch(longAway);
 
   // ------------------------------------------------------------ 場面の切り替え
   var SECTION = { who: 'who', home: 'home', warmup: 'warm', growth: 'growth', parent: 'parent' };
@@ -321,14 +323,16 @@
   function launcherData() { return S.game(profile, 'launcher', { warm: 0 }); }
   function dayOf(ms) { return KG.Growth.util.dayKey(ms); }
 
-  // 画面を隠して もどってきた
+  // 長く はなれていた（launcher/away.js）：だれが遊ぶかを聞き直す。おうちの人のページと、もう出ている「だれが あそぶ？」は そのまま
+  function longAway() {
+    if (launching || scene === 'parent' || scene === 'who') return false;
+    closeNote(); closeWarmup(); switchPlayer();
+    return true;
+  }
+  // 画面を隠して もどってきた：数と「きょう遊んだ」の星を、いまのものに描き直す
   function comeBack() {
-    var from = awayAt, now = Date.now();
-    awayAt = 0;
-    if (!from || launching || scene === 'parent') return;
-    if (scene === 'who') buildWho();                                             // 「きょう遊んだ」の星を、いまの日付で
-    else if (dayOf(from) !== dayOf(now) || now - from >= AWAY_MS) { closeNote(); closeWarmup(); switchPlayer(); }
-    else if (scene === 'home') enterHome();
+    if (launching) return;
+    if (scene === 'who') buildWho(); else if (scene === 'home') enterHome();
   }
 
   function afterChoose() {
@@ -340,28 +344,20 @@
   }
 
   // ------------------------------------------------------------ ホーム
-  // きょうの復習の進み：{ all（その日はじめてホームを開いたときの数）, left（まだ のこっている数）, now（いま出せる数）, next（あしたの数）}
-  // のこり ＝ いま出せる数から、きょう新しくまちがえたぶん（はじめの控えに無い式）をのぞいたもの。かたづけた式の数からも確かめて、小さいほう
-  function reviewDay(sm, now) {
-    var d = launcherData(), key = dayOf(now), rec = d.due, seen = {}, done = 0, fresh = 0, k;
-    var due = safe(function () { return L.peekDue(profile.learn, now); }) || 0;
-    if (!rec || rec.k !== key) {
-      rec = d.due = { k: key, n: due, w: {} };                                   // w ＝ そのときの「あと何回で こくふく」。減った式が、きょう かたづけたぶん
-      if (due) sm.weakAll.forEach(function (w) { rec.w[w.key] = w.left; });
-      S.saveSoon(profile);
-    }
-    sm.weakAll.forEach(function (w) { seen[w.key] = w.left; if (rec.w[w.key] === undefined && w.box <= 1) fresh++; });
-    for (k in rec.w) if (seen[k] === undefined || seen[k] < rec.w[k]) done++;
-    return { all: rec.n, left: Math.max(0, Math.min(due - fresh, rec.n - done)), now: due, next: safe(function () { return L.peekDue(profile.learn, now + 86400000); }) || 0 };
-  }
-
   var CARDS = [
     { id: 'zuba', cls: 'a', title: 'gameA', sub: 'gameASub', art: Art.gameA, url: 'zuba/' },
     { id: 'nobori', cls: 'b', title: 'gameB', sub: 'gameBSub', art: Art.gameB, url: 'nobori/' }
   ];
 
-  function gameCard(q, sm, rv, now) {
-    var X = q.cls.toUpperCase(), rec = KG.Growth.gameRecord(profile, q.id, now), look = Games.look(q.id, profile), gold = null;
+  // 1行に入りきらない文は、字を少し小さくする（「つぎは こなゆきの ゆうなぎの うみ・二の とりで」）。全角 max 文字まで そのまま（size ＝ いつもの字の大きさ）
+  function fitLine(el, max, size) {
+    var n = Day.widthOf(el.textContent);
+    if (n > max) el.style.fontSize = 'calc(var(--u) * ' + Math.max(15, size * max / n).toFixed(1) + ')';
+    return el;
+  }
+
+  function gameCard(q, rec, rv, m, now, facts) {
+    var X = q.cls.toUpperCase(), look = Games.look(q.id, profile), gold = null, played = rec.plays > 0 || rec.best > 0;
     var card = btn('lc-game lc-game-' + q.cls, 'game-' + q.id), artBox = h('div', 'lc-game-art'), cv = h('canvas');
     var info = h('div', 'lc-game-info'), meta = h('div', 'lc-game-meta'), go = h('div', 'lc-game-go');
     art(cv, function (c) { q.art(c, look); });
@@ -373,25 +369,33 @@
       gold.insertBefore(ico('star', '#d26a00'), gold.firstChild);
     } else if (rec.best > 0) {
       var bc = chip(t('best'), amount(rec.best));
-      if (rec.today >= rec.best * NEAR_BEST && rec.today < rec.best) bc.appendChild(h('i', '', t('near' + X, { n: comma(rec.best - rec.today + 1) })));
+      if (Day.isNear(rec)) bc.appendChild(h('i', '', t('near' + X, { n: comma(rec.best - rec.today + 1) })));
     } else chip(t('noBest'));
     if (!rec.today && rec.last && rec.last.score < rec.best) chip(t(rec.last.ago === 1 ? 'lastYesterday' : 'lastBefore'), amount(rec.last.score));
-    if (rec.plays > 0 || rec.best > 0) {
-      if (rv.left > 0) chip(t((rv.left < rv.all ? 'dueLeft' : 'due') + X, { n: rv.left }), null, 'lc-due');
-      else if (rv.all > 0) chip(t((rv.next > 0 ? 'dueNext' : 'dueDone') + X, { n: rv.next }), null, 'lc-done');
-      else if (rv.now > 0) chip(t('dueNew' + X, { n: rv.now }), null, 'lc-due');
-      else if (rv.next > 0 && sm.today.n > 0) chip(t('dueTom' + X, { n: rv.next }), null, 'lc-done');
+    if (facts[q.id]) meta.appendChild(add(h('span', 'lc-fact'), ico('star', '#ffcf3a'), doc.createTextNode(facts[q.id])));
+    var due = played ? Day.due(X, rv, m.today.n > 0, grade(), /とりかえした|とり返した|みがいた/.test(facts[q.id] || '')) : null, next = Games.next(q.id, profile, now);
+    if (due) chip(due.text, null, due.done ? 'lc-done' : 'lc-due');
+    if (next.lap) meta.insertBefore(h('span', 'lc-lap', next.lap), meta.firstChild);
+    var sub = h('div', 'lc-game-sub' + (next.text ? ' lc-goal' : ''), next.text || t(q.sub));
+    if (next.text) fitLine(sub, 21, 19);
+    add(info, go, h('div', 'lc-game-title', t(q.title)), sub);
+    if (next.tabi) {
+      var bar = h('div', 'lc-tabi'), fill = h('i');
+      fill.style.width = (3 + 97 * next.tabi.frac) + '%';
+      add(info, add(bar, add(h('span'), fill), h('small', '', next.tabi.text)));
     }
-    var next = Games.next(q.id, profile);
-    add(info, go, h('div', 'lc-game-title', t(q.title)), h('div', 'lc-game-sub' + (next ? ' lc-goal' : ''), next || t(q.sub)), meta);
+    add(info, meta);
     add(card, add(artBox, cv), info);
     P.onTap(card, function () { launch(q.url, card, q.cls); }, { sound: false });
     return { el: card, gold: rec.isNew ? gold : null, score: rec.best };
   }
 
   function enterHome() {
-    var root = $('home'), now = Date.now(), sm = L.summary(profile.learn, now), d = launcherData();
-    if (safe(function () { return KG.Growth.snapshot(profile, now); })) S.saveSoon(profile);
+    var root = $('home'), now = Date.now(), d = launcherData(), key = dayOf(now), G = KG.Growth;
+    if (!d.base || d.base.k !== key) { d.base = { k: key, v: Games.base(profile) }; S.saveSoon(profile); }    // 日付の無い数（おうかん）の朝の控え
+    if (d.due) delete d.due;                                                     // 前の版の、復習の控え（いまは KG.Growth が持つ）
+    if (safe(function () { return G.snapshot(profile, now); })) S.saveSoon(profile);
+    var m = G.model(profile, now), kanji = m.kanji, cards = (profile.games.growth || {}).cards || [];
     root.textContent = '';
     root.setAttribute('data-p', profile.id);
 
@@ -401,23 +405,23 @@
     var sw = btn('kg-btn kg-btn-sub kg-btn-small', 'switch');
     add(sw, ico('people', '#2a3063', 'lc-btn-ico'), h('span', '', t('switchPlayer')));
     P.onTap(sw, function () { sfx.back(); switchPlayer(); }, { sound: false });
-    // きょうの数。まだなら、きのうの数（きのうの つづき、が見える）
-    var yest = sm.days.filter(function (x) { return x.date === dayOf(now - 86400000); })[0];
-    add(bar, me, h('span', 'lc-chip', sm.today.n > 0 ? t('homeToday', { n: sm.today.n }) : yest && yest.n > 0 ? t('homeYest', { n: yest.n }) : t('homeFirst')), sw);
+    add(bar, me, fitLine(h('span', 'lc-chip', Day.head(m, cards, now)), 21, 21), sw);
 
-    var rv = reviewDay(sm, now), games = h('div', 'lc-games'), party = [];
+    var games = h('div', 'lc-games'), party = [], recs = {};
+    CARDS.forEach(function (q) { recs[q.id] = G.gameRecord(profile, q.id, now); });
+    var facts = safe(function () { return Day.facts(profile, recs, m, now, d.base.v); }) || {};
     d.cele = d.cele || {};
     CARDS.forEach(function (q) {
-      var g = gameCard(q, sm, rv, now);
+      var g = gameCard(q, recs[q.id], m.review, m, now, facts);
       games.appendChild(g.el);
       // しんきろくの札は、はじめて見せる1回だけ、星がはじける
       if (g.gold && d.cele[q.id] !== g.score) { d.cele[q.id] = g.score; party.push(g.gold); S.saveSoon(profile); }
     });
 
     var foot = h('div', 'lc-hfoot'), nb = btn('kg-btn lc-note', 'growth'), label = h('span', '', t('growth'));
-    // きょうの良い知らせのカードができていて、まだ見ていなければ、そう言う（遊んだことが、ノートにつながって見える）
-    var top = ((profile.games.growth || {}).cards || [])[0], mark = top && top.d === dayOf(now) ? JSON.stringify(top) : '', fresh = !!mark && d.card !== mark;
-    label.appendChild(h('small', fresh ? 'lc-fresh' : '', t(fresh ? 'growthNew' : 'growthSub')));
+    // きょうの良い知らせのカードができていて、まだ見ていなければ、その1行を出す（遊んだことが、ノートにつながって見える。毎日ちがう文になる）
+    var top = cards[0], mark = top && top.d === key ? JSON.stringify(top) : '', fresh = !!mark && d.card !== mark;
+    label.appendChild(h('small', fresh ? 'lc-fresh' : '', fresh ? t('growthNew', { s: Day.cardLine(top, kanji) }) : t('growthSub')));
     add(nb, ico('note', '#e2620a'), label);
     P.onTap(nb, function () { sfx.open(); if (fresh) { d.card = mark; S.saveSoon(profile); } openGrowth(); }, { sound: false });
     add(foot, nb, parentLink('home'));
@@ -430,7 +434,7 @@
   }
 
   function switchPlayer() {
-    safe(function () { sessionStorage.removeItem(BACK_KEY); });
+    KG.Away.forget();
     S.flush();
     buildWho();
     setScene('who');
@@ -469,17 +473,16 @@
   }
 
   // ------------------------------------------------------------ ゆびならし
-  // 3けたの数を4つ。0〜9 が1回は出る。同じ数の中に同じ数字は入れない・0 から始めない
+  // 3けた・3けた・4けたの3つ。0〜9 が ちょうど1回ずつ出る（同じ数の中に同じ数字は無い）。0 から始めない
+  var WARM = [3, 3, 4];
   function warmNumbers() {
-    var ds = '0123456789'.split(''), i, j, x, out = [];
+    var ds = '0123456789'.split(''), i, j, x;
     for (i = ds.length - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); x = ds[i]; ds[i] = ds[j]; ds[j] = x; }
-    ds = ds.concat([ds[0], ds[3]]);
-    for (i = 0; i < 12; i += 3) {
-      var g = ds.slice(i, i + 3);
+    return WARM.map(function (n) {
+      var g = ds.splice(0, n);
       if (g[0] === '0') { g[0] = g[1]; g[1] = '0'; }
-      out.push(g.join(''));
-    }
-    return out;
+      return g.join('');
+    });
   }
 
   function startWarmup() {
@@ -487,10 +490,10 @@
     root.textContent = '';
     root.setAttribute('data-side', profile.settings.padSide === 'left' ? 'left' : 'right');
     var main = h('div', 'lc-wmain'), panel = h('div', 'lc-wpanel'), msg = h('div', 'lc-wmsg'), prog = h('div', 'lc-wprog');
-    var padBox = h('div', 'lc-wpad'), padIn = h('div', 'lc-wpad-in'), skip = btn('kg-btn kg-btn-sub kg-btn-small lc-wskip', 'skip', t('skip'));
-    for (var i = 0; i < 12; i++) prog.appendChild(h('i'));
-    add(main, h('div', 'lc-wtitle', t('warmTitle')), h('div', 'lc-wsub', t('warmSub')), panel, msg, prog, skip);
-    add(root, main, add(padBox, padIn));
+    var side = h('div', 'lc-wside'), padBox = h('div', 'lc-wpad'), padIn = h('div', 'lc-wpad-in'), skip = btn('kg-btn kg-btn-sub kg-btn-small lc-wskip', 'skip', t('skip'));
+    WARM.forEach(function (n) { var g = h('span'); for (var i = 0; i < n; i++) g.appendChild(h('i')); prog.appendChild(g); });
+    add(main, h('div', 'lc-wtitle', t('warmTitle')), h('div', 'lc-wsub', t('warmSub')), prog, msg, skip);
+    add(root, main, add(side, panel, add(padBox, padIn)));
     stats = { n: 0, ok: 0, miss: 0, combo: 0, score: 0 };
     warm = { nums: warmNumbers(), i: -1, problem: null, judge: null, accepting: false, shownAt: 0, lastKeyAt: 0, gaps: [],
       panel: panel, msg: msg, prog: prog, tiles: [], pad: null, token: 0, pausedAt: 0 };
@@ -507,6 +510,7 @@
     w.problem = { key: 'warm' + i + ':' + s, text: s, skill: 'warmup', tier: 'sure', answer: { type: 'int', keys: s.split(''), text: s, unit: '' } };
     w.judge = KG.Judge.create(w.problem);
     w.panel.textContent = '';
+    w.panel.setAttribute('data-n', s.length);
     w.tiles = s.split('').map(function (d) { var tile = h('div', 'lc-wd', d); w.panel.appendChild(tile); return tile; });
     w.tiles[0].classList.add('lc-next');
     w.lastKeyAt = 0;
@@ -522,7 +526,7 @@
     w.tiles.forEach(function (tile, j) {
       tile.className = 'lc-wd' + (j < count ? ' lc-done' : j === count ? ' lc-next' : '') + (ng ? ' lc-ng' : '');
     });
-    for (var j = 0; j < 3; j++) w.prog.children[w.i * 3 + j].classList.toggle('lc-on', j < count);
+    for (var j = 0; j < w.tiles.length; j++) w.prog.children[w.i].children[j].classList.toggle('lc-on', j < count);
     if (ng) setTimeout(function () { if (warm === w) w.tiles.forEach(function (tile) { tile.classList.remove('lc-ng'); }); }, 260);
   }
 
@@ -565,10 +569,11 @@
     if (clean) { stats.ok++; stats.combo++; } else stats.combo = 0;
     sfx.numDone(w.i);
     burstAt(w.panel, { n: 14, color: 'gold', power: 1 });
-    w.msg.textContent = w.i < 3 ? t('warmGood') : t('warmDone');
+    var last = w.i >= WARM.length - 1;
+    w.msg.textContent = last ? t('warmDone') : t('warmGood');
     log('correct', { key: w.problem.key, ms: Math.round(tm - w.shownAt), rank: null, misses: w.judge.misses });
     var token = w.token;
-    if (w.i < 3) setTimeout(function () { if (warm === w && w.token === token && scene === 'warmup') showWarm(w.i + 1); }, 120);
+    if (!last) setTimeout(function () { if (warm === w && w.token === token && scene === 'warmup') showWarm(w.i + 1); }, 120);
     else {
       w.problem = null;
       sfx.warmDone();
@@ -632,7 +637,7 @@
         root.textContent = '';
         if (dirty) {
           // 記録を読み込んだ・消したあとは、古い内容を持ったまま続けない
-          safe(function () { sessionStorage.removeItem(BACK_KEY); });
+          KG.Away.forget();
           profile = null;
           buildWho();
           setScene('who');
@@ -651,6 +656,7 @@
     redrawArt();
   });
   requestAnimationFrame(redrawArt);
+  setTimeout(Games.prepare, 1200);
   if (bgm) safe(function () { bgm.start({ fadeIn: 1.5 }); });
 
   // 画面のどこをさわっても、小さな星がこぼれる（ボタンは自分の音と星を出す）
@@ -661,10 +667,10 @@
 
   (function start() {
     var cur = S.getCurrentId();
-    // ゲームへ出かけたのが きょうなら、その人のホームへ。前の日に出かけたまま（ゲームを開いたまま 置いてあった）なら、えらび直す
+    // ゲームへ出かけたのが きょうなら、その人のホームへ。前の日に出かけたまま（ゲームを開いたまま 置いてあった）・長く置いてあった間に読み直された（KG.Away.stale）なら、えらび直す
     var back = safe(function () { return dayOf(+sessionStorage.getItem(BACK_KEY)) === dayOf(Date.now()); }) || location.hash === '#home' ||
       /[?&]player=/.test(location.search) || !!P.query('scene');
-    if (!cur || !back) { log('scene', { scene: 'who' }); return; }
+    if (!cur || !back || KG.Away.stale) { log('scene', { scene: 'who' }); return; }
     profile = S.load(cur);
     app.setAttribute('data-p', profile.id);
     applyVolume();

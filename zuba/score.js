@@ -36,6 +36,9 @@
     if (o.first) n = Math.max(n, Tune.killFirst);                          // 最初の1問は必ず「中」
     return n;
   };
+  // 総大将の連撃が標準（tune.genCombo）より多い城では、1発の星を「標準の数 ÷ その城の数」にする（絵の段は変えない）。
+  // そうしないと、早打ちの城（雲の上は6連発）だけ記録が2割高く出て、そのあとの合戦では抜けない
+  S.comboFair = function (n, combo, std) { return combo > std ? Math.max(1, Math.round(n * std / combo)) : n; };
 
   // 倒す数 → 段（0 小 / 1 中 / 2 大 / 3 特大）と、なめらかな強さ 0〜1
   // gk = 学年の鍵（2 | 5）。境目は tune.tierAt
@@ -81,13 +84,16 @@
   // レベル lv に届くまでに要る星の合計
   S.levelAt = function (lv) { var n = Math.max(0, (lv | 0) - 1); return Tune.levelBase * n + Tune.levelStep * n * (n - 1) / 2; };
 
-  // 結果の画面の「あと少し」を1つだけ選ぶ：いちばん近いもの。
-  // d = { stars, prevBest（この合戦の今までの自己ベスト。無ければ 0）, star: stars3 の戻り値, n: 解いた数, total: 星の合計（この合戦を足したあと）,
+  // 結果の画面の「あと少し」を1つだけ選ぶ：いちばん近いもの。ただし★3つを取った合戦では、いつも おうかんの話（何が足りなかったかが1行で分かるように）
+  // d = { stars, prevBest（この合戦の今までの自己ベスト。無ければ 0）, crown: おうかんの線（こえれば もらえる。まだ無ければ 0）, crowned: もらったか,
+  //       star: stars3 の戻り値, n: 解いた数, total: 星の合計（この合戦を足したあと）,
   //       unlock: つぎに開くもの { left: あと何この星か, k, id }（無ければ null）, shiro: つぎの合戦が城で、勝てば国を取れるか }
-  // 戻り値 { kind: 'best'|'starS'|'starOk'|'unlock'|'kuni'|'level', n, to, k, id }（何も無ければ null）。距離は「あと何割か」でそろえて比べる
+  // 戻り値 { kind: 'crown'|'best'|'starS'|'starOk'|'unlock'|'kuni'|'level', n, to, k, id }（何も無ければ null）。距離は「あと何割か」でそろえて比べる
   S.near = function (d) {
-    var c = [], st = d.star, n = Math.max(1, d.n | 0), lv;
-    if (d.prevBest > 0 && d.stars <= d.prevBest) c.push({ kind: 'best', n: d.prevBest - d.stars + 1, dist: (d.prevBest - d.stars + 1) / d.prevBest });
+    var c = [], st = d.star, n = Math.max(1, d.n | 0), lv, cr = d.crown > 0 && !d.crowned ? { kind: 'crown', n: d.crown - d.stars + 1, dist: (d.crown - d.stars + 1) / d.crown } : null;
+    if (cr && st && st.count >= 3) return cr;
+    if (cr) c.push(cr);
+    else if (d.prevBest > 0 && d.stars <= d.prevBest) c.push({ kind: 'best', n: d.prevBest - d.stars + 1, dist: (d.prevBest - d.stars + 1) / d.prevBest });
     if (st && st.count < 3) {
       // ★が1つ足りないときだけ「あと◯で ★3つ」と言える。2つ足りないときは、近いほうで「★2つ」
       if (st.needS > 0 && (st.needOk === 0 || st.needS <= st.needOk)) c.push({ kind: 'starS', n: st.needS, to: st.count + 1, dist: st.needS / n + 0.02 });

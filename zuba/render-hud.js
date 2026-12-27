@@ -49,13 +49,19 @@
 
     // ---- 自己ベストまで あと何こ（同じ形の合戦の記録があるとき）。こえたら金色の1行に変わる。
     // 星カウンターの右どなり（下に置くと、まん中の武将の名前と重なる）
-    if (hud.prevBest > 0 && !hud.rushOn) {
+    if ((hud.prevBest > 0 || hud.crown > 0) && !hud.rushOn) {
       x = x0 + 150 * u;
       plate(g, x - 2 * u, y0, 112 * u, 46 * u, 12 * u, u);
-      if (hud.toBest > 0) {
-        var tb = Art.label(ZB.T('hudToBest'), 'note');
+      var cr = hud.toCrown > 0;                    // まず おうかんまで（いつも手が届く所にある）。こえたら自己ベストまで
+      if (cr || (hud.toBest > 0 && !(hud.crown > 0 && hud.crownPulse < 1.6))) {
+        var tb = Art.label(ZB.T(cr ? 'hudToCrown' : 'hudToBest'), 'note'), left = cr ? hud.toCrown : hud.toBest;
         Art.put(g, tb, x + 54 * u, y0 + 12 * u, Math.min(0.64, 106 / tb.w) * u);
-        g.textAlign = 'center'; outlined(g, String(hud.toBest), x + 54 * u, y0 + 33 * u, 22 * u, '#ffe45c', 5 * u); g.textAlign = 'left';
+        g.textAlign = 'center'; outlined(g, String(left), x + (cr ? 66 : 54) * u, y0 + 33 * u, (cr && left > 999 ? 20 : 22) * u, '#ffe45c', 5 * u); g.textAlign = 'left';
+        if (cr) Art.put(g, Art.crowns[1], x + 16 * u, y0 + 32 * u, 0.56 * u);
+      } else if (hud.crown > 0 && hud.crownPulse < 1.6) {        // おうかんの線を こえた：かんむりが ぽんと出る
+        k = Math.max(0, 1 - hud.crownPulse * 3);
+        Art.put(g, Art.glow, x + 54 * u, y0 + 17 * u, (1.6 + 2 * k) * u); Art.put(g, Art.crowns[1], x + 54 * u, y0 + 17 * u, (0.85 + 1.2 * k) * u);
+        var cl = Art.label(ZB.T('hudCrown'), 'noteGold'); Art.put(g, cl, x + 54 * u, y0 + 37 * u, Math.min(0.62, 108 / cl.w) * u);
       } else {
         ZB.T('hudBest').split(' ').forEach(function (s, i) { var l = Art.label(s, 'noteGold'); Art.put(g, l, x + 54 * u, y0 + (13 + 20 * i) * u, Math.min(0.74, 106 / l.w) * u); });
       }
@@ -95,8 +101,27 @@
       var cnt = Art.label(String(hud.rushCount), 'bannerGold');
       k = Math.max(0, 1 - hud.rushPulse * 5);
       Art.put(g, cnt, W / 2, 74 * u, u * (1 + 0.4 * k));
-      rrect(g, W / 2 - 90 * u, 108 * u, 180 * u, 12 * u, 6 * u); g.fillStyle = PLATE; g.fill();
-      rrect(g, W / 2 - 90 * u, 108 * u, Math.max(12 * u, 180 * u * hud.rushLeft), 12 * u, 6 * u); g.fillStyle = hud.rushHold ? 'rgba(255,228,92,0.45)' : '#ffe45c'; g.fill();
+      if (!hud.rushLast) { rrect(g, W / 2 - 90 * u, 108 * u, 180 * u, 12 * u, 6 * u); g.fillStyle = PLATE; g.fill(); }
+      if (hud.rushLast) {                          // 12 秒たった：いま出ている1問が「ラスト1発」（時計は 0 で止まっている）
+        var la = Art.label(ZB.T('rushLast'), 'bannerGold');
+        Art.put(g, la, W / 2, 128 * u, u * (0.62 + 0.03 * Math.sin(t * 8) + 0.3 * k));
+      } else { rrect(g, W / 2 - 90 * u, 108 * u, Math.max(12 * u, 180 * u * hud.rushLeft), 12 * u, 6 * u); g.fillStyle = hud.rushHold ? 'rgba(255,228,92,0.45)' : '#ffe45c'; g.fill(); }
+    }
+
+    // ---- おだい（2しゅうめ から）：戦場の左下（ゲージの上）に、小さな札で出しておく。たっせいすると 花まる
+    var od = hud.odai;
+    if (od) {
+      var ot = Art.label(ZB.Text.odai(od), 'note'), ok2 = od.done, cnt2 = od.n > 0 && od.k !== 'quick' && !ok2 && !od.lost ? Art.label(od.k === 'miss' ? ZB.T('odaiNow', od.now) : od.now + ' / ' + od.n, 'noteGold') : null;
+      var os = 0.74 * u, ow = 44 * u + ot.w * os + (cnt2 ? cnt2.w * os + 4 * u : 0), ox = mir ? W - 14 * u - ow : 14 * u, oy = H - 70 * u;
+      k = Math.max(0, 1 - hud.odaiPulse * 2.2);
+      g.globalAlpha = od.lost ? 0.45 : 1;
+      plate(g, ox, oy, ow, 32 * u, 16 * u, u);
+      if (ok2) { rrect(g, ox, oy, ow, 32 * u, 16 * u); g.strokeStyle = '#ffe45c'; g.lineWidth = 3 * u; g.stroke(); }
+      if (k > 0) Art.put(g, Art.glow, ox + 20 * u, oy + 16 * u, 5 * k * u);
+      Art.put(g, Art.hanamaru[ok2 ? 1 : 0], ox + 20 * u, oy + 16 * u, (0.74 + 1.3 * k) * u);
+      Art.put(g, ot, ox + 36 * u + ot.w * os / 2, oy + 16 * u, os);
+      if (cnt2) Art.put(g, cnt2, ox + 38 * u + ot.w * os + cnt2.w * os / 2, oy + 16 * u, os);
+      g.globalAlpha = 1;
     }
 
     // ---- 武将の名前と のこり（よろいの数）。戦場の上のまん中に固定する（スタンプや「+18」と重ならない場所）

@@ -10,7 +10,7 @@
  * 考えている間に 星の玉がたまっていたら（hit.power 1〜4。idle.js）、玉が飛んで一撃が派手になる（unleash）。星の数は同じ。
  * hit = { vr: 見た目のランク 'S'|'A'|'B'|null, n: 倒す数, ms: かかった時間（スタンプ用。無ければ null）, combo: 連続正解,
  *         stamp: { key, n, style, fancy, noSec }（score.js の stamp）, tier: 段 0〜3, pw: なめらかな強さ 0〜1, power: たまった段 0〜4,
- *         from: まえに この式に かかった時間 ms（縮んだときだけ。スタンプの下に「5.7 → 2.0びょう！」）}
+ *         note: スタンプの下に出す ひとこと（「5.7 → 2.0びょう！」「おしかえした！」。無ければ秒）, back: 前線の あぶない所から押し返した一撃か }
  * 技の形は演算で変わる：＋ 横なぎ / − つきぬけ / × 三連斬り / ÷ 地面を割る衝撃波。
  * 同じ絵を続けない：横なぎは3つの角度、つきは3つの高さ、大きい一撃のしあげ（輪・十文字・光の柱）も順に変える。
  * ナイスとはやいの差：はやい以上は、スタンプの下に筆のひとはけ・時間の表示・たての破片・残像。ナイスは小さな白い字だけ。
@@ -74,12 +74,12 @@
     // 力をためた一撃（しんそく以外）：速さの言葉より「ためぎり！」。ゆっくり考えて正解した子の、いちばん大きい一撃に小さな「ナイス」を付けない
     if (hit.power >= 2 && hit.vr !== 'S') st = { key: 'tame', n: 0, style: hit.power >= 3 ? 'stampS3' : 'stampS2', fancy: hit.power >= 3, noSec: true };
     var u = F.u, h = F.hero, big = hit.vr === 'S' || st.key === 'tame', spr = Art.label(ZB.T(st.key, st.n), st.style);
-    var sec = hit.from ? ZB.T('shrink', (hit.from / 1000).toFixed(1), (hit.raw / 1000).toFixed(1)) : hit.ms != null && hit.vr !== 'B' && !st.noSec ? ZB.sec(hit.ms) : '';
+    var sec = hit.note || (hit.ms != null && hit.vr !== 'B' && !st.noSec ? ZB.sec(hit.ms) : '');
     k = (k || 1) * Math.min(1, F.W * 0.66 / (spr.w * u));                // 長い言葉は戦場の幅の 2/3 に収める（「+18」や武将にかぶらない）
     var x = h.x * F.W - 64 * u, y = F.gy(h.z) - Tune.heroH * u - 68 * u, half = spr.w * 0.5 * k * u + 8 * u;
     x = Math.max(half, Math.min(x, F.W - half));                          // 右の列（式のパネル）にはみ出さない
     Fx.text('stamp', spr, x, y, {
-      sub: sec ? Art.label(sec, hit.from ? 'timeGold' : 'time') : null, rot: ROT[st.style] || 0, burst: big, k: k, d: hit.from ? 1.35 : big ? 0.95 : hit.vr === 'A' ? 0.8 : 0.6,
+      sub: sec ? Art.label(sec, hit.note ? 'timeGold' : 'time') : null, rot: ROT[st.style] || 0, burst: big, k: k, d: hit.note ? 1.35 : big ? 0.95 : hit.vr === 'A' ? 0.8 : 0.6,
       plate: st.style === 'stampS2' || st.style === 'stampS3' ? Art.ribbonS : hit.vr === 'A' ? Art.ribbonA : null,
     });
     if (big) Fx.sparks(x, y, u, st.fancy ? 22 : 10, st.fancy ? 1.4 : 0.9, st.fancy ? Art.star : null);
@@ -191,6 +191,7 @@
     var tier = hit.tier, pw = hit.pw, n = hit.n, shape = S.shapeOf(c.p), u = F.u, v = variant++ % 3, fast = hit.vr === 'S' || hit.vr === 'A';
     var fm = formOf(shape);                        // 武器で、ふり方と飛び方が変わる（数は同じ）
     F.heroSwing(fm[0], v);
+    F.hole(Tune.holeSec[tier]);                    // 大きい一撃ほど、群れの穴が長く残る（すぐ元どおりの壁にもどると「いくら倒しても減らない」に見える）
     var res = blow(fm[1], n, { pw: pw, k: LAUNCH[tier], tilt: v === 1 ? 1 : v === 2 ? -1 : 0 });
     slashFx(shape, tier, pw, v, res, fast);
     Fx.hitstop(Tune.hitstop[tier], now);
@@ -198,6 +199,10 @@
     Fx.flash(Tune.flash[tier]);
     Fx.dust(res.cx, res.cy + 34 * u, u, DUST[tier], 1 + 0.4 * pw);
     if (SHARDS[tier] || fast) Fx.shards(res.cx + 30 * u, res.cy, u, Math.max(SHARDS[tier], fast ? 6 : 0));     // たてごと割る（はやい以上）
+    if (hit.back) {                                // あぶない所から押し返した：足もとから大きな輪が走り、群れがどっと下がる（game.js の backUntil）
+      Fx.slash({ k: 'ring', ground: true, d: 0.6, delay: 0.02, x: F.hero.x * F.W - 40 * u, y: F.gy(Tune.heroZ), r0: 60, r1: 620, flat: 0.36, gold: true });
+      Fx.lines(0.5); Fx.sparks(F.hero.x * F.W - 60 * u, F.gy(Tune.heroZ) - 60 * u, u, 20, 1.4, Art.star);
+    }
     // 0.45 秒〜：穴のあいた所に土けむりの輪（そこへ後ろの列が詰めてくる）
     later(0.42, function () { Fx.dust(res.cx - 20 * u, res.cy + 40 * u, u, 4 + tier * 2, 0.8); });
     unleash(hit, res.cx, res.cy);
@@ -304,6 +309,12 @@
     if (nakama) S.friendIn();
     else if (flag > 0) Fx.slash({ k: 'icon', spr: Art.flags[flag], d: 1.4, delay: 0.2, x: hx, y: by - 4 * u, rise: 54, size: 2.1 });
   };
+  // にげ武将の結果を、主人公の足もとに小さな字で（「どうの はた！　あした また くる」）。帯にすると、次の一撃の絵がかくれる
+  S.word = function (main, sub, won) {
+    var u = F.u, spr = Art.label(main, won ? 'num' : 'name'), s2 = sub ? Art.label(sub, 'note') : null, w = Math.max(spr.w, s2 ? s2.w : 0) * u, x = Math.max(w / 2 + 8 * u, Math.min(F.W - w / 2 - 8 * u, F.hero.x * F.W - 60 * u)), y = F.gy(Tune.heroZ) + 62 * u;
+    Fx.text('num', spr, x, y + 30 * u, { k: 1, d: 1.6 });
+    if (s2) Fx.text('num', s2, x, y + 64 * u, { k: 1, d: 1.6 });
+  };
   // なかまに なった！：白い小雲になって、主人公のとなりで2回はねる（まちがえた問題が友だちになる、このゲームの柱。大きく見せる）
   S.friendIn = function () {
     var u = F.u, x = F.hero.x * F.W - 176 * u, y = F.gy(Tune.heroZ) - 46 * u;
@@ -314,11 +325,13 @@
   S.flagUp = function (flag) { Fx.slash({ k: 'icon', spr: Art.flags[flag], d: 1.4, delay: 0.2, x: F.hero.x * F.W - 96 * F.u, y: F.gy(Tune.heroZ) - 44 * F.u, rise: 54, size: 2.1 }); };
   // まちがえた問題を持って、覆面のモクモクが逃げる（左の門へ）。頭の上に式の札。
   // peek = まちがえてはいない（ゆっくりだった）：逃げずに、地面から顔を出して見ている
-  S.flee = function (name, peek) {
+  // quiet = すぐ帯が出る：字は出さない（式の札を持って逃げていく絵だけ）
+  S.flee = function (name, peek, quiet) {
     var u = F.u, x = Math.max(0.3, Math.min(0.6, F.frontX() + 0.04)), z = 0.78, spr = Art.label(ZB.T(peek ? 'nigePeek' : 'nigeFled', name), 'name');
     if (peek) x = Math.max(0.42, x);
     F.runner(peek ? 'peek' : 'nige', x, z, Art.label(name, 'sign'));
     Fx.dust(x * F.W, F.gy(z), u, 6, 1.1);
+    if (quiet) return;
     // 字は、左の はしと主人公にかからない所に。武将・総大将が立っている間は、顔にかぶらないように足もとの下へ（「いまだ！ じっくり ねらえ」と同時に出ることが多い）
     var low = F.boss && F.boss.kind !== 'nige' && F.boss.dying < 0;
     Fx.text('num', spr, Math.max(spr.w * 0.5 * u + 8 * u, Math.min(x * F.W - 40 * u, F.hero.x * F.W - (64 + spr.w * 0.5) * u)), F.gy(z) + (low ? 92 : -150) * u, { k: 1, d: 1.7 });

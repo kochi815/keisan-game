@@ -27,6 +27,8 @@
   F.dense = false;               // 大乱戦：密度最大
   F.marching = false;            // 群れが迫っている間だけ足ぶみが速い
   F.gust = 0;                    // 旗がはためく強さ（考えている間の「ため」）
+  F.danger = 0; F.dangerA = 0; F.dangerE = 0; F.dangerPulse = 0;   // 前線が主人公のそばまで来た（game.js の dangerTick）：0/1・いまの強さ・なめらかにした強さ・来た瞬間の光
+  var holeUntil = 0;             // 一撃の穴が残っている時刻（戦場の時間）
   F.leaving = [];                // 去っていく武将（倒れた・逃げた）。次の武将が出てきても、最後まで描く
   F.runners = [];                // 逃げていく覆面のモクモク・駆け抜ける なかま
   F.mix = [0.62, 0.17, 0.13, 0.08];
@@ -88,7 +90,8 @@
     F.front = front == null ? Tune.front0 : front;
     F.arena = false; F.hush = false; F.dense = false; F.marching = false; F.boss = null; F.spawning = true; F.party = 0; F.gust = 0;
     F.leaving.length = 0; F.runners.length = 0;
-    F.simT = 0; flinchUntil = 0;
+    F.simT = 0; flinchUntil = 0; holeUntil = 0;
+    F.danger = F.dangerA = F.dangerE = F.dangerPulse = 0;
     F.night = F.nightT = 0; F.dawn = F.dawnT = 0;
     F.sky.stars.length = 0; F.sky.seq++;
     slotI = 0;
@@ -106,7 +109,7 @@
 
   function updateMobs(simDt) {
     var u = F.u, i, j, lane, m, prev, target, dx, sp, limit, last, pv;
-    var hold = F.simT < flinchUntil ? 0.014 : 0;
+    var hold = F.simT < flinchUntil ? 0.014 : 0, rushIn = F.simT < holeUntil ? Tune.holeIn : Tune.rushIn;
     for (i = 0; i < lanes.length; i++) {
       lane = lanes[i];
       limit = laneLimit(i) - hold;
@@ -120,7 +123,7 @@
         if (hold && dx > 0 && j < 2) dx = -0.004;
         if (dx > 0.0006) {
           // 前の1体が走っていれば同じ速さでついていく（追いつく速さだけで決めると、走る列がのびて群れが まばらになる）
-          sp = Math.max((Tune.walk + Math.min(Tune.rushIn, dx * 4.2)) * m.spd, pv);
+          sp = Math.max((Tune.walk + Math.min(rushIn, dx * 4.2)) * m.spd, pv);
           sp = Math.min(dx, sp * simDt);
           m.x += sp;
           pv = simDt > 0 ? sp / simDt : 0;
@@ -280,6 +283,9 @@
     return out;
   }
 
+  // 一撃の穴を sec 秒のこす。前の穴がまだ残っているうちに次の一撃が来たら、そこは ほかの列が詰めてくるので、短めに
+  F.hole = function (sec) { holeUntil = F.simT < holeUntil ? F.simT + sec * 0.5 : F.simT + sec; };
+
   // 群れが一歩前へ（ミス）／びっくりして跳ねる（武将への一撃）
   F.startle = function (k) {
     for (var i = 0; i < lanes.length; i++) for (var j = 0; j < lanes[i].length; j++) lanes[i][j].jump = Math.min(1, k * rnd(0.6, 1));
@@ -364,7 +370,8 @@
     if (h.powerPulse > 0) h.powerPulse = Math.max(0, h.powerPulse - dt * 1.5);
     h.powerA += (h.power - h.powerA) * Math.min(1, dt * (h.power ? 5 : 14));
     if (!h.power && h.powerA < 0.05) h.powerA = 0;
-    var idle = -1.05 + Math.sin(h.bob * 2.1) * 0.04 - h.charge * 0.13 + (h.charge ? Math.sin(F.rt * 40) * 0.02 : 0);
+    var guard = F.dangerE;                         // あぶない：足をふんばって、武器を前に構える
+    var idle = -1.05 - 0.75 * guard + Math.sin(h.bob * 2.1) * 0.04 + Math.sin(F.rt * 34) * 0.025 * guard - h.charge * 0.13 + (h.charge ? Math.sin(F.rt * 40) * 0.02 : 0);
     if (h.victory) idle = -1.45 + Math.sin(h.bob * 3) * 0.06;
     h.lunge = 0;
     if (h.swing >= 0) {
@@ -388,7 +395,7 @@
       k = h.recoil / 0.26;
       h.angle = idle + Math.sin(k * Math.PI) * 0.75;     // はじかれて後ろへ
       h.lunge = Math.sin(k * Math.PI) * 7 * u;
-    } else h.angle = idle;
+    } else { h.angle = idle; h.lunge = 13 * u * guard; }
     // マフラー：くびに結んだ点の鎖。風は右へ（主人公の後ろへ）
     k = Tune.heroH * u / 150;
     var ax = h.x * F.W + h.lunge + ZB.Art.heroNeck.x * k, ay = F.gy(h.z) + ZB.Art.heroNeck.y * k - (h.victory ? Math.abs(Math.sin(h.bob * 6)) * 10 * u : 0);
@@ -556,6 +563,8 @@
     updateBoss(simDt);
     updateRunners(simDt);
     if (F.gust > 0) F.gust = Math.max(0, F.gust - dt * 0.9);
+    F.dangerE += (F.dangerA - F.dangerE) * Math.min(1, dt * 7);
+    if (F.dangerPulse > 0) F.dangerPulse = Math.max(0, F.dangerPulse - dt * 1.3);
     if (F.party) {                                 // 夜明け：星を返したモクモクが、白い小雲になって気持ちよさそうに浮かぶ
       F.party -= dt;
       if (F.party <= 0) {

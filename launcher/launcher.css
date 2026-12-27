@@ -318,7 +318,7 @@
 }
 
 .lc-plink small {
-  font-size: 0.8em;
+  font-size: max(13px, 0.8em);
   opacity: 0.75;
 }
 

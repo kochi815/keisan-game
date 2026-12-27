@@ -43,9 +43,8 @@
 }
 
 .nb-tight .nb-res-row,
-.nb-tight .nb-res-grew,
 .nb-tight .nb-res-near,
-.nb-tight .nb-res-clear {
+.nb-tight .nb-res-line {
   margin-top: calc(var(--kg-u) * 5);
 }
 
@@ -139,31 +138,8 @@
   display: none;
 }
 
-.nb-res-grew {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5em;
-  margin-top: calc(var(--kg-u) * 8);
-  font-size: calc(var(--kg-u) * 20);
-  color: #9dffd0;
-}
-
-.nb-res-grew.nb-on {
-  display: flex;
-}
-
-.nb-res-grew i {
-  padding: 0 0.6em;
-  border-radius: 999px;
-  font-style: normal;
-  font-size: 0.85em;
-  color: #0e4a34;
-  background: #9dffd0;
-}
-
-/* にがてを こくふくした（せいざに なった）：カードでいちばん目立つ金色の1行 */
-.nb-res-clear {
+/* 知らせ1つ（news.js の line）：のびた・いちばん はやい…は緑、こくふく（せいざに なった）と ★ は、カードでいちばん目立つ金色 */
+.nb-res-line {
   display: none;
   align-items: center;
   justify-content: center;
@@ -172,22 +148,50 @@
   max-width: 100%;
   box-sizing: border-box;
   margin: calc(var(--kg-u) * 9) auto 0;
-  padding: 0.14em 0.9em 0.18em 0.6em;
+  padding: 0.14em 0.9em 0.18em;
   border-radius: 999px;
-  font-size: calc(var(--kg-u) * 21);
-  white-space: nowrap;
+  font-size: calc(var(--kg-u) * 20);
+  white-space: pre;
+  color: #0e4a34;
+  background: linear-gradient(180deg, #d3ffe9 0%, #8ff0c4 100%);
+}
+
+.nb-res-line.nb-on {
+  display: flex;
+}
+
+.nb-res-line[data-kind="clear"],
+.nb-res-line[data-kind="up"],
+.nb-res-line[data-kind="polish"] {
   color: var(--nb-ink);
   background: linear-gradient(180deg, #fff6c2 0%, #ffd84a 100%);
   box-shadow: 0 0 calc(var(--kg-u) * 18) rgba(255, 220, 110, 0.75);
 }
 
-.nb-res-clear.nb-on {
-  display: flex;
+.nb-res-line i {
+  padding: 0 0.6em;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.85em;
+  color: #ffffff;
+  background: #1d8a62;
 }
 
-.nb-res-clear .nb-ico {
+.nb-res-line .nb-ico {
   width: 1.4em !important;
   height: 1.4em !important;
+}
+
+/* 日ごとの秒数の小さな線 */
+.nb-res-spark {
+  display: none;
+  align-self: center;
+  width: calc(var(--kg-u) * 72);
+  height: calc(var(--kg-u) * 27);
+}
+
+.nb-res-spark.nb-on {
+  display: block;
 }
 
 .nb-res-was {
@@ -208,25 +212,15 @@
   display: none;
 }
 
-.nb-res-near.nb-best {
-  font-size: calc(var(--kg-u) * 24);
+/* 次の1回で なかまになる・次の相手は勝てる距離：目立たせる */
+.nb-res-near[data-kind="chara"],
+.nb-res-near[data-kind="opp"] {
   color: #ffe066;
 }
 
-/* そらランクが上がった知らせ（お祝いの絵は別。ここは1行だけ） */
-.nb-res-rank {
-  display: none;
-  margin-top: calc(var(--kg-u) * 8);
-  padding: 0.25em 0.8em;
-  border-radius: 0.8em;
-  font-size: calc(var(--kg-u) * 19);
-  line-height: 1.35;
-  color: var(--nb-ink);
-  background: #bfe9ff;
-}
-
-.nb-res-rank.nb-on {
-  display: block;
+.nb-res-near.nb-best {
+  font-size: calc(var(--kg-u) * 24);
+  color: #ffe066;
 }
 
 /* メダルの丸（ブロンズ・シルバー・ゴールド）。色だけで見せる（絵文字は使わない） */

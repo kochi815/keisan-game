@@ -21,16 +21,18 @@
  * 確かめてある名前：
  *   scene  title / home / flags / dress / play / pause / result
  *   act    start / battle / retry / again / map / pause / resume / quit（合戦をやめて地図へ。ここでは押さない）/
- *          back（旗ちょう・きがえ → 地図。地図とタイトルでは ランチャーへ戻るので、押さない）/ kuni / stage / flags / dress / wear
+ *          back（旗ちょう・きがえ → 地図。地図とタイトルでは ランチャーへ戻るので、押さない）/ kuni / stage / flags / dress / wear /
+ *          lap（2しゅうめ から：前の しゅう の地図を見る。押さない）/ next（つぎの しゅう が始まる場面の「うけて たつ！」）
+ * 2しゅうめ のステージは kusa1_2 のように「_しゅう」が付く（?stage=kusa1_2 でも開ける）。8国を取り終えた保存は tools/seed-profile.js --days 8 以上で作れる。
  * 結果のボタンは、出てすぐは押せない（0.5秒。開いたもの・自己ベスト・全問正解がある回は 1.25秒。とどめのあとも画面をたたき続けている間は、
- * 指が 0.42秒 止まるまで。長くても 3秒）。--look を 1300 より短くすると、押しても反応しないことがある（不具合ではない）。
+ * 指が 0.75秒 止まるまで。長くても 3秒）。--look を 1300 より短くすると、押しても反応しないことがある（不具合ではない）。
  * 合戦は5幕（① 先陣 → ② 一騎打ち → ③ 流星タイム → ④ 大乱戦 → ⑤ 総大将）。草原の とりで2つ（kusa1・kusa2）だけ ④ の無い短い合戦。
  * 長さの目安：あおい役・ゆき役で 105〜135 秒（短い合戦は 75〜105 秒）、ゆっくりな子の役で 170 秒まで。
  * 1回の実行は 215 秒まで（slot.sh の決まり）なので、何合戦も続けて見るときは --profile-dir で保存を持ち越して、何回かに分ける。
  * 「次の日」は --day-offset 1（タイトルに「きのうの つづき」と「きょう もどってくる：n人」が出る）。
  * ステージを固定するなら URL に ?stage=kusa3 など（zuba/stages.js。地図を通らず、タイトル → その合戦 → 結果 → もう1回）。
  * 進み具合はゲームのイベントで分かる：battle { n, stage } / result { stage, stars, star3, best, perfect, quick, shrink, lv, took, unlock, daily, next, total } /
- *   kuni { id } / unlock { n, lv } / boss { state: in|turn|stun|todome|down } / rush / melee / nige / shrink { a, b }（同じ式の まえ → いま）/
+ *   kuni { id } / unlock { n, lv } / lap { lap }・lapshow（つぎの しゅう）/ danger・pushback（あぶない → おしかえした）/ crown（おうかんの線を こえた）/ odai / unstick（分数の行き止まりを消した）/ boss { state: in|turn|stun|todome|down } / rush / melee / nige / shrink { a, b }（同じ式の まえ → いま）/
  *   idle { power }（考えている間の「ため」）/ retype（分数の打ち直し）/ quit { stars }。stats.phase は van / duel / rush / melee / gen / fin。
  * 名前が合わなくなると、同じ所で 0.3 秒おきに空回りして時間切れになる（summary.txt の「押したボタン」と「場面ごとの時間」で分かる）。
  */
@@ -39,6 +41,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
   const mapEvery = Number(args.mapEvery || 0);
   const visit = String(args.visit || '').split(',').filter(Boolean);
   let battles = 0, homes = 0, titleShot = false;
+  const lapShow = () => page.evaluate(() => { const el = document.getElementById('lapShow'); return !!el && el.classList.contains('zb-on'); });
   const bigAct = () => page.evaluate(() => { const el = document.getElementById('retry'); return el ? el.getAttribute('data-kg-act') : 'retry'; });
   while (timeLeft() > 500) {
     const st = await bot.state(page);
@@ -66,6 +69,15 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
       continue;
     }
     if (scene === 'home') {
+      // 8つの国を取り終えたあと：つぎの しゅう が始まる場面（地図の上に重なる。ボタンは約 4.6 秒後に出る）。見てから「うけて たつ！」を押す
+      if (await lapShow()) {
+        await bot.sleep(Math.min(1500, timeLeft()));
+        await session.shot(`lap-${homes}-a`);
+        await bot.sleep(Math.min(4600, timeLeft()));
+        await session.shot(`lap-${homes}-b`);
+        if (await bot.tapAct(page, 'next', { wait: 3000 })) log('つぎの しゅう へ');
+        await bot.sleep(Math.min(900, timeLeft()));
+      }
       homes++;
       await bot.sleep(Math.min(900, timeLeft()));
       await session.shot(`home-${homes}`);
@@ -79,6 +91,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) =>
         await bot.sleep(Math.min(600, timeLeft()));
       }
       if (timeLeft() < 300) break;
+      if (await lapShow()) continue;                      // 8つめの国の塗りかわりを見ているうちに、場面が始まった
       await session.shot(`home-${homes}-after`);
       if (!(await bot.tapAct(page, 'battle'))) await bot.sleep(300);
       await bot.sleep(300);

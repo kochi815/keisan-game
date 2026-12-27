@@ -78,6 +78,7 @@
     clearTimeout(msgTimer);
     msgEl.textContent = sticky;
     msgEl.classList.remove('zb-msg-big');
+    UI.blink(false);
     barAnim = cancel(barAnim); ringAnim = cancel(ringAnim);
     panel.classList.toggle('zb-calm', !o.timed);
     if (o.timed) {
@@ -99,7 +100,9 @@
     barAnim = cancel(barAnim); ringAnim = cancel(ringAnim);
     panel.classList.add('zb-calm');
   };
-  UI.typed = function (n) { view.setTyped(n); };
+  UI.typed = function (n) { view.setTyped(n); };          // n = 打てた数か、打った字の配列
+  // 答えの枠をゆっくり点滅させる（分数の打ちかけで止まった：「わくを おすと けせるよ」と いっしょに）
+  UI.blink = function (on) { panel.classList.toggle('zb-blink', !!on); };
   UI.flash = function (key, kind) { pad.flash(key, kind); };
   UI.hint = function (key) { pad.hint(key == null ? null : key); };
   UI.miss = function () { view.miss(); };
@@ -144,8 +147,9 @@
   };
 
   // ------------------------------------------------------------ 結果（docs/spec-zuba.md §7）
-  // d = { stars, best, first, near:{kind,n,to,k,id}|null, star3:{count}, quick（即答型1問の ms。出せない合戦は 0）, quickPrev（いままでの さいこう）, quickBest,
+  // d = { stars, best, first, near:{kind,n,to,k,id}|null, star3:{count}, quick（九九1もんの ms。出せない合戦は 0）, quick0（はじめの3合戦の ふつう。くらべて縮んでいるときだけ）, quickBest,
   //       perfect（全問正解）, shrink:{name,a,b}（同じ式の まえ → いま）, flags:{name,flag}（上がった わざの旗）, n, ok, rush, rushBest, rushPrev, grow, skills[], nigeWon, nigeFled, nakama, chase, stage,
+  //       crown（おうかんを もらったか）, crownLine（その線。まだ無ければ 0）, odai:{k,n,now,done}|null, nearFriend（あと1回で なかまになる相手の名前）,
   //       level, unlock（つぎに開くもの）, news（meta.js の知らせ：国とり・解放・きょうのぶん）, advance（つぎの合戦へ進むか）, target（大きいボタンの行き先）}
   // 押せるボタンは最初から出ている（カウントアップ中でも押せる）。お世辞は言わない：祝うのは自己ベストのときだけ
   // 結果のボタンを、押せる見た目（true）／まだの見た目（false。うすく、少し下に）にする（時刻は result.js の R.guard）
@@ -162,6 +166,7 @@
     // 「おいかける！」のときは、だれを追うのか（にげた人数）も言う：上の知らせは3行までなので、「◯人 にげた」が出ていないことがある。国の名前は省く
     $('retrySub').textContent = swapped ? '' : d.chase ? T('chaseTo', d.nigeFled, name.split('・').pop()) : d.advance ? T('nextTo', name) : T('sameTo', name);
     small.textContent = swapped ? goMain : T('toMap');
+    small.style.display = news.lap ? 'none' : '';              // つぎの しゅう が始まる：地図の場面を とばさせない
     $('again').style.display = d.advance ? '' : 'none';
   }
   // 知らせの行を画面に収める：長い行は字を小さく。画面が低くて（Safari のタブバーなど）ボタンと重なるときは、下の行（大事でないほう）から出さない
@@ -183,6 +188,11 @@
     best.textContent = '';
     s3.className = 'zb-res-s3';
     s3.setAttribute('data-n', String(d.star3 ? d.star3.count : 0));
+    // ★3つのとなりに おうかん（線がある合戦だけ）と、おだいの 花まる（2しゅうめ から）
+    $('resCrown').style.display = d.crownLine > 0 ? '' : 'none';
+    $('resCrown').classList.toggle('zb-got', !!d.crown);
+    $('resOdai').style.display = d.odai ? '' : 'none';
+    $('resOdai').classList.toggle('zb-got', !!(d.odai && d.odai.done));
     $('resStage').textContent = ZB.Text.stageName(d.stage);
     resultButtons(d, news);
     // レベルの棒（この合戦でふえたぶんが のびる）と「つぎに ひらく：◯◯　あと◯こ」
@@ -190,24 +200,28 @@
     // 九九・1けたの計算1問の秒と、いままでの さいこう（問題数が少ない合戦は出さない）
     $('resPerRow').style.display = d.quick > 0 ? '' : 'none';
     $('resPer').textContent = d.quick > 0 ? ZB.sec(d.quick) : '';
-    pd.textContent = d.quickBest ? T('resRushBest') : d.quickPrev > 0 ? T('resPerTo', ZB.sec(d.quickPrev)) : '';
+    pd.textContent = d.quickBest ? T('resRushBest') : d.quick0 > 0 ? T('resPerFrom', (d.quick0 / 1000).toFixed(1)) + ' →' : '';
     pd.className = d.quickBest ? 'zb-is-best' : '';
     pf.textContent = d.perfect ? T('resPerfect') : '';
     pf.className = 'zb-res-perfect';
-    $('resAcc').textContent = d.n ? Math.round(d.ok / d.n * 100) + '%' : '-';
+    $('resAcc').textContent = d.n ? T('resAccV', d.ok, d.n) : '-';
     $('resRush').textContent = T('resQ', d.rush);
     // 流星タイム：自己最高との差（最高のときは「さいこう！」、そうでなければ今までの最高を小さく）
     rd.textContent = d.rushBest ? T('resRushBest') : d.rushPrev > 0 ? T('resRushTo', T('resQ', d.rushPrev)) : '';
     rd.className = d.rushBest ? 'zb-is-best' : '';
     while (lines.firstChild) lines.removeChild(lines.firstChild);
-    // 知らせは3行まで（大事な順）：国とり → なかま → 開いたもの → 同じ式の「まえ → いま」→ わざの旗 → きょうのぶん → のびた所（同じスキルどうしの比較だけ）→ にげ武将 → 小5はスキル別の秒
+    // 知らせは3行まで（大事な順）：国とり → 金の国 → なかま → 開いたもの → おだい → 同じ式の「まえ → いま」→ わざの旗 → きょうのぶん → のびた所（同じスキルどうしの比較だけ）→ もうすぐ なかま → にげ武将 → 小5はスキル別の秒
     if (news.took) L.push([news.all ? T('tookAll') : T('took', ZB.Text.kuniName(news.took)), 'zb-res-gold zb-res-took']);
+    if (news.gold) L.push([T('kuniGold', ZB.Text.kuniName(ZB.Stages.get(d.stage).kuni)), 'zb-res-gold zb-res-took']);
     if (d.nakama > 0) L.push([T('resNakama', d.nakama), 'zb-res-gold']);
     ups.forEach(function (x) { L.push([T('unlocked', ZB.Text.wearLong(x.k, x.id)), 'zb-res-gold zb-res-open']); });
-    if (d.shrink) L.push([T('resShrink', d.shrink.name, (d.shrink.a / 1000).toFixed(1), (d.shrink.b / 1000).toFixed(1)), 'zb-res-grow zb-res-shrink']);
+    if (d.odai && d.odai.done) L.push([T('resOdai', ZB.Text.odai(d.odai)), 'zb-res-gold']);
+    if (d.shrink) L.push([d.shrink.wrong ? T('resFixed', d.shrink.name) : T('resShrink', d.shrink.name, (d.shrink.a / 1000).toFixed(1), (d.shrink.b / 1000).toFixed(1)), 'zb-res-grow zb-res-shrink']);
     if (d.flags) L.push([T('resFlag', d.flags.name, d.flags.flag), 'zb-res-gold']);
     if (news.dailyDone) L.push([T('dailyDone'), 'zb-res-daily']);
     if (!d.shrink && d.grow && d.grow.a - d.grow.b >= 100) L.push([T('resGrow', d.grow.name, (d.grow.a / 1000).toFixed(1), (d.grow.b / 1000).toFixed(1)), 'zb-res-grow']);
+    if (d.odai && !d.odai.done) L.push([T('resOdaiMiss', ZB.Text.odai(d.odai)), 'zb-res-note']);
+    if (d.nearFriend) L.push([T('nearFriend', d.nearFriend), 'zb-res-gold']);
     if (d.nigeWon > 0) L.push([T('resNigeWon', d.nigeWon), 'zb-res-gold']);
     if (d.nigeFled > 0 && swapped) L.push([T('resNigeFled', d.nigeFled), 'zb-res-note']);      // ふだんは大きいボタンに出ている（「1人 にげた！ つぎは …」）
     if (!ups.length && news.lvTo > news.lvFrom) L.push([T('lvUp', news.lvTo), 'zb-res-note']);
@@ -228,9 +242,10 @@
       // 自己ベストのときだけ祝う。そうでなければ「あと少し」を1つだけ（いちばん近いもの）
       // 全問正解は、事実なのでいつも祝う（自己ベストと重なったら、音は1回だけ）
       if (d.perfect) pf.className = 'zb-res-perfect zb-on';
-      if (d.best || d.perfect) Sfx.best();
-      if (d.best) { best.textContent = T('resBest'); best.className = 'zb-res-best zb-is-best'; }
-      else if (d.near && !(d.first && d.near.kind === 'level' && d.near.n > 50) && !((d.near.kind === 'unlock' || d.near.kind === 'best') && d.near.n > d.stars * 0.6)) {   // つぎの解放は、次の1合戦で届きそうなときだけ言う（いつもの表示はレベルの棒にある）
+      if (d.best || d.perfect) Sfx.best(); else if (d.crown) Sfx.crown();
+      if (d.crown && !d.best) { best.textContent = T('resCrown'); best.className = 'zb-res-best zb-is-best'; }
+      else if (d.best) { best.textContent = T('resBest'); best.className = 'zb-res-best zb-is-best'; }
+      else if (d.near && !(d.first && d.near.kind === 'level' && d.near.n > 50) && !((d.near.kind === 'unlock' || d.near.kind === 'best' || (d.near.kind === 'crown' && d.star3.count < 3)) && d.near.n > d.stars * 0.6)) {   // つぎの解放は、次の1合戦で届きそうなときだけ言う（いつもの表示はレベルの棒にある）
         k = d.near;
         best.textContent = T('near_' + k.kind, k.n, k.to, k.kind === 'unlock' ? ZB.Text.wearLong(k.k, k.id) : '');
         best.className = 'zb-res-best zb-is-near';

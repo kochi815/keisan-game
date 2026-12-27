@@ -7,7 +7,7 @@
  *   node tools/sim-zuba.js --kid aoi_slow --seeds 8 --battles 10 --detail
  *   node tools/sim-zuba.js --stage map         地図の道順どおりに進む（結果の画面の大きいボタンを押し続けた子。最初の2合戦は④なしの短い合戦）。
  *                                              既定は kusa3（草原の城＝標準の5幕）を くり返す。--stage take3 のように1つのステージも選べる
- *   node tools/sim-zuba.js --stage map --battles 30 --per-day 3 --mode steady    国とり・レベル・解放・きょうのぶんの進み方を見る
+ *   node tools/sim-zuba.js --stage map --battles 48 --per-day 3 --mode steady    国とり・レベル・解放・きょうのぶん・おうかん・2しゅうめ の進み方を見る
  *   node tools/sim-zuba.js --speedup 0.03      「速くなる子」が1合戦ごとに速くなる割合
  *   node tools/sim-zuba.js --per-day 2         1日に何合戦するか（日をまたぐ復習＝にげ武将が出るように、仮想の日付を進める）
  *   node tools/sim-zuba.js --stage map --json out.json          合戦ごとの記録（1問ずつ・幕ごと）を JSON にも書く（ほかの集計に使う）
@@ -29,6 +29,10 @@
  *   ・同じ速さの子：流星タイムの問数が下がっていかない（はじめの3合戦と さいごの3合戦の差が 15% 以内。むずかしい問題がまざると、上手になっても問数がへる）
  *   ・地図の道順（--stage map）：自己ベストが、はじめの6合戦のうちに6割以上の子で出る（くらべる相手がいつも無い、にならない）／最初の解放が2合戦目までに開く／どの子も道順どおりに進む（毎合戦1つ先へ）／3合戦ごとに国を取る／
  *     1日の3合戦目に「きょうのぶん」の知らせが出る／レベルが下がらない
+ *   ・地図の道順・同じ速さの子：おうかん（★3つの上。さいきん3回の自分をこえる）が、7合戦目から先で 18〜38% の合戦で取れる（だれにとっても 3〜5 合戦に1回）／
+ *     「おしかえした！」が 1合戦に 0.6〜2 回／帯（大きい字）が 1合戦に 13 回まで・先陣と大乱戦の一撃に かぶるのが 35% まで／大乱戦の はじめの3問が どれも すぐ答えの出る問題／同じ式が3回以上出る合戦が 15% 以下／
+ *     武将が やさしすぎる計算で始まる合戦が 6% 以下／ごほうびが1つも無い日が 3% 以下（--per-day 2 でも見る）／
+ *     25 合戦目から2しゅうめ に入り、道順どおりに進む（--battles 48 で最後まで）。おだい の たっせい が 25〜65%
  */
 'use strict';
 const fs = require('fs');
@@ -94,6 +98,8 @@ function boot(playerId, rngSeed) {
   const { KG, ZB } = sandbox;
   KG.Platform = { paused: false, pause() {}, resume() {}, tapGuard() {}, perf: { scale: 1 } };
   ZB.Art = hole(); ZB.Fx = hole(); ZB.Field = hole(); ZB.Sfx = hole(); ZB.Strike = hole(); ZB.Render = { mirror: false };
+  const banners = [];                              // 帯（大きい字の横断幕）が出た時刻
+  ZB.Fx.setBanner = () => { banners.push(clock.t); };
   ['zuba/game.js', 'zuba/acts.js', 'zuba/result.js'].forEach(load);
   const profile = KG.Store.load(playerId);
   ZB.Text.use(profile.grade);
@@ -107,7 +113,7 @@ function boot(playerId, rngSeed) {
     for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= clock.t) { const tm = timers.splice(i, 1)[0]; tm.fn(); }
     ZB.Game.update(FRAME / 1000, clock.t);
   }
-  return { clock, KG, ZB, G: ZB.Game, profile, step };
+  return { clock, KG, ZB, G: ZB.Game, profile, step, banners };
 }
 
 // ------------------------------------------------------------ ボット（personas.js の計画どおりにキーを押す）
@@ -182,7 +188,7 @@ function runKid(kid, mode, seed) {
     const per = makePersona(kid, { seed: seed * 1000 + b, overrides: scaled(kid, f, true) });
     const bot = makeBot(env, per);
     clock.day = DAYS ? DAYS[Math.min(b, DAYS.length - 1)] : Math.floor(b / PER_DAY);
-    G.events.length = 0;
+    G.events.length = 0; env.banners.length = 0;
     G.startBattle(MAP ? nextStage : STAGE);
     const t0 = clock.t;
     let guard = 0;
@@ -198,7 +204,7 @@ function runKid(kid, mode, seed) {
     }
     // 1問ずつ（--json）
     const probs = [];
-    if (JSON_OUT) ev.forEach((e) => {
+    ev.forEach((e) => {
       if (e.type === 'problem') probs.push({ t: Math.round(e.t - t0), key: e.key, text: e.text, skill: e.skill, tier: e.tier, phase: e.phase, timed: e.timed, quick: e.quick, review: e.review, w: e.w });
       else if (e.type === 'correct' && probs.length) Object.assign(probs[probs.length - 1], { ms: e.ms, rank: e.rank, n: e.n, kind: e.kind, misses: e.misses, revealed: e.revealed, ikioi: e.ikioi, at: Math.round(e.t - t0) });
     });
@@ -220,6 +226,11 @@ function runKid(kid, mode, seed) {
       reveal: ev.filter((e) => e.type === 'reveal').length, star3: res.star3 || 0, near: res.near || '', best: !!res.best,
       firstOshi: (ev.find((e) => e.type === 'oshikura') || { t: Infinity }).t - t0,
       rushMs: (ev.find((e) => e.type === 'rush' && e.state === 'end') || {}).ms || 0,
+      crown: !!res.crown, line: res.line || 0, odai: res.odai || '', danger: res.danger || 0, back: res.back || 0, clean: res.clean || 0,
+      band: env.banners.length, hits: cor.filter((e) => e.phase === 'van' || e.phase === 'melee').length,
+      bandOn: cor.filter((e) => (e.phase === 'van' || e.phase === 'melee') && env.banners.some((t) => t >= e.t - 1 && t <= e.t + 400)).length,
+      melee3: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').slice(0, 3).filter((e) => e.timed).length, meleeN: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').length,
+      jik: (() => { const a = ev.filter((e) => e.type === 'problem' && e.phase === 'gen'); return a.length >= 2 ? a[a.length - 2] : null; })(),
       quick: res.quick || 0, perfect: !!res.perfect, shrink: res.shrink || null, probs, duel, seed, b, ikioi1: (ev.find((e) => e.type === 'ikioi' && e.level === 1) || { t: Infinity }).t - t0,
       lv: res.lv || 0, took: res.took || '', unlock: res.unlock || '', daily: res.daily || 0, next: res.next || '', total: res.total || 0, day: clock.day,
     });
@@ -288,17 +299,48 @@ for (const kid of KIDS) {
       const firstUnlock = all.map((r) => r.findIndex((x) => x.unlock) + 1);
       check(firstUnlock.every((v) => v >= 1 && v <= 2), `最初の解放は2合戦目までに開く（乱数ごとの合戦：${firstUnlock.join(' ')}）`);
       if (BATTLES >= 6) { const b6 = all.filter((r) => r.slice(0, 6).some((x) => x.best)).length; check(b6 >= SEEDS * 0.6, `自己ベストが はじめの6合戦のうちに出る（${b6}/${SEEDS} 人。ぜんぶで1人 ${(flat.filter((r) => r.best).length / SEEDS).toFixed(1)} 回・全問正解 ${(flat.filter((r) => r.perfect).length / SEEDS).toFixed(1)} 回）`); }
-      const list = env0.ZB.Stages.list;
-      check(all.every((r) => r.every((x, i) => x.stage === list[Math.min(i, list.length - 1)].id || i >= list.length)), `道順どおりに進む（${BATTLES} 合戦で ${r1[Math.min(BATTLES, list.length) - 1].stage} まで）`);
-      check(all.every((r) => r.every((x, i) => (i % 3 === 2 && i < list.length) === !!x.took)), '3合戦ごと（城に勝ったとき）に国を取る');
+      const S = env0.ZB.Stages, idAt = (i) => S.at(i % S.N, Math.floor(i / S.N) + 1).id;       // 24 合戦ごとに つぎの しゅう
+      check(all.every((r) => r.every((x, i) => x.stage === idAt(i))), `道順どおりに進む（${BATTLES} 合戦で ${r1[BATTLES - 1].stage} まで）`);
+      check(all.every((r) => r.every((x, i) => (i % 3 === 2) === !!x.took)), '3合戦ごと（城に勝ったとき）に国を取る');
       check(all.every((r) => r.every((x, i) => i === 0 || x.lv >= r[i - 1].lv)), `レベルは下がらない（${BATTLES} 合戦で レベル ${Math.min(...all.map((r) => r[r.length - 1].lv))}〜${Math.max(...all.map((r) => r[r.length - 1].lv))}・解放 ${Math.min(...all.map((r) => r.filter((x) => x.unlock).reduce((a, x) => a + x.unlock.split(',').length, 0)))}〜${Math.max(...all.map((r) => r.filter((x) => x.unlock).reduce((a, x) => a + x.unlock.split(',').length, 0)))} こ）`);
       if (!DAYS) check(all.every((r) => r.every((x, i) => x.daily === (i % PER_DAY) + 1)), `きょうの合戦の数が日ごとに数え直される（1日 ${PER_DAY} 合戦）`);
+      if (!DAYS && BATTLES >= 9) {
+        // 何も起きない日：国・解放・自己ベスト・おうかん・なかま・全問正解の どれも無い日（1日 2 合戦で遊ぶ子の、城の無い日が あぶない。--per-day 2 で見る）
+        const news = (x) => !!(x.took || x.unlock || x.best || x.crown || x.perfect || (x.nige && x.nige.nakama));
+        let quiet = 0, days = 0; all.forEach((r) => { for (let i = 0; i + PER_DAY <= r.length; i += PER_DAY) { days++; if (!r.slice(i, i + PER_DAY).some(news)) quiet++; } });
+        check(quiet / days <= 0.03, `ごほうびが1つも無い日は ${pct(quiet / days)}（1日 ${PER_DAY} 合戦。3% まで）`);
+      }
+      if (mode === 'steady') {
+        const late = flat.filter((x) => x.b >= 6), rate = (a, f) => (a.length ? a.filter(f).length / a.length : 0);
+        let gaps = []; all.forEach((r) => { let g = 0; r.forEach((x) => { if (x.b < 6) return; g++; if (x.crown) { gaps.push(g); g = 0; } }); });
+        if (late.length >= 60) check(rate(late, (x) => x.crown) >= 0.18 && rate(late, (x) => x.crown) <= 0.38, `おうかん：7合戦目から先の ${pct(rate(late, (x) => x.crown))} の合戦で取れる（18〜38%。あいだは平均 ${mean(gaps).toFixed(1)} 合戦）`);
+        const full = flat.filter((x) => x.b >= 3 && x.meleeN);
+        if (full.length >= 30) {
+          const same = full.filter((x) => { const m = {}; return x.probs.some((p) => (m[p.key] = (m[p.key] || 0) + 1) >= 3); }).length / full.length;
+          check(mean(full.map((x) => x.back)) >= 0.6 && mean(full.map((x) => x.back)) <= 2, `「おしかえした！」は 1合戦に ${mean(full.map((x) => x.back)).toFixed(2)} 回（あぶない場面 ${mean(full.map((x) => x.danger)).toFixed(2)} 回。1度も無い合戦 ${pct(rate(full, (x) => !x.danger))}）`);
+          check(mean(full.map((x) => x.melee3)) >= 2.6, `大乱戦の はじめの3問は、群れが迫る（すぐ答えの出る）問題が ${mean(full.map((x) => x.melee3)).toFixed(2)} 問`);
+          check(same <= 0.15, `同じ式が3回以上出る合戦は ${pct(same)}（15% まで）`);
+          const bandOn = full.reduce((a, x) => a + x.bandOn, 0) / Math.max(1, full.reduce((a, x) => a + x.hits, 0));
+          check(mean(full.map((x) => x.band)) <= 13 && bandOn <= 0.35, `帯は 1合戦に ${mean(full.map((x) => x.band)).toFixed(1)} 回（13 まで）・先陣と大乱戦の正解から 0.4 秒以内に帯が出るのは ${pct(bandOn)}（35% まで）`);
+          // 武将の名前になる計算（一騎打ちの、にげ武将でない1問目）。2問つづけて つまずいた直後の「ひと息」だけは、やさしい計算のまま
+          const dull = env0.ZB.Tune.duelDull, base = env0.ZB.Tune.duelBase, isDull = (p) => !!dull[p.skill] || (env0.KG.Learn.skill(p.skill) || {}).group === base;
+          const duels = full.map((x) => x.probs.filter((p) => p.phase === 'duel' && p.kind !== 'nige')[0]).filter(Boolean);
+          check(rate(duels, isDull) <= 0.06, `武将が やさしすぎる計算（10までの計算・1〜2のだん／小5は基礎）で始まる合戦は ${pct(rate(duels, isDull))}（6% まで）`);
+          console.log(`      ・ じっくりが すぐ答えの出る問題だった合戦 ${pct(rate(full.filter((x) => x.jik), (x) => x.jik.quick))}`);
+        }
+        const od = flat.filter((x) => x.odai);
+        if (od.length >= 30) {
+          const by = {}; od.forEach((x) => { const k = x.odai.split(':')[0]; (by[k] = by[k] || []).push(!/miss$/.test(x.odai)); });
+          const ok = rate(od, (x) => !/:miss$/.test(x.odai));
+          check(ok >= 0.25 && ok <= 0.65, `おだいの たっせい ${pct(ok)}（${Object.keys(by).map((k) => `${k} ${pct(by[k].filter(Boolean).length / by[k].length)}`).join('・')}）`);
+        }
+      }
       const short = flat.filter((x) => /^kusa[12]$/.test(x.stage)).map((x) => x.sec), std = flat.filter((x) => !/^kusa[12]$/.test(x.stage));
-      const fort = std.filter((x) => !/3$/.test(x.stage)).map((x) => x.sec), shiro = std.filter((x) => /3$/.test(x.stage)).map((x) => x.sec);
+      const fort = std.filter((x) => !/^[a-z]+3/.test(x.stage)).map((x) => x.sec), shiro = std.filter((x) => /^[a-z]+3/.test(x.stage)).map((x) => x.sec);
       const rng3 = (a) => (a.length ? `平均 ${mean(a).toFixed(0)}（${Math.min(...a)}〜${Math.max(...a)}）` : '-');
       console.log(`      ・ 長さ（秒）：短い合戦 ${rng3(short)}／とりで ${rng3(fort)}／城 ${rng3(shiro)}`);
       const byKuse = {};
-      std.filter((x) => /3$/.test(x.stage)).forEach((x) => { (byKuse[x.stage] = byKuse[x.stage] || []).push(x.sec); });
+      std.filter((x) => /^[a-z]+3/.test(x.stage)).forEach((x) => { (byKuse[x.stage] = byKuse[x.stage] || []).push(x.sec); });
       if (Object.keys(byKuse).length) console.log('      ・ 城ごとの長さ：' + Object.keys(byKuse).map((k) => `${k} ${rng3(byKuse[k])}`).join('　'));
       if (slow) check(Math.max(...flat.map((x) => x.sec)) <= 170, `どの合戦も 170 秒以内（最長 ${Math.max(...flat.map((x) => x.sec))}）`);
       else if (std.length) check(mean(std.map((x) => x.sec)) >= 105 && mean(std.map((x) => x.sec)) <= 135, `5幕の合戦の長さ：平均が 105〜135 秒（${rng3(std.map((x) => x.sec))}）`);

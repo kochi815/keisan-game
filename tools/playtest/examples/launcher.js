@@ -8,6 +8,11 @@
  *                    zuba:N / nobori:N  そのゲームを N プレイ（結果を眺めて「もう1回」）
  *                    drill:<種目>       ほしのぼりのタイムアタックを1種目（例 drill:kuku_5）
  *                    note               せいちょうノートを開いて、全部のタブを見る（撮る）
+ *                    switch:<人>        「ひとを かえる」で aoi / yuki に代わる。代わったあとは、その子のペルソナが遊ぶ（_slow は _slow どうし）。
+ *                                       左右・並び・音量が人ごとに替わったかも記録する（例 zuba:1,switch:yuki,nobori:1,switch:aoi,note）
+ *                    away:<所>:<分>     その所（home / zuba / nobori）を開いたまま iPad を置き、<分> たってから もどる。20 分からは「だれが あそぶ？」に
+ *                                       もどっていれば合格。もどっていなければ ! を記録に残す（例 away:home:25,away:nobori:1200）
+ *                                       うしろに :reload を付けると、置いてあった間に iPadOS がページを読み直した場合（例 away:nobori:60:reload）
  *                  ホームに着くたびに、書いてあること（札・つぎの めあて）を記録に残す
  *   --tour 1       ホームのあと「せいちょうノート」を開き、全部のタブを順に見て もどる（--legs note と同じ）
  *   --then zuba    そのあとゲームA（game-zuba）へ入り、残り時間は既定の進め方で遊ぶ（nobori ならゲームB）
@@ -33,6 +38,9 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   const player = str(args.player, bot.playerOf(personaName));
   const look = args.look != null ? Number(args.look) : 1500;
   const then = str(args.then, null);
+  const cast = { [player]: persona };                        // 人ごとの遊び手（switch で代わる）
+  const other = (id) => cast[id] || (cast[id] = bot.persona(/_slow$/.test(personaName) ? id + '_slow' : id, { seed: 100 + Number(args.seed || 1) }));
+  let me = persona;
   const legs = (str(args.legs, null) || (args.tour ? 'note' : '')).split(',').filter(Boolean);
   const t0 = Date.now();
   const at = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
@@ -90,6 +98,59 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
     await bot.sleep(Math.min(500, timeLeft()));
   }
 
+  // ---- 「だれが あそぶ？」で人をえらぶ
+  async function choose(id) {
+    if (!(await tap('player-' + id, { wait: 3000 }))) return false;
+    me = other(id);
+    const s = await bot.waitScene(page, ['warmup', 'home'], 5000);
+    if (s && s.scene === 'warmup') { await bot.playProblems(page, me, { until: { ms: Math.min(60000, timeLeft()), scene: 'home' } }); await bot.waitScene(page, 'home', 6000); }
+    await bot.sleep(700);
+    const st2 = await bot.state(page);
+    const set = await page.evaluate((k) => { const q = JSON.parse(localStorage.getItem('kg1:p:' + k) || '{}').settings || {}; return `左右=${q.padSide} 並び=${q.padLayout} 音量=${q.sfx}/${q.bgm}`; }, id).catch(() => '');
+    log(`${st2 && st2.player === id ? '' : '! '}${id} に代わった scene=${st2 && st2.scene} player=${st2 && st2.player} ${set} :: ${await text('#home')}`);
+    await shot('home-' + id);
+    return true;
+  }
+  async function change(id) {
+    if (!(await tap('switch', { wait: 3000 }))) return;
+    await bot.waitScene(page, 'who', 4000);
+    await bot.sleep(500);
+    await shot('who');
+    await choose(id);
+  }
+
+  // ---- iPad を置いて、min 分たってから もどる
+  async function away(where, min, reload) {
+    if (where !== 'home') {
+      if (!(await tap('game-' + where))) return;
+      for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== where;) await bot.sleep(60);
+      await bot.sleep(1200);
+      await bot.tapAct(page, 'start');
+      await bot.sleep(1300);
+    }
+    const from = await bot.state(page);
+    if (reload) {
+      // さわった時刻の控え（launcher/away.js の SEEN_KEY）だけを昔にして、同じページを開き直す
+      await page.evaluate((ms) => sessionStorage.setItem('kg1:launcher:seen', String(Date.now() - ms)), min * 60000);
+      await page.reload();
+    } else await page.evaluate((ms) => {
+      const show = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); };
+      show('hidden');
+      setTimeout(() => {
+        // 時計を進める（このページの中だけ。ページが替わると もとの時刻にもどる）
+        const D = window.Date, S = function Date() { const a = arguments; if (!(this instanceof S)) return new D(D.now() + ms).toString(); return a.length ? new (Function.prototype.bind.apply(D, [null].concat([].slice.call(a))))() : new D(D.now() + ms); };
+        S.prototype = D.prototype; S.now = () => D.now() + ms; S.parse = D.parse; S.UTC = D.UTC; window.Date = S;
+        show('visible');
+      }, 400);
+    }, min * 60000);
+    await bot.sleep(2600);
+    const s = await bot.state(page), g = await gameOf(), back = g === 'launcher' && !!s && s.scene === 'who';
+    await shot(`away-${where}-${min}`);
+    log(`${back === (min >= 20) ? '' : '! '}${where}（${from && from.scene}）で ${min} 分 置いた${reload ? '（読み直し）' : ''} → ${g} の ${s && s.scene}`);
+    if (back) { await choose(from.player); return; }
+    if (g !== 'launcher') { if (where === 'zuba' || !(await bot.tapAct(page, 'quit'))) await tap('back'); for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== 'launcher';) await bot.sleep(80); await bot.sleep(700); }
+  }
+
   // ---- ゲームを N プレイ
   async function plays(game, n, g0) {
     let done = 0, first = true;
@@ -99,7 +160,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
       if (s.problem && s.accepting) {
         if (first) { log(`${game}: 最初の問題まで ${((Date.now() - g0) / 1000).toFixed(1)} 秒（ホームでのタップから）`); first = false; }
         let left = false;                                      // ほしのぼりは結果の画面に次の1問目が出ている：答えて始まったあとの結果まで
-        const r = await bot.playProblems(page, persona, { until: { ms: timeLeft() - 5000, fn: (x) => { if (x && x.scene !== 'result') left = true; return left && !!x && x.scene === 'result'; } } });
+        const r = await bot.playProblems(page, me, { until: { ms: timeLeft() - 5000, fn: (x) => { if (x && x.scene !== 'result') left = true; return left && !!x && x.scene === 'result'; } } });
         const e = await bot.state(page);
         if (e && e.scene === 'result') {
           done++;
@@ -128,7 +189,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
     await bot.sleep(1200);
     if (await tap('drill-' + id)) {
       let ran = false;
-      const r = await bot.playProblems(page, persona, { until: { ms: timeLeft() - 6000, fn: (x) => { if (x && x.stats && x.stats.drill && x.stats.drill.running) ran = true; return ran && !!x && x.scene !== 'drill'; } } });
+      const r = await bot.playProblems(page, me, { until: { ms: timeLeft() - 6000, fn: (x) => { if (x && x.stats && x.stats.drill && x.stats.drill.running) ran = true; return ran && !!x && x.scene !== 'drill'; } } });
       log(`タイムアタック ${id}: ${r.reason} ${r.solved} 問 @${at()}`);
       await bot.sleep(2500);
       await shot('drillend');
@@ -141,9 +202,11 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 
   for (const leg of legs) {
     if (timeLeft() < 4000) { log('時間切れ: ' + leg + ' は していない'); break; }
-    const [kind, arg] = leg.split(':');
+    const [kind, arg, arg2, arg3] = leg.split(':');
     await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
     if (kind === 'note') { await note(); continue; }
+    if (kind === 'switch') { await change(arg); continue; }
+    if (kind === 'away') { await away(arg || 'home', Number(arg2 || 25), arg3 === 'reload'); continue; }
     const game = kind === 'drill' ? 'nobori' : kind, g0 = Date.now();
     if (!(await tap('game-' + game))) continue;
     for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== game;) await bot.sleep(60);

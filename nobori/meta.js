@@ -4,12 +4,13 @@
  *
  *   var save = NB.Meta.open(profile);                      // 保存を開く（古い形 v1 は読んで直す）
  *   var zones = NB.Meta.zones(save, grade);                // { ref, fixed, blend, list:[{ id, from }], sky }  ゾーンの境目（m）。sky は空の絵の境目（list ＋ 星空の後半の「天の川」）
- *   var opp = NB.Meta.opponent(save, now);                 // null | { kind:'last'|'bronze'|'silver'|'gold', alt, series, far }  この回の相手
- *   var res = NB.Meta.finish(save, grade, run, opp, now);  // run = { alt, series, t } を保存に入れる
+ *   var opp = NB.Meta.opponent(save, now);                 // null | { kind:'last'|'bronze'|'silver'|'gold', alt, series, far, old（'last' が きょうの回でない） }  この回の相手
+ *   var res = NB.Meta.finish(save, grade, run, opp, now, extra);  // run = { alt, series, t } を保存に入れる
+ *      // extra = { jump（ラストジャンプで たびに足す m）, con（この回の星座さがし。stars.js）, ok（きれいに答えた数） }。無いとき（tools/seed-profile.js）は、星座を1つ見つけた回とみなす
  *      → { best（この回の前の自己ベスト）, newBest, first（1回目）, ghost: null | { kind, alt, win, diff, far },
- *          medal: null | 'bronze'|'silver'|'gold'（medals ＝この回に取った全部。2 つまで）, subbed（3連敗か大きな負けで相手を差し替えた）, refSet（基準高度が決まった）,
+ *          medal: null | 'bronze'|'silver'|'gold'（medals ＝この回に取った全部。2 つまで）, subbed（2連敗か大きな負けで相手を差し替えた）, refSet（基準高度が決まった）,
  *          rankUp: null | { rank, ref, before }, zone（この回に届いたゾーンの番号）, nextZone: null | { id, from },
- *          collect: null | { zoo:[図鑑に増えた id…], charas:[なかまになった id…], moon }（collect.js） }
+ *          collect: null | { zoo:[図鑑に増えた id…], charas:[なかまになった id…], moon, star（見つけた星座。stars.js の found） }（collect.js） }
  *
  * 保存の形（v2）:
  *   plays（遊んだ回数）, flights（いまの物差しで遊んだ回数）, best（1プレイの最高高度 m）, total（累計の高さ＝つきまでの たび）,
@@ -17,7 +18,8 @@
  *   firstAlt（1回目の高度。基準が決まるまでの空の境目にだけ使う）, refSamples（2〜10 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
  *   lastRun / bestRun / dayBest / dayMedian（ゴースト用。{ alt, series:[1秒ごとの高度], t }）, day（dayBest・dayMedian の日）,
  *   today { date, runs:[run…], rung（きょう次にいどむ段）, losses（同じ相手に続けて負けた数）, sub（差し替え中）, medals:[kind…] },
- *   medals { bronze, silver, gold }（これまでに取った数）, chara
+ *   medals { bronze, silver, gold }（これまでに取った数）, chara, streakL（続けて負けた数。相手が替わっても・日をまたいでも数える）,
+ *   stars・con・oks（星座さがし。stars.js）, focus・focusOld・starHi・low・polHi・prev・nearKind（結果で なにを言うかの控え。news.js）
  * v1（核の試作）の best / bestRun / lastRun は、高さの物差しがちがう（その子の目安 par.T で重みづけしていた）ので引きつがない
  * （bestV1 に控えるだけ）。plays・total・chara は引きつぐ。
  *
@@ -36,7 +38,10 @@
     ref: 0, rank: 0, firstAlt: 0, refSamples: [], hist: [],
     lastRun: null, bestRun: null, dayBest: null, dayMedian: null, day: '',
     today: null, medals: null, chara: '',
-    per: '',                 // 結果の秒数に出した計算（つぎの回も同じ計算をつづける。frame.js の perSkill）
+    per: '',                 // 結果の秒数に出した計算（「いま のばしている計算」がまだ決まらない間。news.js）
+    streakL: 0,
+    stars: null, con: null, oks: null,                                                                     // 星座さがし（stars.js）
+    focus: null, focusOld: null, starHi: null, low: null, polHi: 0, prev: null, nearKind: '',              // 結果の知らせ（news.js）
     // あつめるもの（図鑑・たび・キャラクター・タイムアタックの控え）は collect.js
     zoo: null, zoneDays: null, tabiGoal: 0, charas: null, drills: null, seen: null,
   };
@@ -91,6 +96,13 @@
       td.medals = Array.isArray(td.medals) ? td.medals.filter(function (k) { return RUNGS.indexOf(k) >= 0; }) : [];
     }
     if (typeof g.chara !== 'string') g.chara = '';
+    g.streakL = Math.max(0, Math.floor(num(g.streakL, 0)));
+    ['starHi', 'low'].forEach(function (k) { if (!g[k] || typeof g[k] !== 'object' || Array.isArray(g[k])) g[k] = {}; });
+    var f = g.focus;
+    if (f && (typeof f !== 'object' || typeof f.id !== 'string' || typeof f.from !== 'string' || !Array.isArray(f.pts))) g.focus = null;
+    else if (f) f.pts = f.pts.filter(function (p) { return Array.isArray(p) && num(p[1], 0) > 0; });
+    if (g.prev && (typeof g.prev !== 'object' || !(num(g.prev.n, 0) > 0))) g.prev = null;
+    if (NB.Stars) NB.Stars.repair(g);
     if (NB.Collect) NB.Collect.repair(g);
     return g;
   }
@@ -111,6 +123,7 @@
       save.day = td.date;
     }
     save.today = newToday(key);
+    save.today.sub = save.streakL >= T().GHOST_LOSSES;        // きのう続けて負けて終わった子は、あくる日の1回目も勝てる距離の相手から
     return true;
   }
 
@@ -164,14 +177,14 @@
     roll(save, now);
     var td = save.today, list = rungs(save), last = save.lastRun;
     var far = !!save.day && dayKey(now - 86400000) !== save.day;          // 「きのう」ではない（何日かあいた）
-    function of(kind, run) { return { kind: kind, alt: run.alt, series: run.series, far: far, t: run.t }; }
+    function of(kind, run) { return { kind: kind, alt: run.alt, series: run.series, far: far, t: run.t, old: kind === 'last' && dayKey(run.t) !== dayKey(now) }; }
     if (list.length && td.rung < list.length && !(td.sub && last)) return of(list[td.rung].kind, list[td.rung].run);
     return last ? of('last', last) : null;
   }
 
   // ---------------------------------------------------------------- 1プレイの結果を入れる
 
-  function finish(save, grade, run, opp, now) {
+  function finish(save, grade, run, opp, now, extra) {
     var tn = T(), alt = Math.round(run.alt);
     var rolled = roll(save, now), td = save.today;
     var res = { best: save.best, newBest: false, first: save.flights === 0, ghost: null, medal: null, medals: [], subbed: false, refSet: false, rankUp: null, zone: 0, nextZone: null, collect: null };
@@ -179,30 +192,30 @@
     // ---- ゴーストとの勝ち負け・メダル
     if (opp) {
       var win = alt >= opp.alt;
-      res.ghost = { kind: opp.kind, alt: Math.round(opp.alt), win: win, diff: Math.abs(alt - Math.round(opp.alt)), far: !!opp.far };
+      res.ghost = { kind: opp.kind, alt: Math.round(opp.alt), win: win, diff: Math.abs(alt - Math.round(opp.alt)), far: !!opp.far, old: !!opp.old };
+      save.streakL = win ? 0 : save.streakL + 1;
       if (!rolled) {
-        if (opp.kind === 'last') {
-          if (td.sub && win) { td.sub = false; td.losses = 0; }           // さっきの じぶんに勝ったら、もとの相手にもどる
-        } else if (win) {
+        if (win) {
           // 勝った段のメダル。次の段の高さもこえていたら、つづけて渡す（1回に MEDALS_PER_RUN まで）。
-          // 結果に出す相手は、いちばん上の段（もう こえた「きのうの ベスト」が、次の相手として出てこない）
-          var ladder = rungs(save), k = opp.kind, top = opp.alt;
-          while (true) {
-            td.medals.push(k);
-            save.medals[k] = (save.medals[k] || 0) + 1;
-            res.medals.push(k);
-            td.rung++;
-            var up = ladder[td.rung];
-            if (!up || res.medals.length >= tn.MEDALS_PER_RUN || alt < up.run.alt) break;
-            k = up.kind; top = up.run.alt;
-          }
-          res.medal = k;
-          res.ghost.kind = k; res.ghost.alt = Math.round(top); res.ghost.diff = alt - Math.round(top);
+          // 相手が「さっきの じぶん」（続けて負けたあと）でも、きょうの段の高さをこえていれば、その段のメダルを渡す
+          // （もう こえた「きのうの じぶん」が、次の相手として出てこない）。結果に出す相手は、いちばん上の段
+          var ladder = rungs(save), up = ladder[td.rung], top = opp.alt;
+          td.sub = false;                                                     // さっきの じぶんに勝ったら、もとの相手にもどる
           td.losses = 0;
+          while (up && res.medals.length < tn.MEDALS_PER_RUN && alt >= up.run.alt) {
+            td.medals.push(up.kind);
+            save.medals[up.kind] = (save.medals[up.kind] || 0) + 1;
+            res.medals.push(up.kind);
+            res.medal = up.kind; top = up.run.alt;
+            up = ladder[++td.rung];
+          }
+          if (res.medal) { res.ghost.kind = res.medal; res.ghost.old = false; res.ghost.alt = Math.round(top); res.ghost.diff = alt - Math.round(top); }
+        } else if (opp.kind === 'last') {
+          if (save.streakL >= tn.GHOST_LOSSES && !td.sub) { td.sub = true; res.subbed = true; }
         } else {
           td.losses++;
-          // 大きくはなされた・3連敗：次は「さっきの じぶん」（勝てる距離を保つ）。おしかった回は、同じ相手にもう一度
-          if (td.losses >= tn.GHOST_LOSSES || alt < opp.alt * (1 - tn.GHOST_FAR)) { td.sub = true; res.subbed = true; }
+          // 大きくはなされた・2回続けて負けた（日をまたいでも）：次は「さっきの じぶん」（勝てる距離を保つ）。おしかった回は、同じ相手にもう一度
+          if (save.streakL >= tn.GHOST_LOSSES || alt < opp.alt * (1 - tn.GHOST_FAR)) { td.sub = true; res.subbed = true; }
         }
       }
     }
@@ -211,7 +224,9 @@
     save.plays++;
     save.flights++;
     if (save.flights === 1) save.firstAlt = alt;
-    save.total = Math.round(save.total + alt);
+    var jump = extra && extra.jump > 0 ? Math.round(extra.jump) : 0;       // ラストジャンプの分は、累計（つきまでの たび）にだけ足す
+    save.total = Math.round(save.total + alt + jump);
+    if (extra && num(extra.ok, -1) >= 0) { save.oks.push(extra.ok); if (save.oks.length > 5) save.oks.shift(); }
     if (alt > save.best) {
       res.newBest = save.best > 0;
       save.best = alt;
@@ -252,7 +267,8 @@
       }
     }
     // ---- 図鑑・つきまでの たび・キャラクター（collect.js。届いたゾーンは、この回の境目で数える）
-    if (NB.Collect) res.collect = NB.Collect.afterRun(save, grade, alt, res.zone, now);
+    if (extra) extra.gotMedals = res.medals.length;
+    if (NB.Collect) res.collect = NB.Collect.afterRun(save, grade, alt + jump, res.zone, now, extra);
     return res;
   }
 
@@ -262,7 +278,7 @@
     zones: zones, zoneOf: zoneOf, rungs: rungs, opponent: opponent, finish: finish,
   };
   if (typeof module !== 'undefined' && module.exports) {
-    try { require('./collect.js'); } catch (e) { /* 無くても、ゴーストとゾーンは動く */ }
+    try { require('./stars.js'); require('./collect.js'); require('./news.js'); } catch (e) { /* 無くても、ゴーストとゾーンは動く */ }
     module.exports = NB.Meta;
   }
 })();

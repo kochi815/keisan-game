@@ -84,7 +84,7 @@
     if (!play) return;
 
     // ---- 時計：月が空を左から右へ渡る（数字は出さない）。止まっている間は月が光る
-    var x0 = geo.left + (geo.flip ? 56 : 104) * u, x1 = geo.left + geo.vis - (geo.flip ? 104 : 56) * u, f = clamp(S.clockMs / (T.PLAY_SEC * 1000), 0, 1);
+    var x0 = geo.left + (geo.flip ? 56 : 128) * u, x1 = geo.left + geo.vis - (geo.flip ? 128 : 56) * u, f = clamp(S.clockMs / (T.PLAY_SEC * 1000), 0, 1);
     var mx = x0 + (x1 - x0) * f, my = 46 * u - Math.sin(f * Math.PI) * 18 * u, cm = Art.spr.clockMoon, ms = cm.w * u * 1.02;
     ctx.strokeStyle = S.phase === 'main' ? 'rgba(255,255,255,0.4)' : 'rgba(255,226,120,0.7)';
     ctx.lineWidth = 2.5 * u;
@@ -202,6 +202,12 @@
         if (bw > avail) bs *= avail / bw;
         var bxc = geo.flip ? geo.left + geo.vis - 50 * u - avail / 2 : geo.left + 50 * u + avail / 2;   // 高度のものさし（端の線と、じぶんの印）にかけない
         text(b.text, bxc, geo.gearY + 96 * u, bs * sc, b.color, 9 * u, bfont);
+        if (b.sub) {
+          // ラストジャンプの2行目（たびに足した高さ）：少しおくれて、下から上へ のぼりながら出る
+          var su = clamp((b.t - 0.18) / 0.22, 0, 1), ss = Math.min(27 * u, 27 * u * avail / Math.max(1, textW(b.sub, 27 * u)));
+          ctx.globalAlpha *= su;
+          text(b.sub, bxc, geo.gearY + (156 - 8 * su - 4 * clamp(b.t - 0.4, 0, 1)) * u, ss, '#ffe066', 7 * u);
+        }
         ctx.globalAlpha = 1;
       }
     }
@@ -277,7 +283,7 @@
       // （待機の間は、左の「きょうの やること」が相手を言っている）
       var showName = S.scene === 'play' && S.clockMs < 5000;
       if (showName) {
-        var name = tx.ghostName(gh.kind, gh.far);
+        var name = tx.ghostName(gh.kind, gh.far, gh.old);
         ctx.globalAlpha = playing ? clamp((5000 - S.clockMs) / 600, 0, 1) : 1;
         text(name, gxc + dir * 20 * u, gy + 1 * u, 17 * u, '#ffffff', 5 * u, null, geo.flip ? 'right' : 'left');
         ctx.globalAlpha = 1;
@@ -310,10 +316,10 @@
     banner: function (label, kind, o) {
       o = o || {};
       push({ text: label, t: 0, life: o.life || (kind === 'gear' ? 1.0 : 1.3), size: o.size || (kind === 'zone' || kind === 'zonefx' ? 30 : kind === 'found' ? 36 : kind === 'air' ? 30 : kind === 'spring' ? 40 : 38),
-        color: o.color || (kind === 'spurt' || kind === 'over' ? '#ffd23e' : kind === 'pass' ? '#bfffd9' : kind === 'fever' || kind === 'spring' || kind === 'gold' || kind === 'found' ? '#ffe066' : kind === 'air' || kind === 'zonefx' ? '#bff0ff' : '#ffffff') });
+        color: o.color || (kind === 'spurt' || kind === 'over' ? '#ffd23e' : kind === 'pass' ? '#bfffd9' : kind === 'fever' || kind === 'spring' || kind === 'gold' || kind === 'found' || kind === 'final' ? '#ffe066' : kind === 'air' || kind === 'zonefx' ? '#bff0ff' : '#ffffff') });
     },
     // ほかの言葉を消して、これだけを出す（ラストジャンプ）
-    only: function (label) { st.queue.length = 0; st.banner = { text: label, t: 0, life: 1.25, size: 40, color: '#ffe066' }; },
+    only: function (label, sub) { st.queue.length = 0; st.banner = { text: label, sub: sub || '', t: 0, life: 1.25, size: 40, color: '#ffe066' }; },
     pop: function (what) { if (what === 'alt') st.altPop = 1; else if (what === 'gear') st.gearPop = 1; else if (what === 'over') st.overPop = 1; else if (what === 'ghost') st.ghostPop = 1; },
     MEDAL: MEDAL,
   };

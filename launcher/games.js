@@ -1,16 +1,26 @@
 /*
- * ランチャーから見た2本のゲーム（ホームのカードの「つぎは ◯◯」と、見出し絵の中身）。読むだけで、ゲームの保存には書かない。
- *   KG.LauncherGames.next(id, profile)   つぎの めあて（1行。まだ遊んでいない・分からないときは ''）
- *   KG.LauncherGames.look(id, profile)   見出し絵に入れるもの
- *       zuba   → { hero(c, x, y, k, かたむき), mob(c, x, y, k, かたむき), flags }（いまの着がえの主人公・モクモクを描く関数。とった国の数 0〜8）
- *       nobori → { chara(c, x, y, k, かたむき), zone }（えらんだキャラクターを描く関数。届いたことのある いちばん上の空 0〜5）
- *       x, y は足もと、k は倍率
+ * ランチャーから見た2本のゲーム（ホームのカードの「つぎは ◯◯」・その日のできごと・見出し絵の中身）。読むだけで、ゲームの保存には書かない。
+ *   KG.LauncherGames.next(id, profile, now)   つぎの めあて → { text（1行。まだ遊んでいない・分からないときは ''）,
+ *       lap（2しゅうめ からの「2しゅうめ」。無ければ ''）, tabi: null | { frac（0〜1）, text }（ほしのぼり：つぎの なかまが 遠い日に添える、たびの進み）}
+ *   KG.LauncherGames.facts(id, profile, now, base)   そのゲームで きょうあったこと → [{ k, … }]（大事な順。文は launcher/text.js の fact*）
+ *       zuba   → 'kuni'（国をとった s）・'crown'（おうかん n こ）
+ *       nobori → 'chara'（なかま s）・'beat'（m: bronze|silver, far）・'zoo'（ずかん s）・'con'（見つけた星座 s。often: true ＝ ほとんど毎回あるので、ほかの話と かわりばんこに）
+ *   KG.LauncherGames.base(profile)            朝の控え（日付の無い数だけ：いまは おうかんの数）。facts の base にわたす
+ *   KG.LauncherGames.nigeName(w)              復習の式の、ズバッとでの呼び名（「7×8丸」）。分からなければ ''
+ *   KG.LauncherGames.prepare()                見出し絵の部品を先に作っておく（1回だけ。ひまな間に呼ぶ）
+ *   KG.LauncherGames.look(id, profile)        見出し絵に入れるもの
+ *       zuba   → { hero(c, x, y, k, かたむき), mob(c, x, y, k, かたむき), flags, gold }（いまの着がえの主人公・モクモクを描く関数。とった国の数 0〜8・そのうち 金の国の番号）
+ *       nobori → { chara(c, x, y, k, かたむき), zone, news(c, x, y, r) | null }（えらんだキャラクターを描く関数。届いたことのある いちばん上の空 0〜5。
+ *                 いちばん新しく会った なかま・ずかん・星座を、半径 r の丸の中に描く関数）
+ *       x, y は足もと（news は まん中）、k は倍率
  *
  * ここで決めたこと:
  * - 地図の道順・ゾーンの境目・文言・主人公の絵は、ゲーム本体のファイル（DOM にさわらない tune.js / stages.js / meta.js / text.js と、
- *   絵の art.js / art-chars.js / artchara.js）をそのまま使う。ランチャーに写しを持つと、ゲームを直したときに話や絵がずれるため。
+ *   絵の art.js / art-chars.js / artsky.js / artchara.js / art2.js）をそのまま使う。ランチャーに写しを持つと、ゲームを直したときに話や絵がずれるため。
  * - ゲームの meta.js は保存を開くときに古い形を直すので、必ず写しをわたす（ランチャーが、ゲームの保存を書きかえない）。
  * - ゲームのファイルが読めない・形が変わったときは、何も返さない（カードは、説明の文と背景だけの絵になる。ホームは止まらない）。
+ * - ほしのぼりの めあては、1〜3回で届くものだけを出す（近い順：つぎの1回で なかまになる → もう少しの はじめての空 → もうすぐの なかま → あと1日で ふえる ずかん → つぎの相手）。
+ *   なかままでの高さは 13〜17 回ぶん先の日が多く（5日目から）、15,322m が 14,800m に減っても近づいた気がしない。遠い日は細い棒で添えるだけにする。
  */
 (function () {
   'use strict';
@@ -35,13 +45,75 @@
     return k;
   }
 
+  // 見出し絵の丸い しるし：いちばん新しく会ったもの（同じ日なら、なかまになった子 → ずかん → 見つけた星座）を描く関数。まだ1つも無ければ null
+  var artDone = false;
+  // 図鑑の絵は、雲・星などの部品から作られる（1回だけ・80ms ほど）。名前を押した瞬間に重ならないように、「だれが あそぶ？」の間に済ませる（launcher.js）
+  function prepare() { if (!artDone) { artDone = true; window.NB.Art.init('#ff5d6c'); } }
+  function newest(save, me) {
+    var NB = window.NB, A = NB.Art, day = '', best = null;
+    function see(d, make) { if (typeof d === 'string' && d > day) { day = d; best = make; } }
+    Object.keys(save.charas || {}).forEach(function (k) { if (k !== me && A.chara[k]) see(save.charas[k], function () { return inside(A.chara[k].poses.float); }); });
+    NB.Collect.ZOO.slice().reverse().forEach(function (e) { see(save.zoo[e.id], function () {
+      return function (c, x, y, r) {                               // 描くときに用意する（ホームが出るのを待たせない）
+        prepare();
+        if (e.zone === 'sunset') ground(c, x, y, r, '#ff9a7c', '#ffe6b4'); else if (e.zone !== 'town' && e.zone !== 'cloud') ground(c, x, y, r, '#141d58', '#3c4cab');     // 地は、会った空の色（図鑑の画面と同じ）
+        if (A.zoo[e.id]) inside(A.zoo[e.id])(c, x, y, r);
+      };
+    }); });
+    Object.keys(save.stars || {}).reverse().forEach(function (id) { see(save.stars[id].d, function () { return constellation(starOf(id)); }); });
+    return best && best();
+  }
+  function ground(c, x, y, r, top, low) { var g = c.createLinearGradient(0, y - r, 0, y + r); g.addColorStop(0, top); g.addColorStop(1, low); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); }
+  // 半径 r の丸に入る大きさで描く
+  function inside(pic) {
+    var w = pic.w || pic.width, h = pic.h || pic.height;
+    return function (c, x, y, r) { var s = 1.72 * r / Math.max(w, h); c.drawImage(pic, x - w * s / 2, y - h * s / 2, w * s, h * s); };
+  }
+  // 星座：夜の色の上に、線と星（形は nobori/stars.js の本物の並び）
+  function starOf(id) { var S = window.NB.Stars; return S && S.get(id); }
+  function constellation(q) {
+    return q && function (c, x, y, r) {
+      var s = 1.42 * r;
+      function P(i) { return [x + q.pts[i].x * s, y + q.pts[i].y * s]; }
+      ground(c, x, y, r, '#141d58', '#2a3886');
+      c.strokeStyle = 'rgba(170,205,255,.9)'; c.lineWidth = r * 0.05; c.lineCap = 'round';
+      c.beginPath(); q.edges.forEach(function (e) { var a = P(e[0]), b = P(e[1]); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); }); c.stroke();
+      q.pts.forEach(function (_, i) { var a = P(i); KG.LauncherArt.star(c, a[0], a[1], r * 0.105, '#fff0a8', 0); });
+    };
+  }
+
+  var ZONE_REACH = 1.2;                  // 「◯◯まで あと ◯m」を出すのは、ふつうの回の高さが、その空の高さの この割合に入る所まで のびているとき
+  var NEAR_PLAYS = 3;                    // 「あと ◯m」で出すのは、この回数ぶんまで
+  function dayOf(ms) { return KG.Growth.util.dayKey(ms); }
+  function sumOf(map) { var n = 0, k; for (k in map || {}) n += map[k] | 0; return n; }
+  // ふつうの回の高さ（さいきんの回の まん中。無ければ自己ベストの 65%）
+  function usual(save) {
+    var a = (save.hist && save.hist.length ? save.hist : save.refSamples || []).slice().sort(function (x, y) { return x - y; });
+    return Math.max(50, a.length >= 3 ? a[a.length >> 1] : save.best * 0.65);
+  }
+
   var GAMES = {
     zuba: {
       open: function (profile) { var p = copyOf(profile, 'zuba'); return p ? window.ZB.Meta.load(p) : null; },
+      // 2しゅうめ からは、季節の名前（「さくらの くさはら・一の とりで」）と「2しゅうめ」の札を付ける（はじめの日と同じ文にもどらないように）
       next: function (save, grade) {
-        if (!(save.battles > 0)) return '';
-        window.ZB.Text.use(grade);
-        return window.ZB.T('contNext', window.ZB.Text.stageName(window.ZB.Meta.next(save)));
+        var ZB = window.ZB, st, name, season;
+        if (!(save.battles > 0)) return null;
+        ZB.Text.use(grade);
+        st = ZB.Meta.next(save);
+        name = ZB.Text.stageName(st);
+        season = st && st.season ? ZB.T('seasonOf_' + st.season) : '';
+        return { text: ZB.T('contNext', season + name), lap: st && st.lap >= 2 ? ZB.T('lapN', st.lap) : '', tabi: null };
+      },
+      base: function (save) { return { crown: sumOf(save.crown) }; },
+      facts: function (save, grade, now, base) {
+        var ZB = window.ZB, day = dayOf(now), out = [], id, n;
+        ZB.Text.use(grade);
+        for (id in save.took) if (save.took[id] > 1e12 && dayOf(save.took[id]) === day) out.push({ k: 'kuni', s: ZB.Text.kuniName(id), t: save.took[id] });
+        out.sort(function (a, b) { return b.t - a.t; });
+        n = base ? sumOf(save.crown) - (base.crown | 0) : 0;
+        if (n > 0) out.push({ k: 'crown', n: n });
+        return out;
       },
       look: function (save, profile) {
         var ZB = window.ZB, A = ZB.Art, wear = save ? ZB.Meta.wear(save) : ZB.Wear.first;
@@ -51,6 +123,9 @@
         A.buildHero(col, scarf, wear);
         return {
           flags: save ? ZB.Meta.kuniCount(save) : 0,
+          gold: save ? safe(function () {                          // 3つとも おうかんの国（どの しゅうでも）
+            return ZB.Stages.KUNI.map(function (k) { for (var L = 1; L <= (save.lap || 1); L++) if (ZB.Meta.kuni(save, k.id, L).gold) return true; return false; });
+          }, []) : [],
           mob: function (c, x, y, k, rot, v) { c.save(); c.translate(x, y); c.rotate(rot || 0); A.put(c, A.mobs[(v || 0) % A.mobs.length], 0, 28 * k, k); c.restore(); },
           // 合戦の絵と同じ重ね順：マフラー → 体 → そで → 武器（zuba/render.js の drawHero）
           hero: function (c, x, y, k, ang) {
@@ -67,14 +142,52 @@
     },
     nobori: {
       open: function (profile) { var p = copyOf(profile, 'nobori'); return p ? window.NB.Meta.open(p) : null; },
-      // はじめて届く空が近ければ それを、遠ければ、とぶたびに進む「つきまでの たび」（つぎの なかま → たびの ゴール）を出す
-      next: function (save, grade) {
-        var NB = window.NB;
-        if (!(save.flights > 0)) return '';
-        var list = NB.Meta.zones(save, grade).list, up = list[reached(save, list) + 1];
-        if (up && up.from > save.best && up.from - save.best <= save.best * 0.25) return TX.t('nextZone', grade, { z: NB.Text.get(grade).zones[up.id], n: comma(up.from - save.best) });
-        var r = NB.Collect.nearReward(save, grade);                  // だれが なかまになるかは、ゲームの結果の画面と同じ名前で言う
-        return r.id ? TX.t('nextChara', grade, { c: NB.Text.get(grade).charas[r.id], n: comma(r.left) }) : TX.t('nextMoon', grade, { n: comma(r.left) });
+      next: function (save, grade, now) {
+        if (!(save.flights > 0)) return null;
+        var NB = window.NB, C = NB.Collect, tx = NB.Text.get(grade), list = NB.Meta.zones(save, grade).list, per = usual(save), day = dayOf(now), out = { text: '', lap: '', tabi: null };
+        var r = C.nearReward(save, grade), name = r.id ? tx.charas[r.id] : '';     // だれが なかまになるかは、ゲームの結果の画面と同じ名前で言う
+        // たびの進み：前の ごほうび（さいごに なかまになった高さ）から、つぎの ごほうびまで。1つ前の ごほうびが無い・月に着いたあとは 0 から
+        var t = C.tabi(save, grade), at = r.id || !t.lap ? t.total : t.into, from = 0;
+        if (r.id || !t.lap) t.marks.forEach(function (m) { if (m.open && m.at <= at) from = Math.max(from, m.at); });
+        var frac = Math.max(0, Math.min(1, (at - from) / Math.max(1, at - from + r.left)));
+        // はじめての空まで：自己ベストを出した日と あくる日か、ふつうの回が その空の近くまで のびているときだけ。いつも言うと、一度だけ高く
+        // とんだ子に「月まで あと 44m」が何日も出たまま止まる（その日の回で かなったのは 9〜24%。相手・ずかんは 53〜97%）
+        var up = list[reached(save, list) + 1], hot = save.bestRun && save.bestRun.t > 0 && (dayOf(save.bestRun.t) === day || dayOf(save.bestRun.t) === dayOf(now - 86400000));
+        var gap = up && up.from > save.best && (hot || up.from <= per * ZONE_REACH) ? up.from - save.best : Infinity;
+        var zone = function () { return TX.t('nextZone', grade, { z: tx.zones[up.id], n: comma(gap) }); };
+        var chara = function () { return TX.t(r.id ? 'nextChara' : 'nextMoon', grade, { c: name, n: comma(r.left) }); };
+        // 1) つぎの1回で なかまになる
+        if (r.id && r.left <= per) { out.text = chara(); return out; }
+        // 2) もう少しで はじめて届く空
+        if (gap <= save.best * 0.1) out.text = zone();
+        // 3) もうすぐの なかま・たびの ゴール
+        else if (r.left <= per * NEAR_PLAYS) { out.text = chara(); return out; }
+        out.tabi = { frac: frac, text: TX.t(r.id ? 'tabiBar' : 'tabiBarGoal', grade, { c: name, p: Math.floor(frac * 100) }) };
+        if (out.text) return out;
+        // 4) ずかん：あと1日 とどけば ふえる。きょう もう とどいた空なら、あした
+        var zoo = C.zooList(save).filter(function (z) {
+          var at2 = list.filter(function (q) { return q.id === z.zone; })[0];
+          return !z.open && z.kind === 'days' && z.left === 1 && !!at2 && at2.from <= per;
+        })[0], zd = zoo && save.zoneDays[zoo.zone];
+        if (zoo) { out.text = TX.t(zd && zd.d === day ? 'nextZooTom' : 'nextZoo', grade, { z: tx.zones[zoo.zone] }); return out; }
+        // 5) つぎの相手（ゲームの待機画面に出るのと同じ相手・同じ高さ。日ごとに変わる）→ きのうの相手に ぜんぶ勝ったあとは、はじめての空
+        var opp = NB.Meta.opponent(save, now);
+        if (opp && opp.alt > 0 && (opp.kind !== 'last' || gap > save.best * 0.25)) out.text = TX.t('nextRival', grade, { g: tx.ghostName(opp.kind, opp.far, opp.old), n: comma(opp.alt) });
+        else out.text = gap <= save.best * 0.25 ? zone() : chara();
+        return out;
+      },
+      base: function () { return {}; },
+      facts: function (save, grade, now) {
+        var NB = window.NB, tx = NB.Text.get(grade), day = dayOf(now), out = [], k, td = save.today;
+        for (k in save.charas) if (save.charas[k] === day) out.push({ k: 'chara', s: tx.charas[k] });
+        if (td && td.date === day && td.medals.length) {           // 勝った相手（いちばん上の段）。自己ベストの段は、ホームの金の札が言う
+          k = td.medals.indexOf('silver') >= 0 ? 'silver' : td.medals.indexOf('bronze') >= 0 ? 'bronze' : '';
+          if (k) out.push({ k: 'beat', m: k, far: !!save.day && dayOf(now - 86400000) !== save.day });
+        }
+        for (k in save.zoo) if (save.zoo[k] === day && tx.zoo[k]) out.push({ k: 'zoo', s: tx.zoo[k] });
+        var con = Object.keys(save.stars || {}).filter(function (id) { return save.stars[id].d === day && starOf(id); }).pop();
+        if (con) out.push({ k: 'con', s: grade >= 5 ? starOf(con).kanji : starOf(con).kana, often: true });
+        return out;
       },
       look: function (save, profile) {
         // えらんだキャラクター（まだなら、ゲームと同じ はじめの1人。nobori/main.js）
@@ -83,6 +196,7 @@
         var a = A.chara[id];
         return {
           zone: save && save.best > 0 ? reached(save, NB.Meta.zones(save, profile.grade).list) : 0,
+          news: save ? safe(function () { return newest(save, id); }, null) : null,
           chara: function (c, x, y, k, rot) {
             var sc = A.spr.scarf, up = a.poses.up;
             c.save(); c.translate(x, y); c.rotate(rot || 0); c.scale(k, k);
@@ -99,8 +213,13 @@
     }
   };
 
+  function open(id, profile, fn, def) { return safe(function () { var s = GAMES[id].open(profile); return s ? fn(GAMES[id], s) : def; }, def); }
   KG.LauncherGames = {
-    next: function (id, profile) { var g = GAMES[id]; return safe(function () { var s = g.open(profile); return s ? g.next(s, profile.grade) : ''; }, ''); },
+    next: function (id, profile, now) { return open(id, profile, function (g, s) { return g.next(s, profile.grade, now || Date.now()); }, null) || { text: '', lap: '', tabi: null }; },
+    facts: function (id, profile, now, base) { return open(id, profile, function (g, s) { return g.facts(s, profile.grade, now || Date.now(), base && base[id]); }, []); },
+    base: function (profile) { var o = {}; Object.keys(GAMES).forEach(function (id) { o[id] = open(id, profile, function (g, s) { return g.base(s); }, {}); }); return o; },
+    nigeName: function (w, grade) { return safe(function () { window.ZB.Text.use(grade); return window.ZB.Meta.nigeName(w); }, ''); },
+    prepare: function () { safe(prepare); },
     look: function (id, profile) { var g = GAMES[id]; return safe(function () { return g.look(g.open(profile), profile); }, null); }
   };
 })();

@@ -81,6 +81,14 @@
     perf: P.perf,
   };
 
+  // 止まっている間に画面の大きさ・向きが変わったら、空を1回だけ描きなおす（一時停止のまま縦にして戻すと、うしろの空が真っ暗になった）
+  function redraw() {
+    if (!P.paused) return;
+    R.relayout();
+    if (Drill.active()) NB.DrillView.frame(0); else R.frame(0);
+  }
+  window.addEventListener('resize', function () { [60, 350, 900].forEach(function (ms) { setTimeout(redraw, ms); }); });
+
   // Canvas に文字を描く前にフォントを待つ（待たないと最初の数フレームが別の書体になる）
   R.portrait($('titleArt'), chara);
   P.loadFonts(['KG Round', 'KG Impact', 'KG Pop'], 2500).then(function () {

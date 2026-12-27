@@ -17,11 +17,12 @@
   ゲームA「ズバッと！ほしがえし」（仕様は docs/spec-zuba.md）。タイトル → ホーム（国とり地図と本陣）→ 合戦（5幕）→ 結果 →「つぎへ！／もう1回！」か「ちずへ」。
   はじめて遊ぶ子だけは、タイトルから直接 最初の合戦に入る（地図は そのあと）。
   URL の指定：?player=aoi|yuki|guest（遊ぶ人）／?seed=123（出題の乱数を固定）／?debug=1（FPS 表示）／?side=left（テンキーを左に）／
-              ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。一覧は stages.js）
+              ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。2しゅうめ は kusa1_2 … 。一覧は stages.js）
   場面（window.__KG.state().scene）：title / home（地図）/ flags（旗ちょう）/ dress（きがえ）/ play / pause / result
   ボタン（data-kg-act）：start（タイトル）/ battle（しゅつじん！）/ retry（結果の大きいボタン：つぎへ！・もう1回！・おいかける！）/ again（同じ合戦）/
                         map（ちずへ）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
                         back（旗ちょう・きがえ → 地図、地図・タイトル → ランチャー）/
+                        lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面の「うけて たつ！」）/
                         kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）
 -->
 </head>
@@ -48,7 +49,7 @@
       <div class="zb-res-head" id="resHead"></div>
       <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
       <div class="zb-res-perfect" id="resPerfect"></div>
-      <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i></div>
+      <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i><u class="zb-crown" id="resCrown"></u><u class="zb-odai" id="resOdai"></u></div>
       <div class="zb-res-best" id="resBest"></div>
       <div class="zb-res-rows">
         <div id="resPerRow"><span id="resPerL"></span><span class="zb-res-rush"><em id="resPerD"></em><b id="resPer">-</b></span></div>
@@ -75,6 +76,8 @@
       <div class="zb-map-layer" id="mapLayer"></div>
       <div class="zb-map-head"><b id="mapTitle"></b><span id="mapCount"></span></div>
       <button class="zb-back" type="button" data-kg-act="back" id="back"><i></i><span id="backL"></span></button>
+      <!-- 2しゅうめ からだけ：前の しゅう の地図を見る（おうかんを 取りに もどれる） -->
+      <button class="zb-back zb-lapbtn" type="button" data-kg-act="lap" id="lapBtn"></button>
       <div class="zb-map-msg" id="mapMsg"></div>
     </div>
     <div class="zb-camp" id="camp">
@@ -97,7 +100,7 @@
         <div class="zb-pick-row" id="pickRow"></div>
         <div class="zb-pick-best" id="pickBest"></div>
       </div>
-      <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"></button>
+      <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"><span id="goMain"></span><small id="goSub"></small></button>
     </div>
   </div>
 
@@ -108,6 +111,14 @@
       <b id="sheetTitle"></b>
     </div>
     <div class="zb-sheet-body" id="sheetBody"></div>
+  </div>
+
+  <!-- 8つの国を取り終えて、つぎの しゅう が始まる場面（lap.js）。ボタンは すこしたってから出る -->
+  <div class="zb-lapshow" id="lapShow">
+    <canvas id="lapCv"></canvas>
+    <div class="zb-lap-a"><b id="lapA"></b><span id="lapASub"></span></div>
+    <div class="zb-lap-b"><i id="lapCome"></i><b id="lapB"></b><strong id="lapSeason"></strong><span id="lapSub"></span><span id="lapSub2"></span>
+      <button class="kg-btn kg-btn-big zb-lapgo" type="button" data-kg-act="next" id="lapGo"></button></div>
   </div>
 
   <!-- タイトル：最初のタップで音を解錠。はじめての子は すぐ合戦、2回目からは 地図へ -->
@@ -161,10 +172,13 @@
 <script src="strike.js"></script>
 <script src="ui.js"></script>
 <script src="home.js"></script>
+<script src="lap.js"></script>
 <script src="game.js"></script>
 <script src="acts.js"></script>
 <script src="idle.js"></script>
 <script src="result.js"></script>
 <script src="main.js"></script>
+<!-- 置いた iPad を、つぎに さわった子が前の子のまま遊ばないように（20 分以上たったら「だれが あそぶ？」へ。結果と ひとやすみ に名前の札） -->
+<script src="../launcher/away.js"></script>
 </body>
 </html>

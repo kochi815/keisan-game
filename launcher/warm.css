@@ -1,5 +1,5 @@
 /*
- * ゆびならし（はじめての人だけ。画面の数字をそのまま 12 個打つ）の見た目。launcher/launcher.js の startWarmup。
+ * ゆびならし（はじめての人だけ。画面の数字をそのまま 10 個打つ）の見た目。launcher/launcher.js の startWarmup。
  */
 
 .lc-warm {
@@ -34,18 +34,37 @@
   color: #ffe9a8;
 }
 
+/* 右の列（数字の台とテンキー）：ズバッとの .zb-side / .zb-panel / .zb-pad と同じ寸法（zuba/style.css）。向こうを変えたら、ここも合わせる */
+.lc-wside {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: clamp(384px, 39%, 520px);
+  height: 100%;
+}
+
 /* 数字の台は不透明で位置固定（エフェクトを重ねない） */
 .lc-wpanel {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: calc(var(--u) * 14);
-  width: calc(var(--u) * 470);
-  max-width: 96%;
-  height: calc(var(--u) * 210);
-  border-radius: calc(var(--u) * 32);
+  gap: calc(var(--u) * 12);
+  height: max(27%, 200px);
+  margin: 8px 8px 0 16px;
+  border-radius: 20px;
   background: linear-gradient(180deg, #4a45a3 0%, #343383 55%, #2a2b6f 100%);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16), inset 0 3px 0 rgba(255, 255, 255, 0.14), 0 calc(var(--u) * 16) calc(var(--u) * 40) rgba(5, 6, 30, 0.4);
+}
+
+.lc-warm[data-side="left"] .lc-wpanel {
+  margin: 8px 16px 0 8px;
+}
+
+.lc-wpanel[data-n="4"] .lc-wd {
+  width: calc(var(--u) * 78);
+  font-size: calc(var(--u) * 80);
 }
 
 .lc-wd {
@@ -53,8 +72,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--u) * 116);
-  height: calc(var(--u) * 150);
+  width: calc(var(--u) * 108);
+  height: calc(var(--u) * 146);
   border-radius: calc(var(--u) * 24);
   font-size: calc(var(--u) * 104);
   line-height: 1;
@@ -93,6 +112,11 @@
 
 .lc-wprog {
   display: flex;
+  gap: calc(var(--u) * 24);
+}
+
+.lc-wprog span {
+  display: flex;
   gap: calc(var(--u) * 7);
 }
 
@@ -120,19 +144,19 @@
 
 .lc-wpad {
   position: relative;
-  flex: none;
-  width: clamp(308px, 35%, 486px);
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .lc-wpad-in {
   position: absolute;
-  left: 12px;
-  right: 20px;
-  top: 18px;
-  bottom: 24px;
+  left: 18px;
+  right: 10px;
+  top: 10px;
+  bottom: 22px;
 }
 
 .lc-warm[data-side="left"] .lc-wpad-in {
-  left: 20px;
-  right: 12px;
+  left: 10px;
+  right: 18px;
 }

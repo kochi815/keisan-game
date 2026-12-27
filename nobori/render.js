@@ -1,6 +1,7 @@
 /*
  * ほしのぼり — 空の Canvas を描く（足場・エフェクト）。1フレームの順番もここ。
  * 空と遠くの層（空の色・太陽・星・雲のパララックス・町・ながれ星モードの空・風）は sky.js、ゾーンの見ものは zonefx.js、
+ * 計算が空に描くもの（星座さがし・流星ダッシュの しめ）と 回ごとの空の ちがいは skyshow.js、
  * キャラクター・マフラー・光の弧は renderchara.js、タイトルの絵は rendertitle.js、
  * 上に重ねる表示（時計の月・高度・ギア・ことば・高度ものさし）は hud.js。
  * ロジックは game.js / frame.js（NB.Game.S を読むだけ）。部品は art*.js、エフェクトの状態は fx.js。
@@ -150,23 +151,30 @@
   }
 
   // 色の波（ギアアップ・ゾーン・ばね雲）：下から上へ、明るい線と色の面がぬりかわっていく
+  var NIGHT_FLASH = '185,160,255';       // 夜の空の光（うすむらさき。青い空に金色を足すと、やはり灰色になる。金色は、とぶ星と輪が受け持つ）
   function drawWaves() {
     var i, wv, a, w = geo.w, h = geo.h, band = h * 0.5;
+    // 夜の空（星空・オーロラ・月）では「光を足す」重ね方にする。クリーム色をふつうに重ねると むらさきの空が灰色ににごり、
+    // いちばん気持ちいい所（ばね雲・ギア5・ラストジャンプ）が くすんで見えた
+    var night = (S.scene === 'play' || S.scene === 'result') && S.zoneIdx >= 3;
     for (i = 0; i < Fx.waves.length; i++) {
       wv = Fx.waves[i];
       a = wv.t / wv.life;
       var y = h + band * 0.2 - (h + band * 1.2) * a;
-      ctx.globalAlpha = 0.8 * (1 - a * 0.5);
+      if (night) ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (night ? 0.45 : 0.8) * (1 - a * 0.5);
       ctx.drawImage(Art.spr.wave, 0, 0, Art.spr.wave.width, Art.spr.wave.height, 0, y - band / 2, w, band);
       ctx.globalAlpha = 0.2 * (1 - a);
       ctx.fillStyle = 'rgb(' + wv.color + ')';
       ctx.fillRect(0, y, w, h - y);
     }
     if (Fx.flash.a > 0) {
-      ctx.globalAlpha = Math.min(0.85, Fx.flash.a);
-      ctx.fillStyle = 'rgb(' + Fx.flash.color + ')';
+      if (night) ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.85, Fx.flash.a) * (night ? 0.6 : 1);
+      ctx.fillStyle = 'rgb(' + (night ? NIGHT_FLASH : Fx.flash.color) + ')';
       ctx.fillRect(0, 0, w, h);
     }
+    if (night) ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
   }
 
@@ -284,6 +292,7 @@
     Sky.far(dt, time);
     NB.ZoneFx.back(dt, time);
     Sky.mid(dt, time);
+    NB.SkyShow.look(dt, time);
     NB.ZoneFx.draw(dt, time);
     drawWaves();
     Sky.near(dt, time, scrollPx);
@@ -349,6 +358,7 @@
     RC.chara(cx, cy, 1, false);
     RC.charge(cy, true);
     ctx.restore();
+    NB.SkyShow.draw(dt, time);
     drawFx();
     drawFound(dt);
     drawToSky(dt);
@@ -393,6 +403,7 @@
       RC.init(E);
       Hud.init({ ctx: ctx, geo: geo, tx: tx, color: E.color });
       Sky.init({ ctx: ctx, geo: geo });
+      NB.SkyShow.init({ ctx: ctx, geo: geo, tx: tx });
       fit = KG.Platform.fitCanvas(cv, { maxDpr: 2, onResize: resize });
       window.addEventListener('resize', function () { if (fit.w) resize(fit.w, fit.h); });
     },
@@ -441,6 +452,10 @@
         Fx.burst(x, y, { n: 24, speed: 520 * u, life: 0.8, size: 15, spr: 'star', g: 600 * u, spin: 8, dir: -Math.PI / 2, spread: 2.6 });
         Fx.ring(x, y, { r0: 20, r1: 220, life: 0.55, w: 9, color: '255,214,92', squash: 0.42 });
         NB.Game.S.rainbowAt = { alt: S.camAlt, t: E.time };
+        // 考えている間に ふえた輪のぶんだけ、大きくはじける（高さと音は変えない）
+        var wait = NB.SkyShow.stage(o.waited || 0), wi;
+        for (wi = 0; wi < wait; wi++) Fx.ring(x, y - 10 * u, { r0: 40, r1: 290 + 80 * wi, life: 0.65 + 0.12 * wi, w: 9, color: ['255,224,102', '255,208,236', '191,240,255'][wi], squash: 0.5 });
+        if (wait) Fx.burst(x, y - 10 * u, { n: 9 * wait, speed: 560 * u, life: 1, size: 16, spr: 'star', g: 420 * u, spin: 8, spread: TAU });
       } else if (o.inAir) {
         // くうちゅうジャンプ：小さな星をける
         Fx.burst(x, y + 4 * u, { n: 1, speed: 120 * u, life: 0.55, size: 20, spr: 'star', g: 900 * u, dir: Math.PI / 2, spread: 0.6, spin: 10 });
@@ -478,6 +493,7 @@
         }
       }
       if (o.showAir && !o.spring) Hud.banner(tx.air, 'air', { life: 0.95 });
+      if (o.item.dash && o.clean) NB.SkyShow.dashHit();
       if (o.over) Hud.pop('over');
       Hud.pop('alt');
       NB.ZoneFx.correct(o, x, y);
@@ -515,14 +531,19 @@
       Hud.banner(label, g >= 5 ? 'gold' : 'gear', { life: 1.0 });
     },
     banner: function (label, kind) { Hud.banner(label, kind); },
-    lastJump: function (label) {
+    // きれいに答えた：星座の星がともる／流星ダッシュの組が終わった（skyshow.js）
+    star: function (con, r) { NB.SkyShow.star(con, r, RC.charX(), RC.charY()); },
+    dashEnd: function (hit, clean, big) { NB.SkyShow.dashEnd(hit, clean, big); },
+    // ラストジャンプ：高度の数字は動かさず、金色の「+43m つきまでの たびへ」を ことばの下に出す
+    lastJump: function (label, sub) {
       var u = geo.u;
-      // 夜の空にうすい黄色を半分重ねると、灰色ににごって見えた（スローモーションで 0.5 秒つづく）。光は短く、かわりに金色の波を下から上へ
+      // 夜の空にうすい黄色を重ねると、灰色ににごって見えた（スローモーションで 0.5 秒つづく。波の色の面も同じ）。
+      // 光は短く、かわりに波を下から上へ（夜の空では桃色の光を足す。drawWaves）
       Fx.flashSky(0.22, '255,226,140');
-      Fx.wave('255,236,150');
+      Fx.wave(S.zoneIdx >= 3 ? '255,160,200' : '255,236,150');
       Fx.burst(RC.charX(), RC.charY(), { n: 40, speed: 420 * u, life: 1.6, size: 16, spr: 'star', g: 260 * u, spin: 6, dir: -Math.PI / 2, spread: 3 });
       Fx.ring(RC.charX(), RC.charY(), { r0: 30, r1: 330, life: 0.9, w: 12, color: '255,236,150', squash: 0.42 });
-      Hud.only(label);
+      Hud.only(label, sub);
     },
     // 結果から再発射：空が 0m まで一気に下りる（game.js が S.diving を立てる）。白くとばさず、うすい光だけ重ねる
     restart: function () { Fx.flashSky(0.3, '255,255,255'); found = null; sky = null; RC.reset(); },

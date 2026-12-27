@@ -80,6 +80,31 @@
     anim($('barNext'), [{ opacity: 0 }, { opacity: 1 }], { duration: T.SLIDE_MS });
   }
 
+  // 日ごとの秒数の小さな線（左＝はじめの日、右＝きょう。下へ行くほど はやい。点は1日に1つ）
+  function spark(cv, pts) {
+    var g = cv.getContext('2d'), w = cv.width, h = cv.height, lo = Math.min.apply(null, pts), hi = Math.max.apply(null, pts), i, n = pts.length;
+    var mid = (lo + hi) / 2, half = Math.max((hi - lo) / 2, mid * 0.08);          // 小さなゆれを、大きな山に見せない
+    function x(k) { return 12 + (w - 26) * k / (n - 1); }
+    function y(v) { return h / 2 - (v - mid) / half * (h / 2 - 11); }
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 4; g.lineJoin = g.lineCap = 'round';
+    g.beginPath();
+    for (i = 0; i < n; i++) if (i) g.lineTo(x(i), y(pts[i])); else g.moveTo(x(i), y(pts[i]));
+    g.stroke();
+    for (i = 0; i < n; i++) { g.fillStyle = i === n - 1 ? '#ffe066' : '#ffffff'; g.beginPath(); g.arc(x(i), y(pts[i]), i === n - 1 ? 9 : 5.5, 0, 6.3); g.fill(); }
+  }
+
+  // 長い計算の名前（「くり下がりのひっ算 12.3びょう きょうの いちばん 9.8びょう」）でも、カードのはばに おさめる
+  function fitRow(row) {
+    row.style.fontSize = '';
+    var card = row.parentNode, st = getComputedStyle(card), max = parseFloat(st.maxWidth) - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+    if (!(max > 0)) return;
+    requestAnimationFrame(function () {
+      var w = row.scrollWidth;
+      if (w > max) row.style.fontSize = (parseFloat(getComputedStyle(row).fontSize) * max / w * 0.98).toFixed(1) + 'px';
+    });
+  }
+
   // メダルの丸（色だけ。絵文字は使わない）
   function medal(kind, on) {
     var i = document.createElement('i');
@@ -104,7 +129,6 @@
       $('btnPause').setAttribute('aria-label', tx.pause);
       $('resLabel').textContent = tx.resAlt;
       $('resPerLabel').textContent = tx.resPer;
-      $('resGrewTag').textContent = tx.resGrewTag;
       $('balloon').textContent = tx.readyHint;
       $('btnTitleBack').textContent = tx.back;
       // 吹き出し・式バーは押せそうに見える。押されたら、どこで答えるのかを見せる（game.js の poke）
@@ -267,10 +291,14 @@
     setGear: function (g) { if (app) app.setAttribute('data-gear', String(g)); },
     setOver: function (on) { if (app) app.setAttribute('data-over', on ? '1' : '0'); },
     setSpurt: function (on) { if (app) app.setAttribute('data-spurt', on ? '1' : '0'); },
+    // さいごの1問：式バーが金色に脈打つ（時計は止まっている）
+    setFinal: function (on) { if (app) app.setAttribute('data-final', on ? '1' : '0'); },
+    star: function (con, r) { R.star(con, r); },
+    dashEnd: function (hit, clean, big) { R.dashEnd(hit, clean, big); },
     passAgain: function () { NB.Hud.pop('ghost'); },
     found: function (id) { R.found(id); },
     banner: function (label, kind) { R.banner(label, kind); },
-    lastJump: function (label) { R.lastJump(label); },
+    lastJump: function (label, m) { R.lastJump(label, m > 0 ? tx.toTabi(m) : ''); },
 
     // ---- ミス：テンキーが横に小さく揺れる（赤い点滅や落下はなし）
     miss: function (key) {
@@ -287,8 +315,8 @@
     missEnd: function (key) { pad.flash(key, 'ng'); },
 
     // ---- 結果（6 秒以内に次へ行ける。式バーには次の回の1問目がもう出ている）
-    //   高度のカウントアップ → 相手との差（勝ったらメダル）→ 1問あたりの秒数（このプレイの中央値。矢印は付けない）
-    //   → のびた所 → 「あと少し」を1行（新記録・そらランクのときは、その知らせ）
+    //   高度のカウントアップ → 相手との差（勝ったらメダル）→ 知らせ1つ（こくふく・★・のびた・いちばん はやい…。無い回は出さない）
+    //   → いま のばしている計算の秒数と、日ごとの線 → 次の回の楽しみを1行（新記録のときは、その知らせ）。なにを言うかは news.js
     showResult: function (r) {
       $('resAlt').textContent = '0';
       // そらランクの印（上がったことのある子だけ。見出しの左に小さく）
@@ -299,7 +327,7 @@
       gh.classList.toggle('nb-on', !!r.ghost);
       gh.textContent = '';
       if (r.ghost) {
-        var name = tx.ghostName(r.ghost.kind, r.ghost.far);
+        var name = tx.ghostName(r.ghost.kind, r.ghost.far, r.ghost.old);
         gh.classList.toggle('nb-win', r.ghost.win);
         (r.medals || []).forEach(function (k) { gh.appendChild(medal(k, true)); });
         gh.appendChild(document.createTextNode(r.ghost.win ? tx.resWin(name, r.ghost.diff) : tx.resLose(name, r.ghost.diff)));
@@ -309,29 +337,34 @@
       md.textContent = '';
       md.classList.toggle('nb-on', r.rungs.length > 0);
       for (i = 0; i < r.rungs.length; i++) md.appendChild(medal(r.rungs[i], r.medalsToday.indexOf(r.rungs[i]) >= 0));
-      // 秒数：いちばん多く解いた計算の、いまの速さ（はじめより縮んでいれば「はじめ ◯びょう」も）。選べないときだけ、この回の まん中の値
-      $('resPerLabel').textContent = r.per ? r.per.name : tx.resPer;
-      $('resPer').textContent = r.per ? tx.secs(r.per.ms) : r.medMs ? tx.secs(r.medMs) : '-';
-      $('resWas').textContent = r.per && r.per.was ? tx.resWas(r.per.was) : '';
-      // 問題の数。「はじめ」も出る回は、行がカードからはみ出すので ゆずる（1024×768 の「くり上がり2けた 12.3びょう はじめ 15.4びょう」）
-      $('resN').textContent = r.per && r.per.was ? '' : tx.resN(r.n);
-      var grew = $('resGrew');
-      grew.classList.toggle('nb-on', !!r.grew);
-      if (r.grew) {
-        var sk = KG.Learn.skill(r.grew.skill);
-        $('resGrewText').textContent = tx.resGrew(sk ? sk.short || sk.name : '', r.grew.before, r.grew.after);
+      // 知らせ1つ（news.js の line）。こくふく・★ は星の絵つきの金色、ほかは緑
+      var ln = $('resLine'), li = r.line;
+      ln.textContent = '';
+      ln.classList.toggle('nb-on', !!li);
+      if (li) {
+        ln.setAttribute('data-kind', li.kind);
+        if (li.kind === 'clear' || li.kind === 'polish') ln.appendChild(NB.Home.icon(NB.Art.spr.star, 28));
+        if (li.kind === 'grew') { var tag = document.createElement('i'); tag.textContent = tx.resGrewTag; ln.appendChild(tag); }
+        ln.appendChild(document.createTextNode(tx.line(li)));
       }
-      // にがてを こくふくした（せいざに なった）：いちばんほめてよい所なので、カードの中の金色の1行にする
-      $('resClear').textContent = '';
-      $('resClear').classList.toggle('nb-on', r.cleared > 0);
-      if (r.cleared > 0) {
-        $('resClear').appendChild(NB.Home.icon(NB.Art.spr.star, 28));
-        $('resClear').appendChild(document.createTextNode(tx.resCleared(r.clearedText.replace(/ /g, ''), r.cleared)));
-      }
+      // 秒数：いま のばしている計算の、いまの速さ。2日目からは、日ごとの線と「はじめ」（前より おそく見える回は、かわりに「きょうの いちばん」）。
+      // 選べないとき（はじめの1回）だけ、この回の まん中の値
+      var fo = r.focus, sp = $('resSpark');
+      $('resPerLabel').textContent = fo ? fo.name || tx.focus69 : tx.resPer;
+      $('resPer').textContent = fo ? tx.secs(fo.ms) : r.medMs ? tx.secs(r.medMs) : '-';
+      sp.classList.toggle('nb-on', !!fo && fo.pts.length >= 2);
+      if (fo && fo.pts.length >= 2) spark(sp, fo.pts);
+      $('resWas').textContent = fo && fo.best ? tx.resToday(fo.best) : fo && fo.was ? tx.resWas(fo.was) : '';
+      // 問題の数。線や「はじめ」が出る回は、行がカードからはみ出すので ゆずる
+      $('resN').textContent = fo && (fo.was || fo.best) ? '' : tx.resN(r.n);
+      fitRow(sp.parentNode);
       // みがいた星・新しいくもり星（あったときだけ）
       var sr = $('resStars');
       sr.textContent = '';
-      sr.classList.toggle('nb-on', r.polished > 0 || r.clouded > 0);
+      // 見つけた星座と、図鑑・なかまの知らせが両方ある回は、小さい札が3つ重なって どれも読まれない。みがいた数はゆずる
+      // （みがける ほしの のこりは「きょうの やること」に出ている。いちばん多かった・こくふくの回は、カードの行が言う）
+      var co = r.collect, full = !!r.star && !!co && !!(co.charas.length || co.zoo.length || co.moon || co.medalStar);
+      sr.classList.toggle('nb-on', !full && (r.polished > 0 || r.clouded > 0));
       if (r.polished > 0) {
         // 1つの知らせ＝絵と文字をひとまとめ（せまい画面では、知らせごとに行をかえる。キャラクターの上にのびない）
         var po = document.createElement('span');
@@ -340,25 +373,22 @@
         sr.appendChild(po);
       }
       if (r.clouded > 0) {
+        // みがいた数といっしょの回は、絵と「+1」だけ（1行におさめる）
         var cl = document.createElement('em');
         cl.appendChild(NB.Home.icon(NB.Art.starLv[0], 28));
-        cl.appendChild(document.createTextNode(tx.resClouded(r.clouded)));
-        cl.style.display = 'inline-flex';
-        cl.style.alignItems = 'center';
-        cl.style.gap = '0.3em';
-        if (!(r.polished > 0)) cl.style.marginLeft = '0';
+        cl.appendChild(document.createTextNode(r.polished > 0 ? '+' + r.clouded : tx.resClouded(r.clouded)));
         sr.appendChild(cl);
       }
-      var rk = $('resRank');
-      // そらランクが上がった回：知らせは空のまん中のお祝い（home.js の celebrate）と、カードの左上の札が受け持つ。
-      // カードの中の行は出さない（カードが高くなって、キャラクターの頭にかかるので）
-      rk.textContent = '';
-      rk.classList.remove('nb-on');
+      // そらランクが上がった回：知らせは空のまん中のお祝い（home.js の celebrate）と、カードの左上の札が受け持つ
       if (r.rankUp) UI.setRank(r.rankUp.rank);
-      $('resNear').textContent = r.newBest ? tx.resBest : r.near || '';
-      $('resNear').classList.toggle('nb-best', !!r.newBest);
+      // 「じこベストに +211m かち！」の回は、上の行がもう言っている。同じことを2回言わず、次の楽しみを出す
+      var nb = r.newBest && !(r.near && r.ghost && r.ghost.win && r.ghost.kind === 'gold');
+      $('resNear').textContent = nb ? tx.resBest : r.near ? tx.near(r.near, tx) : '';
+      $('resNear').classList.toggle('nb-best', !!nb);
+      $('resNear').setAttribute('data-kind', nb ? 'best' : r.near ? r.near.kind : '');
       // 良い結果ほど行がふえる：3 行以上のときは、上へつめる（キャラクターの顔にかからないように）
-      $('result').classList.toggle('nb-tight', (r.ghost ? 1 : 0) + (r.cleared > 0 ? 1 : 0) + (r.grew ? 1 : 0) + (r.newBest || r.near ? 1 : 0) >= 3);
+      $('result').classList.toggle('nb-tight', (r.ghost ? 1 : 0) + (r.line ? 1 : 0) + (r.newBest || r.near ? 1 : 0) >= 3);
+      NB.Home.foundStar(r.star);
       $('result').classList.add('nb-on');
       app.setAttribute('data-hub', '1');
       $('balloon').textContent = tx.againHint;

@@ -200,12 +200,15 @@
     glow(c, sx, sy, h * 0.95, '255,235,160', 0.6);
     c.fillStyle = '#fff3c0'; c.beginPath(); c.arc(sx, sy, h * 0.33, 0, TAU); c.fill();
     c.fillStyle = '#ffe27a'; c.beginPath(); c.arc(sx, sy, h * 0.27, 0, TAU); c.fill();
-    // 遠くの山と、とった国の旗（国を1つ取るたびに1本ふえる）
+    // 遠くの山と、とった国の旗（国を1つ取るたびに1本ふえる）。3つとも おうかんの国は、金の旗と きらめき
     c.fillStyle = '#8a4283'; hill(c, w, h, h * 0.78, h * 0.05, 1.3, 0.6); c.fill();
     for (i = 0; i < (look ? look.flags : 0); i++) {
       var fx = w * (0.06 + i * 0.125), fy = h * 0.78 + Math.sin(fx / w * 1.3 * TAU + 0.6) * h * 0.05 + 2 * u;
       c.strokeStyle = '#1b2050'; c.lineWidth = 2.6 * u; c.lineCap = 'round'; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx, fy - 27 * u); c.stroke();
-      c.fillStyle = '#ffd84a'; c.lineWidth = 2 * u; c.beginPath(); c.moveTo(fx, fy - 27 * u); c.lineTo(fx + 17 * u, fy - 21.5 * u); c.lineTo(fx, fy - 15 * u); c.closePath(); c.fill(); c.stroke();
+      var gold = look.gold && look.gold[i];
+      if (gold) glow(c, fx + 6 * u, fy - 21 * u, 26 * u, '255,232,140', 0.9);
+      c.fillStyle = gold ? '#ffd84a' : '#ffffff'; c.lineWidth = 2 * u; c.beginPath(); c.moveTo(fx, fy - 27 * u); c.lineTo(fx + 17 * u, fy - 21.5 * u); c.lineTo(fx, fy - 15 * u); c.closePath(); c.fill(); c.stroke();
+      if (gold) { star(c, fx + 1 * u, fy - 30 * u, 5.5 * u, '#fff3b0', 0); sparkle(c, fx + 15 * u, fy - 29 * u, 5 * u, '#fff'); }
     }
     c.fillStyle = '#c65a52'; hill(c, w, h, h * 0.87, h * 0.022, 1.9, 2.2); c.fill();
     c.fillStyle = '#8f3d54'; hill(c, w, h, h * 0.955, h * 0.02, 1.1, 4.2); c.fill();
@@ -305,6 +308,18 @@
     });
     // 下のふち：ふわっとした雲の海
     for (i = 0; i < 9; i++) cloud(c, w * (i / 8), h * 1.04 + (i % 2) * 5 * u, 30 * u, 'rgba(255,255,255,.9)');
+    // いちばん新しく ずかんに入ったもの・なかまになった子を、左上の丸い しるしに（まえは5日目から ほとんど同じ絵だった）
+    if (look && look.news) {
+      var zx = w * 0.17, zy = h * 0.24, zr = 33 * u;
+      glow(c, zx, zy, zr * 1.7, '255,240,180', 0.5);
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(zx, zy, zr + 4 * u, 0, TAU); c.fill();
+      c.save(); c.beginPath(); c.arc(zx, zy, zr, 0, TAU); c.clip();
+      g = c.createLinearGradient(0, zy - zr, 0, zy + zr); g.addColorStop(0, '#7cc0ff'); g.addColorStop(1, '#dff2ff');
+      c.fillStyle = g; c.fillRect(zx - zr, zy - zr, zr * 2, zr * 2);
+      look.news(c, zx, zy, zr);
+      c.restore();
+      sparkle(c, zx + zr * 0.92, zy - zr * 0.82, 8 * u, '#fff8c0');
+    }
     if (look) look.chara(c, w * 0.49, h * 0.485, 0.86 * u, -0.16);
     sparkle(c, w * 0.42, h * 0.46, 7 * u, '#fff8c0'); sparkle(c, w * 0.34, h * 0.5, 4 * u, '#fff'); sparkle(c, w * 0.6, h * 0.14, 5 * u, '#fff8c0');
   };

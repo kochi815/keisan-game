@@ -120,6 +120,11 @@
 .gr-gain.gr-stay>b{padding-right:0;font-size:calc(var(--u)*18);font-size:max(15px,calc(var(--u)*18))}
 .gr-gain.gr-stay .gr-is{font-size:calc(var(--u)*46);line-height:1.2}
 /* スタートの はやさ（のびポイントが まだ 0 のあいだ） */
+.gr-one .gr-gain:not(.gr-stay){max-width:none;display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*24);padding:calc(var(--u)*18) calc(var(--u)*34)}
+.gr-one .gr-gain:not(.gr-stay)>b{padding-right:0;font-size:calc(var(--u)*30)}
+.gr-one .gr-gain:not(.gr-stay)>b.gr-long{font-size:calc(var(--u)*24);line-height:1.25;white-space:normal}
+.gr-one .gr-gain:not(.gr-stay)>.gr-by{margin:0;font-size:calc(var(--u)*24)}
+.gr-one .gr-gain-today{padding-right:calc(var(--u)*96)}
 .gr-start{flex:1 1 0;min-height:calc(var(--u)*150);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*22);padding:calc(var(--u)*12) calc(var(--u)*18);border-radius:calc(var(--u)*20);background:#fff;box-shadow:inset 0 0 0 calc(var(--u)*2) var(--gr-line);text-align:center}
 .gr-start-h{font-family:var(--kg-font-pop,inherit);font-size:calc(var(--u)*28)}
 .gr-start-row{display:flex;justify-content:center;gap:calc(var(--u)*12);width:100%}
@@ -129,6 +134,7 @@
 .gr-start-c .gr-num{font-size:calc(var(--u)*62);line-height:1.2}
 .gr-has-gains .gr-start-c{padding:calc(var(--u)*12) calc(var(--u)*10) calc(var(--u)*14);gap:0}
 .gr-has-gains .gr-start-c .gr-num{font-size:calc(var(--u)*46)}
+@media (min-height:740px){.gr-has-gains .gr-start-c{padding:calc(var(--u)*22) calc(var(--u)*10) calc(var(--u)*24);gap:calc(var(--u)*8)}.gr-has-gains .gr-start-c .gr-num{font-size:calc(var(--u)*54)}}
 .gr-start-c em{font-style:normal;padding:.1em .8em .14em;border-radius:999px;font-size:calc(var(--u)*17);font-size:max(15px,calc(var(--u)*17));color:#fff;background:var(--gr-blue)}
 .gr-start small{font-size:calc(var(--u)*19);color:var(--gr-soft)}
 .gr-nb-soon{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:calc(var(--u)*20);color:var(--gr-soft)}
@@ -156,6 +162,9 @@
 .gr-nb-side>em{align-self:flex-start;font-style:normal;margin:calc(var(--u)*2) 0 calc(var(--u)*6);padding:.12em .8em .16em;border-radius:999px;font-size:calc(var(--u)*18);font-size:max(15px,calc(var(--u)*18));color:#7a4a00;background:#ffe08a}
 .gr-nb-side>small{font-size:calc(var(--u)*16);font-size:max(15px,calc(var(--u)*16));line-height:1.35;color:var(--gr-soft);white-space:normal;word-break:keep-all}
 .gr-nb-chart{flex:1 1 0;min-width:0;position:relative}
+.gr-nb-goal{position:absolute;left:calc(var(--u)*10);top:calc(var(--u)*6);display:flex;flex-direction:column;pointer-events:none}
+.gr-nb-goal b{font-weight:inherit;font-size:calc(var(--u)*25);line-height:1.3;color:#d24a00;white-space:nowrap}
+.gr-nb-goal small{font-size:calc(var(--u)*16);font-size:max(15px,calc(var(--u)*16));color:var(--gr-soft);white-space:nowrap}
 .gr-nb-chart canvas{position:absolute;left:0;top:0;width:100%;height:100%}
 .gr-up{display:inline-block;width:0;height:0;margin-right:.3em;border-left:.36em solid transparent;border-right:.36em solid transparent;border-bottom:.56em solid #f2a007;vertical-align:.05em}
 
@@ -185,7 +194,7 @@
 /* ---- 九九の星空 */
 .gr-table{display:flex;gap:calc(var(--u)*16)}
 .gr-sky{flex:none;position:relative;height:100%;border-radius:calc(var(--u)*22);background:radial-gradient(120% 90% at 30% 10%,#2c2f73 0%,#1c2150 55%,#141840 100%);padding:calc(var(--u)*10);box-shadow:inset 0 0 0 calc(var(--u)*2) rgba(255,255,255,.12)}
-.gr-grid{display:grid;width:100%;height:100%;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(10,1fr);gap:calc(var(--u)*3)}
+.gr-grid{display:grid;width:100%;height:100%;grid-template-columns:repeat(calc(var(--n,9) + 1),1fr);grid-template-rows:repeat(calc(var(--n,9) + 1),1fr);gap:calc(var(--u)*3)}
 .gr-hd{display:flex;align-items:center;justify-content:center;font-size:calc(var(--u)*19);color:rgba(255,255,255,.75)}
 .gr-hd.gr-x{font-size:calc(var(--u)*17);color:rgba(255,255,255,.45)}
 .gr-cell{position:relative;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;border:0;padding:0;margin:0;border-radius:calc(var(--u)*9);font:inherit;font-size:calc(var(--u)*19);cursor:pointer;outline:none;-webkit-appearance:none;appearance:none;color:#2a1c00;background:var(--lv)}
@@ -271,6 +280,7 @@
 .gr-pips i.gr-on{background:var(--gr-gold)}
 .gr-witem.gr-cl{background:linear-gradient(180deg,#fff,#fff3cf);box-shadow:inset 0 0 0 calc(var(--u)*2) #f5c04a}
 .gr-witem .gr-star{flex:none;font-size:calc(var(--u)*22)}
+.gr-wtail{margin:0 0 calc(var(--u)*8);padding:calc(var(--u)*9) calc(var(--u)*10);border-radius:calc(var(--u)*14);background:rgba(255,255,255,.6);font-size:calc(var(--u)*16.5);font-size:max(15px,calc(var(--u)*16.5));line-height:1.35;color:var(--gr-ink);text-align:center;word-break:keep-all;overflow-wrap:anywhere}
 .gr-wnone canvas{display:block;width:calc(var(--u)*96);height:calc(var(--u)*96);margin:0 auto calc(var(--u)*8)}
 .gr-wnone{padding:calc(var(--u)*20) calc(var(--u)*8);text-align:center;font-size:calc(var(--u)*17);font-size:max(15px,calc(var(--u)*17));line-height:1.4;color:var(--gr-soft);word-break:keep-all}
 

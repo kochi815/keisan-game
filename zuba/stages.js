@@ -10,6 +10,10 @@
  *   総大将のくせが付くのは城だけ（例外：草原の二のとりで＝早打ち）。とりでは標準の形。国1のとりで2つだけ ④ のない短い合戦（はじめの2合戦）。
  *   同じ国の3合戦が同じ絵に見えないように、合戦ごとに少しずつ変える（下の VARY と MIX）：敵の割合・総大将の見た目・曲の始まる所。
  *   はじめの日に続けて遊ぶ草原の3つは、時間帯（夕やけ → 月夜 → まっかな夕やけと かがり火）と敵の色も変える。
+ * 2しゅうめ から（8国をぜんぶ取ったあと。何しゅうでも続く）：ステージ id ＝ もとの id ＋ '_2'・'_3' …（kusa1_2）。設定は下の SEASONS（季節）と LAP で作る。
+ *   しゅうごとに季節が変わる（さくら → もみじ → 雪 → ほたる → さくら …）：配色・木・空からふるもの・敵とボスの色・曲・総大将のくせ が替わり、
+ *   空の時間が 1しゅうめ と逆になる（1しゅうめ＝夕やけ → 夜 → 夜明け／2しゅうめ＝夜 → 流星で朝 → まひる）。合戦ごとに「おだい」が1つ付く。
+ *   ふやすときは SEASONS に1つ足す（配色は もとの国の色と まぜて作るので、国ごとに書かなくてよい）。
  * 配色は「夕やけ・夜・夜明け」の3つの時間帯ぶん（art-bg.js がこのとおりに背景を作る）。国1〜3は かざり（草・竹・雪）まで作り込み、
  * 4〜8 は配色と くせの差し替え（かざりは山の形を少し変えるだけ）。
  * DOM に触らない（tools/sim-zuba.js が Node で読む）。
@@ -202,7 +206,76 @@
     kusa3: { pal: 'kusa3', bg: 'kusa3#c', mobs: 'kusa3' },
   };
 
-  var LIST = [], byId = {}, kuniById = {};
+  // ------------------------------------------------------------ 2しゅうめ から：季節
+  // sky[0] はじめ（夜）・sky[1] 流星のあと（朝）・sky[2] とどめのあと（ひる）、ground[夜, ひる]、tree[夜, ひる]（中景の木）、tree2（まぜる色）、
+  // fall = 空からふるもの（render.js の drawSeason）、boss = ボスのよろい・マントの色、helm = 敵のかぶと
+  var SEASONS = [
+    { id: 'haru', fall: 'petal',
+      sky: [[[0, '#0b1040'], [0.45, '#2c2a78'], [0.78, '#7a4a9c'], [1, '#e88cb4']], [[0, '#3f6fd2'], [0.4, '#8fa6f0'], [0.72, '#ffb4d4'], [1, '#ffe9d6']], [[0, '#2f86e6'], [0.5, '#8fccff'], [0.8, '#ffd6e6'], [1, '#fff4ea']]],
+      ground: ['#4a4a94', '#9fd074'], tree: ['#b58ad6', '#ffa9ca'], tree2: ['#9a74c4', '#ff8fb8'], cloud: [['#5a4a94', '#463a80'], ['#ffd8e8', '#f8b8d4']], sun: '#fdf2ff',
+      boss: { armor: '#ff8fb8', armorLo: '#cc5c8c', cape: '#fff0f6', capeLo: '#f0b4cc' }, helm: '#ff7fae', helmLo: '#c8507e' },
+    { id: 'aki', fall: 'leaf',
+      sky: [[[0, '#140e30'], [0.45, '#3a2452'], [0.8, '#8a4a4c'], [1, '#e0904c']], [[0, '#3a7cc8'], [0.45, '#8fc0e4'], [0.75, '#ffd890'], [1, '#ffb75c']], [[0, '#2f74cc'], [0.5, '#8cc6ee'], [0.8, '#ffeaa8'], [1, '#ffd670']]],
+      ground: ['#5c3c5e', '#ecb552'], tree: ['#a04a50', '#e8602c'], tree2: ['#8a5a3c', '#f0a02c'], cloud: [['#6a3a54', '#502c48'], ['#fff0d0', '#ffd49a']], sun: '#ffeccc',
+      boss: { armor: '#d8742c', armorLo: '#9c4a1a', cape: '#7a2a24', capeLo: '#521a1c' }, helm: '#e88a2c', helmLo: '#a85a18' },
+    { id: 'fuyu', fall: 'snow', snow: true,
+      sky: [[[0, '#081838'], [0.4, '#123a5c'], [0.7, '#2c7a84'], [1, '#8ad0c4']], [[0, '#4f86d4'], [0.45, '#a0c2ee'], [0.75, '#ffd8cc'], [1, '#fff2e4']], [[0, '#3a86e0'], [0.5, '#9fd0ff'], [1, '#f6fbff']]],
+      ground: ['#5a74b4', '#eef4ff'], tree: ['#4a6a94', '#5f8fa8'], tree2: ['#3c5a84', '#4f7f98'], cloud: [['#2a5a78', '#1f4664'], ['#ffffff', '#d4e2f6']], sun: '#f2fbff',
+      boss: { armor: '#7fc4e8', armorLo: '#4a8cb8', cape: '#ffffff', capeLo: '#bcd0ea' }, helm: '#6fb4e0', helmLo: '#3f7eac' },
+    { id: 'natsu', fall: 'firefly',
+      sky: [[[0, '#061428'], [0.5, '#0e3048'], [0.82, '#1e5a5c'], [1, '#6aa870']], [[0, '#1f74d4'], [0.5, '#6cc0ee'], [0.8, '#c8f0c8'], [1, '#fff2a8']], [[0, '#1c6cd8'], [0.5, '#66bcfa'], [1, '#eefcd8']]],
+      ground: ['#1f5458', '#74c856'], tree: ['#1f6a58', '#3a9c54'], tree2: ['#2a7a5c', '#58b858'], cloud: [['#1c4a54', '#143a46'], ['#ffffff', '#dcf4ec']], sun: '#fffbd0',
+      boss: { armor: '#2f9a5c', armorLo: '#1c6a40', cape: '#ffd23c', capeLo: '#c89a1c' }, helm: '#3aa868', helmLo: '#207444' },
+  ];
+  var seasonById = {};
+  SEASONS.forEach(function (x) { seasonById[x.id] = x; });
+
+  function hex(c) { return parseInt(c.slice(1), 16); }
+  // 2つの色をまぜる（t = b の割合）
+  function mix(a, b, t) {
+    var x = hex(a), y = hex(b), o = 0, i;
+    for (i = 16; i >= 0; i -= 8) o = (o << 8) | Math.round(((x >> i) & 255) * (1 - t) + ((y >> i) & 255) * t);
+    return '#' + ('000000' + o.toString(16)).slice(-6);
+  }
+  // 空の色の並び [[位置, 色]…] の、位置 p の色
+  function colorAt(stops, p) {
+    for (var i = 1; i < stops.length; i++) if (p <= stops[i][0]) return mix(stops[i - 1][1], stops[i][1], (p - stops[i - 1][0]) / Math.max(1e-6, stops[i][0] - stops[i - 1][0]));
+    return stops[stops.length - 1][1];
+  }
+  // もとの国の配色 × 季節。地面・空に もとの国の色を残すので、どの国かは分かる
+  function seasonPal(base, se) {
+    function sky(k, from, t) { return se.sky[k].map(function (q) { return [q[0], mix(q[1], colorAt(base.sky[from], q[0]), t)]; }); }
+    function land(from, day, t) {
+      var L = base.land[from], g = se.ground[day], T = se.tree[day];
+      return { far: mix(L.far, g, t * 0.5), near: mix(L.near, day ? mix(g, '#1b2050', 0.3) : g, t * 0.5), gate: L.gate,
+        g: L.g.map(function (c, i) { return mix(c, mix(g, day ? '#5a5a80' : '#101440', i * 0.07), t); }),
+        tuft: mix(L.tuft, day ? mix(g, '#2a4030', 0.35) : g, 0.4), edge: day ? 'rgba(255,255,255,0.6)' : 'rgba(200,210,255,0.4)', tree: T, tree2: se.tree2[day] };
+    }
+    return { kind: base.kind || base.id, season: se.id, moon: true, snow: !!se.snow, ti: [1, 0, 2],
+      sky: [sky(0, 1, 0.3), sky(1, 2, 0.2), sky(2, 2, 0.25)], land: [land(1, 0, 0.4), land(2, 1, 0.5), land(2, 1, 0.34)], cloud: se.cloud, sun: se.sun, decor: base.decor };
+  }
+  // 敵：体の色に季節の色を少しまぜ、かぶとと頭のかざりを季節のものに（たて・はたは そのまま）
+  function seasonMobs(list, se) {
+    return list.map(function (m, i) { return { body: mix(m.body, se.boss.armor, 0.22), hi: mix(m.hi, '#ffffff', 0.2), lo: mix(m.lo, se.boss.armorLo, 0.25), helm: i % 2 ? m.helm : se.helm, helmLo: i % 2 ? m.helmLo : se.helmLo, kind: m.kind, hat: se.id }; });
+  }
+  Object.keys(PAL).forEach(function (k) { PAL[k].id = k; });
+  // '<名前>@<季節>' を、もとの名前と季節に分ける
+  function split(name) { var a = String(name || '').replace('#c', '').split('@'); return { base: a[0], season: seasonById[a[1]] || null }; }
+  var madePal = {}, madeMobs = {};
+
+  // 2しゅうめ からの、総大将のくせ：城は1しゅうめ と ちがうくせに、二のとりでも くせを持つ
+  var LAP_GEN = [
+    { combo: 5, tier: 'sure', quick: true, kuse: 'hayauchi' }, { comboAdd: 1, kuse: 'katai' }, { comboAdd: 1, tiers: ['easy', 'core'], kuse: 'futago' }, { combo: 5, tier: 'easy', kuse: 'moukou' },
+    { tier: 'review', kuse: 'shinobi' }, { combo: 6, tier: 'sure', quick: true, kuse: 'hayauchi2' }, { combo: 5, tiers: ['sure', 'core', 'easy', 'core', 'easy'], kuse: 'zenbu' },
+  ];
+  var LAP_FORT = [{ tier: 'easy', quick: true, kuse: 'hayauchi' }, { tiers: ['easy', 'core'], kuse: 'futago' }, { comboAdd: 1, kuse: 'katai' }, { combo: 5, tier: 'easy', kuse: 'moukou' }];
+  // 敵4種の割合：1しゅうめ と並びが変わる（一のとりで＝たて と はたが半々／二のとりで＝はたの むれ／城＝たての かべ）
+  var LAP_MIX = [[0.28, 0.3, 0.3, 0.12], [0.16, 0.18, 0.54, 0.12], [0.18, 0.56, 0.18, 0.08]];
+  // おだい：合戦ごとに1つ。達成の線は、その子の さいきんの記録から（meta.js の odaiLine）。いつも同じ合戦に同じ おだい が来ないように、しゅうごとにずらす
+  //   rush 流星タイムの問数 / miss まちがいの数 / combo れんぞく正解 / quick 九九1もんの秒 / kuzure 総くずれの回数 / duel 武将をノーミスで / kami しんそくの れんぞく
+  var ODAI = ['rush', 'combo', 'duel', 'miss', 'kami', 'kuzure', 'quick'];
+
+  var LIST = [], byId = {}, kuniById = {}, N = 3 * KUNI.length;
   KUNI.forEach(function (k, ki) {
     k.i = ki; k.pal = k.id; k.mobs = k.id; k.stages = [];
     kuniById[k.id] = k;
@@ -211,23 +284,61 @@
         id: k.id + n, kuni: k.id, ki: ki, n: n, kind: n === 3 ? 'shiro' : 'toride', pal: k.id, bg: k.id + (n === 3 ? '#c' : ''), mobs: k.id,
         melee: !(ki === 0 && n < 3),                // 国1のとりで2つは ④ のない短い合戦（はじめの2合戦）
         gen: n === 3 ? k.gen : {}, i: LIST.length, mix: MIX[n - 1], half: n === 2, look: n === 3 ? 'lord_' + k.id : n === 2 ? 'gen2' : 'gen',
+        lap: 1, season: '', odai: '', bgm: k.id,
       }, v = VARY[st.id], key;
       for (key in v) st[key] = v[key];
       LIST.push(st); byId[st.id] = st; k.stages.push(st);
     }
   });
 
+  // しゅう lap（1〜）の季節（1しゅうめ は null）
+  function seasonOf(lap) { return lap >= 2 ? SEASONS[(lap - 2) % SEASONS.length] : null; }
+  // しゅう lap の、もとのステージ st0 にあたるステージ（lap 1 は そのまま）。1回作ったら使い回す
+  function lapStage(st0, lap) {
+    if (!(lap >= 2)) return st0;
+    var id = st0.id + '_' + lap, se = seasonOf(lap), st, key, turn = lap - 2;
+    if (byId[id]) return byId[id];
+    st = {}; for (key in st0) st[key] = st0[key];
+    st.id = id; st.lap = lap; st.season = se.id; st.melee = true;
+    st.pal = st0.kuni + '@' + se.id; st.bg = st.pal + (st0.n === 3 ? '#c' : ''); st.mobs = st.pal; st.mix = LAP_MIX[st0.n - 1]; st.half = st0.n !== 2;
+    st.look = st0.look + '@' + se.id;
+    st.gen = st0.n === 3 ? LAP_GEN[(st0.ki + 1 + 3 * turn) % LAP_GEN.length] : st0.n === 2 ? LAP_FORT[(st0.ki + turn) % LAP_FORT.length] : {};
+    st.odai = ODAI[(st0.i + 3 * turn) % ODAI.length];
+    st.bgm = KUNI[(st0.ki + 3 * (lap - 1)) % KUNI.length].id;
+    return (byId[id] = st);
+  }
+  // id → ステージ（'kusa1_2' は、はじめて引かれたときに作る）
+  function get(id) {
+    var m;
+    if (byId[id]) return byId[id];
+    m = /^([a-z]+[1-3])_(\d{1,4})$/.exec(String(id || ''));
+    return m && byId[m[1]] && +m[2] >= 2 ? lapStage(byId[m[1]], +m[2]) : null;
+  }
+
   ZB.Stages = {
     PAL: PAL, MOBS: MOBS, KUNI: KUNI, list: LIST,
-    get: function (id) { return byId[id] || null; },
+    SEASONS: SEASONS, ODAI: ODAI, N: N,
+    get: get,
+    at: function (i, lap) { return LIST[i] ? lapStage(LIST[i], lap || 1) : null; },        // しゅう lap の i 番目（0〜23）
+    of: function (kuniId, n, lap) { var k = kuniById[kuniId]; return k ? lapStage(k.stages[n - 1], lap || 1) : null; },
+    seasonOf: seasonOf,
     kuni: function (id) { return kuniById[id] || null; },
     // 総大将の見た目の名前（art-chars.js の BOSS_LOOK）
     lookOf: function (st) { return (st && st.look) || 'gen'; },
-    // 背景の鍵（'kusa' / 'kusa#c'）→ 配色。'#c' は城（門のかわりに城が立つ）
-    palOf: function (bg) { return PAL[String(bg || '').replace('#c', '')] || PAL.kusa; },
+    // 背景の鍵（'kusa' / 'kusa#c'）→ 配色。'#c' は城（門のかわりに城が立つ）、'@haru' などは季節
+    palOf: function (bg) {
+      var q = split(bg), key = q.base + '@' + (q.season ? q.season.id : ''), base = PAL[q.base] || PAL.kusa;
+      return q.season ? madePal[key] || (madePal[key] = seasonPal(base, q.season)) : base;
+    },
+    // 敵の見た目4種（'kusa'・'kusa@haru'）
+    mobsOf: function (name) {
+      var q = split(name), base = MOBS[q.base] || MOBS.kusa;
+      return q.season ? madeMobs[name] || (madeMobs[name] = seasonMobs(base, q.season)) : base;
+    },
+    split: split,
     // 次の合戦のステージ。want（地図や URL の ?stage= で選んだ id）が無ければ、地図の「つぎに行く所」
     pick: function (save, want) {
-      if (want && byId[want]) return byId[want];
+      if (want && get(want)) return get(want);
       return ZB.Meta ? ZB.Meta.next(save) : LIST[0];
     },
   };

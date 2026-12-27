@@ -203,6 +203,51 @@
   box-shadow: 0 1px 0 rgba(39, 51, 110, 0.45), 0 0 0 3px rgba(255, 255, 255, 0.8);
 }
 
+/* タイムアタックへの さそい：ボタンの中が2行になって金色に（種目の名前／金まで あと 3.2びょう）。押すと その種目へ */
+.nb-dockbtn.nb-invite {
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+  background: linear-gradient(180deg, #fff6c2 0%, #ffd84a 100%);
+  box-shadow: 0 5px 0 rgba(168, 112, 12, 0.6), 0 0 calc(var(--kg-u) * 16) rgba(255, 220, 110, 0.7), inset 0 2px 0 rgba(255, 255, 255, 0.9);
+}
+
+.nb-dockbtn.nb-invite small {
+  font-size: calc(var(--kg-u) * 13.5);
+  color: #7a4300;
+}
+
+.nb-dockbtn.nb-invite .nb-medal {
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 0.3em;
+}
+
+/* せまい画面（1024 × 768）の小2：「ほしぞら」がテンキーの板にかからないように、すきまと余白をつめる */
+@media (max-width: 1100px) {
+  .nb-dock {
+    left: calc(var(--kg-u) * 50);
+    gap: calc(var(--kg-u) * 5);
+  }
+
+  .nb-app[data-side="left"] .nb-dock {
+    right: calc(var(--kg-u) * 50);
+  }
+
+  .nb-dockbtn {
+    padding: 0 calc(var(--kg-u) * 9);
+    font-size: calc(var(--kg-u) * 17);
+  }
+
+  .nb-dockbtn[data-kg-act="quit"] {
+    margin-right: calc(var(--kg-u) * 8);
+  }
+
+  .nb-app[data-side="left"] .nb-dockbtn[data-kg-act="quit"] {
+    margin-left: calc(var(--kg-u) * 8);
+  }
+}
+
 /* 「あたらしい」の印（文字ではなく、はずむ丸） */
 .nb-dot {
   position: absolute;
@@ -251,6 +296,35 @@
   height: calc(var(--kg-u) * 42) !important;
 }
 
+/* この回に見つけた星座：紺の夜空の小さな絵と名前（金の星座は、ふちも金） */
+.nb-toast-con {
+  padding: calc(var(--kg-u) * 5) calc(var(--kg-u) * 14) calc(var(--kg-u) * 5) calc(var(--kg-u) * 6);
+  color: #ffffff;
+  background: rgba(30, 38, 110, 0.92);
+  box-shadow: inset 0 0 0 2.5px rgba(214, 228, 255, 0.75), 0 5px 0 rgba(12, 18, 70, 0.3);
+}
+
+.nb-toast-con[data-gold="1"] {
+  color: #ffe78f;
+  box-shadow: inset 0 0 0 2.5px #ffd84a, 0 5px 0 rgba(12, 18, 70, 0.3), 0 0 calc(var(--kg-u) * 16) rgba(255, 220, 110, 0.45);
+}
+
+.nb-toast-con {
+  max-width: none;
+  font-size: calc(var(--kg-u) * 18);
+  white-space: pre;
+}
+
+.nb-toast-con .nb-ico {
+  width: calc(var(--kg-u) * 66) !important;
+  height: calc(var(--kg-u) * 51) !important;
+  border-radius: calc(var(--kg-u) * 14);
+}
+
+.nb-toast-con + .nb-toast {
+  margin-top: calc(var(--kg-u) * 6);
+}
+
 /* いくつも増えた回：増えたものの絵を小さく横にならべる */
 .nb-toast-pics {
   display: flex;
@@ -271,8 +345,8 @@
 /* 結果のカードのすぐ下：みがいた星・新しいくもり星（カードは高くしない。キャラクターの頭にかかるので） */
 .nb-res-stars {
   display: none;
-  flex-direction: column;        /* 2つの知らせは、たてにならべる（横にのばすと、キャラクターにかかる） */
-  align-items: flex-start;
+  align-items: center;
+  gap: calc(var(--kg-u) * 10);
   width: max-content;
   max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 236);
   box-sizing: border-box;
@@ -303,7 +377,9 @@
 }
 
 .nb-res-stars em {
-  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
   font-style: normal;
   color: rgba(255, 255, 255, 0.75);
 }

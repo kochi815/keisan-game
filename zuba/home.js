@@ -2,6 +2,9 @@
  * ズバッと！ほしがえし — ホーム（国とり地図と本陣）・旗ちょう・きがえ・タイトルの「つづき」。docs/spec-zuba.md §8
  * 押せるものは DOM（data-kg-act）。絵は art-map.js が Canvas に1回だけ描く（毎フレームは何もしない。光や ゆれは CSS）。
  * 中身の計算は meta.js（地図の進み・レベルと解放・きょうのぶん）。ここは「見せる」と「えらぶ」だけ。
+ *   2しゅうめ からは、地図の空の色が季節で変わる。右上のボタンで、前の しゅう の地図にもどって おうかんを取りに行ける
+ *   画面が替わった直後の2度押し（トントンと押すくせ）で、同じ場所にある別のボタンが押されないように：シートをとじてから backGuard の間は「もどる」、
+ *     地図に来てから pickGuard の間は国と合戦えらびを受けない（「しゅつじん！」は待たせない）
  *   地図：つぎに行く所が光る／取った国は その子の色＋旗／きのう取った国に しるし。国をタップ → 右の列でその国の合戦をえらぶ → 「しゅつじん！」
  *   右の列（指のある側）：本陣（なかまが ならぶ）・レベルと「つぎは ◯◯　あと◯こ」・きょう もどってくる にげ武将・きょうの合戦・しゅつじん
  */
@@ -13,9 +16,11 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var hd = null, profile = null, built = false, seq = 0;
-  var sel = { kuni: '', stage: '' };            // 地図でえらんでいる国と合戦
+  var sel = { kuni: '', stage: '', lap: 1 };    // 地図でえらんでいる国と合戦・見ている しゅう
+  var closedAt = -1e9, shownAt = -1e9, backGuard = 1000, pickGuard = 700;
   var kuniEls = [], nameEls = [], hereEl = null, tagEl = null, splashEl = null, msgTimer = 0;
 
+  function clock() { return performance.now(); }
   function G() { return ZB.Game; }
   function save() { return G().X.save; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -28,6 +33,12 @@
     if (cls) c.className = cls;
     g = c.getContext('2d'); g.drawImage(spr.c, 0, 0, c.width, c.height);
     return c;
+  }
+  // 1行の字が箱に入らないときだけ、字を小さくする
+  function fit(node) {
+    node.style.fontSize = '';
+    var w = node.clientWidth, t = node.scrollWidth;
+    if (t > w && w > 0) node.style.fontSize = Math.floor(parseFloat(getComputedStyle(node).fontSize) * w / t * 98) / 100 + 'px';
   }
   function pips(node, n, goal) {
     var i;
@@ -54,13 +65,15 @@
     hereEl.appendChild(el('b', '', T('hereNext')));
     layer.appendChild(hereEl);
     $('mapTitle').textContent = T('mapTitle');
-    $('backL').textContent = T('back'); $('sheetBackL').textContent = T('back');
+    $('backL').textContent = T('back'); $('sheetBackL').textContent = T('toMap');      // シートの左上は「ちずへ」：ゲームの外に出る「もどる」と、行き先がちがう
     $('toFlags').textContent = T('flags');
-    $('go').textContent = T('go');
+    $('goMain').textContent = T('go');
     P.onTap($('go'), function () { hd.go(sel.stage); }, { sound: false });
-    P.onTap($('back'), function () { hd.back(); });
+    P.onTap($('back'), function () { if (clock() - closedAt >= backGuard) hd.back(); });
+    P.onTap($('lapBtn'), function () { ZB.Sfx.page(); showLap(sel.lap > 1 ? sel.lap - 1 : save().lap); }, { sound: false });
     P.onTap($('toFlags'), function () { H.open('flags'); }, { sound: false });
     P.onTap($('toDress'), function () { H.open('dress'); }, { sound: false });
+    if (ZB.Lap) ZB.Lap.init(function () { var s = save(); s.lapSeen = s.lap; G().softSave(); shownAt = -1e9; var n = Meta.next(s); sel.lap = s.lap; sel.kuni = n.kuni; sel.stage = n.id; H.refresh(null); });
     P.onTap($('sheetBack'), function () { H.close(); }, { sound: false });
     window.addEventListener('resize', function () { clearTimeout(H._rz); H._rz = setTimeout(function () { var s = G().scene; if (s === 'home') H.refresh(); else if (s === 'dress') drawPortrait(); }, 120); });
     built = true;
@@ -72,7 +85,7 @@
     $('title').classList.toggle('zb-has-cont', c.has);
     if (!c.has) { box.style.display = 'none'; return c; }
     box.style.display = '';
-    $('contHead').textContent = c.ago === 0 ? T('contToday') : c.ago === 1 ? T('contYest') : c.ago > 1 && c.ago <= 30 ? T('contAgo', c.ago) : T('contLong');
+    $('contHead').textContent = (c.ago === 0 ? T('contToday') : c.ago === 1 ? T('contYest') : c.ago > 1 && c.ago <= 30 ? T('contAgo', c.ago) : T('contLong')) + (c.next.lap > 1 ? '　' + T('lapN', c.next.lap) : '');
     $('contNext').textContent = T('contNext', ZB.Text.stageName(c.next));
     $('contDue').textContent = c.due > 0 ? T('dueLabel') + '　' + T('dueToday', c.due) : '';
     $('contDailyL').textContent = c.left > 0 ? T('daily') : T('dailyDone');
@@ -86,8 +99,12 @@
   // brought = 合戦を途中でやめて持って帰った星（meta.js の bring）
   H.show = function (news, brought) {
     var next = Meta.next(save()), my = ++seq, tookId = news && news.took;
-    sel.kuni = next.kuni; sel.stage = next.id;
+    // 8つめの国を取った直後は、まず いまの しゅう の地図で 塗りかわる所を見せてから、つぎの しゅう の場面へ
+    var fresh = save().lap > save().lapSeen, showOld = fresh && tookId;
+    shownAt = clock();
+    if (showOld) { sel.lap = next.lap - 1; sel.kuni = tookId; sel.stage = Stages.of(tookId, 3, sel.lap).id; } else { sel.lap = next.lap; sel.kuni = next.kuni; sel.stage = next.id; }
     H.refresh(tookId ? { pre: tookId } : null);
+    if (fresh && ZB.Lap) { if (showOld) KG.Platform.tapGuard(4200); setTimeout(function () { if (my === seq && G().scene === 'home') ZB.Lap.show(save(), Art.color); }, showOld ? 3300 : 250); }
     if (brought && brought.stars > 0) {            // 計算したぶんは むだにならない（レベルの棒も のびている）
       lvBar('home', Meta.level(save()), Meta.nextUnlock(save()), brought.stars);
       msg(T('brought', brought.stars), 2600, true);
@@ -112,12 +129,13 @@
     if (!built) return;
     var s = save(), map = $('map'), w = map.clientWidth, h = map.clientHeight, now = Date.now(), pre = o && o.pre ? Stages.kuni(o.pre) : null;
     if (!w || !h) return;
-    var kunis = Stages.KUNI.map(function (k) { return Meta.kuni(s, k.id); });
+    var lap = sel.lap || s.lap, season = Stages.seasonOf(lap);
+    var kunis = Stages.KUNI.map(function (k) { return Meta.kuni(s, k.id, lap); });
     if (pre) {
       kunis[pre.i].state = 'open';
       if (kunis[pre.i + 1]) { kunis[pre.i + 1].state = 'lock'; kunis[pre.i + 1].cur = -1; }
     }
-    var L = (H._L = MapArt.draw($('mapCv'), w, h, dprOf(), { kunis: kunis, col: Art.color })), R = L.R, next = Meta.next(s), tag = null;
+    var L = (H._L = MapArt.draw($('mapCv'), w, h, dprOf(), { kunis: kunis, col: Art.color, season: season ? season.id : '' })), R = L.R, next = Meta.next(s), tag = null, here = next.lap === lap;
     kunis.forEach(function (k, i) {
       var p = L.kuni[i], b = kuniEls[i], n = nameEls[i];
       b.style.left = p.x - R * 0.92 + 'px'; b.style.top = p.y - R * 0.78 + 'px'; b.style.width = R * 1.84 + 'px'; b.style.height = R * 1.5 + 'px';
@@ -130,7 +148,7 @@
       if (k.state === 'done' && (ago === 0 || ago === 1) && (!tag || at > tag.at)) tag = { at: at, p: p, text: T(ago === 0 ? 'tookToday' : 'tookYest') };
     });
     // しるしは島の肩に（上の国の名前や「つぎは ここ！」と重ならない側）
-    if (tag && !pre && tag.p !== L.kuni[next.ki]) {  // つぎに行く国と同じなら出さない（「つぎは ここ！」と重なる。旗は立っている）
+    if (tag && !pre && !(here && tag.p === L.kuni[next.ki])) {  // つぎに行く国と同じなら出さない（「つぎは ここ！」と重なる。旗は立っている）
       var nx = L.kuni[next.ki].x, sideK = nx > tag.p.x + 1 ? -0.62 : nx < tag.p.x - 1 ? 0.62 : (tag.p.x > w * 0.5 ? -0.62 : 0.62);    // つぎの国と反対の側
       tagEl.textContent = tag.text; tagEl.style.display = '';
       // ふだの半分の幅ぶんは画面のはしから離す（文字は画面に合わせて大きくなる。決め打ちの 74px だと、大きい画面で左はしが切れた）
@@ -140,7 +158,7 @@
     else tagEl.style.display = 'none';
     // つぎに行く所：光の輪と主人公
     var np = L.kuni[next.ki].nodes[next.n - 1], hc = hereEl.querySelector('canvas'), hs = Math.round(R * 0.66), d = dprOf(), g, lab = hereEl.querySelector('b');
-    hereEl.style.display = pre ? 'none' : '';
+    hereEl.style.display = pre || !here ? 'none' : '';
     hereEl.style.left = np.x + 'px'; hereEl.style.top = np.y + 'px';
     hereEl.style.setProperty('--zb-r', R * 0.33 + 'px');
     hc.width = hs * d; hc.height = hs * d; hc.style.width = hc.style.height = hs + 'px';
@@ -148,7 +166,14 @@
     g = hc.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, hs, hs);
     MapArt.heroTo(g, hs * 0.4, hs * 0.99, hs * 0.72 / 150);
     lab.style.fontSize = Math.max(14, R * 0.2) + 'px'; lab.style.bottom = R * 0.2 + hs + 'px';
-    $('mapCount').textContent = profile.name + '　' + T('kuniCount', Meta.kuniCount(s), Stages.KUNI.length);
+    // ふだが画面のはしで切れないように（右はしの国の しろ が次のとき）：はみ出すぶんだけ内がわへ
+    var lh = lab.offsetWidth / 2 + 8;
+    lab.style.left = Math.max(lh, Math.min(w - lh, np.x)) - np.x + 'px';
+    var crowns = Meta.crownCount(s, lap);
+    $('mapTitle').textContent = season ? T('season_' + season.id) : T('mapTitle');
+    $('mapCount').textContent = (s.lap > 1 ? T('lapN', lap) : profile.name) + '　' + T('kuniCount', Meta.kuniCount(s, lap), Stages.KUNI.length) + (crowns > 0 ? '　' + T('crownN', crowns, Stages.N) : '');
+    $('lapBtn').style.display = s.lap > 1 && s.lapSeen > 1 ? '' : 'none';
+    $('lapBtn').textContent = T('lapSee', lap > 1 ? lap - 1 : s.lap);
     side(now);
     pickPanel();
   };
@@ -160,7 +185,9 @@
     camp = Meta.camp(s, sum);
     MapArt.camp(cv, box.clientWidth, box.clientHeight, dprOf(), { seats: camp.seats, slots: Tune.campSlots, col: Art.color });
     $('campN').textContent = camp.nakama > 0 ? T('nakamaN', camp.nakama) : camp.nige > 0 ? T('nigeN', camp.nige) : '';
-    $('campHint').textContent = camp.nige > 0 && camp.nakama === 0 ? T('campHint') : '';     // にげ武将がいて、まだ なかまがいない間だけ
+    var near = Meta.nearFriend(sum);                // あと1回 勝てば なかまになる相手を1人だけ：あしたの楽しみ
+    $('campHint').textContent = near ? T('nearFriend', near) : camp.nige > 0 && camp.nakama === 0 ? T('campHint') : '';     // いなければ、まだ なかまがいない間だけ しくみを書く
+    fit($('campHint'));
     lvBar('home', lv, nu);
     var fresh = Meta.unlocked(s) > (s.seen | 0);
     $('toDress').textContent = T('dress');
@@ -168,6 +195,7 @@
     c = Meta.cont(s, profile.learn, now);
     $('todayDue').textContent = c.due > 0 ? T('dueLabel') + '　' + T('dueToday', c.due) : '';
     $('todayDue').style.visibility = c.due > 0 ? '' : 'hidden';
+    fit($('todayDue'));
     $('dailyL').textContent = T('daily');
     pips($('dailyPips'), c.today, Tune.dailyGoal);
     $('dailyR').textContent = c.left > 0 ? T('dailyLeft', c.left) : T('dailyMore');
@@ -191,39 +219,61 @@
     bar.style.width = to + '%';
     while (nx.firstChild) nx.removeChild(nx.firstChild);
     nx.appendChild(el('span', '', nu ? T('unlockNext') + ' ' + ZB.Text.wearLong(nu.item.k, nu.item.id) : T('unlockAll')));
-    if (nu) nx.appendChild(el('i', '', T('unlockLeft', nu.left)));
+    if (nu) nx.appendChild(el('i', '', nu.wait <= 1 ? T('unlockSoon') : T('unlockLeft', nu.left)));      // 前に開いてから間があいたら、星が足りなくても つぎの合戦で開く
   }
   H.lvBar = lvBar;
 
   // えらんでいる国の3つの合戦
   function pickPanel() {
-    var s = save(), k = Stages.kuni(sel.kuni), row = $('pickRow'), best;
+    var s = save(), k = Stages.kuni(sel.kuni), row = $('pickRow'), line, st1 = Stages.get(sel.stage), od;
     $('pickName').textContent = ZB.Text.kuniName(k.id);
     while (row.firstChild) row.removeChild(row.firstChild);
-    k.stages.forEach(function (st) {
+    [1, 2, 3].forEach(function (n) {
+      var st = Stages.of(k.id, n, sel.lap);
       var open = Meta.open(s, st.id), b = el('button', 'zb-stage' + (st.id === sel.stage ? ' zb-on' : '') + (open ? '' : ' zb-off') + (st.kind === 'shiro' ? ' zb-shiro' : '')), i, stars = el('span', 'zb-stage-stars');
       b.type = 'button'; b.setAttribute('data-kg-act', 'stage'); b.setAttribute('data-stage', st.id);
       b.appendChild(el('span', 'zb-stage-name', ZB.Ti('stageKind', st.n - 1)));
       for (i = 0; i < 3; i++) stars.appendChild(el('i', i < (s.star3[st.id] | 0) ? 'zb-on' : ''));
+      if (s.crown[st.id] > 0) stars.appendChild(el('u', 'zb-crown zb-got'));
+      if (s.odai[st.id] > 0) stars.appendChild(el('u', 'zb-odai zb-got'));
       b.appendChild(stars);
       row.appendChild(b);
       KG.Platform.onTap(b, function () { pickStage(st.id); }, { sound: false });
     });
-    best = Meta.bestOf(s, Stages.get(sel.stage));                  // 合戦の中の「ベストまで あと◯」と同じ物差し（同じ形の合戦どうし）
-    $('pickBest').textContent = best > 0 ? T('bestOf', best) : T('noBest');
+    // おだい（2しゅうめ から）と、おうかんの線：この合戦で なにをねらうかを、出陣の前に
+    line = Meta.crownLine(s, st1); od = Meta.odaiLine(s, st1);
+    var pb = $('pickBest');
+    while (pb.firstChild) pb.removeChild(pb.firstChild);
+    if (od) { pb.appendChild(el('u', 'zb-odai zb-got')); pb.appendChild(el('span', 'zb-pick-odai', T('odai') + '　' + ZB.Text.odai(od))); }
+    if (line > 0) { pb.appendChild(el('u', 'zb-crown zb-got')); pb.appendChild(el('span', '', od ? T('crownFromS', line) : T('crownFrom', line))); }
+    else if (!od) pb.appendChild(el('span', '', T(s.battles > 0 ? 'crownLater' : 'noBest')));
+    $('goSub').textContent = T('nextTo', ZB.Text.stageName(st1).split('・').pop());      // どの合戦に行くのかを、押すボタンにも書く
     kuniEls.forEach(function (b, i) { b.classList.toggle('zb-sel', Stages.KUNI[i].id === sel.kuni); });
     if (hd && hd.picked) hd.picked(Stages.get(sel.stage));       // 絵の準備（その国の背景）
   }
+  // 前の しゅう の地図を見る・もどる
+  function showLap(lap) {
+    var s = save(), n = Meta.next(s), i, k;
+    sel.lap = lap;
+    if (n.lap === lap) { sel.kuni = n.kuni; sel.stage = n.id; }
+    else {                                         // おうかんの まだ無い所を先に
+      for (i = 0; i < Stages.N; i++) { k = Stages.at(i, lap); if (!(s.crown[k.id] > 0)) break; }
+      k = Stages.at(i % Stages.N, lap); sel.kuni = k.kuni; sel.stage = k.id;
+    }
+    H.refresh(null);
+  }
   function pickKuni(id) {
-    var s = save(), ks = Meta.kuni(s, id), k = Stages.kuni(id), i, best = 0;
+    if (clock() - shownAt < pickGuard) return;
+    var s = save(), ks = Meta.kuni(s, id, sel.lap), k = Stages.kuni(id), i, best = 0, score;
     if (ks.state === 'lock') { ZB.Sfx.locked(); msg(T('kuniLocked'), 1600); shake(kuniEls[k.i]); return; }
     sel.kuni = id;
-    if (ks.cur >= 0) sel.stage = k.stages[ks.cur].id;            // まだ とっていない合戦があれば、そこ
-    else { for (i = 1; i < 3; i++) if (ks.stars[i] < ks.stars[best]) best = i; sel.stage = k.stages[best].id; }   // 取った国は、★の少ない合戦
+    if (ks.cur >= 0) sel.stage = Stages.of(id, ks.cur + 1, sel.lap).id;            // まだ とっていない合戦があれば、そこ
+    else { score = function (j) { return ks.stars[j] + (ks.crowns[j] > 0 ? 1 : 0); }; for (i = 1; i < 3; i++) if (score(i) < score(best)) best = i; sel.stage = Stages.of(id, best + 1, sel.lap).id; }   // 取った国は、★と おうかんの少ない合戦
     ZB.Sfx.pick();
     pickPanel();
   }
   function pickStage(id) {
+    if (clock() - shownAt < pickGuard) return;
     if (!Meta.open(save(), id)) { ZB.Sfx.locked(); msg(T('stageLocked'), 1600); return; }
     sel.stage = id;
     ZB.Sfx.pick();
@@ -252,6 +302,7 @@
   };
   H.close = function () {
     ZB.Sfx.page();
+    closedAt = clock();
     G().setScene('home');
     KG.Platform.tapGuard(250);
     H.refresh(null);
@@ -279,7 +330,7 @@
       grid.appendChild(c);
     });
     // にげ武将（復習待ち）：旗と、あと何回で なかまか
-    sec = section(body, weak.length ? T('nigeN', weak.length) + ((sum.due | 0) > 0 ? '　　' + T('dueToday', sum.due | 0) : '') : T('secNige'), 'zb-sec-nige');
+    sec = section(body, weak.length ? T('nigeN', weak.length) + ((sum.back | 0) > 0 ? '　　' + T('dueToday', sum.back | 0) : '') : T('secNige'), 'zb-sec-nige');
     if (!weak.length) sec.appendChild(el('p', 'zb-empty', T('nigeEmpty')));
     grid = el('div', 'zb-grid'); sec.appendChild(grid);
     // 名前も旗も同じ相手（手順型は式でなくスキルの名前になる）は 1枚にまとめて「◯人」と書く。まとめないと「ぎゃくさん丸」が 6枚ならぶ
@@ -309,7 +360,7 @@
     // きろく
     sec = section(body, T('secRec'), 'zb-sec-rec');
     grid = el('div', 'zb-recs'); sec.appendChild(grid);
-    [[T('recKuni'), Meta.kuniCount(s) + ' / ' + Stages.KUNI.length], [T('recStar3'), Meta.starCount(s) + ' / ' + Stages.list.length * 3],
+    [[T('recKuni'), Meta.kuniCount(s, s.lap) + ' / ' + Stages.KUNI.length + (s.lap > 1 ? '（' + T('lapN', s.lap) + '）' : '')], [T('recStar3'), T('ko', Meta.starCount(s))], [T('recCrown'), T('ko', Meta.crownCount(s))], [T('recOdai'), s.lap > 1 ? T('ko', Meta.odaiCount(s)) : '-'],
       [T('recRush'), T('resQ', s.bestRush | 0)], [T('recIkioi'), T('dan', s.maxIkioi | 0)],
       [T('recBattles'), T('times', s.battles | 0)], [T('recStars'), T('ko', s.totalStars | 0)]].forEach(function (r) {
       var row = el('div', 'zb-rec');

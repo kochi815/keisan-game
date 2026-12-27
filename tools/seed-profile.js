@@ -14,6 +14,13 @@
  *               --drills 1 / --no-drills（うでだめし＝タイムアタックの記録を付ける／付けない。付けないと、成長ノートに
  *                             「うでだめし」のタブが出ない。既定は、ゲームのコードに KG.Learn.reportDrill の呼び出しが
  *                             あれば付ける・無ければ付けない ＝ 実際に遊んだときの保存と同じ）
+ *               --drill-rate 0.2（うでだめしを付けるとき、ほしのぼりのあとに1種目やる割合。前は 0.85 で決め打ち＝2日目のカードの 75〜90% がメダルになった）
+ *               --pace normal|slow（既定 normal）  slow＝目安より遅い子（ボットの aoi_slow / yuki_slow くらい）。考える時間・打つ時間・まちがいをふやし、
+ *                             1回の問題数・星・高度を ボットの実走に合わせる（あおい 1日 32〜44問・星 1,000〜1,500・高度 270〜440m）。
+ *                             目安より遅い子の新記録の出かた・ノートの進みは、かならずこちらで見る
+ *               --last-plays 1（最後の日のプレイの回数。省くと 2〜3 回。「1回遊んでホームにもどったところ」を作る用）
+ *               --took 24（最後の日の朝までに取り終えた合戦の数。24＝8国ぜんぶ＝2しゅうめの はじまり、23＝1しゅうめの さいごの城の前、36＝2しゅうめの まん中）
+ *               --lap 2（--took 24 と同じ。3 なら 48）。どちらも、ズバッとの地図だけを進める（解いた問題はふやさない。星は その子の ふつうの回の大きさ）
  *               --bad-last 1（最後の日を「良くない日」にする：1回だけ・9問・半分ほどまちがい・いつもの2倍おそい。
  *                             無理にほめていないか・数字をごまかしていないかを見る用）
  *   同じ --seed・--end なら、何度作っても同じ記録になる（エンジンの中の乱数の種も --seed から決める。
@@ -22,7 +29,7 @@
  *   Playwright から：
  *     const seed = require('./tools/seed-profile.js').build({ days: 21, end: Date.now(), growth: 'steady' });
  *     await context.addInitScript((kv) => { for (const k in kv) localStorage.setItem(k, kv[k]); }, seed.storage);
- *   build のオプション：kid / days / seed / end / rest / badLast / growth / up / drills（true で付ける・false で付けない）/
+ *   build のオプション：kid / days / seed / end / rest / badLast / growth / up / drills（true で付ける・false で付けない）/ drillRate / pace / lastPlays / took / lap /
  *     onDay(profile, t, d)（1日ぶん作り終えるたびに呼ぶ。途中の日の画面を見たいとき用）
  *
  * ここで決めたこと:
@@ -67,6 +74,11 @@ const SCORE = {
   noboriAt: [2, 4, 7, 11], noboriBase: 3.4, noboriSpeed: { S: 1.5, A: 1.0, B: 0.7 }, noboriGear: [1, 1.5, 2, 3, 4], noboriBonus: 2.2,
   noboriSec: [78, 92], noboriSeries: 70,
 };
+
+// 目安より遅い子（--pace slow）。think・key・err は、ボットの aoi_slow / yuki_slow と aoi / yuki の間の比に合わせた。
+// per＝1回の問題数、zuba・nobori＝仮の戦果にかける数（この子のモデルは 問題ごとの速さランクが本人基準なので、遅いだけでは星がへらない。
+// ボットの実走 aoi_slow 星 1,041〜1,531・高度 268〜436m、yuki_slow 星 約1,550 に合わせた）
+const SLOW = { think: 1.45, key: 1.3, err: 1.3, per: 0.8, zuba: 0.66, nobori: 1.05 };
 
 // ゲームBの保存は、本物の決まり（nobori/meta.js。DOM なしで読める）に作らせる。読めないときは手で組む
 let NBMeta = null;
@@ -131,7 +143,7 @@ function normal(r) { let u = 0; while (u === 0) u = r(); return Math.sqrt(-2 * M
 const lognormal = (r, s) => Math.exp(s * normal(r));
 
 // ------------------------------------------------------------ 子どものモデル（tools/sim-learn.js と同じ）
-function makeKid(name, rng, growth, upRate) {
+function makeKid(name, rng, growth, upRate, slow) {
   const steady = growth === 'steady';
   const grade = name === 'aoi' ? 2 : 5, track = L.skillsFor(grade), base = {};
   track.forEach((s, i) => {
@@ -155,7 +167,7 @@ function makeKid(name, rng, growth, upRate) {
     }
   });
   const ns = {}, nk = {};
-  const keyMs = grade === 2 ? 430 : 270;
+  const keyMs = (grade === 2 ? 430 : 270) * (slow ? SLOW.key : 1);
   function abilityId(p) {
     if (p.skill === 'mul_mix') { const a = Number(p.key.split('\u00d7')[0]); return base['mul_' + a] ? 'mul_' + a : p.skill; }
     if (p.skill === 'mul_blank') { const m = /(\d)\u00d7/.exec(p.key); if (m && (m[1] === '7' || m[1] === '8')) return 'mul_' + m[1]; }
@@ -171,6 +183,7 @@ function makeKid(name, rng, growth, upRate) {
       //       「steady」は、はじめと終わりの中ほどの速さのまま変わらない（正確さだけは上がる）
       let fac = steady ? b.floor + (b.f - b.floor) * 0.55
         : (b.floor + (b.f - b.floor) * Math.pow(b.rate, s) * Math.pow(0.9, k)) * Math.max(0.6, Math.pow(1 - upRate, this.day || 0));
+      if (slow) { pOk = 1 - Math.min(0.6, (1 - pOk) * SLOW.err); fac *= SLOW.think; }
       if (this.tired) { pOk *= 0.55; fac *= 2; }                    // 良くない日（--bad-last）
       const sk = L.skill(p.skill);
       const easyStep = !!(p.chain && (p.chain.bridge || p.chain.light));
@@ -236,7 +249,7 @@ const DRILL_PLAN = {
 // ------------------------------------------------------------ 1人ぶん
 function simulate(id, opts) {
   const rng = mulberry32(opts.seed * 1000 + (id === 'aoi' ? 1 : 2));
-  const kid = makeKid(id, rng, opts.growth, opts.up);
+  const slow = opts.pace === 'slow', kid = makeKid(id, rng, opts.growth, opts.up, slow);
   const p = Store.load(id);
   p.learn = L.create(p.grade, { rng });            // エンジンの中の乱数の種も --seed で決める（同じ --seed なら同じ記録になる）
   const st = p.learn;
@@ -263,11 +276,11 @@ function simulate(id, opts) {
         stage = def.id; shortStage = !def.melee;
       } catch (e) { zsave = null; }
     }
-    const per = short ? 9 : game !== 'zuba' ? 99 : shortStage ? 22 + Math.floor(rng() * 6) : 28 + Math.floor(rng() * 7);
+    const per = short ? 9 : game !== 'zuba' ? 99 : Math.round((shortStage ? 22 + Math.floor(rng() * 6) : 28 + Math.floor(rng() * 7)) * (slow ? SLOW.per : 1));
     const limit = (SCORE.noboriSec[0] + rng() * (SCORE.noboriSec[1] - SCORE.noboriSec[0])) * 1000;   // ゲームBは時間で終わる
     const at = game === 'zuba' ? SCORE.zubaAt : SCORE.noboriAt, loose = count.zuba === 0;
-    let now = t0, n = 0, ok = 0, score = 0, streak = 0, lv = 0, topLv = 0, sCount = 0;
-    const times = [], marks = [];
+    let now = t0, n = 0, ok = 0, score = 0, streak = 0, lv = 0, topLv = 0, sCount = 0, run = 0, maxRun = 0, kami = 0, maxKami = 0;
+    const times = [], marks = [], quick = [];
     L.startSession(st, now);
     const plan = planner(game, st, rng, per), ctx = { reviewsLeft: 3 };
     for (let i = 0; i < per && (game === 'zuba' || short || now - t0 < limit); i++) {
@@ -283,13 +296,15 @@ function simulate(id, opts) {
       const r = solveOne(prob, now, i === 0);
       const clean = r.res.misses === 0 && !r.res.revealed && !r.res.assisted;
       n++;
-      if (clean) { ok++; times.push(r.res.ms); }
+      if (clean) { ok++; times.push(r.res.ms); if (prob.quick && prob.answer.keys.length <= 2) quick.push(r.res.ms); }
+      run = clean ? run + 1 : 0; maxRun = Math.max(maxRun, run);
       // 連続正解 → いきおい／ギアの段。ミスは1段さがる（0 にもどさない）
       if (clean) { streak++; lv = at.filter((a) => streak >= a).length; } else { lv = Math.max(0, lv - 1); streak = lv > 0 ? at[lv - 1] : 0; }
       topLv = Math.max(topLv, lv);
       // 仮の戦果（ゲーム本体と同じ考え方：基本 × 問題の重さ par().w（絶対基準）× 速さ × いきおい／ギア。細かい決まりは入れていない）
       const rank = clean ? r.rep.rank || 'B' : 'B', w = Math.max(0.6, Math.min(3, r.par.w || 1));
       if (clean && rank === 'S') sCount++;
+      kami = clean && rank === 'S' ? kami + 1 : 0; maxKami = Math.max(maxKami, kami);
       if (game === 'zuba') {
         let k = r.res.revealed ? SCORE.zubaRevealed : Math.max(SCORE.zubaMin, Math.round(SCORE.zubaBase * w * (loose ? SCORE.zubaLoose : SCORE.zubaSpeed[rank]) * SCORE.zubaIkioi[lv]));
         if (i === 0) k = Math.max(k, SCORE.zubaFirst);
@@ -301,7 +316,8 @@ function simulate(id, opts) {
     L.endSession(st, now);
     // ゲームA：流星タイム（きれいな正解がたまると入る。1発 30〜45）
     const rush = game === 'zuba' && !short && ok >= 12 ? 6 + Math.floor(rng() * 5) : 0;
-    score = Math.round(score + rush * SCORE.zubaRush);
+    score = Math.round((score + rush * SCORE.zubaRush) * (slow ? SLOW[game] : 1));
+    if (slow) marks.forEach((q) => { q[1] *= SLOW[game]; });
     best[game] = Math.max(best[game], score);
     total[game] += score;
     count[game]++;
@@ -315,7 +331,11 @@ function simulate(id, opts) {
       p.sessions.push({ game, n, ok, avgMs: med == null ? 0 : Math.round(med), score, rush, ikioi: topLv, sec, stage, t: now });
       // 本物の決まりで保存に足す（zuba/result.js と同じ呼び方）
       if (zsave) {
-        try { ZB.Meta.apply(zsave, { stage, stars: score, star3: st3, rush, maxIkioi: topLv, pace: kid.name === 'yuki' ? 0.75 : 0.85, nigeWon: 0, nakama: [] }, now); zuba.real = true; }
+        try {
+          ZB.Meta.apply(zsave, { stage, stars: score, star3: st3, rush, quick: quick.length >= 3 ? median(quick) : 0, maxIkioi: topLv, pace: kid.name === 'yuki' ? 0.75 : 0.85, nigeWon: 0, nakama: [],
+            miss: n - ok, streak: maxRun, kami: maxKami, kuzure: Math.floor(ok / 9), odai: rng() < 0.6 }, now);
+          zuba.real = true;
+        }
         catch (e) { zuba.real = false; }
       }
     } else {
@@ -356,11 +376,26 @@ function simulate(id, opts) {
     return now + 20000;
   }
 
+  // ズバッとの地図だけを、取り終えた合戦が took こになるまで進める（t0 の前の日までに遊んだことにする）。本物の meta.js が読めないときは何もしない
+  function advanceMap(took, t0) {
+    if (!ZB || !zuba.real) return;
+    const save = ZB.Meta.load(p), done = () => Object.keys(save.star3).filter((k) => save.star3[k] > 0).length, usual = median(p.sessions.filter((s) => s.game === 'zuba' && !s.mode).map((s) => s.score)) || 1500;
+    for (let i = 0; i < 500 && done() < took; i++) {
+      const st = ZB.Meta.next(save), stars = Math.round(usual * (0.82 + rng() * 0.36));
+      ZB.Meta.apply(save, { stage: st.id, stars, star3: 1 + Math.floor(rng() * 3), rush: 6 + Math.floor(rng() * 5), quick: 0, maxIkioi: 3, pace: 0.8, nigeWon: 0, nakama: [], miss: 2, streak: 8, kami: 4, kuzure: 2, odai: rng() < 0.6 },
+        t0 - DAY - (500 - i) * 60000);
+    }
+    p.games.zuba = JSON.parse(JSON.stringify(save));
+  }
+
   for (let d = 0; d < days; d++) {
     const rest = d > 0 && d < days - 1 && rng() < opts.rest;
-    const base = end - (days - 1 - d) * DAY - 4 * 3600000;
+    // その日の1回目は、終わりの4時間前。早朝・午前中に作るときも、その日（午前3時から）の中に入れる
+    const close = end - (days - 1 - d) * DAY, dt = new Date(close - 3 * 3600000);
+    const base = Math.max(close - 4 * 3600000, Math.min(close - 12 * 60000, new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 3, 5).getTime()));
     kid.day = d;
     if (rest) continue;
+    if (opts.took > 0 && d === days - 1) advanceMap(opts.took, base);
     if (opts.badLast && d === days - 1 && days > 1) {
       kid.tired = true;
       Growth.snapshot(p, play('zuba', base, true));
@@ -368,14 +403,14 @@ function simulate(id, opts) {
       if (opts.onDay) opts.onDay(p, base + 3600000, d);
       continue;
     }
-    const sessions = rng() < 0.45 ? 3 : 2;
+    const sessions = opts.lastPlays > 0 && d === days - 1 ? opts.lastPlays : rng() < 0.45 ? 3 : 2;
     let t = base;
     for (let s = 0; s < sessions; s++) {
       if (s === 1) t = Math.max(t, base + 20 * 60000);
-      if (s === 2) t = Math.max(t, base + 3 * 3600000);
+      if (s === 2) t = Math.max(t, Math.min(base + 3 * 3600000, close - 10 * 60000));
       const game = (plays + (id === 'yuki' ? 1 : 0)) % 2 === 0 ? 'zuba' : 'nobori';
       t = play(game, t);
-      if (opts.drills && game === 'nobori' && d >= 1 && rng() < 0.85) t = drill(t);     // タイムアタックはゲームB
+      if (opts.drills && game === 'nobori' && d >= 1 && rng() < opts.drillRate) t = drill(t);     // タイムアタックはゲームB
     }
     Growth.snapshot(p, t);
     if (opts.onDay) opts.onDay(p, t, d);
@@ -393,6 +428,7 @@ function simulate(id, opts) {
   return p;
 }
 
+function num(v, d) { const x = Number(v); return v == null || !isFinite(x) ? d : x; }
 function build(o) {
   o = o || {};
   const opts = {
@@ -405,6 +441,10 @@ function build(o) {
     growth: o.growth === 'steady' || o.steady ? 'steady' : 'up',
     up: o.up == null ? 0.008 : Math.max(0, Math.min(0.05, Number(o.up))),
     drills: o.drills === true || o.drills === 1 || o.drills === '1' ? true : o.drills === false || o.drills === 0 || o.drills === '0' || o['no-drills'] ? false : gamesReportDrill(),
+    drillRate: num(o.drillRate, num(o['drill-rate'], 0.2)),
+    pace: o.pace === 'slow' ? 'slow' : 'normal',
+    lastPlays: num(o.lastPlays, num(o['last-plays'], 0)),
+    took: num(o.took, num(o.lap, 1) >= 2 ? (num(o.lap, 1) - 1) * 24 : 0),
     onDay: typeof o.onDay === 'function' ? o.onDay : null,
   };
   if (!isFinite(opts.end)) throw new Error('--end の日付が読めない: ' + o.end);

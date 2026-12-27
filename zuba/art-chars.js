@@ -165,6 +165,10 @@
       fillStroke(g, GOLD, INK, 5); g.fill();
       disc(g, x + 1, y - 6, 4.2, INK); disc(g, x + 1, y - 6, 2.6, '#e8553d');
     }
+    // 2しゅうめ の ごほうび：季節の かざり
+    else if (orn === 'sakura') { [[0, -16, 2.5], [-17, -7, 1.7], [18, -7, 1.7]].forEach(function (q) { Art.drawHat(g, 'haru', x + q[0], y + q[1], q[2]); }); }
+    else if (orn === 'momiji') { [[-14, -9, 1.9], [16, -9, 1.9], [1, -18, 2.4]].forEach(function (q) { Art.drawHat(g, 'aki', x + q[0], y + q[1], q[2]); }); }
+    else if (orn === 'yuki') { Art.drawHat(g, 'fuyu', x + 1, y - 17, 2.9); }
     rrect(g, x - 17, y - 2, 36, 7, 3.5);                             // つけ根の帯
     fillStroke(g, GOLD, INK, 4); g.fill();
   }
@@ -264,6 +268,15 @@
     lord_hoshi: look('#6a4ac0', '#9c7cec', '#4a3090', '#2a1c5c', '#1a1040', '#2a1c5c', '#1a1040', { cape: '#e86ab0', capeLo: '#b04484', orn: 'suisho' }),
     nige: look('#9aa4c4', '#c2cae2', '#727c9e', '#2f7a55', '#1f5a3e', '#2f7a55', '#1f5a3e'),
   };
+  // 見た目の名前 → 設定。'lord_kusa@haru' のように季節が付いていたら、よろいとマントを季節の色に替えて、肩に季節の かざりを付ける（stages.js の SEASONS）
+  function lookFor(name, kind) {
+    var q = String(name || '').split('@'), base = BOSS_LOOK[q[0]] || BOSS_LOOK[kind] || BOSS_LOOK.duel, se = q[1] && ZB.Stages.SEASONS.filter(function (x) { return x.id === q[1]; })[0], o, k;
+    if (!se) return base;
+    o = {}; for (k in base) o[k] = base[k];
+    for (k in se.boss) o[k] = se.boss[k];
+    o.season = se.id;
+    return o;
+  }
   // 総大将の かぶとの上の かざり（(100, 40) のあたり。くわがた の間に立つ）
   var ORN = {
     tsuki: function (g) {                                           // 三日月の前立て
@@ -379,12 +392,13 @@
     function (g, p) {                                               // どう
       g.beginPath(); g.moveTo(64, 150); g.lineTo(136, 150); g.lineTo(141, 180); g.quadraticCurveTo(100, 206, 59, 180); g.closePath();
       fillStroke(g, p.armor, INK, 5.5); g.fill();
+      if (p.season) [[72, 178], [128, 178]].forEach(function (q) { Art.drawHat(g, p.season, q[0], q[1], 1.35); });
       g.beginPath(); g.moveTo(70, 156); g.lineTo(130, 156);
       g.strokeStyle = GOLD; g.lineWidth = 4; g.stroke();
       T.starPath(g, 100, 177, 10, 4.5); g.fillStyle = GOLD; g.fill();
     },
     function (g, p, kind) {                                         // かぶと（総大将は、大きく ひらいた くわがた と、大王ごとの かざり）
-      if (p.orn === 'regent') { ORN.regent(g); return; }
+      if (p.orn === 'regent') { ORN.regent(g); if (p.season) Art.drawHat(g, p.season, 150, 67, 1.6); return; }
       g.beginPath();
       if (kind === 'gen') {
         g.moveTo(100, 52); g.bezierCurveTo(60, 50, 40, 26, 44, -12);
@@ -399,6 +413,7 @@
       fillStroke(g, p.helm, INK, 5.5); g.fill();
       rrect(g, 46, 63, 108, 14, 7);
       fillStroke(g, p.helmLo, INK, 5); g.fill();
+      if (p.season) [[62, 68], [138, 68]].forEach(function (q) { Art.drawHat(g, p.season, q[0], q[1], 1.9); });      // かぶとの両わきに、季節の かざり
       if (kind === 'gen') (ORN[p.orn] || ORN.tsuki)(g);
       else {
         disc(g, 100, 52, 9, INK); disc(g, 100, 52, 6, GOLD);
@@ -446,7 +461,7 @@
   // main.js が、タイトルや結果の画面の間に Art.warmBoss() で先に作っておく（つぎのステージの総大将・その学年の一騎打ちの色）
   var bodies = {}, bodyKeys = [], BODY_MAX = 9, banners = new Map();
   function bodyOf(kind, name) {
-    var key = BOSS_LOOK[name] ? name : kind, p = BOSS_LOOK[key] || BOSS_LOOK.duel, list = kind === 'nige' ? [plateHood] : PLATES;
+    var key = BOSS_LOOK[String(name || '').split('@')[0]] ? name : kind, p = lookFor(key, kind), list = kind === 'nige' ? [plateHood] : PLATES;
     if (bodies[key]) return bodies[key];
     bodyKeys.push(key);
     while (bodyKeys.length > BODY_MAX) delete bodies[bodyKeys.shift()];      // 古い見た目から捨てる（1種類で 4MB ほど）

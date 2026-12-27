@@ -25,7 +25,8 @@
   // きょうの やること・入口を作りなおす（次の回の用意ができたとき・もとの画面にもどったとき）
   function refresh() {
     info = C.today(S.save, S.profile.learn, S.profile.grade, Date.now(), S.nextGhost);
-    Home.todo(info, S.scene);
+    Home.todo(info, S.scene, S.scene === 'result' ? S.lastM : 0);
+    S.lastM = 0;                       // 金色の「+43m」は、結果に入ったときの1回だけ
     Home.dock(info);
     return info;
   }
@@ -39,15 +40,17 @@
 
   function open(name) {
     if (!SHEETS[name] || !isHome(S.scene)) return;
+    var inv = name === 'drills' && info && info.invite;
     from = S.scene;
     C.markSeen(S.save, name, name === 'hoshi' ? L.summary(S.profile.learn, Date.now()).cleared.length : 0);
     KG.Store.saveSoon(S.profile);
     if (name === 'drills') drillSheet();
-    else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.zones);
-    else if (name === 'hoshi') Home.sheetHoshi(L.summary(S.profile.learn, Date.now()), L.peekDue(S.profile.learn, Date.now()));
+    else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.save);
+    else if (name === 'hoshi') Home.sheetHoshi(L.summary(S.profile.learn, Date.now()), L.peekBack(S.profile.learn, Date.now()));
     else Home.sheetChara(C.charaList(S.save, S.profile.grade), NB.Render.charaId(), C.tabi(S.save, S.profile.grade));
     I.setScene(name);
     Sfx.tap();
+    if (inv) startDrill(inv.id);       // 金色のボタン（さそい）は、その種目へまっすぐ行く（「もどる」で種目の一覧）
   }
 
   // もとの画面にもどる。次の回の1問目が無ければ（タイムアタックのあと）、用意しなおす

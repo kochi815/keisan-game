@@ -36,7 +36,7 @@
     var alt = I.halfAlt(), st = S.stats, med = I.median(st.times), wall = Date.now();
     var entry = { t: wall, game: 'nobori', mode: 'half', n: st.n, ok: st.ok, avgMs: med ? Math.round(med) : null, sec: Math.round(((pausedAt || performance.now()) - st.wallStart) / 1000) };
     commit(function (pr) {
-      var g = M.open(pr), r = NB.Collect.addHalf(g, pr.grade, alt, wall);
+      var g = M.open(pr), r = NB.Collect.addHalf(g, pr.grade, alt, wall, S.con);
       KG.Store.logSession(pr, entry);
       S.save = g;
       return r;
@@ -46,22 +46,41 @@
 
   // ------------------------------------------------------------------ 終わり → 結果
 
-  function endPlay(now, why) {
+  // さいごの1問：延長フライトの猶予が切れた・まちがえた。終わりにせず、出ている式を金色にして時計を止める。答えた瞬間が ラストジャンプ
+  // （前は 8〜9 割の回が「答えられずに時間切れ」で終わり、いちばん大きなジャンプが 計算と結びついていなかった）。
+  // ゲームは止まっているので急がせない。打ち直せる。長く何も打たなければ、そのまま終わる（update）
+  I.enterFinal = function (why) {
+    S.final = { gt: S.gt, why: why };
+    S.inputGt = S.gt;
+    S.idleFrom = S.gt;                                    // 助けまでの時計も、ここから
+    UI.typed(S.judge);
+    UI.setGrace(null);
+    UI.setOver(false);
+    UI.setFinal(true);
+    UI.msg(tx.finalAsk, 'final', 0);                      // 目は式バーにあるので、式のすぐ下に出しておく
+    Sfx.finalAsk();
+    ev('final', { why: why, key: S.item.p.key });
+  };
+
+  // jumpK：ラストジャンプの大きさ（この回の高度に対する割合。tune.js の LAST_JUMP_RATE）
+  function endPlay(now, why, jumpK) {
     var st = S.stats, prof = S.profile;
     var overN = S.over ? S.over.n : 0;
-    // 延長フライトを終わらせたミス：まちがえた問題として記録する（取り消すと、まちがいが復習に入らない）。時間は記録に使わない
-    var missed = why === 'miss' && S.item && S.judge && S.judge.misses > 0;
+    // 答えないまま終わった式に まちがいがあれば、まちがえた問題として記録する（取り消すと、復習に入らない）。時間は記録に使わない
+    var missed = why === 'timeout' && S.item && S.judge && S.judge.misses > 0;
     if (missed) L.report(prof.learn, S.item.p, { ms: now - S.shownAt, misses: S.judge.misses, wrong: S.judge.wrong, revealed: false, noTime: true, now: Date.now() });
     // 出したが使わなかった問題を取り消す（連鎖の残りと、答えずに終わった1問。8 問とびきったときは残りなし）
-    S.flow.end(why === 'max' || missed ? null : S.item);
+    S.flow.end(why !== 'timeout' || missed ? null : S.item);
     S.item = null;
     S.judge = null;
     S.over = null;
-    // 出ていた式は消さずに、ラストジャンプの間だけ答えを薄く入れて見せる（「まにあわなかった」で終わらせない。記録には入れない）
-    if (why === 'max') UI.clearProblem();
-    else UI.lastAnswer();
+    S.final = null;
+    // 答えないまま終わった式は、ラストジャンプの間だけ答えを薄く入れて見せる（記録には入れない）
+    if (why === 'timeout') UI.lastAnswer();
+    else UI.clearProblem();
     UI.setGrace(null);
     UI.setOver(false);
+    UI.setFinal(false);
     UI.setSpurt(false);
     padOn(false);
     I.setScene('result');
@@ -70,9 +89,11 @@
     // ラストジャンプ：いちばん気持ちいい所で終わる
     S.camK = 3;
     I.launch(null, { big: true });
+    // ラストジャンプの高さは、記録の高度には入れない（同じ速さなら同じ高度、を守る）。金色の数字で「つきまでの たび」へ足す
+    S.lastM = Math.max(1, Math.round(S.alt * (jumpK || T.LAST_JUMP_RATE.none)));
     Sfx.lastJump();
-    UI.lastJump(why === 'max' ? tx.overMax : tx.lastJump);
-    ev('finisher', { why: why });
+    UI.lastJump(why === 'max' ? tx.overMax : tx.lastJump, S.lastM);
+    ev('finisher', { why: why, jump: S.lastM });
 
     var alt = Math.round(S.alt), med = I.median(st.times), wallMs = now - st.wallStart;
     S.series.push(alt);
@@ -85,7 +106,9 @@
       L.endSession(prof.learn, Date.now());
       S.sessionOpen = false;
       meta = commit(function (pr) {
-        var g = M.open(pr), r = M.finish(g, pr.grade, run, S.ghost, Date.now());
+        var g = M.open(pr), r = M.finish(g, pr.grade, run, S.ghost, Date.now(), { jump: S.lastM, con: S.con, ok: st.ok });
+        r.alt = alt;
+        r.news = NB.News ? NB.News.close(g, pr.learn, st, r, Date.now()) : null;
         KG.Store.logSession(pr, entry);
         S.save = g;
         return r;
@@ -98,7 +121,8 @@
     var rungs = M.RUNGS.filter(function (k) { return medalsToday.indexOf(k) >= 0 || open.indexOf(k) >= 0; });
     S.result = {
       alt: alt, n: st.n, ok: st.ok, miss: st.miss, medMs: med, sec: entry.sec, why: why, overN: overN,
-      grew: grewOf(st), per: perSkill(st), clearedText: st.clearedText, air: st.air, gear5Sec: st.gear5Ms / 1000, maxGear: st.maxGear, fevers: st.fevers,
+      focus: meta.news ? meta.news.focus : null, line: meta.news ? meta.news.line : null, near: meta.news ? meta.news.near : null,      // なにを言うか（news.js）
+      jump: S.lastM, star: meta.collect && meta.collect.star ? Object.assign({ count: NB.Stars.count(S.save) }, meta.collect.star) : null, air: st.air, gear5Sec: st.gear5Ms / 1000, maxGear: st.maxGear, fevers: st.fevers,
       polished: st.polished, clouded: st.clouded, cleared: st.cleared,
       best: meta.best, newBest: meta.newBest, first: meta.first, ghost: meta.ghost, medal: meta.medal, medals: meta.medals || [],
       rankUp: meta.rankUp, refSet: meta.refSet, rank: S.save.rank, medalsToday: medalsToday, rungs: rungs,
@@ -111,49 +135,13 @@
       ghost: meta.ghost ? { kind: meta.ghost.kind, win: meta.ghost.win, alt: meta.ghost.alt } : null, medal: meta.medal,
       zone: S.result.zone, newBest: meta.newBest, rankUp: !!meta.rankUp, refSet: meta.refSet, ref: S.save.ref, rank: S.save.rank,
       polished: st.polished, clouded: st.clouded, cleared: st.cleared,
-      zoo: meta.collect ? meta.collect.zoo : [], charas: meta.collect ? meta.collect.charas : [], moon: meta.collect ? meta.collect.moon : 0, total: S.save.total });
+      zoo: meta.collect ? meta.collect.zoo : [], charas: meta.collect ? meta.collect.charas : [], moon: meta.collect ? meta.collect.moon : 0, total: S.save.total,
+      jump: S.lastM, star: S.result.star, line: S.result.line, near: S.result.near, focus: S.result.focus });
     (meta.medals || []).forEach(function (k) { ev('medal', { kind: k }); });
     if (meta.rankUp) ev('rankup', { rank: meta.rankUp.rank, ref: meta.rankUp.ref, before: meta.rankUp.before });
     Sfx.calm();
   }
   I.endPlay = endPlay;
-
-  // 結果の秒数：計算の種類を1つ選び、「くり上がり 2.2びょう はじめ 2.8びょう」と出す。
-  // いろいろな計算のまざった まん中の値は、出題の重さで回ごとに動き、上手になっても縮んで見えない（保存する avgMs は今までどおり）。
-  // 選び方：前の回に出した計算を、この回も 2 問以上きれいに解いていれば、それをつづける（毎回ちがう計算の秒数だと、前の回とくらべられず、
-  // 「おそくなった」と読まれる）。なければ、いちばん多く解いた計算。縮んだものを選んで見せることはしない（数字のゆれを成長と言わない）。
-  // 数字は成長ノートと同じもの（summary().skills の ms と baseMs）。はっきり縮んでいないときは、今の値だけ
-  // 秒数の物差しは成長ノートと同じ：考える時間（ms・baseMs）＋ その子の打つ時間（keyMs × 典型的なキー数 tk）。0.1 秒の丸め方もそろえる。
-  // report() の parBefore / parAfter は「しんそくの めやす」で、その子が かかった秒数ではない（画面には出さない）
-  function noteSec(sum, s, ms) { return Math.round((ms + sum.keyMs * (s.tk > 0 ? s.tk : 1.8)) / 100) * 100; }
-  function grewOf(st) {
-    var sum, s;
-    if (!st.grew) return null;
-    try { sum = L.summary(S.profile.learn, Date.now()); s = sum.skills.filter(function (x) { return x.id === st.grew.skill; })[0]; } catch (e) { return null; }
-    return s && s.baseMs > 0 && s.ms > 0 && s.baseMs - s.ms >= T.GREW_MIN_MS ? { skill: s.id, before: noteSec(sum, s, s.baseMs), after: noteSec(sum, s, s.ms) } : null;
-  }
-  function perSkill(st) {
-    var list = [], by = {}, last = S.save && S.save.per;
-    var sum;
-    try { sum = L.summary(S.profile.learn, Date.now()); sum.skills.forEach(function (s) { by[s.id] = s; }); } catch (e) { return null; }
-    Object.keys(st.skills).forEach(function (id) { if (st.skills[id] >= 2 && by[id] && by[id].ms) list.push({ id: id, n: st.skills[id], s: by[id] }); });
-    // 「のびた！」の行と同じ計算は、ほかに候補があれば ゆずる
-    list.sort(function (a, b) { return ((st.grew && a.id === st.grew.skill) - (st.grew && b.id === st.grew.skill)) || (b.id === last) - (a.id === last) || b.n - a.n; });
-    if (!list.length) return null;
-    var x = list[0].s, was = x.baseMs && x.baseMs - x.ms >= 100 && x.ms <= x.baseMs * 0.95 ? x.baseMs : null;
-    if (S.save) S.save.per = x.id;            // 次の保存で残る（日をまたいでも同じ計算をつづける）
-    return { skill: x.id, name: x.short || x.name, ms: noteSec(sum, x, x.ms), was: was ? noteSec(sum, x, was) : null };
-  }
-
-  // 「あと少し」を1行だけ（いちばん近いもの）。無理にほめない：とどいた事実か、次の目標までの距離だけを言う
-  function nearest(r) {
-    var cands = [];
-    // 相手に負けた回は、すぐ上の行が「◯◯まで あと Nm」と言っている。同じことを2行に書かない（ここは じこベスト か 次の空）
-    if (r.best > r.alt) cands.push({ d: r.best - r.alt + 1, text: tx.nearBest(r.best - r.alt + 1) });
-    if (r.nextZone && r.nextZone.from > r.alt) cands.push({ d: r.nextZone.from - r.alt, text: tx.nearZone(r.nextZone.from - r.alt, tx.zones[r.nextZone.id]) });
-    cands.sort(function (a, b) { return a.d - b.d; });
-    return cands.length ? cands[0].text : '';
-  }
 
   // テンキーを止める・もどす（受け付けない間は、沈まない・光らない。少し薄くなって「まだ」が見える）
   function padOn(on) { S.padOff = !on; UI.padOn(on); }
@@ -161,13 +149,13 @@
   // 止めている間もテンキーをたたき続けている：もう少しだけ待つ（結果を見ないうちに、次の回が始まらないように）
   I.padTap = function (now) {
     if (S.padOff && S.scene === 'result' && !(S.ending > 0)) S.guardUntil = Math.min(S.guardMax, Math.max(S.guardUntil, now + T.RESULT_GUARD_ADD_MS));
+    else if (S.padOff && S.scene === 'drillend' && NB.Drill) NB.Drill.padTap(now);
   };
 
   // ラストジャンプが終わったら、結果と「次の回の1問目」を出す
   function showResult(now) {
     S.slow = 1;
     var r = S.result;
-    r.near = nearest(r);
     UI.showResult(r);
     Sfx.result(r.ghost ? r.ghost.win : true, r.medal);
     // そらランクが上がった瞬間のお祝い／図鑑に増えた・なかまになった・月に着いた知らせ（どれも入力は止めない）
@@ -185,21 +173,28 @@
 
   function update(dt, now) {
     var dms = dt * 1000, c = S.ch, i;
+    // 時計（60 秒・延長の猶予・ふみきり星で止めた時間・ながれ星モードの燃料）は、頭打ちなしの実時間で進める。
+    // dt は 50ms で頭打ちなので、画面が 20 コマ/秒を下回る端末では、時計だけ遅く進んで高度が水増しされていた（1回が 129〜162 秒になった）
+    var rms = S.lastNow ? clamp(now - S.lastNow, 0, 250) : dms;
+    S.lastNow = now;
     S.gt += dms;
     if (S.padOff && !(S.ending > 0) && now >= S.guardUntil && !P.paused) padOn(true);
     var fdt = dt * S.slow;        // 飛び方・エフェクトの時間（スローモーション）
 
     if (S.scene === 'play' && S.item) {
       var it = S.item, j = S.judge, st = S.stats;
-      // ---- 時計（ふみきり星の間は止まる）
-      if (!S.clockStopped) {
+      // ---- 時計（ふみきり星の間と、さいごの1問では止まる。ゴーストも止まる）
+      if (S.final) { /* 止まっている */ }
+      else if (!S.clockStopped) {
         var before = S.clockMs;
-        S.clockMs += dms;
+        S.clockMs += rms;
         if (Math.floor(S.clockMs / 1000) > Math.floor(before / 1000)) S.series.push(Math.round(S.alt));
         if (S.phase === 'main' && S.clockMs >= (T.PLAY_SEC - T.SPURT_SEC) * 1000) {
           S.phase = 'spurt';
           Sfx.spurt();
-          UI.banner(tx.spurt, 'spurt');
+          // 相手との差を言う（まけていれば あと何m、勝っていれば にげきれ）。相手がいない回は「ラストスパート！」
+          var gap = S.ghost ? Math.round(S.ghostAlt - S.alt) : 0;
+          UI.banner(!S.ghost ? tx.spurt : gap > 0 ? tx.spurtBehind(gap) : tx.spurtAhead, 'spurt');
           UI.setSpurt(true);
           ev('rush', { phase: 'spurt' });
         }
@@ -216,7 +211,7 @@
           ev('rush', { phase: 'over' });
         }
       } else {
-        st.stoppedMs += dms;
+        st.stoppedMs += rms;
         // 止めた合計が上限を大きくこえたら、ふみきり星の途中でも時計を動かす（1問に 20 秒かかった回でも、1プレイが 115 秒をこえない）
         if (st.stoppedMs >= T.STOP_HARD_MS) S.clockStopped = false;
         if (!S.clockStopped) Sfx.hush(false);           // 時計が動きだしたら、BGM の静けさも開く
@@ -226,7 +221,7 @@
       if (S.gear >= T.GEAR_MAX) {
         st.gear5Ms += dms;
         if (S.phase === 'main' && !S.clockStopped && it.kind !== 'launch') {
-          S.fuel -= dms;
+          S.fuel -= rms;
           if (S.fuel <= 0) {
             S.grains = T.GEAR_NEED[T.GEAR_MAX - 1] * T.FEVER_BACK;
             I.setGear(T.GEAR_MAX - 1, 'burn');
@@ -235,12 +230,15 @@
       }
 
       // ---- 延長フライトの猶予（式バーの下の細い光の線）
-      if (S.over) {
-        S.over.left -= dms;
+      if (S.final) {
+        // さいごの1問：時計は止まっている。長く何も打たなければ、そのまま ラストジャンプ
+        if (S.gt - S.inputGt >= (S.revealed ? T.FINAL_READ_MS : T.FINAL_WAIT_MS)) { endPlay(now, 'timeout'); return; }
+      } else if (S.over) {
+        S.over.left -= rms;
         UI.setGrace(clamp(S.over.left / S.over.total, 0, 1));
         Sfx.grace(S.over.left / S.over.total);          // 猶予が残り少なくなったら、小さな「コッ コッ」
         // 打っている最中には終わらせない（1文字でも打ってあれば、打ち終わるのを少し長く待つ）
-        if (S.over.left <= 0 && now - S.lastKeyAt >= (j.count > 0 ? T.OVER_TYPING_MS : T.SWAP_QUIET_MS)) { endPlay(now, 'timeout'); return; }
+        if (S.over.left <= 0 && now - S.lastKeyAt >= (j.count > 0 ? T.OVER_TYPING_MS : T.SWAP_QUIET_MS)) I.enterFinal('timeout');
       } else if (it.timed && it.kind !== 'launch') {
         // ---- 止まると減速（時間の圧をかけてよい問題だけ）。雲に着地してからは、雲が沈み、尾が短くなっていく
         S.sink = I.drainFrac();
@@ -275,19 +273,20 @@
       if (S.ghost) {
         var gs = S.ghost.series, gi = S.clockMs / 1000, g0i = Math.floor(gi);
         S.ghostAlt = g0i >= gs.length - 1 ? gs[gs.length - 1] : gs[g0i] + (gs[g0i + 1] - gs[g0i]) * (gi - g0i);
-        // 大きな合図は、はじめてぬいた1回だけ（ぬきつぬかれつの回は1プレイに 4〜6 回出て、「また？」になっていた）。
-        // 2回目からは ものさしの印がはねるだけ。負けたまま入った延長フライトでの逆転だけは、もう1回
+        // 大きな合図は、時計が PASS_FROM_MS をすぎてから はじめてぬいた1回だけ（ぬきつぬかれつの回は1プレイに 4〜6 回出て、「また？」になっていた。
+        // はじめの 10 秒・高さ 16m で使い切って、勝負が決まる 60 秒台は だまっていた）。それより前と2回目からは、ものさしの印がはねるだけ。
+        // 負けたまま入った延長フライトでの逆転だけは、もう1回
         var ahead = S.alt > S.ghostAlt + T.GHOST_NEAR_M;
         if (ahead && !S.ghostAhead && S.clockMs > 4000) {
           var back = !!S.over && S.overBehind && !S.overPass;
-          if (!S.passN || back) {
+          if ((!S.passN && S.clockMs >= T.PASS_FROM_MS) || back) {
             Sfx.passed();
             Fx.wave('190,255,220');
-            UI.banner(S.passN ? tx.comeback : tx.passed, 'pass');
+            UI.banner(back ? tx.comeback : tx.passed, 'pass');
             ev('pass', { last: back });
             if (back) S.overPass = true;
+            S.passN++;
           } else { UI.passAgain(); ev('passmini', {}); }
-          S.passN++;
         }
         S.ghostAhead = ahead;
       }
@@ -378,10 +377,12 @@
       var zi = M.zoneOf(S.zones.list, S.alt);
       if (zi > S.zoneIdx) {
         S.zoneIdx = zi;
-        UI.banner(tx.zoneIn(tx.zones[S.zones.list[zi].id]), 'zone');
-        // はじめて来た空では、図鑑のなかまが空にあらわれる（「にじ みつけた！」）。2回目からは、そのゾーンのしかけの名前
-        // （にじの あしば・おいかぜ・せいざの みち・ひかりの おび・ふわふわ ジャンプ）
-        if (!findZoo(S.zones.list[zi].id) && tx.zoneFx[S.zones.list[zi].id]) UI.banner(tx.zoneFx[S.zones.list[zi].id], 'zonefx');
+        // 「◯◯に とうちゃく！」は その日の1回目だけ、しかけの名前（にじの あしば・おいかぜ…）は その空へ はじめて行った日だけ
+        // （1回に 9〜10 こ、毎回同じ順で出ていて、本当に新しい知らせまで読まれなくなっていた）。音と空の色の波は、いつも出す。
+        // オーロラと月は めずらしいので、いつも言う。はじめて来た空では、図鑑のなかまが空にあらわれる（「にじ みつけた！」）
+        var zid = S.zones.list[zi].id, zd = S.save.zoneDays[zid], td = S.save.today, firstRun = !td || !td.runs.length;
+        if (firstRun || zi >= 4) UI.banner(tx.zoneIn(tx.zones[zid]), 'zone');
+        if (!findZoo(zid) && tx.zoneFx[zid] && (!zd || (zd.n <= 1 && zd.d === M.dayKey(Date.now())))) UI.banner(tx.zoneFx[zid], 'zonefx');
         Fx.wave('255,255,255');
         Sfx.zone(zi);
         ev('zone', { zone: S.zones.list[zi].id, at: S.zones.list[zi].from });
@@ -391,7 +392,7 @@
       if (gx > 0 && !S.galaxy && S.alt >= gx) {
         S.galaxy = true;
         if (zi === 3) {
-          UI.banner(tx.galaxy, 'zone');
+          if (!S.save.today || !S.save.today.runs.length) UI.banner(tx.galaxy, 'zone');
           Fx.wave('255,190,240');
           Sfx.galaxy();
           ev('sky', { id: 'galaxy', at: gx });
@@ -415,6 +416,7 @@
 
   // ------------------------------------------------------------------ 一時停止
 
+  // （長く はなれて もどったとき「だれが あそぶ？」へ出る決まりは launcher/away.js。index.html が読む）
   var pausedAt = 0;
   function onPause(reason) {
     pausedAt = performance.now();
@@ -432,6 +434,7 @@
   function onResume(reason) {
     var d = pausedAt ? performance.now() - pausedAt : 0;
     pausedAt = 0;
+    S.lastNow = 0;
     // 考えた時間に入れない
     S.shownAt += d;
     if (S.firstKeyAt != null) S.firstKeyAt += d;

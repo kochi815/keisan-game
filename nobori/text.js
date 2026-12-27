@@ -43,30 +43,61 @@
     reveal: 'みて おぼえよう',
     charm: 'おまもりが まもった！',
     spurt: 'ラストスパート！',
+    spurtBehind: function (m) { return 'スパート！ あと ' + num(m) + 'm'; },     // ラストスパートに入った瞬間の、相手との差
+    spurtAhead: 'スパート！ にげきれ！',
     over: 'えんちょうフライト！',
+    finalAsk: 'この1もんで ラストジャンプ！',
     lastJump: 'ラストジャンプ！',
+    toTabi: function (m) { return '+' + num(m) + 'm  つきまでの たびへ'; },
     passed: 'ぬいた！',
     comeback: 'ぎゃくてん！',
     spurtTag: '×1.5',
     resAlt: 'とうたつ こうど',
     resPer: '1もん あたり',
     resWas: function (ms) { return 'はじめ ' + sec1(ms) + 'びょう'; },
-    resCleared: function (text, n) { return n > 1 ? text + ' など ' + n + 'こ せいざに なった！' : text + ' が せいざに なった！'; },
+    resToday: function (ms) { return 'きょうの いちばん ' + sec1(ms) + 'びょう'; },
+    // 結果の知らせ1つ（news.js の line）
+    line: function (o) {
+      switch (o.kind) {
+        case 'clear': return o.n > 1 ? o.text + ' など ' + o.n + 'こ せいざに なった！' : o.text + ' が せいざに なった！';
+        case 'up': return o.name + '  ★' + o.stars + 'に なった！';
+        case 'grew': return o.name + '  ' + sec1(o.before) + ' → ' + sec1(o.after) + 'びょう';
+        case 'low': return o.name + '  いちばん はやい ' + sec1(o.ms) + 'びょう！';
+        case 'polish': return 'みがいた ほし ' + o.n + 'こ！ いままでで いちばん';
+        case 'nomiss': return 'ノーミス ひこう！';
+        case 'miss': return 'まちがい ' + o.a + ' → ' + o.b;
+        case 'ok': return 'せいかい ' + o.a + ' → ' + o.b + 'もん';
+        case 'fast': return 'しんそく ' + o.a + ' → ' + o.b + 'かい';
+      }
+      return '';
+    },
+    // 次の回の楽しみ1つ（news.js の near）
+    near: function (o, t) {
+      switch (o.kind) {
+        case 'chara': return 'つぎの 1回で ' + t.charas[o.id] + 'が なかまに なる！';
+        case 'opp': return 'つぎの あいては ' + num(o.m) + 'm。いつもは ' + num(o.usual) + 'm とべるよ';
+        case 'best': return 'あと' + num(o.m) + 'mで じこベスト';
+        case 'zone': return 'あと' + num(o.m) + 'mで ' + t.zones[o.id];
+        case 'zoo': return 'あした あえそう：' + t.zoo[o.id];
+        case 'con': return 'ほし あと ' + o.n + 'こで ' + t.star(o.id);
+        case 'next': return 'つぎに さがすのは ' + t.star(o.id);
+      }
+      return '';
+    },
+    focus69: '6〜9のだん',
+    star: function (id) { var c = NB.Stars.get(id); return c ? c.kana : ''; },
     resN: function (n) { return n + 'もん'; },
     resBest: 'じこベスト こうしん！',
     resWin: function (name, m) { return name + 'に +' + num(m) + 'm かち！'; },
     resLose: function (name, m) { return name + 'まで あと ' + num(m) + 'm'; },
-    resGrew: function (name, a, b) { return name + '  ' + sec1(a) + ' → ' + sec1(b) + 'びょう'; },
     resGrewTag: 'のびた！',
     resMedal: { bronze: 'どうメダル', silver: 'ぎんメダル', gold: 'きんメダル' },
-    resRank: function (n) { return 'そらランク ' + n + '！ まえの じぶんの 1.45ばい とべるように なった'; },
     rankTag: function (n) { return 'そらランク ' + n; },
-    nearZone: function (m, z) { return 'あと' + num(m) + 'mで ' + z; },
-    nearBest: function (m) { return 'あと' + num(m) + 'mで じこベスト'; },
     // ゴースト：さっきの じぶん／きのうの じぶん（ふつうの回・ベスト）／じこベスト。何日かあいたら「このまえ」
-    ghostName: function (kind, far) {
+    // old ＝ 前に遊んだ日の さいごの回（続けて負けて終わった子の、あくる日の1回目の相手）
+    ghostName: function (kind, far, old) {
       return kind === 'gold' ? 'じこベスト' : kind === 'silver' ? (far ? 'このまえの ベスト' : 'きのうの ベスト')
-        : kind === 'bronze' ? (far ? 'このまえの じぶん' : 'きのうの じぶん') : 'さっきの じぶん';
+        : kind === 'bronze' ? (far ? 'このまえの じぶん' : 'きのうの じぶん') : old ? 'まえの じぶん' : 'さっきの じぶん';
     },
     nextGhost: function (name) { return 'つぎの あいて：' + name; },
     best: 'ベスト',
@@ -85,9 +116,10 @@
     cont: { yesterday: 'きのうの つづき', far: 'このまえの つづき' },
     todoGhost: function (name, m) { return 'あいて：' + name + ' ' + num(m) + 'm'; },
     todoBest: function (m) { return 'じこベスト ' + num(m) + 'm'; },
-    todoDue: function (n) { return 'みがける ほし ' + n + 'こ'; },
+    todoDue: function (n) { return 'みがける ほし ' + (n > 6 ? '6こ いじょう' : n + 'こ'); },      // 1回に出せる復習には上限があるので、大きい数はまるめる（ランチャーの札と同じ）
     // つきまでの たび：いちばん近い ごほうび（なかまになるキャラクター）までの高さ。「つき」は1プレイの空の名前にもあるので、ここでは言わない
     todoTabi: function (m, name) { return (name || 'たびの ゴール') + 'まで あと ' + num(m) + 'm'; },
+    todoStar: function (name) { return 'つぎの 星ざ：' + name; },
     dock: { quit: 'おわる', chara: 'キャラ', drills: 'タイムアタック', zukan: 'ずかん', hoshi: 'ほしぞら' },
     back: 'もどる',
 
@@ -106,8 +138,20 @@
     zoneFx: { cloud: 'にじの あしば', sunset: 'おいかぜ', stars: 'せいざの みち', aurora: 'ひかりの おび', moon: 'ふわふわ ジャンプ' },
     zoo: { bird: 'ことり', balloon: 'ききゅう', rainbow: 'にじ', plane: 'ひこうきぐも', geese: 'わたりどり', firststar: 'いちばんぼし',
       meteor: 'ながれぼし', sat: 'じんこうえいせい', aurora: 'オーロラ', comet: 'ほうきぼし', moonrabbit: 'つきの うさぎ', earth: 'ちきゅう' },
-    zooNew: function (name) { return 'ずかんに\n「' + name + '」が ふえた！'; },
+    zooNew: function (name) { return '「' + name + '」が\nずかんに ふえた！'; },
     zooNewN: function (n) { return 'ずかんに\n' + n + 'こ ふえた！'; },
+    medalStar: function (n) { return 'メダル ' + n + 'こ！\nマフラーに 金の 星！'; },
+    // 星座さがし（stars.js）。金＝まちがえずに つないだ
+    dashEnd: function (n) { return 'りゅうせい ' + n + 'れんぱつ！'; },
+    dashTag: 'りゅうせいダッシュ',
+    starFound: function (name) { return name + ' みつけた！'; },
+    starRes: function (r, name, n, all) { return name + (r.up ? '\nきんいろに なった！' : r.first ? (r.gold ? '\nきんいろ！ ' : '\nみつけた！ ') + n + '/' + all : '\nまた みつけた！'); },
+    zkStars: '空で見つけた 星ざ',
+    zkStarsHow: 'きれいに こたえるたびに 星が ともる。まちがえずに つなぐと 金いろ',
+    zkStarsMore: function (n) { return 'まだ 見つけて いない 星ざ ' + n + 'こ'; },
+    zkSeason: ['春の空', '夏の空', '秋の空', '冬の空', '1年中', '南の 国の空'],
+    zkMedals: 'これまでの メダル',
+    zkNakama: '空の なかま',
     zkTitle: 'ずかん',
     zkLock: '？？？',
     zkReach: function (z) { return z + 'に\nとどくと あえる'; },
@@ -124,13 +168,15 @@
 
     // ---- わたしの星空
     hsTitle: 'わたしの ほしぞら',
-    hsDue: function (n) { return 'きょう みがける ほし ' + n + 'こ'; },
+    hsDue: function (n) { return 'きょう みがける ほし ' + (n > 6 ? '6こ いじょう' : n + 'こ'); },
     hsHow: 'にがてな もんだいは くもった ほし。こたえるたびに ひかって、さいごは せいざに なる',
     hsStage: { practice: 'れんしゅう中', near: 'おぼえて きた', done: 'せいざ' },
     hsEmpty: 'まだ ないよ',
     hsMore: function (n) { return 'ほか ' + n + 'こ'; },
 
     // ---- タイムアタック
+    // 本編からの さそい（下の入口のボタンの2行目）
+    drInvite: function (o, medals) { return o.kind === 'medal' ? medals[o.medal].slice(0, 2) + 'まで ' + sec1(o.gap) + 'びょう' : o.kind === 'self' ? 'きろく ' + sec1(o.best) + 'びょう' : o.n + 'もんに ちょうせん'; },
     drTitle: 'タイムアタック',
     drSub: 'いつも おなじ もんだい。じぶんの きろくと しょうぶ！',
     drRec: 'おすすめ',
@@ -197,29 +243,57 @@
     reveal: '見て覚えよう',
     charm: 'お守りが守った！',
     spurt: 'ラストスパート！',
+    spurtBehind: function (m) { return 'スパート！ あと ' + num(m) + 'm'; },
+    spurtAhead: 'スパート！ にげきれ！',
     over: 'えんちょうフライト！',
+    finalAsk: 'この1問で ラストジャンプ！',
     lastJump: 'ラストジャンプ！',
+    toTabi: function (m) { return '+' + num(m) + 'm  月までの旅へ'; },
     passed: 'ぬいた！',
     comeback: '逆転！',
     spurtTag: '×1.5',
     resAlt: '高度',
     resPer: '1問あたり',
     resWas: function (ms) { return 'はじめ ' + sec1(ms) + '秒'; },
-    resCleared: function (text, n) { return n > 1 ? text + ' など ' + n + 'こが星座になった！' : text + ' が星座になった！'; },
+    resToday: function (ms) { return '今日いちばん ' + sec1(ms) + '秒'; },
+    line: function (o) {
+      switch (o.kind) {
+        case 'clear': return o.n > 1 ? o.text + ' など ' + o.n + 'こが星座になった！' : o.text + ' が星座になった！';
+        case 'up': return o.name + '  ★' + o.stars + 'になった！';
+        case 'grew': return o.name + '  ' + sec1(o.before) + ' → ' + sec1(o.after) + '秒';
+        case 'low': return o.name + '  自己最速 ' + sec1(o.ms) + '秒！';
+        case 'polish': return 'みがいた星 ' + o.n + 'こ！ 今までで最多';
+        case 'nomiss': return 'ノーミス飛行！';
+        case 'miss': return 'まちがい ' + o.a + ' → ' + o.b;
+        case 'ok': return '正解 ' + o.a + ' → ' + o.b + '問';
+        case 'fast': return '神速 ' + o.a + ' → ' + o.b + '回';
+      }
+      return '';
+    },
+    near: function (o, t) {
+      switch (o.kind) {
+        case 'chara': return '次の1回で ' + t.charas[o.id] + 'が仲間になる！';
+        case 'opp': return '次の相手は ' + num(o.m) + 'm。いつもは ' + num(o.usual) + 'm 飛べる';
+        case 'best': return 'あと' + num(o.m) + 'mで 新記録';
+        case 'zone': return 'あと' + num(o.m) + 'mで ' + t.zones[o.id];
+        case 'zoo': return 'あした会えそう：' + t.zoo[o.id];
+        case 'con': return '星 あと ' + o.n + 'こで ' + t.star(o.id);
+        case 'next': return '次にさがすのは ' + t.star(o.id);
+      }
+      return '';
+    },
+    focus69: '6〜9のだん',
+    star: function (id) { var c = NB.Stars.get(id); return c ? c.kanji : ''; },
     resN: function (n) { return n + '問'; },
     resBest: '新記録！',
     resWin: function (name, m) { return name + 'に +' + num(m) + 'm 勝ち！'; },
     resLose: function (name, m) { return name + 'まで あと ' + num(m) + 'm'; },
-    resGrew: function (name, a, b) { return name + '  ' + sec1(a) + ' → ' + sec1(b) + '秒'; },
     resGrewTag: '成長！',
     resMedal: { bronze: '銅メダル', silver: '銀メダル', gold: '金メダル' },
-    resRank: function (n) { return '空ランク ' + n + '！ 前の自分の 1.45 倍 飛べるようになった'; },
     rankTag: function (n) { return '空ランク ' + n; },
-    nearZone: function (m, z) { return 'あと' + num(m) + 'mで ' + z; },
-    nearBest: function (m) { return 'あと' + num(m) + 'mで 新記録'; },
-    ghostName: function (kind, far) {
+    ghostName: function (kind, far, old) {
       return kind === 'gold' ? 'ベスト記録' : kind === 'silver' ? (far ? 'この前のベスト' : 'きのうのベスト')
-        : kind === 'bronze' ? (far ? 'この前の自分' : 'きのうの自分') : 'さっきの自分';
+        : kind === 'bronze' ? (far ? 'この前の自分' : 'きのうの自分') : old ? '前の自分' : 'さっきの自分';
     },
     nextGhost: function (name) { return '次の相手：' + name; },
     best: 'ベスト',
@@ -237,8 +311,9 @@
     cont: { yesterday: 'きのうの続き', far: 'この前の続き' },
     todoGhost: function (name, m) { return '相手：' + name + ' ' + num(m) + 'm'; },
     todoBest: function (m) { return 'ベスト記録 ' + num(m) + 'm'; },
-    todoDue: function (n) { return 'みがける星 ' + n + 'こ'; },
+    todoDue: function (n) { return 'みがける星 ' + (n > 6 ? '6こ以上' : n + 'こ'); },
     todoTabi: function (m, name) { return (name || '旅のゴール') + 'まで あと ' + num(m) + 'm'; },
+    todoStar: function (name) { return '次の星座：' + name; },
     dock: { quit: '終わる', chara: 'キャラ', drills: 'タイムアタック', zukan: 'ずかん', hoshi: '星空' },
     back: 'もどる',
 
@@ -255,8 +330,19 @@
     zoneFx: { cloud: 'にじの足場', sunset: '追い風', stars: '星座の道', aurora: '光の帯', moon: 'ふわふわジャンプ' },
     zoo: { bird: '小鳥', balloon: '気球', rainbow: 'にじ', plane: '飛行機雲', geese: 'わたり鳥', firststar: '一番星',
       meteor: '流れ星', sat: '人工衛星', aurora: 'オーロラ', comet: 'ほうき星', moonrabbit: '月のうさぎ', earth: '地球' },
-    zooNew: function (name) { return 'ずかんに\n「' + name + '」が増えた！'; },
+    zooNew: function (name) { return '「' + name + '」が\nずかんに増えた！'; },
     zooNewN: function (n) { return 'ずかんに\n' + n + 'こ 増えた！'; },
+    medalStar: function (n) { return 'メダル ' + n + 'こ！\n尾に金の星がついた'; },
+    dashEnd: function (n) { return '流星 ' + n + '連発！'; },
+    dashTag: '流星ダッシュ',
+    starFound: function (name) { return name + '、発見！'; },
+    starRes: function (r, name, n, all) { return name + (r.up ? '\n金色になった！' : r.first ? (r.gold ? '\n金色！ ' : '\n発見！ ') + n + '/' + all : '\nまた見つけた！'); },
+    zkStars: '空で見つけた星座',
+    zkStarsHow: '正解するたびに星がともる。ノーミスでつなぐと金色',
+    zkStarsMore: function (n) { return 'まだ見つけていない星座 ' + n + 'こ'; },
+    zkSeason: ['春', '夏', '秋', '冬', '一年中', '南の国の空'],
+    zkMedals: 'これまでのメダル',
+    zkNakama: '空の仲間',
     zkTitle: 'ずかん',
     zkLock: '？？？',
     zkReach: function (z) { return z + 'に\nとどくと会える'; },
@@ -272,12 +358,13 @@
     rankCeleSub: function (a, b) { return 'いつもの高さが ' + a + 'm → ' + b + 'm に！'; },
 
     hsTitle: 'わたしの星空',
-    hsDue: function (n) { return '今日みがける星 ' + n + 'こ'; },
+    hsDue: function (n) { return '今日みがける星 ' + (n > 6 ? '6こ以上' : n + 'こ'); },
     hsHow: '苦手な問題は くもった星。答えるたびに光って、最後は星座になる',
     hsStage: { practice: '練習中', near: '覚えてきた', done: '星座' },
     hsEmpty: 'まだ ありません',
     hsMore: function (n) { return 'ほか ' + n + 'こ'; },
 
+    drInvite: function (o, medals) { return o.kind === 'medal' ? medals[o.medal].slice(0, 1) + 'まで ' + sec1(o.gap) + '秒' : o.kind === 'self' ? '記録 ' + sec1(o.best) + '秒' : o.n + '問にチャレンジ'; },
     drTitle: 'タイムアタック',
     drSub: '毎回同じ問題。自分の記録と勝負！',
     drRec: 'おすすめ',

@@ -255,6 +255,7 @@
   // ------------------------------------------------------------ モクモク・武将・主人公
   function drawMob(m) {
     var s = F.sc(m.z) * m.big * Tune.mobSize * u / 64, x = m.x * W, y = F.gy(m.z);
+    if (F.dangerE > 0.02 && m.x > F.frontX() - 0.12) { s *= 1 + 0.16 * F.dangerE; x += 7 * u * F.dangerE; }       // あぶない：先頭が大きく、前のめりに
     var step = Math.abs(Math.sin(m.ph)), hop = step * 6.5 * u * m.amp * F.sc(m.z) + (m.jump > 0 ? Math.sin(m.jump * Math.PI) * 16 * u : 0);
     var ky = 1 + (step - 0.5) * 0.09;              // 着地でつぶれ、とぶと伸びる
     Art.putX(ctx, Art.mobs[m.v], x, y - hop, s * (2 - ky), s * ky);
@@ -484,6 +485,53 @@
     ctx.restore();
     ctx.globalAlpha = 1;
     drawOrb(t);
+  }
+
+  // 2しゅうめ から：空からふるもの（花びら・もみじ・雪・ほたる）。位置は時刻から決まる（状態を持たない・数は一定）
+  var FALLS = { haru: ['petal', 26, 46, 34], aki: ['leaf', 20, 58, 30], fuyu: ['snow', 34, 40, 12], natsu: ['firefly', 18, -10, 16] };   // [絵, 数, 落ちる速さ, 横に流れる速さ]
+  function drawSeason(t) {
+    var f = FALLS[Art.bg.season], spr, n, i, a, b, x, y, s, k, H2 = H + 60 * u, W2 = W + 60 * u;
+    if (!f) return;
+    spr = Art.falls[f[0]]; n = Fx.low ? f[1] >> 1 : f[1];
+    for (i = 0; i < n; i++) {
+      a = (i * 0.618034) % 1; b = (i * 0.381966 + 0.13) % 1; k = 0.7 + 0.6 * b;
+      if (f[0] === 'firefly') {                    // ほたる：地面の近くを ふわふわ、ついたり消えたり
+        x = ((a * W2 + Math.sin(t * 0.35 * k + i) * 90 * u + t * 9 * u * (i % 2 ? 1 : -1)) % W2 + W2) % W2 - 30 * u; y = F.hz + F.G * (0.02 + 0.75 * b) + Math.sin(t * 0.8 * k + i * 2) * 26 * u;
+        ctx.globalAlpha = (0.25 + 0.75 * Math.max(0, Math.sin(t * 1.5 * k + i * 1.7))) * (1 - 0.6 * F.night);
+        Art.put(ctx, spr, x, y, u * (1.1 + 0.7 * b));
+        continue;
+      }
+      y = (b * H2 + t * f[2] * k * u) % H2 - 30 * u;
+      x = ((a * W2 + t * f[3] * k * u + Math.sin(t * 1.3 * k + i * 1.9) * 24 * u) % W2 + W2) % W2 - 30 * u;
+      s = u * (0.62 + 0.5 * b);
+      ctx.globalAlpha = 0.92;
+      if (f[0] === 'snow') Art.put(ctx, spr, x, y, s * 0.8);
+      else { ctx.save(); ctx.translate(x, y); ctx.rotate(t * 1.4 * k + i); ctx.drawImage(spr.c, -12 * s, -12 * s * Math.cos(t * 2.1 * k + i), 24 * s, 24 * s * Math.cos(t * 2.1 * k + i)); ctx.restore(); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 前線が主人公のそばまで来た（あぶない）：両はしのふちが赤くともり、主人公の足もとに ふんばりの輪、頭の横に「！」
+  function drawDanger(t) {
+    var e = F.dangerE, p = F.dangerPulse, h = F.hero, x, y, i, s;
+    if (e < 0.02 && p < 0.02) return;
+    s = 0.5 + 0.5 * Math.sin(t * 9);
+    ctx.fillStyle = '#ff4a2e';
+    for (i = 0; i < 4; i++) { ctx.globalAlpha = Math.min(0.5, (0.07 + 0.05 * s) * e + 0.16 * p); ctx.fillRect(-20 * u, -20 * u, (26 + 20 * i) * u, H + 40 * u); }
+    // 子どもの目は式とテンキーにある：式のとなり（主人公の側）のふちにも、細くともす。まん中は あけておく
+    for (i = 0; i < 4; i++) { ctx.globalAlpha = Math.min(0.5, (0.09 + 0.07 * s) * e + 0.16 * p); ctx.fillRect(W - (8 + 11 * i) * u, -20 * u, (40 + 11 * i) * u, H + 40 * u); }
+    if (e < 0.05) { ctx.globalAlpha = 1; return; }
+    x = h.x * W + h.lunge; y = F.gy(h.z);
+    ctx.globalAlpha = 0.75 * e;
+    Art.putX(ctx, Art.ringGold, x, y - 2 * u, u * (0.62 + 0.06 * s), u * (0.19 + 0.02 * s));
+    Fx.pn < 200 && Math.random() < 0.3 && Fx.dust(x + 30 * u, y, u, 1, 0.6);
+    ctx.globalAlpha = Math.max(0, Math.min(1, (e - 0.3) * 5));          // 「！」（文字の帯は出さない：せかさない）
+    x -= 66 * u; y -= (Tune.heroH - 6 + 5 * s) * u;
+    ctx.save(); ctx.translate(x, y); if (R.mirror) ctx.scale(-1, 1); ctx.rotate(-0.16); ctx.scale(u * (1 + 0.5 * p), u * (1 + 0.5 * p));
+    ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(-7, -26); ctx.lineTo(7, -26); ctx.lineTo(4, 6); ctx.lineTo(-4, 6); ctx.closePath(); ctx.moveTo(5.5, 16); ctx.arc(0, 16, 5.5, 0, 6.283);
+    ctx.strokeStyle = INK; ctx.lineWidth = 7; ctx.stroke(); ctx.fillStyle = '#ffe45c'; ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
   // ------------------------------------------------------------ 粒・星・斬撃
@@ -735,7 +783,9 @@
     }
     if (!drawn) drawMid(t);
     drawRunners(t);                                // 逃げる覆面のモクモク・なかまは、群れにうもれないよう上に描く
+    drawDanger(t);
     for (i = 0; i < F.fliers.length; i++) { m = F.fliers[i]; drawFlier(m); }
+    if (Art.bg.season) drawSeason(t);
     drawParts();
     drawStars();
     drawSlashes(false);

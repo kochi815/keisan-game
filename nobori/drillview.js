@@ -62,14 +62,29 @@
     ctx.setTransform(R.dpr(), 0, 0, R.dpr(), 0, 0);
     // ---- 空（星空）と星
     ctx.globalAlpha = 1;
-    // 本編の星空と同じ背景（天の川・星座つきの1まい絵。写すだけ）。作れないときは、空の色の帯だけ
-    var back = NB.Sky && NB.Sky.night ? NB.Sky.night('stars') : null;
+    // 本編の星空と同じ背景（天の川・星座つきの1まい絵。写すだけ）。作れないときは、空の色の帯だけ。
+    // 長い種目（九九 ぜんぶ・わり算 36問）は、のぼるにつれて 町の空 → 雲の上 → 夕やけ → 星空 と変わる（93 秒ずっと同じ夜空だった）
+    var stops = D.n >= T.DRILL_LONG ? ['town', 'cloud', 'sunset', 'stars'] : ['stars'], prog = clamp(v.pos / Math.max(1, D.n), 0, 0.999) * stops.length;
+    var zi = Math.floor(prog), zt = stops[zi], nxt = stops[zi + 1], mix = nxt ? clamp((prog - zi - 0.86) / 0.14, 0, 1) : 0;
+    var night = zt === 'stars' ? 1 : nxt === 'stars' ? mix : 0;
+    var back = zt === 'stars' && NB.Sky && NB.Sky.night ? NB.Sky.night('stars') : null;
     if (back) ctx.drawImage(back, 0, 0, w, h);
-    else ctx.drawImage(Art.sky.stars, 0, 0, 4, 256, 0, 0, w, h);
-    for (i = 0; i < 40; i++) {
+    else ctx.drawImage(Art.sky[zt], 0, 0, 4, 256, 0, 0, w, h);
+    if (mix > 0) { ctx.globalAlpha = mix; ctx.drawImage(Art.sky[nxt], 0, 0, 4, 256, 0, 0, w, h); ctx.globalAlpha = 1; }
+    if (night < 1) {
+      // 昼の空：雲が ゆっくり下へ流れる
+      var cl = Art.spr.cloud[Art.cloudSet(zt)];
+      for (i = 0; i < 9; i++) {
+        var cs = cl[i % cl.length], cw = cs.w * u * (0.7 + 0.5 * hash(i, 13)), cy0 = ((hash(i, 15) + v.cam * 0.02 * (0.6 + hash(i, 17))) % 1) * (h + cw) - cw * 0.5;
+        ctx.globalAlpha = 0.9 * (1 - night);
+        ctx.drawImage(cs, hash(i, 19) * w - cw / 2, cy0, cw, cw * cs.h / cs.w);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (night > 0) for (i = 0; i < 40; i++) {
       var sx = (hash(i, 3) * (w + 200) - v.cam * 10 * u * (0.4 + hash(i, 9))) % (w + 40), sy = hash(i, 7) * h, ss = (2 + hash(i, 5) * 5) * u;
       if (sx < -20) sx += w + 40;
-      ctx.globalAlpha = (0.5 + 0.5 * Math.sin(time * (1.2 + hash(i, 1) * 2.4) + i)) * (0.4 + hash(i, 2) * 0.6);
+      ctx.globalAlpha = night * (0.5 + 0.5 * Math.sin(time * (1.2 + hash(i, 1) * 2.4) + i)) * (0.4 + hash(i, 2) * 0.6);
       ctx.drawImage(i % 7 === 0 ? Art.spr.spark : Art.spr.dot, sx - ss, sy - ss, ss * 2, ss * 2);
     }
     ctx.globalAlpha = 1;
@@ -80,7 +95,7 @@
     for (i = i0; i <= i1; i++) {
       x = stepX(i); y = stepY(i);
       var done = i <= cur && (running || D.state === 'end' || i === 0);
-      spr = done ? Art.spr.platCloud : Art.spr.platNight;
+      spr = done ? Art.spr.platCloud : night > 0.5 ? Art.spr.platNight : Art.spr.platDusk;
       // 5 段ごとの踊り場は、広い足場に小さな星がのっている
       var floor = i > 0 && i < n && i % T.DRILL_FLOOR === 0 && i < n - 3, wide = floor ? 0.78 : 0.56;
       pw = spr.w * u * wide; ph = spr.h * u * 0.56;
@@ -105,6 +120,17 @@
       }
     }
     ctx.globalAlpha = 1;
+
+    // ---- つぎのメダルの雲：メダルのタイムで ちょうどゴールに着く速さで、同じ階段を登っていく（何秒、でなく「おいかける相手」になる）
+    if (D.target && D.target.kind !== 'self' && running) {
+      var mp = Math.min(n, n * ms / D.target.at), mx = stepX(mp) + (geo.flip ? -1 : 1) * 34 * u, my = stepY(mp) - 74 * u + Math.sin(time * 2.4) * 4 * u, mc = Art.spr.cloud.day[0], mw = 74 * u;
+      if (mx > geo.left - 40 * u && mx < geo.left + geo.vis + 40 * u && my > 0 && my < h) {
+        ctx.globalAlpha = 0.92;
+        ctx.drawImage(mc, mx - mw / 2, my - mw * mc.h / mc.w * 0.3, mw, mw * mc.h / mc.w);
+        ctx.globalAlpha = 1;
+        Hud.medalDot(mx, my, 13 * u, D.target.kind);
+      }
+    }
 
     // ---- ゴースト（ベストの じぶん）。同じ階段の少し手前を登る
     if (D.ghost && (running || D.state === 'ready')) {
@@ -144,7 +170,8 @@
       var tw = ctx.measureText(str).width;
       Hud.text(tx.drUnit, cx - 14 * u + tw / 2 + 8 * u, 76 * u, 22 * u, '#ffffff', 6 * u, null, 'left');
       // 何問目か
-      Hud.text(Math.min(D.i + (running ? 1 : 0), n) + ' / ' + n, cx, 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u);
+      if (running) Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx, 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u);
+      else Hud.text(n + ' / ' + n, cx, 118 * u, 28 * u, '#ffe066', 6.5 * u);          // ゴール：ぜんぶ やりきった
     }
     // つぎのメダルのタイム（目標。メダルの色の丸と秒数）
     if (D.target && D.state !== 'end') {
@@ -237,6 +264,10 @@
       Fx.flashSky(0.5, '255,244,200');
       Fx.burst(x, y, { n: 44, speed: 480 * u, life: 1.5, size: 16, spr: 'star', g: 300 * u, spin: 6, spread: TAU, world: false });
       Fx.ring(x, y, { r0: 30, r1: 320, life: 0.9, w: 12, color: '255,236,150', squash: 0.6, world: false });
+      document.getElementById('app').setAttribute('data-drill', 'goal');
+    },
+    // 結果のカードと、次の「よーい」の式が出た（drill.js から）
+    card: function () {
       document.getElementById('app').setAttribute('data-drill', 'end');
       document.getElementById('balloon').textContent = tx.drAgain;
     },

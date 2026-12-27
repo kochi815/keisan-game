@@ -63,14 +63,14 @@
       </div>
       <div class="nb-res-alt"><b id="resAlt">0</b><span>m</span></div>
       <div class="nb-res-ghost" id="resGhost"></div>
-      <div class="nb-res-clear" id="resClear"></div>
-      <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><em class="nb-res-was" id="resWas"></em><em id="resN"></em></div>
-      <div class="nb-res-grew" id="resGrew"><i id="resGrewTag"></i><span id="resGrewText"></span></div>
-      <div class="nb-res-rank" id="resRank"></div>
+      <div class="nb-res-line" id="resLine"></div>
+      <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><canvas class="nb-res-spark" id="resSpark" width="172" height="64"></canvas><em class="nb-res-was" id="resWas"></em><em id="resN"></em></div>
       <div class="nb-res-near" id="resNear"></div>
     </div>
     <!-- カードの下：みがいた星・新しいくもり星／図鑑に増えた・なかまになった（1つだけ） -->
     <div class="nb-res-stars" id="resStars"></div>
+    <!-- この回に見つけた星座（ほぼ毎回ある）と、図鑑・なかま・月の知らせ（めったにない） -->
+    <div class="nb-toast nb-toast-con" id="resCon"></div>
     <div class="nb-toast" id="toast"></div>
   </section>
   <!-- 結果の画面の左下：つぎの回のこと（相手・みがける星・つきまで） -->
@@ -151,9 +151,12 @@
 <script src="artchara.js"></script>
 <script src="art2.js"></script>
 <script src="fx.js"></script>
+<script src="stardata.js"></script>
+<script src="stars.js"></script>
 <script src="flow.js"></script>
 <script src="collect.js"></script>
 <script src="meta.js"></script>
+<script src="news.js"></script>
 <script src="game.js"></script>
 <script src="frame.js"></script>
 <script src="drill.js"></script>
@@ -161,6 +164,7 @@
 <script src="hud.js"></script>
 <script src="sky.js"></script>
 <script src="zonefx.js"></script>
+<script src="skyshow.js"></script>
 <script src="renderchara.js"></script>
 <script src="render.js"></script>
 <script src="rendertitle.js"></script>
@@ -168,5 +172,7 @@
 <script src="ui.js"></script>
 <script src="home.js"></script>
 <script src="main.js"></script>
+<!-- 長く はなれて もどったら「だれが あそぶ？」へ・名前の札（ランチャーと共通の決まり） -->
+<script src="../launcher/away.js"></script>
 </body>
 </html>

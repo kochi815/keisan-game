@@ -100,6 +100,16 @@
   // 色ちがい4種はステージの設定（stages.js の MOBS）から
   var MOB_BODY = [[32, 38, 17.5], [17.5, 43, 11], [46.5, 43, 11], [23, 28, 11], [40, 27, 12.5]];
 
+  // 季節の かざり（2しゅうめ からの敵：かぶとの右うえに、花びら・もみじ・雪の つぶ・ほたるの光）
+  function drawHat(g, id, x, y, s) {
+    var i, a;
+    if (id === 'haru') { for (i = 0; i < 5; i++) { a = i * 1.2566 - 1.57; disc(g, x + Math.cos(a) * 3.6 * s, y + Math.sin(a) * 3.6 * s, 3.9 * s, INK); } for (i = 0; i < 5; i++) { a = i * 1.2566 - 1.57; disc(g, x + Math.cos(a) * 3.6 * s, y + Math.sin(a) * 3.6 * s, 2.8 * s, '#ffb3cf'); } disc(g, x, y, 1.9 * s, '#fff0b0'); }
+    else if (id === 'aki') { starPath(g, x, y, 8.4 * s, 3.2 * s, 5, -1.2); fillStroke(g, '#ff7a2c', INK, 2.4 * s); g.fill(); line(g, x + 2 * s, y + 5 * s, x + 5 * s, y + 9 * s, INK, 1.8 * s); }
+    else if (id === 'fuyu') { for (i = 0; i < 3; i++) { a = i * Math.PI / 3; line(g, x - Math.cos(a) * 7 * s, y - Math.sin(a) * 7 * s, x + Math.cos(a) * 7 * s, y + Math.sin(a) * 7 * s, INK, 4.6 * s); } for (i = 0; i < 3; i++) { a = i * Math.PI / 3; line(g, x - Math.cos(a) * 6.4 * s, y - Math.sin(a) * 6.4 * s, x + Math.cos(a) * 6.4 * s, y + Math.sin(a) * 6.4 * s, '#ffffff', 2.4 * s); } }
+    else { disc(g, x, y, 7.4 * s, 'rgba(214,255,120,0.4)'); disc(g, x, y, 4.6 * s, INK); disc(g, x, y, 3.2 * s, '#e8ff7a'); }
+  }
+  Art.drawHat = drawHat;
+
   function drawMob(g, v) {
     ell(g, 32, 60.5, 22, 3.6, 'rgba(22,24,72,0.26)');
     if (v.kind === 2) {          // はた（体のうしろ）
@@ -134,6 +144,7 @@
     fillStroke(g, v.helm, INK, 4.8); g.fill();
     rrect(g, 17, 17.6, 30, 4.8, 2.4);
     fillStroke(g, v.helmLo, INK, 4.4); g.fill();
+    if (v.hat) drawHat(g, v.hat, 44, 14, 1);
     if (v.kind === 1) {          // たて
       g.beginPath(); circ(g, 53, 47, 9.2);
       fillStroke(g, '#f2b44a', INK, 4.8); g.fill();
@@ -179,6 +190,30 @@
     g.beginPath(); g.moveTo(8, 5); g.lineTo(34, 9); g.lineTo(27, 15); g.lineTo(34, 22); g.lineTo(8, 25); g.closePath();
     fillStroke(g, FLAG_COL[level] || FLAG_COL[0], INK, 3.4); g.fill();
     if (level > 0) { starPath(g, 18, 15, 5.2, 2.3); g.fillStyle = level === 3 ? '#fff6c4' : '#ffffff'; g.fill(); }
+  }
+  // おうかん（★3つの上）。on = もらった（金）／まだ（うすい かげ）。40×32、中心 20,16
+  function drawCrown(g, on) {
+    g.beginPath(); g.moveTo(5, 27); g.lineTo(3, 9); g.lineTo(12, 16); g.lineTo(20, 4); g.lineTo(28, 16); g.lineTo(37, 9); g.lineTo(35, 27); g.closePath();
+    fillStroke(g, on ? '#ffc93c' : 'rgba(255,255,255,0.22)', on ? INK : 'rgba(27,32,80,0.6)', 4); g.fill();
+    if (!on) return;
+    g.save(); g.clip(); g.fillStyle = '#fff0a0'; g.fillRect(0, 0, 14, 40); g.restore();
+    g.fillStyle = '#d8901c'; g.fillRect(6, 23, 28, 3);
+    disc(g, 20, 19, 3.4, INK); disc(g, 20, 19, 2.3, '#e8553d'); disc(g, 3.6, 9, 2.2, '#fff6c4'); disc(g, 20, 4.4, 2.2, '#fff6c4'); disc(g, 36.4, 9, 2.2, '#fff6c4');
+  }
+  // おだい たっせい の 花まる。36×36、中心 18,18
+  function drawHanamaru(g, on) {
+    var i, a, c = on ? '#ff5a5a' : 'rgba(255,255,255,0.24)';
+    g.strokeStyle = on ? '#ffffff' : 'rgba(0,0,0,0)'; g.lineWidth = 6.5;
+    function path() { g.beginPath(); for (i = 0; i <= 8; i++) { a = i * Math.PI / 4 - 1.57; if (i) g.quadraticCurveTo(18 + Math.cos(a - 0.39) * 19, 18 + Math.sin(a - 0.39) * 19, 18 + Math.cos(a) * 12, 18 + Math.sin(a) * 12); else g.moveTo(18 + Math.cos(a) * 12, 18 + Math.sin(a) * 12); } }
+    path(); if (on) g.stroke(); g.strokeStyle = c; g.lineWidth = 3; g.stroke();
+    g.beginPath(); for (i = 0; i <= 26; i++) { a = i * 0.42 - 1.57; g.lineTo(18 + Math.cos(a) * (1.5 + i * 0.3), 18 + Math.sin(a) * (1.5 + i * 0.3)); } g.lineWidth = 2.6; g.stroke();
+  }
+  // 2しゅうめ から、空からふるもの（花びら・もみじ・雪・ほたる）。24×24、中心 12,12
+  function drawFall(g, id) {
+    if (id === 'petal') { g.beginPath(); g.moveTo(12, 21); g.quadraticCurveTo(1, 12, 8, 3); g.lineTo(12, 7); g.lineTo(16, 3); g.quadraticCurveTo(23, 12, 12, 21); g.closePath(); g.fillStyle = '#ffb9d2'; g.fill(); g.strokeStyle = 'rgba(200,80,130,0.55)'; g.lineWidth = 1.4; g.stroke(); }
+    else if (id === 'leaf') { starPath(g, 12, 11, 10.5, 4.2, 5, -1.57); fillStroke(g, '#f0702c', 'rgba(110,40,20,0.7)', 1.8); g.fill(); line(g, 12, 13, 12, 23, 'rgba(110,40,20,0.8)', 1.6); }
+    else if (id === 'snow') { disc(g, 12, 12, 7.5, 'rgba(255,255,255,0.45)'); disc(g, 12, 12, 5, '#ffffff'); }
+    else { var gr = g.createRadialGradient(12, 12, 0, 12, 12, 12); gr.addColorStop(0, 'rgba(240,255,150,1)'); gr.addColorStop(0.35, 'rgba(210,255,110,0.6)'); gr.addColorStop(1, 'rgba(190,255,90,0)'); g.fillStyle = gr; g.fillRect(0, 0, 24, 24); }
   }
   // スタンプの下に敷く筆のひとはけ（「はやい」以上。ナイスには無い＝ひと目で見分けがつく）
   function drawRibbon(g, c0, c1) {
@@ -383,7 +418,7 @@
   Art.color = ZB.Colors.aoi;
   // 敵の見た目をステージに合わせる（色ちがい4種を描き直すだけ。1ms ほど）
   Art.setMobs = function (name) {
-    var list = (ZB.Stages && ZB.Stages.MOBS[name]) || ZB.Stages.MOBS.kusa;
+    var list = ZB.Stages.mobsOf(name);
     if (Art.mobSet === name && Art.mobs) return;
     Art.mobSet = name;
     Art.mobs = list.map(function (v) { return sprite(64, 64, 32, 61, function (g) { drawMob(g, v); }); });
@@ -418,6 +453,9 @@
     Art.nigeMob = sprite(64, 64, 32, 61, drawNigeMob);
     Art.friend = sprite(48, 44, 24, 30, function (g) { drawFriend(g, col); });
     Art.flags = [0, 1, 2, 3].map(function (lv) { return sprite(38, 48, 6, 46, function (g) { drawFlag(g, lv); }); });
+    Art.crowns = [false, true].map(function (on) { return sprite(40, 32, 20, 16, function (g) { drawCrown(g, on); }); });
+    Art.hanamaru = [false, true].map(function (on) { return sprite(36, 36, 18, 18, function (g) { drawHanamaru(g, on); }); });
+    Art.falls = {}; ['petal', 'leaf', 'snow', 'firefly'].forEach(function (k) { Art.falls[k] = sprite(24, 24, 12, 12, function (g) { drawFall(g, k); }); });
     Art.ribbonA = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, col.main, col.lo); });
     Art.ribbonS = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, '#e8362a', '#8f1f1a'); });
     Art.cloudlet = sprite(48, 44, 24, 30, drawCloudlet);

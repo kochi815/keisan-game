@@ -8,6 +8,9 @@
  * 絵の作り（切り絵を重ねた奥行き）：遠い山 → 近い山 → 国ごとの中景（丘と木・竹やぶ・雪の峰と もみの木・海と鳥居 …）→ 門か城 →
  *   地面の帯5本（1本ごとに紙のふちの明るい線）→ 国ごとの近景（すすき・手前の竹・雪だまり …）。
  * 国1〜3（草原・竹林・雪山）は、形だけで別の場所と分かるように作り込む。4〜8 は中景の しるしを1つずつ。
+ * 夜の絵には、国ごとの見ものを1つ（竹林＝ほたる・雪山＝オーロラ・海＝海ほたる・火山＝火口の あかり・城下町＝花火・雲の上＝大きな月・星の都＝光る水晶）：
+ *   流星のあとの後半（合戦の半分以上）が、どの国も同じ暗い夜に見えないように。どれも作るときに1回だけ描く（毎フレームの量は同じ）。
+ * 2しゅうめ から（配色に season がある。stages.js の seasonPal）は、時間の順が 夜 → 朝 → ひる に替わり（P.ti）、中景に季節の木、地面に花びら・落ち葉・雪がのる。
  * 夜明けの絵だけ、地面に花や きらめきを足す（星がかえって朝が来た、ごほうびの絵）。
  */
 (function () {
@@ -256,6 +259,74 @@
     g.fillStyle = ink; g.beginPath(); g.moveTo(x - 20 * s, y - 54 * s); g.lineTo(x + 20 * s, y - 54 * s); g.lineTo(x + 13 * s, y - 38 * s); g.lineTo(x - 13 * s, y - 38 * s); g.closePath(); g.fill();
   }
 
+  // ぼんやりした光（作るときだけ使う）
+  function halo(g, x, y, r, rgb, a) {
+    var gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // 国ごとの、夜の見もの（山なみの うしろ）
+  function nightBack(g, W, hz, u, kind) {
+    var r = T.rng(71), i, j, x, y, a, gr;
+    if (kind === 'yuki') {                         // オーロラ：ゆれる光の幕を3枚
+      [['120,255,190', 0.6, 108, 0.5], ['140,200,255', 0.5, 92, 1.4], ['220,150,255', 0.42, 76, 2.6]].forEach(function (q, k) {
+        for (x = -10; x < W + 10; x += 5 * u) {
+          y = hz - (q[2] + 14 * Math.sin(x / u * 0.012 + q[3]) + 8 * Math.sin(x / u * 0.031 + q[3] * 2)) * u;
+          gr = g.createLinearGradient(0, y, 0, y + 74 * u);
+          a = q[1] * (0.55 + 0.45 * Math.sin(x / u * 0.05 + k * 2 + q[3]));
+          gr.addColorStop(0, 'rgba(' + q[0] + ',0)'); gr.addColorStop(0.25, 'rgba(' + q[0] + ',' + a.toFixed(3) + ')'); gr.addColorStop(1, 'rgba(' + q[0] + ',0)');
+          g.fillStyle = gr; g.fillRect(x, y, 5 * u + 0.6, 74 * u);
+        }
+      });
+    } else if (kind === 'machi') {                 // 花火
+      [[0.36, 112, 46, '#ffd86a', '#ff8a5a'], [0.64, 96, 36, '#ff9ac8', '#ffe45c'], [0.88, 118, 30, '#8fe0ff', '#ffffff']].forEach(function (q) {
+        x = W * q[0]; y = hz - q[1] * u;
+        halo(g, x, y, q[2] * 1.5 * u, '255,220,150', 0.3);
+        for (j = 0; j < 3; j++) for (i = 0; i < 16; i++) {
+          a = i * Math.PI / 8 + j * 0.2;
+          T.line(g, x + Math.cos(a) * q[2] * (0.28 + 0.24 * j) * u, y + Math.sin(a) * q[2] * (0.28 + 0.24 * j) * u, x + Math.cos(a) * q[2] * (0.42 + 0.27 * j) * u, y + Math.sin(a) * q[2] * (0.42 + 0.27 * j) * u, j % 2 ? q[4] : q[3], 2.4 * u);
+        }
+        T.disc(g, x, y, 3 * u, '#ffffff');
+      });
+    } else if (kind === 'kumo') {                  // 雲のむこうの 大きな月
+      halo(g, W * 0.68, hz - 26 * u, 72 * u, '255,250,210', 0.45); T.disc(g, W * 0.68, hz - 18 * u, 46 * u, '#fff8dc');
+      T.disc(g, W * 0.68 - 14 * u, hz - 30 * u, 8 * u, '#ece2b4'); T.disc(g, W * 0.68 + 16 * u, hz - 38 * u, 5 * u, '#ece2b4');
+    } else if (kind === 'kazan') {                 // 火口の あかり
+      halo(g, W * 0.61, hz - 136 * u, 54 * u, '255,140,60', 0.95);
+      for (i = 0; i < 26; i++) { x = W * 0.61 + (r() - 0.5) * 110 * u; y = hz - (120 + r() * 34) * u; T.disc(g, x, y, (1.2 + r() * 2.2) * u, r() < 0.5 ? '#ffd06a' : '#ff8a3a'); }
+    } else if (kind === 'hoshi') {                 // 光る水晶
+      for (i = 0; i < 6; i++) halo(g, W * (0.2 + 0.15 * i), hz - (50 + 50 * r()) * u, (44 + 28 * r()) * u, i % 2 ? '200,150,255' : '130,190,255', 0.5);
+    }
+  }
+  // 夜の見もの（地面の上）：竹林の ほたる・海ほたる
+  function nightFront(g, W, hz, G, u, kind) {
+    var r = T.rng(83), i, x, y, z;
+    if (kind === 'take') for (i = 0; i < 34; i++) { x = r() * W; y = hz + G * (0.5 * r() - 0.14); halo(g, x, y, 11 * u, '210,255,110', 0.75); T.disc(g, x, y, 1.9 * u, '#f6ffc0'); }
+    else if (kind === 'umi') {
+      for (i = 0; i < 60; i++) { z = r(); x = r() * W; y = hz + G * (0.04 + 0.9 * z); g.globalAlpha = 0.35 + 0.5 * r(); T.rrect(g, x, y, (14 + 46 * z) * u, (1.8 + 2.4 * z) * u, 2 * u); g.fillStyle = i % 3 ? '#4fe0ff' : '#a8fff0'; g.fill(); }
+      g.globalAlpha = 1;
+      for (i = 0; i < 40; i++) { z = r(); x = r() * W; y = hz + G * (0.05 + 0.9 * z); halo(g, x, y, (6 + 9 * z) * u, '110,240,255', 0.7); }
+    }
+  }
+  // 季節の木（2しゅうめ から。中景の丘の上）と、地面に落ちたもの
+  function seasonTrees(g, W, hz, u, p, P, mood) {
+    var r = T.rng(47), i, x;
+    for (i = 0; i < 9; i++) {
+      x = W * (0.2 + 0.1 * i + (r() - 0.5) * 0.05);
+      if (P.snow) pine(g, x, hz + 3, (1.05 + r() * 0.5) * u, i % 2 ? p.tree : p.tree2, mood === 1 ? '#c4d8f6' : '#ffffff');
+      else roundTree(g, x, hz + (3 - r() * 4) * u, (1.0 + r() * 0.42) * u, i % 2 ? p.tree : p.tree2);
+    }
+  }
+  function seasonGround(g, W, hz, G, u, p, P, mood) {
+    var r = T.rng(59), i, x, y, z, s;
+    for (i = 0; i < 70; i++) {
+      z = r(); x = r() * W; y = hz + G * (0.05 + 0.92 * z); s = (0.6 + z) * 3.4 * u;
+      if (P.season === 'fuyu') { if (i % 2) { g.globalAlpha = 0.8; T.ell(g, x, y, s * 3, s * 0.8, mood === 1 ? '#9fb4e6' : '#ffffff'); g.globalAlpha = 1; } }
+      else if (P.season === 'natsu') { if (mood === 1) { if (i < 26) { halo(g, x, y, s * 4, '210,255,110', 0.6); T.disc(g, x, y, s * 0.5, '#f6ffc0'); } } else if (i < 30) flower(g, x, y, s * 0.42, ['#ffffff', '#8fc8ff', '#ffd84a'][i % 3]); }
+      else { g.globalAlpha = mood === 1 ? 0.6 : 0.9; T.ell(g, x, y, s, s * 0.5, i % 3 ? p.tree : p.tree2); g.globalAlpha = 1; }
+    }
+  }
+
   function landLayer(W, landH, top, u, dpr, p, kind, shiro, ti, P) {
     var c = T.canvas(W * dpr, landH * dpr), g = c.getContext('2d');
     g.scale(dpr, dpr);
@@ -264,6 +335,7 @@
     var G = landH - hz, i, r, x, y, z, s;
     var midC = mix(p.near, p.g[0], 0.45), lit = ti === 2 ? null : ti === 1 ? '#ffd98a' : '#ffe9a8';
     // ---- 遠景・中景
+    if (ti === 1 && !P.season) nightBack(g, W, hz, u, kind);
     ridge(g, W, hz + 2, 62 * u, 84 * u, 11, p.far);
     if (kind === 'yuki') {       // 雪山：大きな峰と、遠い峰の雪
       g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,255,255,0.72)'; g.fillRect(-10, 0, W + 20, hz - 30 * u); g.restore();
@@ -296,6 +368,7 @@
       r = T.rng(8);
       for (i = 0; i < 6; i++) roundTree(g, W * (0.24 + 0.135 * i + r() * 0.05), hz + (1 - r() * 5) * u, (0.62 + r() * 0.35) * u, p.near);
     }
+    if (P.season) seasonTrees(g, W, hz, u, p, P, ti);
     if (shiro) castle(g, W * 0.105, hz + 3 * u, u * 0.82, p.gate, '#e8553d', lit);
     else gate(g, W * 0.085, hz + 3 * u, u * 0.82, p.gate, '#e8553d');
     // ---- 地面：帯5本。1本ごとに、紙のふちの明るい線
@@ -315,12 +388,13 @@
       for (i = 0; i < 46; i++) { z = r(); y = hz + G * (0.03 + 0.5 * z * z); g.globalAlpha = 0.3 + 0.5 * r(); T.rrect(g, r() * W, y, (10 + 30 * z) * u, (1.6 + 1.8 * z) * u, 2 * u); g.fill(); }
       g.globalAlpha = 1;
     }
+    if (P.season) seasonGround(g, W, hz, G, u, p, P, ti); else if (ti === 1) nightFront(g, W, hz, G, u, kind);
     // ---- 草むら（手前ほど大きい）。雪山は雪の こぶ、雲の上は小さな雲
     r = T.rng(5);
     g.fillStyle = p.tuft;
     for (i = 0; i < 26; i++) {
       z = 0.08 + r() * 0.9; x = r() * W; y = hz + G * z; s = (0.5 + z) * 7 * u;
-      if (kind === 'yuki' || kind === 'kumo') { g.globalAlpha = 0.55; T.blobPath(g, [[x, y, s * 1.3], [x - s * 1.4, y + s * 0.3, s * 0.9], [x + s * 1.5, y + s * 0.3, s]], 0); g.save(); g.clip(); g.fillRect(x - s * 3, y - s * 2, s * 6, s * 2.2); g.restore(); g.globalAlpha = 1; } else tuft(g, x, y, s);
+      if (kind === 'yuki' || kind === 'kumo' || P.snow) { g.globalAlpha = 0.55; T.blobPath(g, [[x, y, s * 1.3], [x - s * 1.4, y + s * 0.3, s * 0.9], [x + s * 1.5, y + s * 0.3, s]], 0); g.save(); g.clip(); g.fillRect(x - s * 3, y - s * 2, s * 6, s * 2.2); g.restore(); g.globalAlpha = 1; } else tuft(g, x, y, s);
     }
     // ---- 国ごとの近景
     if (kind === 'take') {       // 手前に太い竹（画面の両はしと、うしろのほう）
@@ -384,7 +458,7 @@
     }, 1);
   }
 
-  var MOUNT = { take: 150, yuki: 124, kazan: 156, hoshi: 176 };
+  var MOUNT = { take: 150, yuki: 134, kazan: 190, hoshi: 176, machi: 158, kumo: 100 };
 
   // 作る手順を、1枚ずつの関数の並びで返す（全部呼ぶと done(bg) が呼ばれる。省くと Art.bg が新しくなる）。
   // ss = 絵の細かさ（1〜2）、pal = 背景の鍵（配色の名前。うしろに '#c' が付くと城）
@@ -402,10 +476,11 @@
       bg.sky = P.sky.map(skyStrip);
       bg.sun = P.moon ? moonSprite(170, P.sun) : sunSprite(170, P.sun || '#fff1b8', '#fff6d2');
       bg.moon = !!P.moon;
+      bg.season = P.season || '';
       bg.sunDawn = sunSprite(170, '#ffffff', '#fff8d8');
       bg.clouds = P.cloud.map(function (cols) { return [cloudSprite(3, cols[0], cols[1]), cloudSprite(9, cols[1], null)]; });
     }];
-    P.land.forEach(function (lp, i) { steps.push(function () { bg.land[i] = landLayer(W, landH, mount, u, ss, lp, kind, shiro, i, P); }); });
+    P.land.forEach(function (lp, i) { steps.push(function () { bg.land[i] = landLayer(W, landH, mount, u, ss, lp, kind, shiro, P.ti ? P.ti[i] : i, P); }); });
     steps.push(function () { if (done) done(bg); else Art.bg = bg; });
     return steps;
   };

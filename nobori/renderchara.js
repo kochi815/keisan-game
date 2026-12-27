@@ -125,7 +125,16 @@
     return lightC;
   }
 
-  function drawTail() { paintTail(tail, tail.length, S.gear); }
+  function drawTail() {
+    paintTail(tail, tail.length, S.gear);
+    // これまでのメダルの数だけ、尾の先のほうに金の星がつく（5・10・20・50 こで1つずつ。見た目だけ）
+    var k = S.save ? NB.Collect.medalStars(NB.Collect.medalTotal(S.save)) : 0, n = tail.length, i, p, s, u = geo.u;
+    for (i = 0; i < k && n > 4; i++) {
+      p = tail[Math.max(2, n - 1 - i * 2)];
+      s = (10 + 1.2 * Math.sin(E.time * 4 + i)) * u;
+      E.ctx.drawImage(Art.spr.starSmall, p.x - s, p.y - s, s * 2, s * 2);
+    }
+  }
   // 節の列を、いまのキャラクターの尾として描く（タイトルの絵は、止めた形の節を渡す）
   function paintTail(pts, n, gear) {
     var ctx = E.ctx, u = geo.u, i, a = A(), comet = !!a.glowTail, glowy = gear >= 3 || comet;

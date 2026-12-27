@@ -197,6 +197,7 @@
 .lc-game-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: calc(var(--u) * 6) calc(var(--u) * 8);
   margin-top: calc(var(--u) * 8);
 }
@@ -224,6 +225,63 @@
 .lc-game-meta span.lc-done {
   color: #0d3a2c;
   background: linear-gradient(180deg, #d9ffe6, #8fe3b4);
+}
+
+/* 2しゅうめ から */
+.lc-game-meta span.lc-lap {
+  color: #5a1a10;
+  background: linear-gradient(180deg, #ffe3ea, #ffb3c4);
+}
+
+/* きょう 本当にあったこと（新記録も「あと◯で こえる！」も出ない回だけ）。金の札より ひかえめに、星をそえる */
+.lc-game-meta span.lc-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  color: #fff7d6;
+  background: rgba(30, 0, 20, 0.5);
+  box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(255, 214, 92, 0.9);
+}
+
+.lc-game-b .lc-game-meta span.lc-fact {
+  background: rgba(0, 20, 80, 0.5);
+}
+
+.lc-game-meta span.lc-fact canvas {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+/* たびの進み（つぎの なかまが まだ遠い日に、めあての下へ細く添える） */
+.lc-tabi {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  margin-top: calc(var(--u) * 5);
+}
+
+.lc-tabi span {
+  flex: none;
+  width: calc(var(--u) * 210);
+  height: calc(var(--u) * 9);
+  border-radius: 999px;
+  background: rgba(0, 20, 80, 0.4);
+  overflow: hidden;
+}
+
+.lc-tabi i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fff3b0, #ffc93c);
+}
+
+.lc-tabi small {
+  font-size: calc(var(--u) * 16);
+  font-size: max(14px, calc(var(--u) * 16));
+  line-height: 1.1;
+  white-space: nowrap;
+  opacity: 0.92;
 }
 
 /* きょう 自己ベストを こえた：金の札（1日 残る） */

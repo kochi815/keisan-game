@@ -23,6 +23,7 @@
   ['init', 'start', 'key', 'keyOff', 'unleash', 'strike', 'armor', 'miss', 'hint', 'assist', 'reveal', 'omamori', 'omamoriBack', 'ikioi', 'bossIn', 'bossDown',
     'rushStart', 'meteor', 'rushEnd', 'genIn', 'stun', 'stomp', 'finisher', 'starLand', 'oshikura', 'kuzure', 'count', 'best', 'retry',
     'bgmStart', 'bgmLevel', 'bgmMode', 'bgmStop', 'step', 'nigeIn', 'flee', 'nigeWin', 'meleeIn', 'tame', 'warm',
+    'rushLast', 'danger', 'pushBack', 'crown', 'odai', 'lap',
     'go', 'enter', 'pick', 'page', 'locked', 'took', 'unlock', 'daily', 'wear'].forEach(function (k) { Sfx[k] = noop; });
   if (!A) return;
 
@@ -307,6 +308,25 @@
       taiko(0.8, 0.75, 0.3, 0.6, 're'); A.crash({ vol: 0.07, delay: 0.3, dur: 0.5 });
     }
   };
+  // ラスト1発（12 秒たって、いま出ている1問が最後）：時計が止まる「キーン…」。せかさない音
+  Sfx.rushLast = function () {
+    bell(nt(8), 0.13, 0, 'chime', 0.35, 0.6); bell(nt(10), 0.1, 0.09, 'chime', 0.35, 0.6);
+    A.noise({ color: 'pink', dur: 0.1, attack: 0.12, release: 0.3, vol: 0.09, filter: { type: 'bandpass', freq: 3000, slideTo: 900, slideTime: 0.4, q: 1 }, tag: 'rl' });
+  };
+  // 前線が主人公のそばまで来た。first = 来た瞬間（ドドン）／あとは 0.7 秒ごとの太鼓の鼓動（拍にのせる）。高い警告音は使わない
+  Sfx.danger = function (first) {
+    var d = Sfx.beat ? Sfx.beat(2) : 0;
+    if (first) { taiko(0.75, 0.8, 0, 0.5, 'dg'); taiko(0.85, 0.95, 0.13, 0.5, 'dg2'); A.tone({ type: 'triangle', freq: 170, slideTo: 230, slideTime: 0.4, dur: 0.3, attack: 0.08, release: 0.2, vol: 0.1, drive: 0.2, tag: 'dgt' }); }
+    else { taiko(0.55, 0.6, d, 0.3, 'dg'); taiko(0.4, 0.42, d + 0.16, 0.3, 'dg2'); }
+  };
+  // 「おしかえした！」：一撃に重ねる、ひらける和音（一撃の太鼓が主役なので、高い所だけ）
+  Sfx.pushBack = function () {
+    A.arp(degs([3, 5, 8, 10]), 0.04, { preset: 'brass', vol: 0.12, attack: 0.008, delay: 0.1, reverb: rv(0.3) });
+    A.crash({ vol: 0.1, delay: 0.1, dur: 0.6 });
+  };
+  // おうかんの線を こえた（合戦の中）・おだい たっせい：短く明るい合図
+  Sfx.crown = function () { A.arp(degs([5, 8, 10, 13], 0), 0.055, { preset: 'bell', vol: 0.15, delay: 0.16, reverb: rv(0.35), cresc: 0.4 }); suzu(1.1, 0.42); };
+  Sfx.odai = function () { A.arp(degs([3, 5, 7]), 0.07, { preset: 'koto', vol: 0.2, delay: 0.14, reverb: rv(0.2) }); bell(nt(10), 0.12, 0.36, 'bell', 0.3); };
   // 大乱戦：ほら貝と、たたみかける太鼓
   Sfx.meleeIn = function () {
     var i;
@@ -477,6 +497,20 @@
   Sfx.wear = function () {       // きがえ：布の「シュッ」と、琴
     A.noise({ color: 'pink', dur: 0.02, attack: 0.02, release: 0.08, vol: 0.12, filter: { type: 'bandpass', freq: 1400, slideTo: 3200, slideTime: 0.09, q: 1 }, tag: 'wr' });
     A.arp(degs([3, 5]), 0.06, { preset: 'koto', vol: 0.22, delay: 0.04 });
+  };
+  // つぎの しゅう が始まる：しずまって → 地ひびきと ほら貝 → 季節の明るい かけ上がり
+  Sfx.lap = function (step) {
+    var i;
+    if (step === 0) { Sfx.took(true); return; }
+    if (step === 1) {
+      A.noise({ color: 'pink', dur: 0.8, attack: 0.5, release: 0.6, vol: 0.14, filter: { type: 'bandpass', freq: 300, slideTo: 180, slideTime: 1.2, q: 0.8 }, tag: 'lp' });
+      for (i = 0; i < 3; i++) taiko(1, 0.7 + 0.15 * i, 0.35 + i * 0.42, 0.6, 'lp' + i);
+      hora(nt(0, -2), 0.9, 0.22, 0.4, 0.4); hora(nt(3, -2), 0.9, 0.2, 1.3, 0.4);
+      return;
+    }
+    A.arp(degs([0, 2, 3, 5, 7, 8, 10, 12, 13, 15]), 0.06, { preset: 'koto', vol: 0.2, cresc: 0.5, reverb: rv(0.3) });
+    A.arp(degs([10, 13, 15], 0), 0.09, { preset: 'chime', vol: 0.12, delay: 0.62, reverb: rv(0.4) });
+    taiko(1, 1, 0.6, 0.6, 'lpe'); A.crash({ vol: 0.16, delay: 0.6, dur: 1.2 });
   };
   // 国を取った：地図が その子の色に塗られる（all = 8つの国ぜんぶ）
   Sfx.took = function (all) {

@@ -15,6 +15,9 @@
  *   のびポイントが まだ 0 のあいだ（はじめの4〜5日。変わらない子はもっと長い）は、0 点も空のグラフも出さずに「スタートの はやさ」
  *   ＝これから くらべる元の秒数を3つ出す。グラフは、0 より大きい控えが2つ そろってから。
  *   のびポイントが付いたあとでも、「はじめ → いま」の札が1枚も無い日（はじめの1週間の 3〜5%）は、上に「スタートの はやさ」を出す。
+ * - のびポイントが目もりの 1/4 に届くまで（はじめの1〜2週間。速さの変わらない子は1か月以上）は、線でなく「ほしの みち」を出す：
+ *   50・100・200… の節目に星がならび、通った星は金色、「つぎの 100てんまで あと 65」。目もりは引きのばさない決まりのままなので、
+ *   線だと地面をはって見え、すぐ上の「はやく なった けいさん 4こ」と話が合わなかった（7日目で高さ3〜21%）。
  * - 「きょう +◯」は、ふえた日だけ出す。はじめの1週間は、はじめた日を左はしにして右へのびる形（これからの日は点線の丸）。
  */
 (function () {
@@ -93,6 +96,44 @@
     c.fillStyle = '#2f6fe4'; c.beginPath(); c.arc(ex, ey, 8 * U, 0, 7); c.fill();
   }
 
+  // ---------------------------------------------------------------- ほしの みち（のびポイントが小さいあいだ）
+  var MILES = [50, 100, 200, 300, 500, 800, 1200, 1600, 2000, 2500, 3000], LOW = 0.25;
+  function nextMile(v) { for (var i = 0; i < MILES.length; i++) if (MILES[i] > v) return i; return -1; }
+  // 左下の「はじめ」から右上へ。通った節目は金の星、つぎの節目は点線のわく。いまの点までの道だけ太く塗る
+  function drawMiles(cv, m) {
+    var p = V.prep(cv), c = p.c, w = p.w, hh = p.h, u = V.unitPx(cv), k = m.kanji, v = m.nobi.total, ni = nextMile(v), i;
+    var from = Math.max(0, ni - 2), list = MILES.slice(from, from + 5), nodes = (from ? [] : [0]).concat(list), N = nodes.length;
+    var padL = 34 * u, padR = 62 * u, padT = 74 * u, padB = 50 * u;
+    function X(j) { return padL + j / (N - 1) * (w - padL - padR); }
+    function Y(j) { return hh - padB - Math.pow(j / (N - 1), 1.25) * (hh - padT - padB); }
+    var at = 0;                                                    // いまの点の場所（節目と節目の間は、点数の割合）
+    for (i = 0; i < N - 1; i++) if (v >= nodes[i]) at = i + clamp((v - nodes[i]) / (nodes[i + 1] - nodes[i]), 0, 1);
+    function trace(to) {
+      c.beginPath(); c.moveTo(X(0), Y(0));
+      for (var q = 0.1; q < to; q += 0.1) c.lineTo(X(q), Y(q));
+      c.lineTo(X(to), Y(to)); c.stroke();
+    }
+    c.lineCap = c.lineJoin = 'round'; c.textBaseline = 'middle'; c.textAlign = 'center';
+    c.strokeStyle = '#d5def2'; c.lineWidth = 5 * u; c.setLineDash([1, 13 * u]); trace(N - 1); c.setLineDash([]);
+    if (at > 0) { c.strokeStyle = '#2f6fe4'; c.lineWidth = 11 * u; trace(at); }
+    nodes.forEach(function (q, j) {
+      var x = X(j), y = Y(j), next = q === MILES[ni], on = q <= v, R = (next ? 34 : on ? 27 : 22) * u;
+      if (!q) { c.fillStyle = '#2f6fe4'; c.beginPath(); c.arc(x, y, 7 * u, 0, 7); c.fill(); return; }
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, R * 1.05, 0, 7); c.fill();
+      if (on) V.softStar(c, x, y, R, '#ffb300', 0);
+      else {
+        V.softStar(c, x, y, R, next ? '#fff3c4' : '#eef1fa', 0);
+        c.strokeStyle = next ? '#f0a51c' : '#c3cbe2'; c.lineWidth = (next ? 3.5 : 2.5) * u; c.setLineDash(next ? [] : [5 * u, 5 * u]);
+        V.starPath(c, x, y, R * 1.0, R * 0.5, 0); c.stroke(); c.setLineDash([]);
+      }
+      c.font = Math.max(15, (next ? 25 : 19) * u) + 'px ' + V.FONT; c.fillStyle = on || next ? '#2b2f5a' : '#8d8fae'; c.fillText(comma(q), x, y + R + (next ? 17 : 15) * u);
+    });
+    // いまの点
+    var ex = X(at), ey = Y(at), U = Math.max(0.9, u);
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(ex, ey, 13 * U, 0, 7); c.fill();
+    c.fillStyle = '#2f6fe4'; c.beginPath(); c.arc(ex, ey, 9.5 * U, 0, 7); c.fill();
+  }
+
   // 「はじめ → いま」のカード1枚。g = { name, before, now }（ms）。today のときは「いつも → きょう」
   // 単位は「いま」の数字にだけ付ける（「はじめ 5.1 → いま 4.2びょう」。カードの幅に収める）
   function gainCard(g, m, today) {
@@ -105,17 +146,18 @@
   }
 
   PAGES.speed = function (body, m) {
-    var k = m.kanji, nb = m.nobi, c = m.mite, today = null, list = m.gains;
+    var k = m.kanji, nb = m.nobi, c = m.mite, today = null, list = m.gains, starts = m.starts;
     if (!(m.totals.n > 0)) return V.emptyBox(body, tx('nbNone', k));
     var wrap = h('div', 'gr-fill gr-speed'), top = h('div', 'gr-gains'), head = h('div', 'gr-gains-h'), row = h('div', 'gr-gain-row');
     if (c.kind === 'speed') {
       today = { name: c.skill, before: parseFloat(c.before) * 1000, now: parseFloat(c.after) * 1000 };
+      starts = starts.filter(function (g) { return g.id !== c.id; });
       list = list.filter(function (g) { return g.id !== c.id; }).slice(0, clamp(m.gainCount - 1, 0, 2));   // きょうの札とあわせて、見出しの「◯こ」より多く ならべない
     }
     if (today || list.length) {
       head.appendChild(h('span', '', tx('gainT', k)));
       if (m.gainCount > 0) add(head, h('b', 'gr-num', String(m.gainCount)), h('span', '', tx('ko', k)));
-      if (m.gainCount > 3) head.appendChild(h('small', '', tx('gainTop', k)));
+      if (m.gainCount > 3 && !m.gainMixed) head.appendChild(h('small', '', tx('gainTop', k)));
       if (today) row.appendChild(gainCard(today, m, true));
       list.forEach(function (g) { row.appendChild(gainCard(g, m)); });
     } else if (m.totals.days >= 7) {
@@ -124,29 +166,33 @@
         .forEach(function (q) { row.appendChild(add(h('div', 'gr-gain gr-stay'), h('b', '', tx(q[0], k)), withUnit(comma(q[1]) + (q[2] ? '+' : ''), tx('ko', k), 'gr-is'))); });
     }
     // のびポイントは もう あるのに、いま「はじめ → いま」に出せる計算が無い日（はじめの1週間）：点と空のグラフだけのページにしない
-    if (!row.firstChild && nb.total > 0 && m.starts.length) {
+    if (!row.firstChild && nb.total > 0 && starts.length) {
       head.appendChild(h('span', '', tx('stT', k)));
-      m.starts.forEach(function (g) { row.appendChild(add(h('div', 'gr-gain gr-stay'), h('b', g.name.length >= 8 ? 'gr-long' : '', g.name), withUnit(sec1(g.sec), m.unit, 'gr-is'))); });
+      starts.forEach(function (g) { row.appendChild(add(h('div', 'gr-gain gr-stay'), h('b', g.name.length >= 8 ? 'gr-long' : '', g.name), withUnit(sec1(g.sec), m.unit, 'gr-is'))); });
     }
-    if (row.firstChild) { wrap.appendChild(add(top, head, row)); wrap.className += ' gr-has-gains'; }
+    if (row.firstChild) { if (row.childNodes.length === 1) row.className += ' gr-one'; wrap.appendChild(add(top, head, row)); wrap.className += ' gr-has-gains'; }
 
     if (!(nb.total > 0)) {
       // まだ のびポイントが無い：これから くらべる元を見せる
       var st = h('div', 'gr-start'), cards = h('div', 'gr-start-row');
-      m.starts.forEach(function (g) {
+      starts.forEach(function (g) {
         cards.appendChild(add(h('div', 'gr-start-c'), h('b', g.name.length >= 8 ? 'gr-long' : '', g.name), withUnit(sec1(g.sec), m.unit), h('em', '', tx('stHere', k))));
       });
-      add(st, h('span', 'gr-start-h', tx('stT', k)), m.starts.length ? cards : null, h('small', '', tx(m.starts.length ? 'stNote' : 'nbNone', k)));
+      add(st, starts.length ? h('span', 'gr-start-h', tx('stT', k)) : null, starts.length ? cards : null, h('small', '', tx(starts.length ? 'stNote' : row.firstChild ? 'nbNote' : 'nbNone', k)));
       add(body, add(wrap, st));
       return null;
     }
     var box = h('div', 'gr-nobi'), side = h('div', 'gr-nb-side'), chart = h('div', 'gr-nb-chart'), cv = h('canvas');
-    var ready = nb.series.filter(function (e) { return e.v > 0; }).length >= 2;
+    var ready = nb.series.filter(function (e) { return e.v > 0; }).length >= 2, ni = nextMile(nb.total), miles = ni >= 0 && (!ready || nb.total < nb.top * LOW);
     add(side, h('span', '', tx('nbT', k)), h('b', 'gr-num' + (nb.total >= 10000 ? ' gr-vlong' : nb.total >= 1000 ? ' gr-long' : ''), comma(nb.total)));
     if (nb.today >= G.NOBI.todayMin && m.today.n > 0) side.appendChild(h('em', 'gr-num', tx('today', k) + ' +' + comma(nb.today)));
     side.appendChild(h('small', '', tx('nbNote', k)));
-    add(body, add(wrap, add(box, side, add(chart, ready ? cv : h('div', 'gr-nb-soon', tx('nbSoon', k))))));
-    return ready ? function () { drawNobi(cv, m); } : null;
+    if (miles) {
+      var goal = h('div', 'gr-nb-goal');
+      add(goal, h('b', '', tx('nbGoal', k, { g: comma(MILES[ni]), n: comma(MILES[ni] - nb.total) })), h('small', '', tx('nbGoalNote', k)));
+    }
+    add(body, add(wrap, add(box, side, add(chart, miles || ready ? cv : h('div', 'gr-nb-soon', tx('nbSoon', k)), goal))));
+    return miles ? function () { drawMiles(cv, m); } : ready ? function () { drawNobi(cv, m); } : null;
   };
 
   // ---------------------------------------------------------------- うでだめし（タイムアタックの記録）

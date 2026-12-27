@@ -92,6 +92,25 @@
   box-shadow: inset 0 0 0 4px #ffd84a, inset 0 4px 0 rgba(255, 255, 255, 0.14), 0 6px 0 rgba(8, 11, 48, 0.55);
 }
 
+/* さいごの1問：式バーが金色に脈打つ（時計は止まっていて、答えた瞬間が ラストジャンプ） */
+.nb-app[data-scene="play"][data-final="1"] .nb-side {
+  box-shadow: -8px 0 0 #ffe066, -10px 0 36px rgba(255, 214, 80, 0.95);
+}
+
+.nb-app[data-scene="play"][data-final="1"][data-side="left"] .nb-side {
+  box-shadow: 8px 0 0 #ffe066, 10px 0 36px rgba(255, 214, 80, 0.95);
+}
+
+.nb-app[data-final="1"] .nb-bar {
+  background: linear-gradient(180deg, #b98a1c 0%, #8a5f0c 100%);
+  box-shadow: inset 0 0 0 5px #ffe066, inset 0 0 0 9px rgba(255, 224, 102, 0.35), 0 6px 0 rgba(8, 11, 48, 0.55);
+}
+
+.nb-app[data-scene="play"][data-final="1"] .nb-side::before {
+  will-change: opacity;
+  animation: nb-spurt 0.9s ease-in-out infinite alternate;
+}
+
 @keyframes nb-spurt {
   from { opacity: 0.35; }
   to { opacity: 1; }
@@ -245,6 +264,12 @@
 
 .nb-msg[data-kind="charm"] {
   color: #9dffd0;
+}
+
+.nb-msg[data-kind="final"] {
+  font-size: calc(var(--kg-u) * 25);
+  color: #ffffff;
+  background: #a87410;
 }
 
 .nb-msg[data-kind="soft"] {

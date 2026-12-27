@@ -248,6 +248,7 @@
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: calc(var(--kg-u) * 12);
+  padding-bottom: calc(var(--kg-u) * 16);
 }
 
 .nb-zoocard {
@@ -474,8 +475,10 @@
   top: calc(var(--kg-vh) * 0.64 + var(--kg-u) * 46);
 }
 
-/* 計っている間は、吹き出しを出さない（タイムアタックの場面だけ。待機・結果の吹き出しは「もう1回」のただ1つの案内なので、かくさない） */
-.nb-app[data-scene="drill"][data-drill="run"] .nb-balloon {
+/* 計っている間と、ゴールの瞬間（次の「よーい」の式が出るまで）は、吹き出しを出さない（タイムアタックの場面だけ。
+   待機・結果の吹き出しは「もう1回」のただ1つの案内なので、かくさない） */
+.nb-app[data-scene="drill"][data-drill="run"] .nb-balloon,
+.nb-app[data-scene="drillend"][data-drill="goal"] .nb-balloon {
   display: none !important;
 }
 
@@ -533,4 +536,90 @@
 .nb-app[data-scene="hoshi"] .nb-side,
 .nb-app[data-scene="chara"] .nb-side {
   visibility: hidden;
+}
+
+/* ---------------------------------------------------------------- 図鑑：見出し・メダルの合計・空で見つけた星座 */
+.nb-zk-h {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  margin: calc(var(--kg-u) * 16) 0 calc(var(--kg-u) * 6);
+  font-size: calc(var(--kg-u) * 24);
+  font-weight: normal;
+  color: #ffe78f;
+}
+
+.nb-zk-how {
+  margin: 0 0 calc(var(--kg-u) * 8);
+  font-size: calc(var(--kg-u) * 17);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.nb-zk-medals {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--kg-u) * 18);
+  margin-top: calc(var(--kg-u) * 12);
+  font-size: calc(var(--kg-u) * 22);
+  color: #ffffff;
+}
+
+.nb-zk-medals b {
+  font-weight: normal;
+  font-size: 0.85em;
+}
+
+.nb-stargrid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: calc(var(--kg-u) * 10);
+}
+
+.nb-starcard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  padding: calc(var(--kg-u) * 6) calc(var(--kg-u) * 4) calc(var(--kg-u) * 8);
+  border-radius: calc(var(--kg-u) * 18);
+  text-align: center;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 2.5px rgba(214, 228, 255, 0.4);
+}
+
+.nb-starcard.nb-gold {
+  background: rgba(255, 224, 102, 0.16);
+  box-shadow: inset 0 0 0 2.5px #ffd84a;
+}
+
+.nb-starcard .nb-ico {
+  width: 92% !important;
+  height: auto !important;
+  border-radius: calc(var(--kg-u) * 12);
+}
+
+.nb-starcard b {
+  margin-top: calc(var(--kg-u) * 5);
+  word-break: keep-all;
+  font-size: calc(var(--kg-u) * 17);
+  font-weight: normal;
+  line-height: 1.25;
+}
+
+.nb-starcard span {
+  font-size: calc(var(--kg-u) * 13);
+  line-height: 1.35;
+  white-space: pre-line;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.nb-starcard.nb-lock {
+  justify-content: center;
+  opacity: 0.75;
+}
+
+.nb-todo-plus {
+  font-style: normal;
+  color: #ffe066;
 }

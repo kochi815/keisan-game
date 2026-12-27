@@ -64,7 +64,21 @@
 
   // ------------------------------------------------------------------ きょうの やること
 
-  function todoRows(box, info, mode) {
+  // たびの のこりが、ラストジャンプのぶんだけ へっていく（0.9 秒）
+  function countDown(node, row, info, m) {
+    var name = info.reward.id ? tx.charas[info.reward.id] : '', to = info.reward.left, t0 = performance.now(), plus = el('em', 'nb-todo-plus', '+' + tx.meters(m) + 'm');
+    row.appendChild(plus);
+    node.textContent = tx.todoTabi(to + m, name);
+    (function step() {
+      if (!node.isConnected) return;
+      var u = Math.max(0, Math.min(1, (performance.now() - t0 - 700) / 900));
+      node.textContent = tx.todoTabi(to + Math.round(m * (1 - u)), name);
+      if (u < 1) requestAnimationFrame(step);
+    })();
+    anim(plus, [{ transform: 'translateY(-26px) scale(1.5)', opacity: 0 }, { transform: 'translateY(0) scale(1.15)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 700, delay: 150, fill: 'backwards', easing: 'ease-out' });
+  }
+
+  function todoRows(box, info, mode, jump) {
     clear(box);
     var on = info.flights > 0 && (!!info.ghost || info.due > 0 || info.tabi.total > 0);
     box.classList.toggle('nb-on', on);
@@ -84,7 +98,7 @@
     if (info.ghost) {
       row = el('div', 'nb-todo-row');
       row.appendChild(icon(Art.spr.ghost, 26));
-      row.appendChild(el('span', '', tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far), info.ghost.alt)));
+      row.appendChild(el('span', '', tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far, info.ghost.old), info.ghost.alt)));
       if (md && mode !== 'ready') row.appendChild(md);
       box.appendChild(row);
     }
@@ -104,8 +118,18 @@
     // たび：いちばん近い ごほうび（つぎに なかまになるキャラクター）まで。みんな そろったら、ゴールまで
     row = el('div', 'nb-todo-row');
     row.appendChild(info.reward.id ? charaIcon(info.reward.id, 26, false) : icon(Art.spr.moon, 26));
-    row.appendChild(el('span', '', tx.todoTabi(info.reward.left, info.reward.id ? tx.charas[info.reward.id] : '')));
+    var tabiTx = el('span', '', tx.todoTabi(info.reward.left, info.reward.id ? tx.charas[info.reward.id] : ''));
+    row.appendChild(tabiTx);
     box.appendChild(row);
+    // 結果の画面：ラストジャンプの金色の「+43m」が、ここへ入る（のこりが へる所を見せる）
+    if (mode === 'res' && jump > 0) countDown(tabiTx, row, info, jump);
+    // タイトル：つぎに さがす星座（きょう遊ぶと見つかるもの）
+    if (mode === 'title' && info.star) {
+      row = el('div', 'nb-todo-row');
+      row.appendChild(icon(Art.spr.starSmall, 26));
+      row.appendChild(el('span', '', tx.todoStar(tx.star(info.star))));
+      box.appendChild(row);
+    }
     if (mode === 'res') return;          // 結果の画面では、進みの線は出さない（低い画面で吹き出しにかからない高さにする）
     var bar = el('div', 'nb-tabibar'), fill = el('i');
     fill.style.width = Math.max(2, Math.min(100, info.tabi.frac * 100)).toFixed(1) + '%';
@@ -193,10 +217,43 @@
     return 'linear-gradient(180deg,' + c[0] + ' 0%,' + c[1] + ' 55%,' + c[2] + ' 100%)';
   }
 
-  function sheetZukan(list, tabi) {
-    var open = list.filter(function (z) { return z.open; }).length;
-    var body = sheet(tx.zkTitle, open + ' / ' + list.length);
+  // 空で見つけた星座（新しい順。見つけていないものは、数と、つぎにうかぶ2つの影だけ）
+  function starGrid(body, save) {
+    var St = NB.Stars, ids = Object.keys(save.stars).filter(function (id) { return St.get(id); }), n = ids.length, all = St.LIST.length, hi = document.getElementById('app').getAttribute('data-grade') === 'hi';
+    var h = el('h3', 'nb-zk-h', tx.zkStars + '  ' + n + ' / ' + all), g = St.golds(save);
+    if (g > 0) { h.appendChild(icon(Art.spr.starSmall, 22)); h.appendChild(document.createTextNode('×' + g)); }
+    body.appendChild(h);
+    body.appendChild(el('p', 'nb-zk-how', tx.zkStarsHow));
+    var grid = el('div', 'nb-stargrid');
+    ids.reverse().forEach(function (id) {
+      var c = St.get(id), e = save.stars[id], card = el('div', 'nb-starcard' + (e.g ? ' nb-gold' : ''));
+      card.appendChild(NB.SkyShow.icon(id, 118, 84, !!e.g));
+      card.appendChild(el('b', '', hi ? c.kanji : c.kana));
+      card.appendChild(el('span', '', tx.zkSeason[c.season] + (hi && c.note ? '\n' + c.note : '')));
+      grid.appendChild(card);
+    });
+    if (n < all) {
+      var more = el('div', 'nb-starcard nb-lock');
+      more.appendChild(el('b', '', tx.zkLock));
+      more.appendChild(el('span', '', tx.zkStarsMore(all - n)));
+      grid.appendChild(more);
+    }
+    body.appendChild(grid);
+  }
+
+  function sheetZukan(list, tabi, save) {
+    var body = sheet(tx.zkTitle, '');
     body.appendChild(tabiBar(tabi, NB.Render.charaId()));
+    // これまでに取ったメダル（きのう取った銀が、つぎの日に消えたように見えないように）
+    var mn = save.medals || {}, mrow = el('div', 'nb-zk-medals');
+    if ((mn.gold || 0) + (mn.silver || 0) + (mn.bronze || 0) > 0) {
+      mrow.appendChild(el('b', '', tx.zkMedals));
+      ['gold', 'silver', 'bronze'].forEach(function (k) { var sp = el('span', ''); sp.appendChild(medal(k, true)); sp.appendChild(document.createTextNode('×' + (mn[k] || 0))); mrow.appendChild(sp); });
+      body.appendChild(mrow);
+    }
+    starGrid(body, save);
+    var open = list.filter(function (z) { return z.open; }).length;
+    body.appendChild(el('h3', 'nb-zk-h', tx.zkNakama + '  ' + open + ' / ' + list.length));
     var grid = el('div', 'nb-zoogrid');
     list.forEach(function (z) {
       var card = el('div', 'nb-zoocard' + (z.open ? ' nb-open' : '')), pic = el('div', 'nb-zoo-pic');
@@ -363,9 +420,9 @@
     icon: icon, charaIcon: charaIcon,
 
     // きょうの やること（待機：左の札／結果：カードの下）
-    todo: function (info) {
+    todo: function (info, scene, jump) {
       todoRows($('readyTodo'), info, 'ready');
-      todoRows($('resTodo'), info, 'res');
+      todoRows($('resTodo'), info, 'res', jump);
     },
     titleTodo: function (info) { todoRows($('titleTodo'), info, 'title'); },
 
@@ -376,6 +433,31 @@
         b.classList.toggle('nb-on', !!info.dock[k]);
         b.classList.toggle('nb-fresh', !!info.fresh[k] && k !== 'quit');
       });
+      // タイムアタックへの さそい（collect.js の invite）
+      var d = $('btnDrills'), v = info.invite, sm;
+      clear(d);
+      d.classList.toggle('nb-invite', !!v);
+      if (!v) d.appendChild(document.createTextNode(tx.dock.drills));
+      else {
+        d.appendChild(el('span', '', v.name));
+        sm = el('small', '', '');
+        if (v.kind === 'medal') sm.appendChild(medal(v.medal, true));
+        sm.appendChild(document.createTextNode(tx.drInvite(v, tx.resMedal)));
+        d.appendChild(sm);
+      }
+      d.appendChild(el('i', 'nb-dot'));
+    },
+
+    // 結果：この回に見つけた星座（カードの下。ほぼ毎回ある）
+    foundStar: function (r) {
+      var box = $('resCon');
+      clear(box);
+      box.classList.toggle('nb-on', !!r);
+      if (!r) return;
+      box.setAttribute('data-gold', r.gold ? '1' : '0');
+      box.appendChild(NB.SkyShow.icon(r.id, 76, 58, r.gold));
+      box.appendChild(el('span', '', tx.starRes(r, tx.star(r.id), r.count, NB.Stars.LIST.length)));
+      anim(box, [{ transform: 'translateX(-30px)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 260, delay: 320, fill: 'backwards', easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
     },
 
     // 結果：図鑑に増えた・なかまになった・月に着いた（いちばん大きい知らせを1つだけ）。delay（秒）＝お祝いのカードが消えてから出す
@@ -384,9 +466,10 @@
       clear(box);
       box.classList.remove('nb-on');
       if (!c) return null;
-      var kind = c.charas.length ? 'chara' : c.moon ? 'moon' : c.zoo.length ? 'zoo' : null;
+      var kind = c.charas.length ? 'chara' : c.moon ? 'moon' : c.medalStar ? 'medal' : c.zoo.length ? 'zoo' : null;
       if (!kind) return null;
       if (kind === 'chara') { box.appendChild(charaIcon(c.charas[0], 52, false)); box.appendChild(el('span', '', tx.chNew(tx.charas[c.charas[0]]))); }
+      else if (kind === 'medal') { box.appendChild(icon(Art.spr.starSmall, 46)); box.appendChild(el('span', '', tx.medalStar(c.medalStar))); }
       else if (kind === 'moon') { box.appendChild(icon(Art.spr.moon, 46)); box.appendChild(el('span', '', tx.moonArrive)); }
       else {
         // いくつも増えた回は、増えたものの絵を小さく横にならべる（どれに会ったのかが分かる）

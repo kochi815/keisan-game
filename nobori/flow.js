@@ -1,12 +1,14 @@
 /*
  * ほしのぼり — 出題の組み立て（spec §6）。DOM に依存しない（Node からも require できる）。
  *
- *   var flow = NB.Flow.create({ learn: profile.learn, L: KG.Learn, tune: NB.Tune, rng, now: function () { return Date.now(); } });
+ *   var flow = NB.Flow.create({ learn: profile.learn, L: KG.Learn, tune: NB.Tune, rng, now: function () { return Date.now(); }, memo, focus });
+ *      // memo = プレイをまたいで覚えておくこと（game.js が持つ）、focus = 結果の画面で のびを見せている計算の id（1プレイに FOCUS_ASKS 問、名指しで出す）
  *   var item = flow.begin();                  // 新しい1プレイ。待機・結果の画面に出す1問目（ランチ連鎖の1手目）
  *   item = flow.next({ phase: 'main'|'spurt'|'over', misses: n, revealed: bool, assisted: bool, stopLeftMs: ms, stepMs: ms, clockMs: ms });   // 直前の問題の結果を渡して、次の1問
  *   flow.end(shown);                          // その回の終わり・やめるとき。出したが使わなかった問題を取り消す（shown = 出ていて答えなかった1問）
  *   item = { p（problem）, par, kind:'launch'|'chain'|'dash'|'step'|'over', timed, light,
- *            first（連鎖の1手目＝式が全部入れ替わる）, last（連鎖の最後＝決めるとばね雲）, pos, len, preview:[item…]（つぎの予告。最大2） }
+ *            first（連鎖の1手目＝式が全部入れ替わる）, last（連鎖の最後＝決めるとばね雲）, pos, len, preview:[item…]（つぎの予告。最大2）,
+ *            dash:{ i, n }（流星ダッシュの何問目か・予定の問数）, dashEnd:{ hit, clean }（この1問の前で、流星ダッシュの組が終わった） }
  *
  * 連鎖は予告を出すために、始めるときに最後まで作っておく。連鎖の質（通った数にもどらない・つなぎを続けない・重い手やきたない数を
  * 出さない・行き止まりを避ける）は KG.Learn.nextChain が守るので、ここでは選び直さない（ARCHITECTURE 12.4・13.1）。
@@ -20,11 +22,14 @@
  *   ・時計が動いている間は、その子の目安（par.T）が DASH_MAX_T をこえる重い型を出さない。1組は DASH_MAX_MS まで。
  *     時計を止められない場面（ラストスパート）は、腕だめし中でも即答型だけ。
  *   ・小5：受験の計算（小数・分数・3.14・割合・逆算…）を、1プレイに EXAM_STEPS 問、ふみきり星として名指しで出す（はじめて会う計算は、
- *     時計の止まる所で）。即答型の3つ（3.14・分数と小数・平方数）は、2回ほど正しく答えたら流星ダッシュにも混ぜる。
- *   ・小2：九九の 6〜9 のだんが正確になったら、1プレイに AHEAD_STEPS 問、3年生の先取り（わり算）を ふみきり星で出す。
+ *     時計の止まる所で）。重い計算は いちどに EXAM_ACTIVE 種類まで、★1 になるか EXAM_KEEP 問会うまで続ける（広く1問ずつだと、何も身につかない）。
+ *     即答型の3つ（3.14・分数と小数・平方数）は、2回ほど正しく答えたら流星ダッシュにも混ぜる。
+ *   ・小2：1プレイに、3年生の先取り（わり算）1問と、2年生の しあげ（くり上がり・くり下がりのある2けた、100からひく、□の九九）1問を ふみきり星で出す。
+ *     出だし（ランチ連鎖）は、1回おきに九九から始める。ダッシュに「1+1」「3×1」が来たら頼み直す。
  *   ・「8−2」のような即答型の復習は、ばね雲のあとのダッシュで先に済ませる（時計を止める ふみきり星は、のばしたい問題に使う）。
  *     それでも ふみきり星に来たら、小2の「10までの計算・×1」（LIGHT_SKILLS）だけは、ダッシュの1問にまわす。
- * 出題のスキル名指し（next の opts.skill）は learn.js の「契約外の拡張」。無くなっても、ふつうの core・quick に落ちるだけで動く。
+ *   ・結果の画面で のびを見せている計算（focus）は、毎回かならず会うようにする（会わない回があると、数字が古いまま動かない）。
+ * 出題のスキル名指し（next の opts.skill）は ARCHITECTURE 13.1 の契約。作れないときは、ふつうの core・quick が返る（p.skill で見分けて取り消す）。
  */
 (function () {
   'use strict';
@@ -48,8 +53,10 @@
     var firstRun = false;      // 生まれてはじめての回か（小5は、ここで受験の計算を2問見せる）
     var examOk = [];           // 流星ダッシュに混ぜてよい受験の計算（組を決めるたびに作り直す）
     // プレイをまたいで覚えておくこと（game.js が持つ。Flow は1プレイごとに作り直すので）。shift = 前の回の出だしに「10倍・1/10」が入っていた
+    //   kuku = 前の回は九九で始めた（小2）
     var memo = o.memo || {};
-    var counts = { chain: 0, dash: 0, step: 0, launch: 0, over: 0, cut: 0, broke: 0, discard: 0, short: 0, probeStep: 0, exam: 0, lightDash: 0, late: 0, ahead: 0 };
+    var focus = o.focus || null, focusLeft = 0, focusTry = 0;  // のびを見せている計算と、この回にあと何問 名指しで出すか・作れなかった回数
+    var counts = { chain: 0, dash: 0, step: 0, launch: 0, over: 0, cut: 0, broke: 0, discard: 0, short: 0, probeStep: 0, exam: 0, lightDash: 0, late: 0, ahead: 0, carry: 0, focus: 0, reask: 0 };
 
     function ri(a, b) { return a + Math.floor(rng() * (b - a + 1)); }
 
@@ -59,8 +66,9 @@
     }
 
     function wrap(p, kind) {
-      var light = !!(p.chain && (p.chain.bridge || p.chain.light));
-      return { p: p, par: L.par(st, p), kind: kind, timed: timedOf(p, kind), light: light, first: false, last: false, pos: 0, len: 1, preview: [] };
+      var light = !!(p.chain && (p.chain.bridge || p.chain.light)), par = L.par(st, p);
+      // 頼み直しても この子には重いままのダッシュの1問は、急かさない（雲が沈まない・ギアが落ちない）
+      return { p: p, par: par, kind: kind, timed: timedOf(p, kind) && !(kind === 'dash' && par.T > T.DASH_MAX_T), light: light, first: false, last: false, pos: 0, len: 1, preview: [] };
     }
 
     function drop(p) { if (L.discard(st, p)) counts.discard++; }
@@ -69,6 +77,8 @@
     function build(kind, len, maxMs) {
       var g = { kind: kind, queue: [], n: 0, cut: false };
       var from = null, flip = false, shift = false;
+      var head = kind === 'launch' ? kukuHead() : null;
+      if (head) { head.first = true; g.queue.push(head); g.n = 1; from = head.p.answer.text; }
       while (g.queue.length < len) {
         var tier = kind === 'launch' || kind === 'over' ? 'sure' : (flip = !flip) ? 'sure' : 'easy';
         var ask = { from: from, tier: tier, maxKeys: keys.chain, maxMs: maxMs, now: clock(), rng: rng };
@@ -92,6 +102,21 @@
       return g.len ? g : null;
     }
 
+    // 小2の出だしの1問目を、1回おきに九九にする（正確な段から。8 → ×3 → 24 のように、答えがそのまま次の式の先頭になる）。なければ null
+    function kukuHead() {
+      if (g5) return null;
+      memo.kuku = !memo.kuku;
+      if (!memo.kuku) return null;
+      var ls = T.LAUNCH_KUKU.filter(function (id) { return seen[id] && seen[id].stars >= 1 && seen[id].acc >= 0.85; }), i, p;
+      for (i = 0; i < 2 && ls.length; i++) {
+        p = L.next(st, { tier: 'sure', skill: ls[Math.floor(rng() * ls.length)], lvl: 0, quick: true, maxKeys: keys.chain, now: clock(), rng: rng });
+        if (/^mul_[2-9]$/.test(p.skill) && !p.review && !timesOne(p)) return wrap(p, 'launch');
+        drop(p);
+      }
+      memo.kuku = false;
+      return null;
+    }
+
     function popChain(g) {
       var it = g.queue.shift();
       // 短すぎる連鎖は、ばね雲なし
@@ -110,7 +135,7 @@
 
     // ---- 小5：受験の計算の名指し（ふみきり星の1問）
     //   腕だめし中は、エンジンの関門のうち受験の計算（EXAM_GATES。前提がもう通っているもの）を先に出す。関門として数えられるので、
-    //   腕だめしは長引かない。なければ・腕だめしのあとは、EXAM_ORDER から、会った回数の少ない順に1つずつ。
+    //   腕だめしは長引かない。なければ・腕だめしのあとは examOrder の順。
     //   この子には重すぎる（目安が EXAM_MAX_T をこえる）ものは取り消して、次の候補にする。ぜんぶだめなら null（ふつうの core に落ちる）
     function examStep(now) {
       var sm = L.summary(st, now), list = [], i, p;
@@ -124,9 +149,7 @@
         list = T.EXAM_GATES.filter(function (g) { return !open(g[0]) && n(g[0]) < 5 && g[1].every(open); }).map(function (g) { return g[0]; });
         list.sort(function (a, b) { return (n(b) > 0) - (n(a) > 0); });          // 途中まで見た関門を先に（2問つづけて合えば通る）
       }
-      if (!gatesOnly) list = list.concat(T.EXAM_ORDER.filter(function (id) { return list.indexOf(id) < 0 && !(seen[id] && seen[id].stars >= 2); }).map(function (id, k) {
-        return { id: id, key: Math.floor(n(id) / (T.EXAM_QUICK.indexOf(id) >= 0 ? 2 : 1)) * 100 + k };      // 即答型は、2回会えばダッシュにも出せる
-      }).sort(function (a, b) { return a.key - b.key; }).map(function (x) { return x.id; }));
+      if (!gatesOnly) list = list.concat(examOrder(n).filter(function (id) { return list.indexOf(id) < 0; }));
       list = list.filter(function (id) { return !named[id]; });
       for (i = 0; i < list.length && i < 3; i++) {
         p = L.next(st, { tier: 'core', skill: list[i], lvl: 0, now: now, rng: rng });
@@ -136,30 +159,81 @@
       return null;
     }
 
-    // ---- 小2：3年生の先取り（わり算・何十のかけ算）。九九の 6〜9 のだんが正確になった子に、1プレイに AHEAD_STEPS 問、ふみきり星として出す
-    // （九九を終えた子が1週間遊んでも、新しい計算が1問も出なかった）。もう速くなったものは出さない。なければ null
-    function aheadStep(now) {
-      if (placing() || !T.AHEAD_REQ.every(function (id) { var s = seen[id]; return s && s.unlocked && s.n >= 2 && s.acc >= T.AHEAD_ACC; })) return null;
-      for (var i = 0; i < T.AHEAD_ORDER.length; i++) {
-        var id = T.AHEAD_ORDER[i], p;
-        if (seen[id] && seen[id].stars >= 2) continue;
-        p = L.next(st, { tier: 'core', skill: id, lvl: 0, now: now, rng: rng });
-        if (p.skill === id) { counts.ahead++; return p; }
+    // 腕だめしのあとの順番：いま のばしている重い計算（いちどに EXAM_ACTIVE 種類。★1 になるか EXAM_KEEP 問会うまで続ける。その中では、会った数の少ない順）
+    // → ひととおり済んだ重い計算（★2 になるまで、会った数の少ない順）→ 即答型（ダッシュにも出るので、あとでよい）。
+    // のびを見せている計算（focus）が この中にあれば、いちばん先
+    function examOrder(n) {
+      function open2(id) { return !(seen[id] && seen[id].stars >= 2); }
+      function quickSkill(id) { return T.EXAM_QUICK.indexOf(id) >= 0; }
+      function done(id) { return !!seen[id] && (seen[id].stars >= 1 || n(id) >= T.EXAM_KEEP); }
+      function byN(a, b) { return n(a) - n(b); }
+      var heavy = T.EXAM_ORDER.filter(function (id) { return !quickSkill(id) && open2(id); });
+      var act = heavy.filter(function (id) { return n(id) > 0 && !done(id); }).slice(0, T.EXAM_ACTIVE);
+      heavy.forEach(function (id) { if (act.length < T.EXAM_ACTIVE && act.indexOf(id) < 0 && !done(id)) act.push(id); });
+      // 即答型（3.14・平方数・分数と小数）に はじめて会う2問は、この回の1問目に。会えば流星ダッシュにも出る（あと回しにすると、1週間たっても平方数に会わなかった）
+      var fresh = counts.exam === 0 ? T.EXAM_ORDER.filter(function (id) { return quickSkill(id) && n(id) < T.EXAM_DASH_N; }).slice(0, 1) : [];
+      var list = fresh.concat(act.slice().sort(byN), heavy.filter(function (id) { return act.indexOf(id) < 0; }).sort(byN), T.EXAM_ORDER.filter(function (id) { return quickSkill(id) && open2(id); }));
+      if (focusLeft > 0 && focus && !quickSkill(focus) && T.EXAM_ORDER.indexOf(focus) >= 0) list = [focus].concat(list.filter(function (id) { return id !== focus; }));
+      return list;
+    }
+
+    // ---- 小2：ふみきり星の名指し（1プレイに AHEAD_STEPS 問）。3年生の先取り（わり算・何十のかけ算。九九の 6〜9 のだんが正確になった子だけ）と、
+    // 2年生の しあげ（くり上がり・くり下がりのある2けた、100からひく、□の九九。みんなに）を、かわるがわる。もう速くなったものは出さない。なければ null
+    function pickNamed(ids, count, now) {
+      var i, p;
+      for (i = 0; i < ids.length && i < 2; i++) {
+        p = L.next(st, { tier: 'core', skill: ids[i], lvl: 0, now: now, rng: rng });
+        if (p.skill === ids[i] && L.par(st, p).T <= T.EXAM_MAX_T) { named[p.skill] = true; counts[count]++; return p; }
         drop(p);
       }
+      return null;
+    }
+    function aheadStep(now) {
+      if (placing()) return null;
+      function n(id) { return seen[id] ? seen[id].n : 0; }
+      function open2(id) { return !named[id] && !(seen[id] && seen[id].stars >= 2); }
+      function first(ids) { return focusLeft > 0 && ids.indexOf(focus) > 0 ? [focus].concat(ids.filter(function (id) { return id !== focus; })) : ids; }
+      function ahead() {
+        if (!T.AHEAD_REQ.every(function (id) { var s = seen[id]; return s && s.unlocked && s.n >= 2 && s.acc >= T.AHEAD_ACC; })) return null;
+        return pickNamed(first(T.AHEAD_ORDER.filter(open2)), 'ahead', now);
+      }
+      function carry() {
+        // CARRY_KEEP 問会うまでは同じものを先に。ひととおり会ったら、いちばん会っていないもの
+        var ids = T.CARRY_ORDER.filter(open2).sort(function (a, b) { return (n(a) >= T.CARRY_KEEP) - (n(b) >= T.CARRY_KEEP) || (n(a) >= T.CARRY_KEEP ? n(a) - n(b) : n(b) - n(a)); });
+        return pickNamed(first(ids), 'carry', now);
+      }
+      var carryFirst = counts.ahead > counts.carry || (counts.ahead === counts.carry && rng() < 0.5);
+      return carryFirst ? carry() || (counts.ahead ? null : ahead()) : ahead() || (counts.carry ? null : carry());
+    }
+
+    // のびを見せている計算（即答型）：流星ダッシュの1問として名指しで出す。小2の「6〜9のだん」（kuku69）は、4つの段のどれか
+    function focusQuick(maxKeys, now) {
+      if (!(focusLeft > 0) || !focus || badRun >= 2) return null;
+      var id = focus === 'kuku69' ? T.AHEAD_REQ[Math.floor(rng() * T.AHEAD_REQ.length)] : focus, p;
+      if (!seen[id] || !(seen[id].n > 0)) return null;
+      p = L.next(st, { tier: 'easy', skill: id, lvl: 0, quick: true, maxKeys: maxKeys, now: now, rng: rng });
+      if (p.skill === id && p.quick && !p.review && !timesOne(p) && L.par(st, p).T <= T.DASH_MAX_T) { focusLeft--; counts.focus++; return p; }
+      drop(p);
+      if (++focusTry >= 2) focusLeft = 0;                    // 即答型でない計算・まだ重い計算は、頼みつづけない（ふみきり星の名指しに まかせる）
       return null;
     }
 
     // 即答型の1問（流星ダッシュ・延長フライト。null を返さない）。
     // quiet：ダッシュでは、期限の来た即答型の復習（1回ミスした式・見守り中の式など）を印なしでまぜてよい
     function quickOne(kind, tier, maxKeys, now) {
-      var ask = { tier: tier, quick: true, quiet: kind === 'dash', maxKeys: maxKeys, now: now, rng: rng }, p;
+      var ask = { tier: tier, quick: true, quiet: kind === 'dash', maxKeys: maxKeys, now: now, rng: rng }, p, k;
+      if (kind === 'dash' && group && !group.gap && (p = focusQuick(maxKeys, now))) return p;
       if (kind === 'dash' && badRun < 2 && examOk.length && group && !(group.exam >= T.EXAM_DASH_MAX) && rng() < T.EXAM_DASH_RATE) {
         p = L.next(st, { tier: tier, skill: examOk[Math.floor(rng() * examOk.length)], lvl: 0, maxKeys: maxKeys, now: now, rng: rng });
-        if (p.quick && !p.review && T.EXAM_QUICK.indexOf(p.skill) >= 0) { group.exam = (group.exam || 0) + 1; return p; }
+        if (p.quick && !p.review && T.EXAM_QUICK.indexOf(p.skill) >= 0 && L.par(st, p).T <= T.DASH_MAX_T) { group.exam = (group.exam || 0) + 1; return p; }
         drop(p);
       }
       p = L.next(st, ask);
+      // 小2：もうできている とても軽い計算（1+1・3×1）は頼み直す。時計の動いている所なので、その子の目安が DASH_MAX_T をこえるものも1度だけ頼み直す
+      if (kind === 'dash') {
+        for (k = 0; k < T.LIGHT_REASK && !g5 && !p.review && (T.LIGHT_SKILLS.indexOf(p.skill) >= 0 || timesOne(p)) && seen[p.skill] && seen[p.skill].stars >= 1; k++) { drop(p); counts.reask++; p = L.next(st, ask); }
+        if (!p.review && L.par(st, p).T > T.DASH_MAX_T) { drop(p); counts.reask++; p = L.next(st, ask); }
+      }
       // 「10倍・1/10」は1組に1問まで（いちばん長い単元になっていた）
       if (kind === 'dash' && group && p.skill === 'dec_shift') {
         if (group.shift) { drop(p); p = L.next(st, ask); }
@@ -196,7 +270,7 @@
         var fresh = false;
         if (!p && examLeft > 0 && badRun < 2) {
           p = g5 ? examStep(now) : aheadStep(now);
-          if (p) { examLeft--; fresh = !g5 && !seen[p.skill]; }
+          if (p) { examLeft--; fresh = !g5 && !seen[p.skill]; if (p.skill === focus && focusLeft > 0) { focusLeft--; counts.focus++; } }
         }
         if (!p) {
           var want = { tier: rng() < T.HARD_STEP_RATE && !placing() ? 'hard' : 'core', now: now, rng: rng };
@@ -274,7 +348,8 @@
         if (g) { counts.chain++; if (g.len < T.CHAIN_MIN) counts.short++; }
       }
       if (!g) {
-        g = { kind: 'dash', left: short ? T.DASH_LEN_SHORT : Math.max(T.DASH_LEN_SHORT, ri(T.DASH_LEN[0], T.DASH_LEN[1]) - gapN), queue: null, n: 0 };
+        g = { kind: 'dash', left: short ? T.DASH_LEN_SHORT : Math.max(T.DASH_LEN_SHORT, ri(T.DASH_LEN[0], T.DASH_LEN[1]) - gapN), queue: null, n: 0, hit: 0, clean: true };
+        g.total = g.left;
         counts.dash++;
       }
       gapN = 0;
@@ -295,6 +370,7 @@
         }
         var it = single('dash', 'easy', keys.dash, info.phase === 'main' && info.stopLeftMs != null ? roomOf(info) : null);
         it.pos = g.n++;
+        if (!g.gap && it.kind === 'dash') it.dash = { i: it.pos, n: g.total };
         return it;
       }
       return popChain(g);
@@ -317,6 +393,69 @@
 
     function groupDone(g) { return !g || (g.kind === 'dash' ? g.left <= 0 : !g.queue.length); }
 
+    // 流星ダッシュの組が、この1問の前で終わったか（組の途中の数え方もここ。info = 直前の問題の結果）
+    function tallyDash(g, info) {
+      if (!g || g.kind !== 'dash' || g.gap || !(g.n > 0)) return;
+      if (info.misses > 0 || info.revealed) g.clean = false; else g.hit++;
+    }
+
+    // 次の1問（info は next と同じ。組の切りかえは全部ここ）
+    function step(info) {
+      var phase = info.phase || 'main';
+      badRun = info.misses > 0 || info.revealed || info.assisted ? badRun + 1 : 0;
+      // 2回ミス・答えを見た直後は連鎖を切る（次はエンジンの「ひと息」が出る）
+      // （ランチ連鎖は切らない。確実に解ける手だけなので、最初の加速を最後まで体験させる）
+      if (group && group.kind === 'chain' && group.queue.length && (info.revealed || info.misses >= 2)) { dropQueue(); group.cut = true; group.broke = true; counts.broke++; }
+      // 流星ダッシュ1組の長さの上限：2 問以上出て、合計がこれをこえたら、そこで組を終わりにする（60 秒の時計の半分を1組が使わない）
+      if (group && group.kind === 'dash' && group.n > 0) {
+        group.spent = (group.spent || 0) + (info.lastMs || 0);
+        if (group.gap ? group.spent > T.SPRING_GAP_MS : group.n >= 2 && group.spent > T.DASH_MAX_MS) group.left = 0;
+      }
+
+      if (phase === 'over') {
+        // 延長フライト：確実に解ける軽い連鎖でつなぐ（途中だった連鎖は、そのまま走り切らせる）
+        counts.over++;
+        if (!group || group.kind === 'dash' || !group.queue.length) group = build('over', T.OVER_MAX, T.CHAIN_MAX_MS.over);
+        if (group) {
+          var c = popChain(group);
+          c.last = false;
+          c.kind = 'over';
+          return c;
+        }
+        return single('over', 'sure', keys.over);
+      }
+
+      if (groupDone(group)) {
+        // ばね雲のあと：大ジャンプを見せきってから星へ（即答の流星ダッシュをはさむ）
+        if (group && group.stepsAfter && phase === 'main' && group.kind !== 'dash' && group.len >= T.CHAIN_MIN && !group.broke && T.SPRING_GAP > 0) {
+          group = { kind: 'dash', gap: true, left: T.SPRING_GAP, queue: null, n: 0, stepsAfter: group.stepsAfter };
+          return fromGroup(group, info);
+        }
+        if (group && group.gap) gapN = group.n;
+        if (group && group.stepsAfter && phase === 'main') { stepsOwed = stepsFor(info, group.stepsAfter); group.stepsAfter = 0; }
+        // 続けて出す 2 問目から：直前の ふみきり星に長くかかったら、もう出さない（重い 2 問で 20 秒より長く止まると流れが切れる）
+        else if (stepsOwed > 0 && !group && info.lastMs > T.STEP_LONG_MS) stepsOwed = 0;
+        // 時計を止める合計には上限がある（spec §6-3）。残りが「ふみきり星1問ぶん」に足りなければ、もう出さない
+        var room = roomOf(info);
+        if (held && phase !== 'main') { drop(held); held = null; }
+        if (phase !== 'main' || room < T.STEP_NEED_MS) stepsOwed = 0;
+        else if (stepsOwed > 0 && room < (info.stepMs || 0) - T.STOP_OVERRUN_MS) {
+          // この回の星に長くかかっていて、同じくらいの1問は残りに入らない：後半なら、残りで解けそうな軽めの1問にする
+          stepsOwed = 0;
+          var late = badRun < 2 && info.clockMs >= T.STOP_KEEP_UNTIL_MS ? lateStep(room + T.STOP_OVERRUN_MS) : null;
+          if (late) { counts.step++; group = null; return late; }
+        }
+        if (stepsOwed > 0) {
+          stepsOwed--;
+          counts.step++;
+          group = null;
+          return single('step');
+        }
+        group = pickGroup(phase);
+      }
+      return fromGroup(group, info);
+    }
+
     return {
       counts: counts,
 
@@ -329,7 +468,9 @@
         gapN = 0;
         held = null;
         placingNow = null;
-        placing(true);              // 出しはじめ（ランチ連鎖）の前に、その子の計算の控え（seen）を作る。trivial() がランチ連鎖の よそ見 にも効くように
+        placing(true);              // 出しはじめ（ランチ連鎖）の前に、その子の計算の控え（seen）を作る（九九で始める決まりが使う）
+        focusLeft = focus ? T.FOCUS_ASKS : 0;
+        focusTry = 0;
         firstRun = !(L.summary(st, clock()).totals.n > 0);
         examLeft = !g5 ? T.AHEAD_STEPS : firstRun ? T.EXAM_STEPS.first : placing() ? T.EXAM_STEPS.placing : T.EXAM_STEPS.main;
         group = build('launch', T.LAUNCH_LEN, T.CHAIN_MAX_MS.launch);
@@ -343,59 +484,11 @@
       //   stopLeftMs = 時計を止めてよい残り（ms）、stepMs = この回のふみきり星1問にかかった時間の平均（まだなら 0）、clockMs = 時計の進み
       next: function (info) {
         info = info || {};
-        var phase = info.phase || 'main';
-        badRun = info.misses > 0 || info.revealed || info.assisted ? badRun + 1 : 0;
-        // 2回ミス・答えを見た直後は連鎖を切る（次はエンジンの「ひと息」が出る）
-        // （ランチ連鎖は切らない。確実に解ける手だけなので、最初の加速を最後まで体験させる）
-        if (group && group.kind === 'chain' && group.queue.length && (info.revealed || info.misses >= 2)) { dropQueue(); group.cut = true; group.broke = true; counts.broke++; }
-        // 流星ダッシュ1組の長さの上限：2 問以上出て、合計がこれをこえたら、そこで組を終わりにする（60 秒の時計の半分を1組が使わない）
-        if (group && group.kind === 'dash' && group.n > 0) {
-          group.spent = (group.spent || 0) + (info.lastMs || 0);
-          if (group.gap ? group.spent > T.SPRING_GAP_MS : group.n >= 2 && group.spent > T.DASH_MAX_MS) group.left = 0;
-        }
-
-        if (phase === 'over') {
-          // 延長フライト：確実に解ける軽い連鎖でつなぐ（途中だった連鎖は、そのまま走り切らせる）
-          counts.over++;
-          if (!group || group.kind === 'dash' || !group.queue.length) group = build('over', T.OVER_MAX, T.CHAIN_MAX_MS.over);
-          if (group) {
-            var c = popChain(group);
-            c.last = false;
-            c.kind = 'over';
-            return c;
-          }
-          return single('over', 'sure', keys.over);
-        }
-
-        if (groupDone(group)) {
-          // ばね雲のあと：大ジャンプを見せきってから星へ（即答の流星ダッシュをはさむ）
-          if (group && group.stepsAfter && phase === 'main' && group.kind !== 'dash' && group.len >= T.CHAIN_MIN && !group.broke && T.SPRING_GAP > 0) {
-            group = { kind: 'dash', gap: true, left: T.SPRING_GAP, queue: null, n: 0, stepsAfter: group.stepsAfter };
-            return fromGroup(group, info);
-          }
-          if (group && group.gap) gapN = group.n;
-          if (group && group.stepsAfter && phase === 'main') { stepsOwed = stepsFor(info, group.stepsAfter); group.stepsAfter = 0; }
-          // 続けて出す 2 問目から：直前の ふみきり星に長くかかったら、もう出さない（重い 2 問で 20 秒より長く止まると流れが切れる）
-          else if (stepsOwed > 0 && !group && info.lastMs > T.STEP_LONG_MS) stepsOwed = 0;
-          // 時計を止める合計には上限がある（spec §6-3）。残りが「ふみきり星1問ぶん」に足りなければ、もう出さない
-          var room = roomOf(info);
-          if (held && phase !== 'main') { drop(held); held = null; }
-          if (phase !== 'main' || room < T.STEP_NEED_MS) stepsOwed = 0;
-          else if (stepsOwed > 0 && room < (info.stepMs || 0) - T.STOP_OVERRUN_MS) {
-            // この回の星に長くかかっていて、同じくらいの1問は残りに入らない：後半なら、残りで解けそうな軽めの1問にする
-            stepsOwed = 0;
-            var late = badRun < 2 && info.clockMs >= T.STOP_KEEP_UNTIL_MS ? lateStep(room + T.STOP_OVERRUN_MS) : null;
-            if (late) { counts.step++; group = null; return late; }
-          }
-          if (stepsOwed > 0) {
-            stepsOwed--;
-            counts.step++;
-            group = null;
-            return single('step');
-          }
-          group = pickGroup(phase);
-        }
-        return fromGroup(group, info);
+        var was = group, it;
+        tallyDash(was, info);
+        it = step(info);
+        if (was && was.kind === 'dash' && !was.gap && was !== group && !was.told) { was.told = true; it.dashEnd = { hit: was.hit, clean: was.clean }; }
+        return it;
       },
 
       // その回の終わり・やめるとき：出したが使わなかった問題を取り消す（うしろから順に。shown は最後に出ていた1問）
@@ -419,8 +512,6 @@
         return it;
       },
       timedOf: timedOf,
-      // もう正確にできる、とても軽い計算か（10までの計算・×1）。まちがえずに遅かっただけなら、よそ見とみなしてよい（game.js）
-      trivial: function (p) { return (T.LIGHT_SKILLS.indexOf(p.skill) >= 0 || timesOne(p)) && !!seen[p.skill] && seen[p.skill].stars >= 1; },
     };
   }
 

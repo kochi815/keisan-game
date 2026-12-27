@@ -4,6 +4,8 @@
  *   まだ行けない国 … 藍色のかげ＋ねむっているモクモク
  *   合戦中の国     … その国の配色（stages.js の PAL）。とった合戦は白い とりで＋★
  *   取った国       … その子の色に塗られ、金の旗が立つ
+ *   おうかんを取った合戦 … とりで・城が金色に光る。3つとも おうかんの国 … 島のふちが金になり、大きな おうかんが のる
+ *   2しゅうめ からは、夜空と雲の海の色・ちらばるものが季節で変わる（model.season）
  * 「つぎは ここ！」の光・国の名前・押せるところは DOM（home.js）。ここは絵だけで、位置は MapArt.layout() が決める。
  * 本陣：陣幕の前に、主人公と なかま（卒業した にげ武将）・もうすぐ なかまの にげ武将（旗つき）がならぶ。
  */
@@ -107,9 +109,16 @@
     }
   }
 
-  // とりで（kind 0）と城（kind 1）。st = 0 まだ行けない / 1 つぎに行ける / 2 とった
+  // とりで（kind 0）と城（kind 1）。st = 0 まだ行けない / 1 つぎに行ける / 2 とった / 3 おうかん（金色に光る）
   function fort(g, x, y, s, kind, st, col) {
-    var wall = st === 2 ? '#fff7e0' : st === 1 ? '#c9cff2' : '#3a4190', roof = st === 2 ? '#e8553d' : st === 1 ? '#7e88c8' : '#2b3182', line = st ? INK : '#1b2160', i;
+    var gold = st === 3, i2;
+    if (gold) {
+      st = 2;
+      g.globalAlpha = 0.9; Art.put(g, Art.glow, x, y - s * 0.6, s * 2.9 / 32); g.globalAlpha = 1;
+      g.strokeStyle = '#fff3b0'; g.lineWidth = s * 0.07;
+      for (i2 = 0; i2 < 7; i2++) { var ga = -Math.PI * (i2 / 6); g.beginPath(); g.moveTo(x + Math.cos(ga) * s * 1.1, y - s * 0.6 + Math.sin(ga) * s * 1.1); g.lineTo(x + Math.cos(ga) * s * 1.5, y - s * 0.6 + Math.sin(ga) * s * 1.5); g.stroke(); }
+    }
+    var wall = gold ? '#ffe27a' : st === 2 ? '#fff7e0' : st === 1 ? '#c9cff2' : '#3a4190', roof = gold ? '#ff9a2c' : st === 2 ? '#e8553d' : st === 1 ? '#7e88c8' : '#2b3182', line = st ? INK : '#1b2160', i;
     g.lineWidth = s * 0.16; g.strokeStyle = line;
     if (kind) {                                    // 城：二重の屋根
       T.rrect(g, x - s * 0.7, y - s * 0.5, s * 1.4, s * 0.5, s * 0.06); g.stroke(); g.fillStyle = wall; g.fill();
@@ -148,7 +157,11 @@
   M.draw = function (cv, w, h, dpr, model) {
     var g = fit(cv, w, h, dpr), L = M.layout(w, h), R = L.R, r = T.rng(77), i, j, k, a, b, st, cs, pal, top, low, d, n, dx, dy, len, t, lit;
     var gr = g.createLinearGradient(0, 0, 0, h), c, sx, sy, sr;
-    gr.addColorStop(0, '#12164e'); gr.addColorStop(0.5, '#252a7a'); gr.addColorStop(0.86, '#43348c'); gr.addColorStop(1, '#6a3f8e');
+    // [空の4色], [雲の海の3色], 散らばるもの
+    var SE = { haru: [['#231248', '#5a2a78', '#a24c8c', '#e88ab0'], ['#b45c98', '#94487e', '#cc78a4'], 'petal'], aki: [['#1e1030', '#54243c', '#9a4430', '#e0903c'], ['#a85a34', '#7e3c30', '#c87a3c'], 'leaf'],
+      fuyu: [['#0a1c40', '#16446c', '#3a80a0', '#a4dce0'], ['#6aa4c0', '#4a84a8', '#9cccdc'], 'snow'], natsu: [['#06182c', '#0c3c4c', '#1c6c5c', '#6cb070'], ['#2c7c64', '#1e5c54', '#469c74'], 'firefly'] }[model.season];
+    var SKY = SE ? SE[0] : ['#12164e', '#252a7a', '#43348c', '#6a3f8e'], SEA = SE ? SE[1] : ['#584092', '#4c3a8c', '#6a4a9a'];
+    gr.addColorStop(0, SKY[0]); gr.addColorStop(0.5, SKY[1]); gr.addColorStop(0.86, SKY[2]); gr.addColorStop(1, SKY[3]);
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     // 天の川（ななめの うすい帯）と星。大きい星は 4つ角の きらめき
     g.save(); g.translate(w * 0.5, h * 0.4); g.rotate(-0.42);
@@ -162,13 +175,17 @@
       g.quadraticCurveTo(sx - sr * 0.12, sy + sr * 0.12, sx - sr, sy); g.quadraticCurveTo(sx - sr * 0.12, sy - sr * 0.12, sx, sy - sr); g.fill();
     }
     // 雲の海（下のほうに、切り絵の雲を重ねる。島が空に浮かんで見える）
-    [[0.1, 0.99, 1.5, '#584092'], [0.48, 1.01, 1.8, '#4c3a8c'], [0.86, 0.985, 1.5, '#584092'], [0.3, 1.04, 1.3, '#6a4a9a'], [0.7, 1.05, 1.4, '#6a4a9a']].forEach(function (q, qi) {
+    [[0.1, 0.99, 1.5, SEA[0]], [0.48, 1.01, 1.8, SEA[1]], [0.86, 0.985, 1.5, SEA[0]], [0.3, 1.04, 1.3, SEA[2]], [0.7, 1.05, 1.4, SEA[2]]].forEach(function (q, qi) {
       var rr = T.rng(qi + 3), bx = q[0] * w, by = q[1] * h, n2, cx2 = bx - R * q[2] * 1.2;
       g.globalAlpha = 0.9; g.fillStyle = q[3];
       g.beginPath();
       for (n2 = 0; n2 < 7; n2++) { sr = R * q[2] * (0.22 + rr() * 0.2); T.circ(g, cx2, by - sr * 0.3, sr); cx2 += sr * 1.15; }
       g.fill();
     });
+    g.globalAlpha = 1;
+    if (SE) for (i = 0; i < 46; i++) {              // 季節の ちらばるもの
+      g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6.28); g.globalAlpha = 0.55 + 0.4 * r(); sr = R / 90 * (0.7 + 0.7 * r()); Art.put(g, Art.falls[SE[2]], 0, 0, sr); g.restore();
+    }
     g.globalAlpha = 1;
     // 道（点線）。通った所は金色の足あと
     for (i = 0; i < L.kuni.length - 1; i++) {
@@ -198,6 +215,7 @@
       g.beginPath(); g.moveTo(k.x - R * 0.7, k.y + R * 0.2); g.lineTo(k.x - R * 0.36, k.y + R * 0.7); g.lineTo(k.x - R * 0.16, k.y + R * 0.56); g.lineTo(k.x + R * 0.04, k.y + R * 0.8);
       g.lineTo(k.x + R * 0.26, k.y + R * 0.58); g.lineTo(k.x + R * 0.42, k.y + R * 0.68); g.lineTo(k.x + R * 0.72, k.y + R * 0.2); g.closePath();
       g.lineJoin = 'round'; g.strokeStyle = c.ink; g.lineWidth = R * 0.055; g.stroke(); g.fillStyle = mix(d, '#1b2050', 0.42); g.fill();
+      if (st.gold) { T.blobPath(g, cs, R * 0.13); g.fillStyle = INK; g.fill(); T.blobPath(g, cs, R * 0.1); g.fillStyle = GOLD; g.fill(); }      // 金の国：島のふちが金
       T.blob(g, cs, low, c.ink, R * 0.055);
       g.save();
       T.blobPath(g, cs, 0); g.clip();
@@ -209,12 +227,16 @@
       if (st.state === 'done') flag(g, k.x - R * 0.74, k.y - R * 0.08, R * 0.5, model.col);
       for (j = 0; j < 3; j++) {
         n = k.nodes[j];
-        fort(g, n.x, n.y, R * (j === 2 ? 0.25 : 0.24), j === 2 ? 1 : 0, st.stars[j] > 0 ? 2 : (st.cur === j || (j === 0 && st.state === 'open' && st.stars[0] === 0)) ? 1 : 0, model.col);
+        fort(g, n.x, n.y, R * (j === 2 ? 0.25 : 0.24), j === 2 ? 1 : 0, st.crowns && st.crowns[j] > 0 ? 3 : st.stars[j] > 0 ? 2 : (st.cur === j || (j === 0 && st.state === 'open' && st.stars[0] === 0)) ? 1 : 0, model.col);
         if (st.stars[j] > 0) for (t = 0; t < 3; t++) {         // とった合戦の★（3つまで）
           T.starPath(g, n.x + (t - 1) * R * 0.15, n.y + R * 0.125, R * 0.082, R * 0.036);
           g.strokeStyle = INK; g.lineWidth = R * 0.03; g.stroke();
           g.fillStyle = t < st.stars[j] ? '#ffd84a' : '#5a5f9a'; g.fill();
         }
+      }
+      if (st.gold) {                               // 3つとも おうかん：島の上に大きな おうかん
+        g.globalAlpha = 0.85; Art.put(g, Art.glow, k.x + R * 0.66, k.y - R * 0.62, R * 0.9 / 32); g.globalAlpha = 1;
+        g.save(); g.translate(k.x + R * 0.66, k.y - R * 0.62); g.rotate(0.16); Art.put(g, Art.crowns[1], 0, 0, R * 0.5 / 40); g.restore();
       }
     }
     return L;
