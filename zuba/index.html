@@ -46,18 +46,16 @@
 
     <div class="zb-result" id="result">
       <div class="zb-res-stage" id="resStage"></div>
-      <div class="zb-res-head" id="resHead"></div>
       <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
-      <div class="zb-res-perfect" id="resPerfect"></div>
       <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i><u class="zb-crown" id="resCrown"></u><u class="zb-odai" id="resOdai"></u></div>
-      <div class="zb-res-best" id="resBest"></div>
+      <!-- いちばん大きいこと1つ（国とり・じこベスト・おうかん・なかま・「あと少し」…。result.js の pickHead）と、小さい1行 -->
+      <div class="zb-res-head" id="resHead"><small id="resHeadS"></small><b id="resHeadB"></b></div>
+      <div class="zb-res-line" id="resLine"></div>
       <div class="zb-res-rows">
-        <div id="resPerRow"><span id="resPerL"></span><span class="zb-res-rush"><em id="resPerD"></em><b id="resPer">-</b></span></div>
+        <div id="resPerRow"><span id="resPerL"></span><b id="resPer"></b></div>
         <div><span id="resAccL"></span><b id="resAcc">-</b></div>
-        <div><span id="resRushL"></span><span class="zb-res-rush"><em id="resRushD"></em><b id="resRush">-</b></span></div>
       </div>
-      <div class="zb-lv" id="resLv"><b id="resLvN"></b><span class="zb-lvbar"><i id="resLvBar"></i></span><em id="resLvNext"></em></div>
-      <div class="zb-res-lines" id="resLines"></div>
+      <div class="zb-next" id="resNext"></div>
       <!-- 大きいボタンは指のあるテンキーの位置。国を取った合戦のあとだけ、「ちずへ」と入れかわる（ui.js） -->
       <div class="zb-res-btns" id="resBtns">
         <div class="zb-res-sub" id="resSub">
@@ -86,21 +84,21 @@
         <div class="zb-camp-n" id="campN"></div>
         <div class="zb-camp-hint" id="campHint"></div>
       </div>
-      <div class="zb-lv" id="homeLv"><b id="homeLvN"></b><span class="zb-lvbar"><i id="homeLvBar"></i></span><em id="homeLvNext"></em></div>
-      <div class="zb-camp-btns">
+      <!-- つぎに開くもの：絵・名前・あと何合戦（丸ポチ） -->
+      <div class="zb-next" id="homeNext"></div>
+      <div class="zb-camp-btns" id="campBtns">
         <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="flags" id="toFlags"></button>
         <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="dress" id="toDress"></button>
       </div>
-      <div class="zb-today">
-        <div class="zb-due" id="todayDue"></div>
-        <div class="zb-daily" id="daily"><span id="dailyL"></span><span class="zb-pips" id="dailyPips"></span><em id="dailyR"></em></div>
+      <div class="zb-today" id="today">
+        <span class="zb-daily" id="daily"><span id="dailyL"></span><span class="zb-pips" id="dailyPips"></span><em id="dailyR"></em></span>
+        <span class="zb-due" id="todayDue"></span>
       </div>
       <div class="zb-pick">
-        <div class="zb-pick-name" id="pickName"></div>
         <div class="zb-pick-row" id="pickRow"></div>
         <div class="zb-pick-best" id="pickBest"></div>
       </div>
-      <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"><span id="goMain"></span><small id="goSub"></small></button>
+      <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"><span id="goMain"></span></button>
     </div>
   </div>
 
@@ -117,7 +115,7 @@
   <div class="zb-lapshow" id="lapShow">
     <canvas id="lapCv"></canvas>
     <div class="zb-lap-a"><b id="lapA"></b><span id="lapASub"></span></div>
-    <div class="zb-lap-b"><i id="lapCome"></i><b id="lapB"></b><strong id="lapSeason"></strong><span id="lapSub"></span><span id="lapSub2"></span>
+    <div class="zb-lap-b"><i id="lapCome"></i><b id="lapB"></b><strong id="lapSeason"></strong><span id="lapSub"></span>
       <button class="kg-btn kg-btn-big zb-lapgo" type="button" data-kg-act="next" id="lapGo"></button></div>
   </div>
 
@@ -128,11 +126,10 @@
       <span class="zb-logo-b">ほしがえし</span>
     </div>
     <div class="zb-title-sub" id="titleSub"></div>
-    <!-- 2日目からは「きのうの続き」と「きょうやること」をここに出す -->
+    <!-- 2日目からは「きのうの続き」と行き先をここに出す（きょうの数・もどってくる相手は、つぎの地図に出る） -->
     <div class="zb-cont" id="cont">
       <div class="zb-cont-head" id="contHead"></div>
       <div class="zb-cont-next" id="contNext"></div>
-      <div class="zb-cont-row"><span id="contDue"></span><span class="zb-daily"><span id="contDailyL"></span><span class="zb-pips" id="contPips"></span></span></div>
     </div>
     <!-- だれが遊ぶか（きょうだいで同じ iPad を使うので、始める前に大きく見せる）。ちがったら「もどる」でランチャーへ -->
     <div class="zb-who" id="who"></div>
@@ -166,6 +163,7 @@
 <script src="art-map.js"></script>
 <script src="fx.js"></script>
 <script src="field.js"></script>
+<script src="lords.js"></script>
 <script src="render.js"></script>
 <script src="render-hud.js"></script>
 <script src="render-x.js"></script>

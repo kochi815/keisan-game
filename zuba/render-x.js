@@ -4,6 +4,7 @@
  *   shoot   … 夜空を走る流れ星（考えている間の「ため」）
  *   orb     … 主人公の頭の上にたまった星の玉が、敵へ飛んでいく（考えて打った一撃）
  *   join    … 「なかまに なった！」：ほっかむりが飛んで、白い小雲になったモクモクが主人公のとなりで はねる
+ *   bolt    … かみなり（かみなり大王の とび降り・一撃。lords.js）
  *   prize   … 結果の画面：開いた武器・マフラーなどが空から落ちてきて、主人公の頭の上で光る → 主人公が受け取る
  * 毎フレームやるのは drawImage と少しの線だけ（事前に描いた輪と光のスプライトを重ねる）。
  */
@@ -37,6 +38,18 @@
     ctx.globalAlpha = a * 0.5 * (o.a || 1);
     Art.putX(ctx, Art.glowP, x, o.y - hgt * 0.45, o.w * u / 36, hgt / 52);
     ctx.globalAlpha = 1;
+  };
+
+  // かみなり：上から地面へ、ぎざぎざの太い線（藍のふち＋黄＋白）
+  X.bolt = function (ctx, o, k, e, a, u) {
+    var i, n = 6, x = o.x, y = o.y - o.h, dx;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (i = 1; i <= n; i++) { dx = i === n ? 0 : (((o.seed * 97 + i * 0.618) % 1) - 0.5) * o.h * 0.34; ctx.lineTo(o.x + dx, y + o.h * i / n); }
+    ctx.lineJoin = 'miter'; ctx.globalAlpha = a;
+    ctx.strokeStyle = ZB.Ink; ctx.lineWidth = 17 * u; ctx.stroke();
+    ctx.strokeStyle = '#ffd83c'; ctx.lineWidth = 10 * u; ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4 * u; ctx.stroke();
+    ctx.lineJoin = 'round'; ctx.globalAlpha = 1;
   };
 
   // 流れ星：空を ななめに ひとすじ

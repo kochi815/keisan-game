@@ -22,9 +22,10 @@
 <!--
   ゲームB「ほしのぼり」。仕様は docs/spec-nobori.md。
   URL の指定： ?player=aoi|yuki|guest（遊ぶ人） ?seed=123（出題の乱数を固定） ?debug=1（FPS 表示） ?chara=usagi|hoshi|neko|hikouki
-  ボタン（data-kg-act）： start / pause / resume / quit / chara（キャラクターの画面）/ chara-<id> / drills（タイムアタックの種目）/ drill-<id> /
-                         zukan（図鑑）/ hoshi（わたしの星空）/ back
-  場面（data-scene）： title / ready / play / pause / result / drills / drill / drillend / zukan / hoshi / chara
+  ボタン（data-kg-act）： start / pause / resume / quit / toku（とっくんを選ぶ画面）/ toku-<id> / drills（タイムアタックの種目）/ drill-<id> /
+                         zukan（図鑑）/ back。図鑑の中の見出し：zukan / chara（キャラクター。chara-<id> でえらぶ）/ hoshi（にがての星空）。
+                         結果の画面の押せる知らせ：new-chara（なかま）/ new-zukan（図鑑にふえた）
+  場面（data-scene）： title / ready / play / pause / result / toku / drills / drill / drillend / zukan / hoshi / chara
 -->
 </head>
 <body>
@@ -53,28 +54,22 @@
 
   <button class="nb-iconbtn nb-pausebtn" id="btnPause" data-kg-act="pause" aria-label="ひとやすみ"><i></i><i></i></button>
 
-  <!-- 結果（空の側に出す。式バーには次の回の1問目がもう出ている） -->
+  <!-- 結果（空の側に出す。式バーには次の回の1問目がもう出ている）。言うことは3つまで（news.js）：主役の1つ・計算の秒数・あと少し -->
   <section class="nb-result" id="result">
     <div class="nb-res-card">
       <div class="nb-res-top">
         <span class="nb-res-ranktag" id="resRankTag"></span>
         <div class="nb-res-label" id="resLabel"></div>
-        <div class="nb-res-medals" id="resMedals"></div>
       </div>
       <div class="nb-res-alt"><b id="resAlt">0</b><span>m</span></div>
-      <div class="nb-res-ghost" id="resGhost"></div>
-      <div class="nb-res-line" id="resLine"></div>
-      <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><canvas class="nb-res-spark" id="resSpark" width="172" height="64"></canvas><em class="nb-res-was" id="resWas"></em><em id="resN"></em></div>
+      <!-- なかまになった回は、ここが押せる（キャラクターの画面へ） -->
+      <div class="nb-res-head" id="resHead"><span class="nb-res-headpic" id="resHeadPic"></span><span class="nb-res-headtx"><small id="resHeadS"></small><b id="resHeadB"></b></span></div>
+      <div class="nb-res-row" id="resRow"><span id="resPerLabel"></span><b id="resPer"></b><canvas class="nb-res-spark" id="resSpark" width="172" height="64"></canvas><em class="nb-res-was" id="resWas"></em></div>
       <div class="nb-res-near" id="resNear"></div>
     </div>
-    <!-- カードの下：みがいた星・新しいくもり星／図鑑に増えた・なかまになった（1つだけ） -->
-    <div class="nb-res-stars" id="resStars"></div>
-    <!-- この回に見つけた星座（ほぼ毎回ある）と、図鑑・なかま・月の知らせ（めったにない） -->
-    <div class="nb-toast nb-toast-con" id="resCon"></div>
-    <div class="nb-toast" id="toast"></div>
+    <!-- カードの下の札：図鑑に ふえたもの（見つけた星座・空のなかま）。押すと図鑑の その場所へ -->
+    <button class="nb-tag" id="resTag" data-kg-act="new-zukan"></button>
   </section>
-  <!-- 結果の画面の左下：つぎの回のこと（相手・みがける星・つきまで） -->
-  <div class="nb-todo nb-todo-res" id="resTodo"></div>
 
   <!-- 待機の画面：きょうの やること（はじめての回は出さない） -->
   <div class="nb-todo nb-todo-ready" id="readyTodo"></div>
@@ -82,10 +77,9 @@
   <!-- 待機・結果の画面の下：小さな入口（遊んだ回数で1つずつ出る） -->
   <nav class="nb-dock" id="dock">
     <button class="nb-dockbtn" data-kg-act="quit" id="btnQuit"></button>
-    <button class="nb-dockbtn" data-kg-act="chara" id="btnChara"></button>
-    <button class="nb-dockbtn" data-kg-act="drills" id="btnDrills"></button>
-    <button class="nb-dockbtn" data-kg-act="zukan" id="btnZukan"></button>
-    <button class="nb-dockbtn" data-kg-act="hoshi" id="btnHoshi"></button>
+    <button class="nb-dockbtn nb-wide" data-kg-act="toku" id="btnToku"></button>
+    <button class="nb-dockbtn nb-wide" data-kg-act="drills" id="btnDrills"></button>
+    <button class="nb-dockbtn nb-wide" data-kg-act="zukan" id="btnZukan"></button>
   </nav>
 
   <!-- そらランクが上がった瞬間のお祝い（空の側。入力は止めない） -->
@@ -105,11 +99,16 @@
     </div>
   </section>
 
-  <!-- 入口の先の画面（タイムアタックの種目・図鑑・わたしの星空・キャラクター）。画面いっぱいにかぶせる -->
+  <!-- 入口の先の画面（とっくん・タイムアタックの種目・図鑑・キャラクター・にがての星空）。画面いっぱいにかぶせる -->
   <section class="nb-sheet" id="sheet">
     <header class="nb-sheet-head">
       <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="back" id="btnBack"></button>
       <h2 class="nb-sheet-title" id="sheetTitle"></h2>
+      <nav class="nb-tabs" id="tabs">
+        <button class="nb-tab" data-kg-act="zukan" id="tabZukan"></button>
+        <button class="nb-tab" data-kg-act="chara" id="tabChara"></button>
+        <button class="nb-tab" data-kg-act="hoshi" id="tabHoshi"></button>
+      </nav>
       <div class="nb-sheet-sub" id="sheetSub"></div>
     </header>
     <div class="nb-sheet-body kg-scroll" id="sheetBody"></div>
@@ -154,6 +153,7 @@
 <script src="stardata.js"></script>
 <script src="stars.js"></script>
 <script src="flow.js"></script>
+<script src="toku.js"></script>
 <script src="collect.js"></script>
 <script src="meta.js"></script>
 <script src="news.js"></script>

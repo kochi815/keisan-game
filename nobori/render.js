@@ -26,6 +26,7 @@
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   var found = null;              // はじめて会った図鑑のなかま { id, t }（空を横切って、キャラクターのそばへ来る）
   var sky = null;                // こくふくした星が空へのぼって、星座の線につながる { t, x, y, text }
+  var drop = 0;                  // ラストジャンプ：足場の雲が、画面の下へ見えなくなるまで流れた度合い（0〜1）。結果のカードと同時に もどってくる
   var down = 0;                  // 結果の画面で、足場を下げた度合い（0〜1）。カードの行がふえても、キャラクターの顔にかからない
   function resize(w, h) {
     geo.w = w;
@@ -68,7 +69,7 @@
     var u = geo.u, i, pl, y, spr, w, hh, dy, cur = S.plats[S.plats.length - 1], time = E.time;
     for (i = 0; i < S.plats.length; i++) {
       pl = S.plats[i];
-      y = geo.foot - (pl.alt - S.camAlt) * geo.ppm;
+      y = geo.foot - (pl.alt - S.camAlt) * geo.ppm + drop * drop * geo.h * 0.62;
       // はなれた足場はすぐ消える（1回の高さが小さいと、雲がはしごのように重なって見えるため）
       var fade = pl === cur ? 1 : clamp(1 - (S.gt - (pl.leftGt || S.gt)) / (pl.type === 'star' ? 700 : 380), 0, 1);
       if (fade <= 0) continue;
@@ -151,14 +152,17 @@
   }
 
   // 色の波（ギアアップ・ゾーン・ばね雲）：下から上へ、明るい線と色の面がぬりかわっていく
+  function darkSky() { return S.zoneIdx >= 3 || (S.zones.sky[S.skyIdx] || {}).id === 'twilight'; }
   var NIGHT_FLASH = '185,160,255';       // 夜の空の光（うすむらさき。青い空に金色を足すと、やはり灰色になる。金色は、とぶ星と輪が受け持つ）
   function drawWaves() {
     var i, wv, a, w = geo.w, h = geo.h, band = h * 0.5;
     // 夜の空（星空・オーロラ・月）では「光を足す」重ね方にする。クリーム色をふつうに重ねると むらさきの空が灰色ににごり、
     // いちばん気持ちいい所（ばね雲・ギア5・ラストジャンプ）が くすんで見えた
-    var night = (S.scene === 'play' || S.scene === 'result') && S.zoneIdx >= 3;
+    // （夕やけの後半の「夕ぐれ」も、赤むらさきなので同じ）
+    var night = (S.scene === 'play' || S.scene === 'result') && darkSky();
     for (i = 0; i < Fx.waves.length; i++) {
       wv = Fx.waves[i];
+      if (wv.t < 0) continue;
       a = wv.t / wv.life;
       var y = h + band * 0.2 - (h + band * 1.2) * a;
       if (night) ctx.globalCompositeOperation = 'lighter';
@@ -265,6 +269,20 @@
     ctx.globalAlpha = 1;
   }
 
+  // ラストジャンプ：キャラクターの後ろで、大きな光の輪がひらいて回る（夜の空では「足す」重ね方。空の色をぬりつぶさない）
+  function drawLastLight(cx, cy, time) {
+    var u = geo.u, k = 1 - S.ending / T.LAST_JUMP_MS, a = Math.sin(Math.PI * Math.pow(clamp(k, 0, 1), 0.7)), night = darkSky(), r = (300 + 420 * (1 - (1 - k) * (1 - k))) * u;
+    ctx.save();
+    ctx.translate(cx, cy - 50 * u);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (night ? 0.42 : 0.5) * a;
+    ctx.drawImage(night ? Art.spr.glow : Art.spr.glowWarm, -r, -r, r * 2, r * 2);        // 夜の空に黄色を足すと にごるので、白い光で
+    ctx.rotate(time * 0.8);
+    ctx.globalAlpha = (night ? 0.6 : 0.75) * a;
+    ctx.drawImage(Art.spr.rays, -r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+    ctx.restore();
+  }
+
   // ------------------------------------------------------------------ 1フレーム
 
   function frame(dt) {
@@ -275,9 +293,11 @@
     var wantDown = S.scene === 'result' && !(S.ending > 0) ? 1 : 0;
     down += (wantDown - down) * (1 - Math.exp(-dt * 9));
     if (Math.abs(wantDown - down) < 0.004) down = wantDown;
+    drop = S.ending > 0 ? Math.min(1, drop + dt * 1.9) : drop * Math.exp(-dt * 11);
+    if (drop < 0.004) drop = 0;
     geo.foot = geo.h * 0.6 + down * T.RESULT_FOOT_PX * u;
     var scrollPx = (S.scrollM || 0) * geo.ppm;
-    Fx.update(fdt, scrollPx);
+    Fx.update(fdt, scrollPx, dt);
     RC.update(dt, scrollPx);
     stepScroll = scrollPx;
     var cx = RC.charX(), cy = RC.charY();
@@ -285,7 +305,7 @@
     ctx.setTransform(fit.dpr, 0, 0, fit.dpr, 0, 0);
     // ラストジャンプ：スローモーションのあいだ、キャラクターへゆっくり寄る（ゆれは使わない）
     var zoom = 1;
-    if (S.ending > 0) { var ze = 1 - S.ending / T.LAST_JUMP_MS; zoom = 1 + 0.14 * (1 - (1 - ze) * (1 - ze)); }
+    if (S.ending > 0) { var ze = 1 - S.ending / T.LAST_JUMP_MS; zoom = 1 + T.LAST_JUMP_ZOOM * (1 - (1 - ze) * (1 - ze) * (1 - ze)); }
     ctx.save();
     if (zoom !== 1) { ctx.translate(cx, cy - 40 * u); ctx.scale(zoom, zoom); ctx.translate(-cx, -(cy - 40 * u)); }
     // 奥から：空・太陽・星 → 月・オーロラ → 雲・雲の海・町 → にじ・星座の道・わたり鳥 → 色の波 → 空のつぶ・風
@@ -295,6 +315,7 @@
     NB.SkyShow.look(dt, time);
     NB.ZoneFx.draw(dt, time);
     drawWaves();
+    if (S.ending > 0) drawLastLight(cx, cy, time);
     Sky.near(dt, time, scrollPx);
     var feverA = Sky.fever();
 
@@ -502,7 +523,7 @@
     // くもり星が足もとに届いた（復習の問題）：なにが起きたかを、ひとこと
     cloudy: function () {
       // 「せいざに なった！」（こくふく）を見せている間は、言わない（つぎの問題も くもり星だと、0.25 秒で「くもりぼし！」に おきかわって読めなかった）
-      if (sky) return;
+      if (sky || Hud.busy()) return;          // 大きなことば（「ゆうやけに とうちゃく！」など）が出ている間も
       Fx.label(RC.charX() + (geo.flip ? 185 : -185) * geo.u, clamp(RC.charY() - 10 * geo.u, geo.gearY + 150 * geo.u, geo.h - 110 * geo.u), tx.cloudy, { size: 32, color: '#dfe6ff', sub: tx.cloudySub, life: 1.5, vy: -10, slot: 'rank' });
     },
     // そらランクが上がった：空いっぱいに星がふる
@@ -528,25 +549,34 @@
 
     gearUp: function (g, label) {
       Hud.pop('gear');
-      Hud.banner(label, g >= 5 ? 'gold' : 'gear', { life: 1.0 });
+      Hud.banner(label, g >= 5 ? 'fever' : 'gear', { life: 1.0 });
     },
     banner: function (label, kind) { Hud.banner(label, kind); },
     // きれいに答えた：星座の星がともる／流星ダッシュの組が終わった（skyshow.js）
     star: function (con, r) { NB.SkyShow.star(con, r, RC.charX(), RC.charY()); },
+    starShow: function (con) { NB.SkyShow.starShow(con); },
     dashEnd: function (hit, clean, big) { NB.SkyShow.dashEnd(hit, clean, big); },
-    // ラストジャンプ：高度の数字は動かさず、金色の「+43m つきまでの たびへ」を ことばの下に出す
-    lastJump: function (label, sub) {
-      var u = geo.u;
-      // 夜の空にうすい黄色を重ねると、灰色ににごって見えた（スローモーションで 0.5 秒つづく。波の色の面も同じ）。
-      // 光は短く、かわりに波を下から上へ（夜の空では桃色の光を足す。drawWaves）
-      Fx.flashSky(0.22, '255,226,140');
-      Fx.wave(S.zoneIdx >= 3 ? '255,160,200' : '255,236,150');
-      Fx.burst(RC.charX(), RC.charY(), { n: 40, speed: 420 * u, life: 1.6, size: 16, spr: 'star', g: 260 * u, spin: 6, dir: -Math.PI / 2, spread: 3 });
-      Fx.ring(RC.charX(), RC.charY(), { r0: 30, r1: 330, life: 0.9, w: 12, color: '255,236,150', squash: 0.42 });
+    // ラストジャンプ：高度の数字は動かさず、金色の「+43m つきまでの たびへ」を ことばの下に出す。1プレイでいちばん大きいジャンプに見せる：
+    // ばね雲と同じ 空全体の光 ＋ 色の波を2回 ＋ キャラクターの後ろの光の輪、足場の雲は下へ見えなくなるまで流れる。星はキャラクターにかからないよう下へ とぶ。
+    // best（勝った回・新記録の回）は、もう1段：波をもう1回・左右で星がはじける
+    lastJump: function (label, sub, best) {
+      var u = geo.u, x = RC.charX(), y = RC.charY(), i;
+      Fx.flashSky(0.75, '255,244,200');
+      Fx.wave('255,220,240');
+      Fx.wave('255,236,150', 0.3);
+      Fx.burst(x, y + 14 * u, { n: 44, speed: 560 * u, life: 1.5, size: 17, spr: 'star', g: 420 * u, spin: 7, dir: Math.PI / 2, spread: 2.5 });
+      Fx.burst(x, y + 6 * u, { n: 12, speed: 320 * u, life: 0.9, size: 28, spr: puffName(), g: 80 * u, dir: Math.PI / 2, spread: 2.8, alpha: 0.95, grow: true });
+      Fx.ring(x, y, { r0: 30, r1: 360, life: 0.6, w: 14, color: '255,236,150', squash: 0.42 });
+      Fx.ring(x, y, { r0: 14, r1: 240, life: 0.45, w: 9, color: '255,255,255', squash: 0.42 });
+      if (best) {
+        Fx.wave('190,255,220', 0.62);
+        for (i = 0; i < 2; i++) Fx.burst(geo.left + geo.vis * (i ? 0.78 : 0.2), geo.h * 0.3, { n: 22, speed: 560 * u, life: 1.6, size: 18, spr: 'star', g: 300 * u, spin: 6, spread: TAU, world: false });
+        Fx.ring(x, y - 40 * u, { r0: 40, r1: 520, life: 0.8, w: 14, color: '190,255,220', squash: 0.8 });
+      }
       Hud.only(label, sub);
     },
     // 結果から再発射：空が 0m まで一気に下りる（game.js が S.diving を立てる）。白くとばさず、うすい光だけ重ねる
-    restart: function () { Fx.flashSky(0.3, '255,255,255'); found = null; sky = null; RC.reset(); },
+    restart: function () { Fx.flashSky(0.3, '255,255,255'); drop = 0; found = null; sky = null; RC.reset(); },
     // はじめて会った図鑑のなかまが、空にあらわれる
     found: function (id) { found = { id: id, t: 0 }; },
 

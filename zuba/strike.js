@@ -72,7 +72,7 @@
     var st = hit.stamp;
     if (!hit.vr || !st) return;
     // 力をためた一撃（しんそく以外）：速さの言葉より「ためぎり！」。ゆっくり考えて正解した子の、いちばん大きい一撃に小さな「ナイス」を付けない
-    if (hit.power >= 2 && hit.vr !== 'S') st = { key: 'tame', n: 0, style: hit.power >= 3 ? 'stampS3' : 'stampS2', fancy: hit.power >= 3, noSec: true };
+    if (hit.power >= 2 && hit.vr !== 'S' && hit.clean) st = { key: 'tame', n: 0, style: hit.power >= 3 ? 'stampS3' : 'stampS2', fancy: hit.power >= 3, noSec: true };
     var u = F.u, h = F.hero, big = hit.vr === 'S' || st.key === 'tame', spr = Art.label(ZB.T(st.key, st.n), st.style);
     var sec = hit.note || (hit.ms != null && hit.vr !== 'B' && !st.noSec ? ZB.sec(hit.ms) : '');
     k = (k || 1) * Math.min(1, F.W * 0.66 / (spr.w * u));                // 長い言葉は戦場の幅の 2/3 に収める（「+18」や武将にかぶらない）
@@ -89,7 +89,8 @@
   function plus(n, x, y) {
     var u = F.u, k = n >= 80 ? 1.7 : n >= 50 ? 1.45 : n >= 30 ? 1.2 : 1;
     var right = F.hero.x * F.W - (250 + 50 * k) * u;             // スタンプ（主人公の頭の上）にかからない所まで
-    Fx.text('num', Art.label('+' + n, 'num'), Math.max(52 * u * k, Math.min(right, x)), Math.max(F.hz * 0.55, y), { k: k });
+    Fx.texts.forEach(function (t) { if (t.kind === 'plus' && t.t < 0.6) t.t = Math.max(t.t, t.d - 0.12); });      // 前の「+◯」が まだ大きく出ていたら、すぐ消す（早打ちの城で「+42」と「+34」が重なって「+4284」に見えた）
+    Fx.text('plus', Art.label('+' + n, 'num'), Math.max(52 * u * k, Math.min(right, x)), Math.max(F.hz * 0.55, y), { k: k });
   }
 
   // 技の形ごとの斬撃の絵。tier 2 から戦場の端まで届く。fast = はやい以上（残像がつく）
@@ -334,7 +335,7 @@
     if (quiet) return;
     // 字は、左の はしと主人公にかからない所に。武将・総大将が立っている間は、顔にかぶらないように足もとの下へ（「いまだ！ じっくり ねらえ」と同時に出ることが多い）
     var low = F.boss && F.boss.kind !== 'nige' && F.boss.dying < 0;
-    Fx.text('num', spr, Math.max(spr.w * 0.5 * u + 8 * u, Math.min(x * F.W - 40 * u, F.hero.x * F.W - (64 + spr.w * 0.5) * u)), F.gy(z) + (low ? 92 : -150) * u, { k: 1, d: 1.7 });
+    Fx.text('num', spr, Math.max(spr.w * 0.5 * u + 8 * u, Math.min(x * F.W - 40 * u, F.hero.x * F.W - (64 + spr.w * 0.5) * u)), Math.min(F.gy(z) + (low ? 92 : -150) * u, F.H - (ZB.Game && ZB.Game.hud.odai ? 116 : 60) * u), { k: 1, d: 1.7 });
   };
 
   // ------------------------------------------------------------ 流星タイムの1発（画面全体に流星がふりそそぐ）
@@ -432,7 +433,8 @@
 
   // ------------------------------------------------------------ 結果の画面（左の戦場に、ごほうびを絵で見せる）
   // 開いたもの items = [{k, id, name}]：空から落ちてきて、主人公が受け取る（その瞬間に身につく：onLand）。続けて開いたら順番に
-  S.prize = function (items, onLand) {
+  // told = 結果の画面の見出しが もう言っている（帯は出さない。絵だけ）
+  S.prize = function (items, onLand, told) {
     var u = F.u, x = Math.min(F.hero.x * F.W, F.W - 170 * u), y1 = F.gy(F.hero.z) - (Tune.heroH + 118) * u;
     items.slice(0, 3).forEach(function (it, i) {
       var d = 0.25 + i * 2.1, spr = it.spr, sz = Math.min(F.H * 0.2 / spr.h, F.W * 0.44 / spr.w);
@@ -442,14 +444,14 @@
         Fx.shake(9); Fx.flash(0.14); Fx.sparks(x, y, u, 26, 1.5, Art.star);
         F.hero.victory = 1; F.hero.focusPulse = 1;
         Sfx.unlock();
-        Fx.setBanner(Art.label(it.name + '！', 'bannerGold'), Art.label(ZB.T('unlockedSub'), 'sub'), 1.8);
+        if (!told || i) Fx.setBanner(Art.label(it.name + '！', 'bannerGold'), Art.label(ZB.T('unlockedSub'), 'sub'), 1.8);
         if (onLand) onLand(it);
       });
     });
   };
-  // 全問正解：左の戦場に大きな金の札と、星の雨
-  S.perfect = function (delay) {
-    later(delay, function () { Fx.setBanner(Art.label(ZB.T('resPerfect'), 'bannerGold'), null, 2.2); Fx.sparks(F.W * 0.5, F.H * 0.26, F.u, 40, 1.8, Art.star); Fx.flash(0.12); S.shoot(3); });
+  // 全問正解：左の戦場に大きな金の札と、星の雨（told = 見出しが もう言っている：星の雨だけ）
+  S.perfect = function (delay, told) {
+    later(delay, function () { if (!told) Fx.setBanner(Art.label(ZB.T('resPerfect'), 'bannerGold'), null, 2.2); Fx.sparks(F.W * 0.5, F.H * 0.26, F.u, 40, 1.8, Art.star); Fx.flash(0.12); S.shoot(3); });
   };
 
   // タイトルのタップの直後に、よく出る文字の絵を先に作っておく（最初の一撃のフレームを長くしない）

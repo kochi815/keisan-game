@@ -300,11 +300,22 @@
     ctx.beginPath(); ctx.arc(x - 2.2 * u, my - 2.6 * u, 2.2 * u, 0, TAU); ctx.fill();
   }
 
+  // 大きなことばは、1回の正解に1つ。SAY_GAP 秒のうちに重なったら、大事なほうだけを残す（tune.js の SAY_RANK）
   function push(b) {
+    var last = st.queue.length ? st.queue[st.queue.length - 1] : st.banner;
+    if (!b.text) return;
+    b.at = time;
+    if (last && time - last.at < T.SAY_GAP) {
+      if (b.pr <= last.pr) return;
+      if (st.queue.length) st.queue[st.queue.length - 1] = b; else st.banner = b;
+      return;
+    }
     if (st.queue.length >= 2) st.queue.shift();
     st.queue.push(b);
   }
 
+  var SIZE = { zone: 30, zonefx: 30, air: 30, found: 36, ahead: 36, toku: 36, spring: 40, star: 40, gear: 38 };
+  var COLOR = { spurt: '#ffd23e', pass: '#bfffd9', fever: '#ffe066', feverend: '#ffe066', spring: '#ffe066', found: '#ffe066', ahead: '#ffe066', toku: '#bff0ff', star: '#ffe066', dash: '#bff0ff', air: '#bff0ff', zonefx: '#bff0ff' };
   NB.Hud = {
     init: function (o) { ctx = o.ctx; geo = o.geo; Art = NB.Art; T = NB.Tune; S = NB.Game.S; Fx = NB.Fx; tx = o.tx; color = o.color; },
     draw: draw,
@@ -312,14 +323,14 @@
     labels: labels,
     text: text,
     medalDot: medalDot,
-    // 大きなことば。kind で色が決まる
+    // 大きなことば。kind（tune.js の SAY_RANK と同じ名前）で、色・大きさ・大事さが決まる
     banner: function (label, kind, o) {
       o = o || {};
-      push({ text: label, t: 0, life: o.life || (kind === 'gear' ? 1.0 : 1.3), size: o.size || (kind === 'zone' || kind === 'zonefx' ? 30 : kind === 'found' ? 36 : kind === 'air' ? 30 : kind === 'spring' ? 40 : 38),
-        color: o.color || (kind === 'spurt' || kind === 'over' ? '#ffd23e' : kind === 'pass' ? '#bfffd9' : kind === 'fever' || kind === 'spring' || kind === 'gold' || kind === 'found' || kind === 'final' ? '#ffe066' : kind === 'air' || kind === 'zonefx' ? '#bff0ff' : '#ffffff') });
+      push({ text: label, t: 0, pr: T.SAY_RANK[kind] || 0, life: o.life || (kind === 'gear' ? 1.0 : 1.3), size: o.size || SIZE[kind] || 38, color: o.color || COLOR[kind] || '#ffffff' });
     },
+    busy: function () { return !!st.banner && st.banner.t < 0.8; },
     // ほかの言葉を消して、これだけを出す（ラストジャンプ）
-    only: function (label, sub) { st.queue.length = 0; st.banner = { text: label, sub: sub || '', t: 0, life: 1.25, size: 40, color: '#ffe066' }; },
+    only: function (label, sub) { st.queue.length = 0; st.banner = { text: label, sub: sub || '', t: 0, at: time, pr: 100, life: 1.25, size: 46, color: '#ffe066' }; },
     pop: function (what) { if (what === 'alt') st.altPop = 1; else if (what === 'gear') st.gearPop = 1; else if (what === 'over') st.overPop = 1; else if (what === 'ghost') st.ghostPop = 1; },
     MEDAL: MEDAL,
   };

@@ -5,7 +5,7 @@
  *   near 空のつぶ（登った m と 1:1 で流れる）・風の線
  * 空の色が変わる境目は、その子の基準高度から決めたゾーン（NB.Game.S.zones。meta.js）。
  * ゾーンごとの見もの：町の空＝町・気球・かもめ／雲の上＝まぶしい太陽と、つきぬけた雲の海／夕やけ＝雲の海にしずむ夕日／
- * 星空＝星座（後半は、空の絵だけが 天の川に変わる）／オーロラ＝足もとに地球のふち（オーロラの帯は zonefx.js）／月＝大きな月と地球（zonefx.js）。
+ * 星空＝星座（後半は、空の絵だけが 天の川に変わる）。夕やけも、中ほどで 空の色が赤むらさきの夕ぐれに変わる／オーロラ＝足もとに地球のふち（オーロラの帯は zonefx.js）／月＝大きな月と地球（zonefx.js）。
  * 夜の空は、回ごとに1つ「ちがい」がある（S.look＝通算の回数）：星座の形とならび、星空を通りすぎるもの（ランタン／花火／くじら座／流星群）。
  * 量（またたく星・雲の海の層・流れ星）は tune.js の上限で落とせる。
  */
@@ -15,6 +15,7 @@
   var ctx, geo, Art, T, S;
   var time = 0;
   var windLines = [];
+  var duskT = 0, frameDt = 0;    // 夕やけに入ってからの時間（0〜1。夕日が時計でも しずむ）
   var feverA = 0;                // ギア5「ながれ星モード」の濃さ（0〜1。ふわっと入って、ふわっと出る）
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -107,28 +108,32 @@
     return null;
   }
 
+  // 2つの空の色の帯（4×256）を、小さい紙の上で まぜておく（画面いっぱいの面を2回ぬらない。昼の空の境目は、ここがいちばん重かった）
+  var strip = null, stripG = null;
+  function mixStrip(a, b, k) {
+    if (!strip) { strip = document.createElement('canvas'); strip.width = 4; strip.height = 256; stripG = strip.getContext('2d', { alpha: false }); }
+    stripG.globalAlpha = 1; stripG.drawImage(a, 0, 0, 4, 256, 0, 0, 4, 256);
+    stripG.globalAlpha = k; stripG.drawImage(b, 0, 0, 4, 256, 0, 0, 4, 256);
+    return strip;
+  }
+
   // 空：いまのゾーンの空を全面に。境目の前後（登る道のりの半分をしめる）は、となりのゾーンの「空の色」の帯を上からうすく重ねる。
   // 星が空いっぱいに出るのは、星空に入った瞬間（ゾーンに入った合図の、色の波・ことばと同時）
   function drawSky() {
     var alt = S.camAlt, z = bands(), zi = 0, B = S.zones.blend, w = geo.w, h = geo.h, i;
     for (i = 0; i < z.length; i++) if (alt >= z[i].from) zi = i;
     var cur = z[zi].id, nx = zi + 1 < z.length ? z[zi + 1] : null, bk = NIGHT[cur] ? (S.diving ? ready(cur) : backOf(cur, '')) : null;
+    // 境目の前後で、となりの空をどれだけ まぜるか
+    var to = null, mix = 0;
+    if (nx && alt > nx.from - B) { to = nx.id; mix = clamp((alt - (nx.from - B)) / B, 0, 1) * 0.6; }
+    else if (zi > 0 && alt < z[zi].from + B * 0.6) { to = z[zi - 1].id; mix = (1 - clamp((alt - z[zi].from) / (B * 0.6), 0, 1)) * 0.4; }
     ctx.globalAlpha = 1;
-    if (bk) ctx.drawImage(bk, 0, 0, w, h);
-    else ctx.drawImage(Art.sky[cur], 0, 0, 4, 256, 0, 0, w, h);
-    if (nx && alt > nx.from - B) {
-      ctx.globalAlpha = clamp((alt - (nx.from - B)) / B, 0, 1) * 0.6;
-      ctx.drawImage(Art.sky[nx.id], 0, 0, 4, 256, 0, 0, w, h);
-    } else if (zi > 0 && alt < z[zi].from + B * 0.6) {
-      ctx.globalAlpha = (1 - clamp((alt - z[zi].from) / (B * 0.6), 0, 1)) * 0.4;
-      ctx.drawImage(Art.sky[z[zi - 1].id], 0, 0, 4, 256, 0, 0, w, h);
-    }
-    // ラストジャンプ：いちばん高い所で、次のゾーンの空が すこしだけ のぞく（結果の「あと◯mで オーロラ」につながる。高度は変えない）
-    if (S.ending > 0 && S.result && S.result.nextZone && Art.sky[S.result.nextZone.id]) {
-      var pk = Math.sin(Math.PI * clamp(1 - S.ending / T.LAST_JUMP_MS, 0, 1));
-      ctx.globalAlpha = 0.7 * pk * pk;
-      ctx.drawImage(Art.sky[S.result.nextZone.id], 0, 0, 4, 256, 0, 0, w, h);
-    }
+    if (bk) {
+      ctx.drawImage(bk, 0, 0, w, h);
+      if (mix > 0) { ctx.globalAlpha = mix; ctx.drawImage(Art.sky[to], 0, 0, 4, 256, 0, 0, w, h); }
+    } else ctx.drawImage(mix > 0 ? mixStrip(Art.sky[cur], Art.sky[to], mix) : Art.sky[cur], 0, 0, 4, 256, 0, 0, w, h);
+    // （ラストジャンプで、次のゾーンの空を上から重ねていたのは やめた。夕やけの橙に星空の紺を重ねると、いちばん さいごの絵が灰色ににごった。
+    //   ラストジャンプの光は、色の波と 空のまん中からの光だけ。render.js）
     ctx.globalAlpha = 1;
     // 夜のゾーンに近づいたら、背景を先に作っておく（1フレームに1段ずつ。境目で一瞬止まらないように）
     if (nx && NIGHT[nx.id] && alt > nx.from - B * 2) backOf(nx.id, cur, true);
@@ -173,11 +178,35 @@
       ctx.drawImage(sp.sunDay, x - s / 2, y - s / 2, s, s);
     }
     if (dusk > 0.01) {
-      s = sp.sunSet.w * u * 1.15;
+      // 夕日は、高さだけでなく時計でも しずむ（考えている間も、少しずつ進む）。夕やけに入ると雲の上に丸く見え、夕ぐれで半分、星空の手前で残り火
+      var p = clamp((alt - z[2].from) / Math.max(1, z[3].from - z[2].from), 0, 1);
+      if (S.zoneIdx >= 2) duskT = Math.min(1, duskT + frameDt / T.SUNSET_SEC); else duskT = 0;
+      p = clamp(0.7 * p + 0.45 * duskT, 0, 1);
+      s = sp.sunSet.w * u * (1.1 + 0.25 * p);
       x = geo.flip ? geo.left + geo.vis * 0.68 : geo.left + geo.vis * 0.32;
-      y = h * 0.74 + (alt - z[2].from) * geo.ppm * 0.1;
+      y = h * (0.6 + 0.36 * p);
       ctx.globalAlpha = dusk;
       ctx.drawImage(sp.sunSet, x - s / 2, y - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 夕ぐれ（夕やけの後半）：一番星が1つ、きらきらと出る。つづいて、星が少しずつ ふえる
+  function drawFirstStar(rest) {
+    var b = bands(), i, k = -1, a, x, y, s, u = geo.u;
+    for (i = 0; i < b.length; i++) if (b[i].id === 'twilight') k = i;
+    if (k < 0 || rest <= 0) return;
+    a = clamp((S.camAlt - b[k].from) / Math.max(1, S.zones.blend), 0, 1) * rest;
+    if (a <= 0) return;
+    x = geo.left + geo.vis * (geo.flip ? 0.3 : 0.7); y = geo.h * 0.3; s = (26 + 7 * Math.sin(time * 2.6)) * u;
+    ctx.globalAlpha = 0.6 * a;
+    ctx.drawImage(Art.spr.glow, x - s * 1.5, y - s * 1.5, s * 3, s * 3);
+    ctx.globalAlpha = a;
+    ctx.drawImage(Art.spr.spark, x - s, y - s, s * 2, s * 2);
+    for (i = 0; i < 12; i++) {
+      s = (5 + 5 * hash(i, 4, 51)) * u;
+      ctx.globalAlpha = a * (0.35 + 0.4 * (0.5 + 0.5 * Math.sin(time * (1.4 + hash(i, 5, 51)) + i)));
+      ctx.drawImage(Art.spr.spark, geo.left + geo.vis * hash(i, 1, 51) - s, geo.h * 0.42 * hash(i, 2, 51) - s, s * 2, s * 2);
     }
     ctx.globalAlpha = 1;
   }
@@ -186,6 +215,7 @@
   // 夕やけの終わりには、一番星たちが先に出はじめる（星空に入った瞬間に、空いっぱいの星にかわる）
   function drawStars() {
     var a = into(3), i, w = geo.w, h = geo.h, u = geo.u, sp = Art.spr, n = T.SKY_TWINKLE, x, y, s, tw;
+    drawFirstStar(1 - a);
     if (a <= 0) return;
     if (zoneAt(S.camAlt) < 3) {
       for (i = 0; i < 34; i++) {
@@ -439,6 +469,7 @@
     // いちばん奥：空 → 太陽 → 星
     far: function (dt, t) {
       time = t;
+      frameDt = S.scene === 'play' ? dt : 0;
       drawSky();
       drawSun();
       drawStars();

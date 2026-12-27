@@ -1,21 +1,23 @@
 /*
  * ほしのぼり — 待機・結果の画面からの寄り道（spec §8・§9・§10）。場面の切りかえだけを受け持つ。
  *   待機（ready）／結果（result）＝「もとの画面」。式バーには次の回の1問目が出たまま。
+ *     → toku（とっくん＝自分で選ぶ。選ぶと すぐもどる。toku.js）
  *     → drills（タイムアタックの種目）→ drill / drillend（タイムアタック。drill.js）
- *     → zukan（図鑑と つきまでの たび）／ hoshi（わたしの星空）／ chara（キャラクター）
+ *     → zukan（図鑑と たび）⇔ chara（キャラクター）⇔ hoshi（にがての星空）。上の見出しで行き来する
  *   どこからでも back で1つもどる。もとの画面にもどったら、答えるとそのまま発射できる。
  * 絵（DOM）は home.js、あつめるものの決まりは collect.js。
  *
  * 出題の後始末：タイムアタックを始めるとき、出しておいた次の回の1問目（とランチ連鎖の残り）を取り消す
  * （KG.Learn.discard は 13 問より前に出した問題を取り消せないので、タイムアタックの前に済ませる）。
- * もどったときに、次の回を用意しなおす。図鑑・星空・キャラクターを見るだけなら、1問目は出したままにする。
+ * もどったときに、次の回を用意しなおす。とっくん・図鑑・星空・キャラクターなら、1問目は出したままにする
+ * （とっくんを選びなおしても、出ている1問目は さしかえない。打ちかけの答えが消えたり、答えるつもりの式が替わったりしない）。
  */
 (function () {
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
   var I, S, C, L, Home, Drill, Sfx, UI, tx;
-  var SHEETS = { drills: 1, zukan: 1, hoshi: 1, chara: 1 };
+  var SHEETS = { toku: 1, drills: 1, zukan: 1, hoshi: 1, chara: 1 }, TABS = { zukan: 1, chara: 1, hoshi: 1 };
   var from = 'ready';            // もとの画面（ready か result）
   var info = null;               // きょうの やること（さいごに作ったもの）
   var rec = null;                // おすすめの種目（種目の一覧を作ったとき）
@@ -25,8 +27,7 @@
   // きょうの やること・入口を作りなおす（次の回の用意ができたとき・もとの画面にもどったとき）
   function refresh() {
     info = C.today(S.save, S.profile.learn, S.profile.grade, Date.now(), S.nextGhost);
-    Home.todo(info, S.scene, S.scene === 'result' ? S.lastM : 0);
-    S.lastM = 0;                       // 金色の「+43m」は、結果に入ったときの1回だけ
+    Home.todo(info);
     Home.dock(info);
     return info;
   }
@@ -38,19 +39,36 @@
     Home.sheetDrills(list);
   }
 
-  function open(name) {
-    if (!SHEETS[name] || !isHome(S.scene)) return;
-    var inv = name === 'drills' && info && info.invite;
-    from = S.scene;
-    C.markSeen(S.save, name, name === 'hoshi' ? L.summary(S.profile.learn, Date.now()).cleared.length : 0);
+  // o.fresh：結果の知らせから開いた（ふえたものの所まで送って光らせる）
+  function open(name, o) {
+    var tab = TABS[name] && TABS[S.scene];
+    if (!SHEETS[name] || name === S.scene || !(isHome(S.scene) || tab)) return;
+    var inv = name === 'drills' && info && info.invite, now = Date.now(), news = null;
+    if (!tab) from = S.scene;
+    if (name === 'zukan') news = C.freshZoo(S.save, now, !!(o && o.fresh), S.result);
+    C.markSeen(S.save, name, name === 'hoshi' ? L.summary(S.profile.learn, now).cleared.length : 0);
     KG.Store.saveSoon(S.profile);
     if (name === 'drills') drillSheet();
-    else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.save);
-    else if (name === 'hoshi') Home.sheetHoshi(L.summary(S.profile.learn, Date.now()), L.peekBack(S.profile.learn, Date.now()));
-    else Home.sheetChara(C.charaList(S.save, S.profile.grade), NB.Render.charaId(), C.tabi(S.save, S.profile.grade));
+    else if (name === 'toku') Home.sheetToku(NB.Toku.list(S.save, S.profile.learn, S.profile.grade, now), info ? info.tokuNow : null);
+    else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.save, news);
+    else if (name === 'hoshi') Home.sheetHoshi(L.summary(S.profile.learn, now), L.peekBack(S.profile.learn, now));
+    else Home.sheetChara(C.charaList(S.save, S.profile.grade), NB.Render.charaId(), C.tabi(S.save, S.profile.grade), o && o.fresh && S.result && S.result.collect ? S.result.collect.charas : []);
+    if (TABS[name]) Home.tabs(C.today(S.save, S.profile.learn, S.profile.grade, now, S.nextGhost).tabs);
     I.setScene(name);
+    if (news) Home.showNew();
     Sfx.tap();
     if (inv) startDrill(inv.id);       // 金色のボタン（さそい）は、その種目へまっすぐ行く（「もどる」で種目の一覧）
+  }
+
+  // とっくんを選んだ（id = 'auto' で おまかせ）：すぐ もとの画面へもどる。出ている1問目は そのまま
+  function pickToku(id) {
+    if (S.scene !== 'toku') return;
+    NB.Toku.pick(S.save, id === 'auto' ? null : id, Date.now());
+    KG.Store.saveSoon(S.profile);
+    NB.Game.setToku();
+    I.ev('toku', { id: id });
+    Sfx.start();
+    home(performance.now());
   }
 
   // もとの画面にもどる。次の回の1問目が無ければ（タイムアタックのあと）、用意しなおす
@@ -59,7 +77,6 @@
     if (!S.item) {
       if (S.sessionOpen) { try { L.endSession(S.profile.learn, Date.now()); } catch (e) { /* つづける */ } S.sessionOpen = false; }
       I.prepare(now);
-      if (from === 'result') UI.nextRun({ ghost: S.nextGhost, save: S.save });
     } else refresh();
     S.guardUntil = Math.max(S.guardUntil, now + 350);
     Sfx.startBgm(1);
@@ -104,7 +121,7 @@
       I = NB.Game._; S = I.S; C = NB.Collect; L = KG.Learn; Home = NB.Home; Drill = NB.Drill; Sfx = NB.Sfx; UI = NB.UI;
       tx = NB.Text.get(S.profile.grade);
     },
-    refresh: refresh, open: open, back: back, startDrill: startDrill, pickChara: pickChara,
+    refresh: refresh, open: open, back: back, startDrill: startDrill, pickChara: pickChara, pickToku: pickToku,
     info: function () { return info; },
     rec: function () { return rec; },
     isSheet: function (scene) { return !!SHEETS[scene]; },

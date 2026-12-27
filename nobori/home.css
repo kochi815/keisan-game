@@ -45,6 +45,10 @@
   height: calc(var(--kg-u) * 26) !important;
 }
 
+.nb-todo-row span {
+  min-width: 0;
+}
+
 .nb-todo-medals {
   display: inline-flex;
   margin-left: calc(var(--kg-u) * 4);
@@ -55,29 +59,13 @@
   margin: 0 0 0 0.2em;
 }
 
-/* つきまでの たび：細い進みの線 */
-.nb-tabibar {
-  height: calc(var(--kg-u) * 8);
-  margin-top: calc(var(--kg-u) * 4);
-  border-radius: 999px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.nb-tabibar i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ffd23e, #fff3b0);
-}
-
 /* 待機：空の左がわ（高度とギアの下。吹き出しとキャラクターにかからない所） */
 .nb-todo-ready {
   position: absolute;
   left: calc(var(--kg-u) * 62);
   top: calc(var(--kg-u) * 312);
   z-index: 2;
-  max-width: calc(100% - var(--nb-side-w) - var(--kg-u) * 300);
+  max-width: calc(100% - var(--nb-side-w) - var(--kg-u) * 268);
 }
 
 .nb-app[data-side="left"] .nb-todo-ready {
@@ -87,28 +75,6 @@
 
 .nb-app[data-scene="ready"] .nb-todo-ready.nb-on {
   display: block;
-}
-
-/* 結果：空の左下（入口のすぐ上。カード・キャラクター・吹き出しにかからない所） */
-.nb-todo-res {
-  position: absolute;
-  left: calc(var(--kg-u) * 58);
-  bottom: calc(10px + var(--kg-safe-b) + 74px);
-  z-index: 2;
-  max-width: calc(100% - var(--nb-side-w) - var(--kg-u) * 76);
-}
-
-.nb-app[data-side="left"] .nb-todo-res {
-  left: auto;
-  right: calc(var(--kg-u) * 58);
-}
-
-.nb-app[data-scene="result"][data-hub="1"] .nb-todo-res.nb-on {
-  display: block;
-}
-
-.nb-todo-res .nb-todo-row {
-  min-height: calc(var(--kg-u) * 27);
 }
 
 /* タイトル：スタートボタンの上に、よこ1列 */
@@ -136,23 +102,23 @@
   font-size: calc(var(--kg-u) * 18);
 }
 
-.nb-todo-title .nb-tabibar {
-  display: none;
-}
-
 /* ---------------------------------------------------------------- 下の入口 */
+/* ボタンのはばは決めておく（中の字が替わっても、位置が動かない・テンキーの板にかからない）。字は、はばに合わせて縮む（home.js の two） */
 .nb-dock {
+  --nb-dock-l: calc(var(--kg-u) * 54);
+  --nb-dock-gap: calc(var(--kg-u) * 8);
+  --nb-dock-w: min(calc((59vw - var(--nb-dock-l) - 88px - var(--nb-dock-gap) * 4 - 18px) / 3), calc(var(--kg-u) * 158));
   position: absolute;
-  left: calc(var(--kg-u) * 56);
+  left: var(--nb-dock-l);
   bottom: calc(10px + var(--kg-safe-b));
   z-index: 6;
   display: none;
-  gap: calc(var(--kg-u) * 8);
+  gap: var(--nb-dock-gap);
 }
 
 .nb-app[data-side="left"] .nb-dock {
   left: auto;
-  right: calc(var(--kg-u) * 56);
+  right: var(--nb-dock-l);
   flex-direction: row-reverse;
 }
 
@@ -164,15 +130,18 @@
 .nb-dockbtn {
   position: relative;
   display: none;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 88px;
-  min-height: 64px;
-  padding: 0 calc(var(--kg-u) * 13);
+  box-sizing: border-box;
+  width: 88px;
+  height: 68px;
+  padding: 0 calc(var(--kg-u) * 5);
   border: 0;
   border-radius: calc(var(--kg-u) * 16);
   font-family: var(--kg-font);
   font-size: calc(var(--kg-u) * 18);
+  line-height: 1.2;
   white-space: nowrap;
   color: var(--nb-ink);
   background: linear-gradient(180deg, #ffffff 0%, #e6ecff 100%);
@@ -185,9 +154,36 @@
   display: inline-flex;
 }
 
-/* 「おわる」だけは ほかの入口と見分けやすくして、少しはなす（「キャラ」とまちがえてゲームから出てしまわないように） */
+.nb-dockbtn.nb-wide {
+  width: var(--nb-dock-w);
+}
+
+/* まだ出ていない入口の場所は、あけておく（あとから入っても、ほかのボタンの位置が動かない） */
+.nb-dockbtn.nb-wide:not(.nb-on) {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+.nb-dockbtn b,
+.nb-dockbtn small {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.nb-dockbtn b {
+  font-size: min(calc(var(--kg-u) * 18.5), 23px);
+  font-weight: normal;
+}
+
+.nb-dockbtn small {
+  font-size: min(calc(var(--kg-u) * 14.5), 18px);
+  color: #55619c;
+}
+
+/* 「おわる」だけは ほかの入口と見分けやすくして、少しはなす（となりとまちがえてゲームから出てしまわないように） */
 .nb-dockbtn[data-kg-act="quit"] {
-  margin-right: calc(var(--kg-u) * 12);
+  margin-right: var(--nb-dock-gap);
   color: #ffffff;
   background: rgba(39, 51, 110, 0.72);
   box-shadow: 0 5px 0 rgba(39, 51, 110, 0.4), inset 0 0 0 2.5px rgba(255, 255, 255, 0.4);
@@ -195,7 +191,7 @@
 
 .nb-app[data-side="left"] .nb-dockbtn[data-kg-act="quit"] {
   margin-right: 0;
-  margin-left: calc(var(--kg-u) * 12);
+  margin-left: var(--nb-dock-gap);
 }
 
 .nb-dockbtn.kg-pressed {
@@ -203,17 +199,19 @@
   box-shadow: 0 1px 0 rgba(39, 51, 110, 0.45), 0 0 0 3px rgba(255, 255, 255, 0.8);
 }
 
-/* タイムアタックへの さそい：ボタンの中が2行になって金色に（種目の名前／金まで あと 3.2びょう）。押すと その種目へ */
+/* とっくんを選んでいる間：水色のふち */
+.nb-dockbtn.nb-picked {
+  background: linear-gradient(180deg, #f2fdff 0%, #bfeeff 100%);
+  box-shadow: 0 5px 0 rgba(20, 96, 140, 0.55), inset 0 0 0 3px #4fc3f0;
+}
+
+/* タイムアタックへの さそい：金色に（上に「タイムアタック」、まん中に種目、下に「金まで あと 3.2びょう」）。押すと その種目へ */
 .nb-dockbtn.nb-invite {
-  flex-direction: column;
-  gap: 1px;
-  line-height: 1.2;
   background: linear-gradient(180deg, #fff6c2 0%, #ffd84a 100%);
   box-shadow: 0 5px 0 rgba(168, 112, 12, 0.6), 0 0 calc(var(--kg-u) * 16) rgba(255, 220, 110, 0.7), inset 0 2px 0 rgba(255, 255, 255, 0.9);
 }
 
 .nb-dockbtn.nb-invite small {
-  font-size: calc(var(--kg-u) * 13.5);
   color: #7a4300;
 }
 
@@ -221,31 +219,6 @@
   width: 0.95em;
   height: 0.95em;
   margin-right: 0.3em;
-}
-
-/* せまい画面（1024 × 768）の小2：「ほしぞら」がテンキーの板にかからないように、すきまと余白をつめる */
-@media (max-width: 1100px) {
-  .nb-dock {
-    left: calc(var(--kg-u) * 50);
-    gap: calc(var(--kg-u) * 5);
-  }
-
-  .nb-app[data-side="left"] .nb-dock {
-    right: calc(var(--kg-u) * 50);
-  }
-
-  .nb-dockbtn {
-    padding: 0 calc(var(--kg-u) * 9);
-    font-size: calc(var(--kg-u) * 17);
-  }
-
-  .nb-dockbtn[data-kg-act="quit"] {
-    margin-right: calc(var(--kg-u) * 8);
-  }
-
-  .nb-app[data-side="left"] .nb-dockbtn[data-kg-act="quit"] {
-    margin-left: calc(var(--kg-u) * 8);
-  }
 }
 
 /* 「あたらしい」の印（文字ではなく、はずむ丸） */
@@ -262,126 +235,9 @@
   animation: nb-bob 1s ease-in-out infinite;
 }
 
-.nb-dockbtn.nb-fresh .nb-dot {
+.nb-dockbtn.nb-fresh .nb-dot,
+.nb-tab.nb-fresh .nb-dot {
   display: block;
-}
-
-/* ---------------------------------------------------------------- 結果：知らせ（図鑑・なかま・月） */
-.nb-toast {
-  display: none;
-  align-items: center;
-  gap: calc(var(--kg-u) * 8);
-  width: max-content;
-  max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 284);      /* キャラクターの足場の手前まで（空の幅 − 左のあき − キャラクターの列） */
-  box-sizing: border-box;
-  margin-top: calc(var(--kg-u) * 8);
-  padding: calc(var(--kg-u) * 2) calc(var(--kg-u) * 14) calc(var(--kg-u) * 2) calc(var(--kg-u) * 8);
-  border-radius: calc(var(--kg-u) * 24);
-  font-size: calc(var(--kg-u) * 19);
-  line-height: 1.25;
-  /* 長い知らせは2行にする（文言の改行のとおり。キャラクターの上にのびない） */
-  white-space: pre-line;
-  word-break: keep-all;
-  color: var(--nb-ink);
-  background: #ffffff;
-  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.3);
-}
-
-.nb-toast.nb-on {
-  display: flex;
-}
-
-.nb-toast .nb-ico {
-  width: calc(var(--kg-u) * 42) !important;
-  height: calc(var(--kg-u) * 42) !important;
-}
-
-/* この回に見つけた星座：紺の夜空の小さな絵と名前（金の星座は、ふちも金） */
-.nb-toast-con {
-  padding: calc(var(--kg-u) * 5) calc(var(--kg-u) * 14) calc(var(--kg-u) * 5) calc(var(--kg-u) * 6);
-  color: #ffffff;
-  background: rgba(30, 38, 110, 0.92);
-  box-shadow: inset 0 0 0 2.5px rgba(214, 228, 255, 0.75), 0 5px 0 rgba(12, 18, 70, 0.3);
-}
-
-.nb-toast-con[data-gold="1"] {
-  color: #ffe78f;
-  box-shadow: inset 0 0 0 2.5px #ffd84a, 0 5px 0 rgba(12, 18, 70, 0.3), 0 0 calc(var(--kg-u) * 16) rgba(255, 220, 110, 0.45);
-}
-
-.nb-toast-con {
-  max-width: none;
-  font-size: calc(var(--kg-u) * 18);
-  white-space: pre;
-}
-
-.nb-toast-con .nb-ico {
-  width: calc(var(--kg-u) * 66) !important;
-  height: calc(var(--kg-u) * 51) !important;
-  border-radius: calc(var(--kg-u) * 14);
-}
-
-.nb-toast-con + .nb-toast {
-  margin-top: calc(var(--kg-u) * 6);
-}
-
-/* いくつも増えた回：増えたものの絵を小さく横にならべる */
-.nb-toast-pics {
-  display: flex;
-  flex: none;
-}
-
-.nb-toast .nb-toast-pics.nb-many .nb-ico {
-  width: calc(var(--kg-u) * 34) !important;
-  height: calc(var(--kg-u) * 34) !important;
-  margin-right: calc(var(--kg-u) * -9);
-}
-
-/* さいごの絵は、となりの文字にかけない */
-.nb-toast .nb-toast-pics.nb-many .nb-ico:last-child {
-  margin-right: 0;
-}
-
-/* 結果のカードのすぐ下：みがいた星・新しいくもり星（カードは高くしない。キャラクターの頭にかかるので） */
-.nb-res-stars {
-  display: none;
-  align-items: center;
-  gap: calc(var(--kg-u) * 10);
-  width: max-content;
-  max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 236);
-  box-sizing: border-box;
-  margin-top: calc(var(--kg-u) * 13);
-  padding: calc(var(--kg-u) * 3) calc(var(--kg-u) * 14) calc(var(--kg-u) * 3) calc(var(--kg-u) * 10);
-  border-radius: calc(var(--kg-u) * 20);
-  font-size: calc(var(--kg-u) * 18);
-  white-space: nowrap;
-  color: #ffffff;
-  background: rgba(30, 38, 110, 0.9);
-  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.22);
-}
-
-.nb-res-stars.nb-on {
-  display: flex;
-}
-
-.nb-res-stars .nb-ico {
-  width: 1.5em !important;
-  height: 1.5em !important;
-}
-
-.nb-res-stars > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4em;
-  white-space: nowrap;
-}
-
-.nb-res-stars em {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3em;
-  font-style: normal;
-  color: rgba(255, 255, 255, 0.75);
 }
 
 /* ---------------------------------------------------------------- そらランクのお祝い */

@@ -280,8 +280,22 @@
     ctx.restore();
   }
 
+  var pose = { x: 0, y: 0, sx: 1, sy: 1, rot: 0 };
+  // とどめ：総大将が目を回したまま くるくる空へ飛んでいく（だんだん小さく）→ キランと星になる（field.js の stepBoss）
+  function drawFlyAway(t, b) {
+    var q = b.flyK || 0, k = b.size * u / 220 * (1.06 - 0.8 * q), x = b.x * W, y = F.gy(b.z) - b.hop, i;
+    ctx.globalAlpha = 0.9 * (1 - 0.6 * q); Art.put(ctx, Art.glow, x, y - 90 * k, k * 8); ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(x, y - 100 * k); ctx.rotate(-q * q * 11);
+    Art.put(ctx, b.art.base, 0, 100 * k, k);
+    if (b.art.ko) Art.put(ctx, b.art.ko, 0, 100 * k, k);
+    for (i = b.broken; i < b.art.plates.length; i++) Art.put(ctx, b.art.plates[i], 0, 100 * k, k);
+    ctx.restore();
+    if (q < 0.12) { ctx.globalAlpha = 0.8 * (1 - q / 0.12); Art.put(ctx, Art.glowW, x, y - 100 * k, k * 6); ctx.globalAlpha = 1; }
+  }
+
   function drawBoss(t, b) {
     if (!b) return;
+    if (b.fly && b.dying >= 0) { drawFlyAway(t, b); return; }
     var k = b.size * u / 220, x = b.x * W - b.flinch * 16 * u, y = F.gy(b.z) - b.hop;
     // 力をためている間は、体が少しふくらんで ふるえる
     var puff = 1 + b.charge * 0.07 + b.pulse * 0.05, kx = k * puff * (1 + 0.16 * b.flinch), ky = k * puff * (1 - 0.18 * b.flinch), i, n = b.art.plates.length;
@@ -290,6 +304,10 @@
     if (b.stun) x += Math.sin(t * 9) * 3 * u;
     else if (b.charge > 0.05) x += Math.sin(t * 31) * 1.6 * u * b.charge;
     if (b.dying >= 0) { kx = k * (1 + b.dying * 2.2); ky = k * (1 - b.dying * 2.6); }
+    ZB.Lords.pose(b, t, pose);                     // 大王・武将ごとの立ち方（lords.js）
+    x += pose.x; y += pose.y; kx *= pose.sx; ky *= pose.sy;
+    var lean = pose.rot + (b.stun ? -0.13 + Math.sin(t * 2.3) * 0.05 : 0), out = b.dying >= 0 || b.stun;      // 気絶：体を うしろへ かたむけて ふらふら
+    ZB.Lords.behind(ctx, b, x, y, k, t);
     var by0 = F.gy(b.z), ch = b.charge;
     if (ch > 0.02 && b.dying < 0) {
       // ための絵：足もとの輪（たまるほど大きい）と ひろがっていく輪・朱い光・体のまわりから立ちのぼる ほのお（たまるほど多く、高く）
@@ -311,8 +329,13 @@
       ctx.globalAlpha = 1;
     }
     Art.put(ctx, b.art.banner, x - 66 * k, y - 26 * k + Math.sin(t * (3 + 6 * b.pulse)) * (2 + 4 * b.pulse) * u, k);
+    if (lean) { ctx.save(); ctx.translate(x, y); ctx.rotate(lean); ctx.translate(-x, -y); }
     Art.putX(ctx, b.art.base, x, y, kx, ky);
+    if (out && b.art.ko) Art.putX(ctx, b.art.ko, x, y, kx, ky);        // 目を回した顔（気絶・たおれるとき。どの武将も同じ）
     for (i = b.broken; i < n; i++) Art.putX(ctx, b.art.plates[i], x, y, kx, ky);
+    if (b.dying < 0) ZB.Lords.cracks(ctx, b.crack, x, y, kx, ky);
+    if (lean) ctx.restore();
+    ZB.Lords.front(ctx, b, x, y, k, t);
     if (ch > 0.3 && b.dying < 0 && !b.stun && b.kind !== 'nige') {       // いかりの しるし（ぴくぴく）
       ctx.globalAlpha = Math.min(1, (ch - 0.3) * 3);
       Art.put(ctx, Art.anger, x + 62 * k, y - 172 * k, k * (1.5 + 0.5 * ch) * (1 + Math.sin(t * 11) * 0.12));

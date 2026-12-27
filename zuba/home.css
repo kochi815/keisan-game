@@ -320,7 +320,7 @@
   position: relative;
   flex: 1 1 0;
   min-height: 96px;
-  max-height: calc(var(--kg-vh) * 0.24);
+  max-height: calc(var(--kg-vh) * 0.27);
 }
 
 .zb-camp-top canvas {
@@ -346,7 +346,7 @@
 .zb-camp-n { right: 4px; color: #ffe9a0; }
 .zb-camp-n:empty { display: none; }
 
-/* 陣幕の上の帯に ひとこと（にげ武将がいて、まだ なかまがいない間だけ） */
+/* 陣幕の上の帯に ひとこと（あと1回 勝てば なかまになる相手がいるときだけ） */
 .zb-camp-hint {
   position: absolute;
   left: 36%;                       /* 武器（やり・大うちわ）の先に かからない所から */
@@ -363,69 +363,58 @@
   pointer-events: none;
 }
 
-/* レベルの棒と「つぎに ひらく：◯◯　あと◯こ」（ホームと結果で同じ形） */
-.zb-lv {
+/* つぎに開くもの（ホームと結果で同じ形）：絵・名前・あと何合戦の丸ポチ。ぜんぶ開いたあとは「金の国」 */
+.zb-next {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px 10px;
+  gap: 10px;
   padding: calc(var(--kg-u) * 6) 12px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.08);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
   text-align: left;
+  color: #ffffff;
 }
 
-.zb-lv b {
-  flex: none;
-  font-family: var(--kg-font-pop);
-  font-weight: normal;
-  font-size: max(17px, calc(var(--kg-u) * 21));
-  color: #ffe45c;
+.zb-next > canvas { flex: none; }
+
+.zb-next-body {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.zb-next-name {
+  overflow: hidden;
+  font-size: max(16px, calc(var(--kg-u) * 19));
+  line-height: 1.3;
   white-space: nowrap;
 }
 
-.zb-lvbar {
-  flex: 1 1 0;
-  height: 12px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.16);
-  overflow: hidden;
-}
-
-.zb-lvbar i {
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #ffc93c, #ffe45c);
-}
-
-.zb-lv em {
-  flex: 1 0 100%;
+.zb-next-row {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  font-style: normal;
+  align-items: center;
+  gap: 10px;
+  height: calc(var(--kg-u) * 24);
   font-size: max(15px, calc(var(--kg-u) * 17));
   line-height: 1.3;
-  color: #ffffff;
   white-space: nowrap;
-}
-
-.zb-lv em span {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* あと◯こ */
-.zb-lv em i {
-  flex: none;
-  font-style: normal;
   color: #ffe45c;
+}
+
+.zb-next-row b {
+  margin-left: auto;
+  font-weight: normal;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* いま ともった丸 */
+.zb-pips i.zb-lit { animation: zb-lit 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.6) 0.8s backwards; }
+
+@keyframes zb-lit {
+  from { transform: scale(1); background: rgba(255, 255, 255, 0.16); }
+  35% { transform: scale(1.9); background: #ffffff; }
+  to { transform: scale(1); background: #ffd84a; }
 }
 
 .zb-camp-btns {
@@ -458,22 +447,27 @@
 
 .zb-today {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
   font-size: max(15px, calc(var(--kg-u) * 18));
   line-height: 1.4;
   white-space: nowrap;
 }
 
 .zb-due {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;      /* 小2 の 4:3 の画面で「6人 いじょう くる」が 右へ切れないように、home.js の fit() が字を小さくする */
+  text-align: right;
   color: #ffb9a8;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .zb-due:empty { display: none; }
 
 .zb-daily {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -518,14 +512,6 @@
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
 }
 
-.zb-pick-name {
-  font-family: var(--kg-font-pop);
-  font-size: max(18px, calc(var(--kg-u) * 22));
-  line-height: 1.25;
-  text-align: center;
-  color: #ffffff;
-}
-
 .zb-pick-row {
   display: flex;
   gap: 6px;
@@ -533,8 +519,9 @@
 
 .zb-stage {
   flex: 1 1 0;
+  position: relative;
   min-width: 0;
-  min-height: 62px;
+  min-height: 70px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -554,6 +541,16 @@
   outline: none;
   -webkit-appearance: none;
   appearance: none;
+}
+
+/* 押せる所は、見た目より上下に 6px 広い */
+.zb-stage::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: -6px;
+  bottom: -8px;
 }
 
 .zb-stage.zb-on {
@@ -611,14 +608,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  justify-content: safe center;
   gap: 4px;
   min-height: 24px;
+  overflow: hidden;
   font-size: max(15px, calc(var(--kg-u) * 17));
   line-height: 1.3;
   white-space: nowrap;
   text-align: center;
   color: rgba(255, 255, 255, 0.78);
 }
+
+.zb-pick-best:empty { display: none; }
 
 .zb-pick-best .zb-crown { width: 24px; height: 19px; }
 .zb-pick-best .zb-odai { width: 20px; height: 20px; }
@@ -628,7 +629,8 @@
 .zb-go {
   flex: 1.3 1 0;
   min-height: 92px;
-  max-height: calc(var(--kg-vh) * 0.3);
+  max-height: calc(var(--kg-vh) * 0.38);
+  margin-top: auto;
   --kg-btn-size: calc(var(--kg-u) * 50);
   --kg-btn-radius: 26px;
   flex-direction: column;
@@ -637,10 +639,8 @@
   font-family: var(--kg-font-impact);
 }
 
-/* どの合戦に行くか（「つぎは 二の とりで」）。結果の大きいボタンと同じ形 */
-.zb-go small {
-  font-family: var(--kg-font);
-  font-size: max(16px, calc(var(--kg-u) * 19));
-  line-height: 1.3;
-  opacity: 0.82;
+/* はじめの日（まだ なにも開いていない・おうかんの線も無い）：右の列は「つぎに開くもの」と 合戦3つと「しゅつじん！」だけ */
+.zb-camp.zb-early .zb-camp-btns,
+.zb-camp.zb-early .zb-today {
+  display: none;
 }

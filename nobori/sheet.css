@@ -23,6 +23,7 @@
     linear-gradient(180deg, #131a62 0%, #252e90 45%, #3a3fae 78%, #5a50c0 100%);
 }
 
+.nb-app[data-scene="toku"] .nb-sheet,
 .nb-app[data-scene="drills"] .nb-sheet,
 .nb-app[data-scene="zukan"] .nb-sheet,
 .nb-app[data-scene="hoshi"] .nb-sheet,
@@ -531,6 +532,7 @@
 }
 
 /* 入口の先の画面の間は、下の式バーとテンキーを見せない（かぶせた画面ごしに押せそうに見えない） */
+.nb-app[data-scene="toku"] .nb-side,
 .nb-app[data-scene="drills"] .nb-side,
 .nb-app[data-scene="zukan"] .nb-side,
 .nb-app[data-scene="hoshi"] .nb-side,
@@ -619,7 +621,128 @@
   opacity: 0.75;
 }
 
-.nb-todo-plus {
+.nb-chcard.nb-new span {
+  color: var(--nb-ink);
+}
+
+.nb-zoocard.nb-new,
+.nb-starcard.nb-new,
+.nb-chcard.nb-new {
+  box-shadow: inset 0 0 0 4px #ffe066, 0 0 calc(var(--kg-u) * 18) rgba(255, 220, 110, 0.8);
+}
+
+/* ---------------------------------------------------------------- 図鑑・キャラクター・にがて の見出し（上に3つ。いま見ているものが白） */
+.nb-tabs {
+  display: none;
+  gap: calc(var(--kg-u) * 10);
+}
+
+.nb-app[data-scene="zukan"] .nb-tabs,
+.nb-app[data-scene="hoshi"] .nb-tabs,
+.nb-app[data-scene="chara"] .nb-tabs {
+  display: flex;
+}
+
+.nb-app[data-scene="zukan"] .nb-sheet-title,
+.nb-app[data-scene="hoshi"] .nb-sheet-title,
+.nb-app[data-scene="chara"] .nb-sheet-title {
+  display: none;
+}
+
+.nb-tab {
+  position: relative;
+  min-width: calc(var(--kg-u) * 128);
+  min-height: 64px;
+  padding: 0 calc(var(--kg-u) * 18);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 18);
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 25);
+  white-space: nowrap;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.35);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-app[data-scene="zukan"] #tabZukan,
+.nb-app[data-scene="chara"] #tabChara,
+.nb-app[data-scene="hoshi"] #tabHoshi {
+  color: var(--nb-ink);
+  background: #ffffff;
+  box-shadow: 0 4px 0 rgba(8, 11, 48, 0.5);
+}
+
+.nb-tab.kg-pressed {
+  transform: translateY(3px);
+}
+
+/* ---------------------------------------------------------------- とっくん */
+.nb-tkgrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(var(--kg-u) * 20) calc(var(--kg-u) * 18);
+  max-width: calc(var(--kg-u) * 900);
+  margin: calc(var(--kg-u) * 26) auto 0;
+}
+
+.nb-tkcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 8);
+  min-height: calc(var(--kg-u) * 170);
+  padding: calc(var(--kg-u) * 12);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 26);
+  font-family: var(--kg-font);
+  color: var(--nb-ink);
+  background: linear-gradient(180deg, #ffffff 0%, #e6ecff 100%);
+  box-shadow: 0 7px 0 rgba(39, 51, 110, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.9);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-tkcard b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 36);
+  font-weight: normal;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.nb-tkcard span {
+  font-size: calc(var(--kg-u) * 24);
+  white-space: nowrap;
+  color: #55619c;
+}
+
+.nb-tkcard.nb-cur {
+  background: linear-gradient(180deg, #f2fdff 0%, #bfeeff 100%);
+  box-shadow: 0 7px 0 rgba(20, 96, 140, 0.6), inset 0 0 0 5px #4fc3f0;
+}
+
+.nb-tkcard.kg-pressed {
+  transform: translateY(5px);
+  box-shadow: 0 2px 0 rgba(39, 51, 110, 0.5);
+}
+
+.nb-tk-tag {
+  position: absolute;
+  right: calc(var(--kg-u) * -6);
+  top: calc(var(--kg-u) * -12);
+  padding: 0.1em 0.8em 0.16em;
+  border-radius: 999px;
   font-style: normal;
-  color: #ffe066;
+  font-size: calc(var(--kg-u) * 18);
+  color: #ffffff;
+  background: #1f7fb0;
+}
+
+.nb-tk-tag.nb-old {
+  color: var(--nb-ink);
+  background: #ffe066;
 }

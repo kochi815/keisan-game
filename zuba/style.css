@@ -161,10 +161,10 @@
 
 .zb-eq {
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 16px;        /* 長い式の1字目が、パネルの金のふちにくっついて見えないように */
+  right: 16px;
   top: 6px;
-  bottom: 34px;
+  bottom: 37px;
 }
 
 .zb-eq-in {
@@ -183,7 +183,7 @@
   position: absolute;
   left: 18px;
   right: 18px;
-  bottom: 27px;
+  bottom: 31px;
   height: 5px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.12);
@@ -221,7 +221,7 @@
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: 2px;
+  bottom: 5px;       /* 2px だと「下の数 → 分の → 上の数」の下が、パネルの金のふちに くっつく */
   height: 24px;
   font-size: max(16px, calc(var(--kg-u) * 18));
   line-height: 24px;
@@ -255,6 +255,28 @@
   height: 0.16em;
   background: #ffffff;
   animation-duration: 0.16s;
+}
+
+/* まちがえた数字：入るはずだったマスに赤く見せて すぐ消す（ui.js の miss）。その間、枠ぜんぶは赤くしない（合っている前の字まで「ちがう」に見える） */
+.zb-wrong {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.12em;
+  margin-top: -0.56em;
+  border-radius: 0.14em;
+  font-style: normal;
+  line-height: 1.12em;
+  text-align: center;
+  color: #ffffff;
+  background: var(--kg-ng, #ff4f6f);
+}
+
+.zb-panel.zb-oops .zb-eq-in .kg-ans-box,
+.zb-panel.zb-oops .zb-eq-in.kg-miss .kg-ans-box {
+  background: var(--kg-slot-bg-active);
+  box-shadow: inset 0 0 0 0.055em var(--kg-caret);
 }
 
 /* 分数の打ちかけで手が止まった：答えの枠を ゆっくり点滅（ここを さわれば消せる） */
@@ -291,16 +313,11 @@
 .zb-pad {
   position: absolute;
   left: 18px;
-  right: 10px;
+  right: 18px;       /* iPad を両手で持つ子の親指が、画面のはしで 3・6・9 に ふれないように */
   top: 10px;
   bottom: 22px;      /* 画面の下端はホームへ戻るジェスチャーと取り合いになる */
   --kg-key-edge: #7e8ad0;
   --kg-key-shadow: rgba(6, 8, 36, 0.5);
-}
-
-.zb[data-side="left"] .zb-pad {
-  left: 10px;
-  right: 18px;
 }
 
 /* ------------------------------------------------------------------ 結果（6秒以内に次へ行ける） */
@@ -338,20 +355,14 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
-.zb-res-head {
-  font-size: calc(var(--kg-u) * 24);
-  line-height: 1.25;
-  color: #ffe9a0;
-}
-
 .zb-res-stars {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.12em;
   font-family: var(--kg-font-impact);
-  font-size: calc(var(--kg-u) * 78);
-  line-height: 1.12;
+  font-size: calc(var(--kg-u) * 66);
+  line-height: 1.16;
   color: #ffe45c;
   text-shadow: 0 0.06em 0 var(--zb-ink);
 }
@@ -367,30 +378,6 @@
   height: 0.78em;
   background: #ffd84a;
   clip-path: polygon(50% 0%, 62% 34%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 34%);
-}
-
-/* 全問正解：★の上に金の札（事実だけなので、いつも祝う）。数え終わったら ぽんと出る */
-.zb-res-perfect {
-  align-self: center;
-  margin: 0 0 calc(var(--kg-u) * 5);
-  padding: 0.04em 0.9em 0.1em;
-  border-radius: 999px;
-  font-family: var(--kg-font-impact);
-  font-size: calc(var(--kg-u) * 27);
-  line-height: 1.35;
-  color: #7a2022;
-  background: linear-gradient(180deg, #fff0a0, #ffc93c);
-  box-shadow: 0 3px 0 #0c1034;
-  opacity: 0;
-}
-
-.zb-res-perfect:empty {
-  display: none;
-}
-
-.zb-res-perfect.zb-on {
-  opacity: 1;
-  animation: zb-best 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.6) both;
 }
 
 /* 合戦の★3つ（勝ち・正答率・しんそく率）。とれた数だけ金色に、左から順に ともる */
@@ -447,6 +434,9 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M18 6q9-5 8.500 3.500Q36 9.500 30 18q6 8.500-3.500 8.500Q27 36 18 30q-9 6-8.500-3.500Q0 26.500 6 18 0 9.500 9.500 9.500 9 1 18 6z' fill='%23fff' stroke='%23ff5a5a' stroke-width='2.600'/%3E%3Cpath d='M18 18q3-3 4 1t-5 4-6-6 8-7 9 9-10 8' fill='none' stroke='%23ff5a5a' stroke-width='2.400' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
+/* ★がつく前から おうかん・花まるだけが見えていると、いちばんの見せ場が先に ばれる */
+.zb-res-s3:not(.zb-on) .zb-got { opacity: 0; }
+
 .zb-res-s3.zb-on .zb-got {
   animation: zb-crown 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.6) 0.5s both;
 }
@@ -461,146 +451,115 @@
   to { transform: scale(1) rotate(0deg); background: #ffd84a; }
 }
 
-/* 高さは決めておく（数え終わったあとに字が出て、下の知らせやボタンがずれないように） */
-.zb-res-best {
-  height: calc(var(--kg-u) * 40);
-  margin-top: calc(var(--kg-u) * 2);
-  font-size: calc(var(--kg-u) * 22);
-  line-height: calc(var(--kg-u) * 40);
-  color: #ffffff;
-  white-space: nowrap;
-}
-
-/* 「あと少し」は1つだけ、大きく */
-.zb-res-best.zb-is-near {
-  font-family: var(--kg-font-pop);
-  font-size: calc(var(--kg-u) * 25);
-  color: #ffe9a0;
-}
-
-.zb-res-best.zb-is-best {
-  font-family: var(--kg-font-impact);
-  font-size: calc(var(--kg-u) * 30);
-  color: #ffe45c;
-  animation: zb-best 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.6) both;
-}
-
 @keyframes zb-best {
   from { transform: scale(1.8); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
 }
 
+/* いちばん大きいこと1つ：はなれて見ても分かる大きさ。小さい字（なにが）＋大きい字（どうなった）。
+   取った（gold）＝金の札／のびた（grow）＝緑の字／あと少し（near）＝札なし。高さは決めておく（あとから字が出て、下のボタンがずれないように） */
+.zb-res-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  height: calc(var(--kg-u) * 112);
+  margin: calc(var(--kg-u) * 10) 0 0;
+  padding: 0 14px;
+  border-radius: 22px;
+  color: #ffe9a0;
+  opacity: 0;
+}
+
+.zb-res-head.zb-on {
+  opacity: 1;
+  animation: zb-best 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.5) both;
+}
+
+.zb-res-head small,
+.zb-res-head b {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.zb-res-head small {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 27);
+  line-height: 1.3;
+}
+
+.zb-res-head b {
+  font-family: var(--kg-font-impact);
+  font-weight: normal;
+  font-size: calc(var(--kg-u) * 52);
+  line-height: 1.22;
+}
+
+.zb-res-head.zb-one small { display: none; }
+.zb-res-head.zb-one b { font-size: calc(var(--kg-u) * 60); }
+
+.zb-res-head.zb-tone-gold {
+  color: #7a2022;
+  background: linear-gradient(180deg, #fff3b0, #ffc93c);
+  box-shadow: inset 0 0 0 4px #ffffff, 0 5px 0 #0c1034;
+}
+
+/* なかま・開いたもの・おだい・旗：青い札（金の札は、国とり・じこベスト・おうかんのような大きいことだけ） */
+.zb-res-head.zb-tone-win {
+  color: #ffffff;
+  background: linear-gradient(180deg, #58b4ff, #2f6fe0);
+  box-shadow: inset 0 0 0 4px #d6ecff, 0 5px 0 #0c1034;
+}
+
+.zb-res-head.zb-tone-grow { color: #a8f0c0; }
+
+/* 小さい1行（1つだけ） */
+.zb-res-line {
+  flex: none;
+  height: calc(var(--kg-u) * 32);
+  margin-top: calc(var(--kg-u) * 8);
+  overflow: hidden;
+  font-size: calc(var(--kg-u) * 21);
+  line-height: calc(var(--kg-u) * 32);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.zb-res-line.zb-on { opacity: 1; transition: opacity 0.2s 0.25s; }
+.zb-res-grow { color: #9fe8b8; }
+.zb-res-gold { color: #ffe45c; }
+.zb-res-note { color: rgba(255, 255, 255, 0.82); }
+
+/* うすい表：小2は「27 / 28もん」だけ、小5は 九九1問の秒と正答率 */
 .zb-res-rows {
-  margin: calc(var(--kg-u) * 6) 6px 0;
-  padding: calc(var(--kg-u) * 5) calc(var(--kg-u) * 11);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
+  flex: none;
+  margin: calc(var(--kg-u) * 6) 10px 0;
 }
 
 .zb-res-rows div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font-size: calc(var(--kg-u) * 20);
-  line-height: 1.6;
-  color: rgba(255, 255, 255, 0.8);
+  font-size: calc(var(--kg-u) * 19);
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.66);
   white-space: nowrap;
-}
-
-.zb-res-rows div > span:first-child {
-  flex: none;
 }
 
 .zb-res-rows b {
   font-weight: normal;
-  font-size: 1.2em;
-  color: #ffffff;
+  font-size: 1.15em;
+  color: rgba(255, 255, 255, 0.92);
 }
 
-.zb-res-rush {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.35em;
-}
+.zb-res-rows .zb-up b { color: #9fe8b8; }
 
-/* 小2の文言は長い（「りゅうせいタイム」＋「さいこう 10もん」＋「2もん」）。4:3 の画面（1024×768・1366×1024）では1行に入らず、
-   数字が画面の右にはみ出していた。小2では「さいこう」を数字の下に小さく置く（無いときは高さは変わらない） */
-[data-grade="kid"] .zb-res-rush {
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0;
-}
-
-[data-grade="kid"] .zb-res-rush b {
-  order: -1;
-  line-height: 1.2;
-}
-
-[data-grade="kid"] .zb-res-rush em {
-  line-height: 1.15;
-  margin-bottom: 0.15em;
-}
-
-[data-grade="kid"] .zb-res-rush em:empty {
-  display: none;
-}
-
-.zb-res-rows em {
-  font-style: normal;
-  font-size: 0.8em;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.zb-res-rows em.zb-is-best {
-  color: #ffe45c;
-}
-
-/* のびた所・にげ武将・なかま（あれば1行ずつ） */
-.zb-res-lines {
-  margin-top: calc(var(--kg-u) * 6);
-  margin-bottom: calc(var(--kg-u) * 8);
-  font-size: calc(var(--kg-u) * 19);
-  line-height: 1.45;
-  white-space: nowrap;
-}
-
-.zb-res-grow { color: #9fe8b8; }
-/* 同じ式の「まえ → いま」：いちばん正直な のび。大きめに */
-.zb-res-shrink { font-family: var(--kg-font-pop); font-size: 1.18em; }
-.zb-res-gold { color: #ffe45c; }
-.zb-res-note { color: rgba(255, 255, 255, 0.82); }
-.zb-res-skills { font-size: 0.86em; color: rgba(255, 255, 255, 0.7); overflow: hidden; text-overflow: ellipsis; }
-
-.zb-res-took { font-family: var(--kg-font-pop); font-size: 1.16em; }
-.zb-res-daily { color: #9fe8b8; }
-
-/* 解放・国とりの知らせ：ぽんと出て、金と白で きらめく（大きさは変えない＝はみ出さない）。開いたものの絵は、左の戦場に落ちてくる */
-.zb-res-open,
-.zb-res-took {
-  text-shadow: 0 2px 0 #0c1034;
-  animation: zb-open 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.5) 0.7s both, zb-shine 0.9s ease-in-out 1.2s infinite alternate;
-}
-
-@keyframes zb-open {
-  from { transform: scale(0.3); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
-}
-
-@keyframes zb-shine {
-  from { color: #ffe45c; }
-  to { color: #ffffff; }
-}
-
-/* 結果のレベルの棒（形は home.css の .zb-lv）。列がせまいので、余白をつめて「つぎは ◯◯　あと◯こ」を1行に収める */
-.zb-result .zb-lv {
-  margin: calc(var(--kg-u) * 8) 0 0;
-  padding-left: 10px;
-  padding-right: 10px;
-}
-
-.zb-result .zb-lv em {
-  font-size: max(14px, calc(var(--kg-u) * 16));
+.zb-result .zb-next {
+  margin-top: calc(var(--kg-u) * 8);
+  margin-bottom: calc(var(--kg-u) * 12);
 }
 
 /* ボタン：小さい2つ（ちずへ・おなじ かっせん）の下に、指のあるテンキーの位置の大きなボタン（つぎへ！・もう1回！） */
@@ -645,7 +604,7 @@
   flex-direction: column;
   gap: 0;
   min-height: 92px;
-  max-height: calc(var(--kg-vh) * 0.3);
+  max-height: calc(var(--kg-vh) * 0.34);
   padding-left: 0.2em;
   padding-right: 0.2em;
   --kg-btn-size: calc(var(--kg-u) * 54);

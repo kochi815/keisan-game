@@ -25,27 +25,39 @@
   A.begin = function (B) {
     var st = X.stage, gk = G.gradeKey(), gen = st.gen || {};
     // duel.skill = 武将が名乗った計算（2問目からも同じ計算を頼む）、shown = いま名札に出ている計算
-    B.duel = { left: 0, total: 0, made: false, startAt: 0, pre: false, preAt: 0, skill: '', shown: '', owe: false };
+    // name = 名乗った名前、easy = つぎの1問は やさしい型で決着（1問目に長くかかった）
+    B.duel = { left: 0, total: 0, made: false, startAt: 0, pre: false, preAt: 0, skill: '', shown: '', owe: false, easy: false };
     B.rush = { on: false, done: false, startAt: 0, lastTick: 0, left: Tune.rushMs, count: 0, best: false, last: false };
     B.melee = { on: !!st.melee, ms: Tune.meleeMs, i: 0 };
     // 総大将のくせ（stages.js の gen）：連撃の数・層・即答型だけか。tiers があれば、層を順にくり返す（ふたご）
     B.gen = { step: 0, combo: gen.combo || Tune.genCombo[gk] + (gen.comboAdd | 0), tier: gen.tier || Tune.genTier[gk], tiers: gen.tiers || null, own: !!(gen.tier || gen.tiers),
-      quick: !!gen.quick, kuse: gen.kuse || '', startAt: 0, minHits: 2, slow: false };
+      quick: !!gen.quick, kuse: gen.kuse || '', startAt: 0, minHits: 2, slow: false, top: 0 };      // top = 連撃で いちばん大きかった一撃の星
     B.gen.std = Tune.genCombo[gk];
     B.vanRv = Tune.vanReviewAfter[(X.save.battles | 0) % Tune.vanReviewAfter.length];
     B.seen = {};                 // この合戦で、その式が出た回数
     B.ones = 0;                  // 1×□・□×1 が出た数
+    B.nSkill = {}; B.nLight = 0; B.nBase = {};   // 計算ごとの出た数・やさしすぎる計算（tune.light）の数・小5の基礎（tune.baseSkills）の幕ごとの数
+    B.copied = {};               // 答えを写して終わった、重い式（この合戦の群れの幕には もう出さない）
+    B.bandAt = 0;                // これより前には、つぎの話の帯を出さない（大きい一撃の絵に かぶせない）
+    B.slow = B.kidPace >= Tune.slowPace;         // 目安よりゆっくりな子か
     B.fleeing = null; B.intro = null;
     B.odai = ZB.Meta.odaiLine(X.save, st);       // おだい（2しゅうめ から）：{ k, n }
     if (B.odai) { B.odai.done = B.odai.lost = false; B.odai.now = 0; B.odai.said = false; }
     // きょうの1合戦目は、ゆっくりな子の一騎打ちを 筆算3問から始めない（2日目の最初がいちばん重かった）
-    B.softStart = !B.firstEver && B.kidPace >= Tune.slowPace && ZB.Meta.today(X.save) === 0;
+    B.softStart = !B.firstEver && B.slow && ZB.Meta.today(X.save) === 0;
     B.rv = { n: 0, since: 9 };   // にげ武将の割り込み（この幕での数・前の割り込みからの問題数）
     B.nige = { fled: [], won: 0, lost: 0, nakama: [], slowUsed: false };
     B.shrink = [];               // まえより速く解けた式 [{ name, a: まえ ms, b: いま ms }]
     B.lastLight = false;         // 直前の問題が、やさしすぎる計算だったか
     B.calmNext = false;          // つぎの1問は時間の圧をかけない（はじめて なかまになった所を見てもらう）
   };
+
+  // 幕の話の帯（武将の名乗り・気絶・とどめ など）。直前の一撃が大きかったら（B.bandAt）、その絵を味わってから出す。問題は もう出ている
+  function band(main, sub, d) {
+    var B = X.B, ph = B.phase, step = B.gen.step, wait = B.bandAt - performance.now();
+    if (!(wait > 30)) { Fx.setBanner(main, sub, d); return; }
+    G.after(wait, function () { if (X.B === B && B.phase === ph && B.gen.step === step) Fx.setBanner(main, sub, d); });
+  }
 
   // ------------------------------------------------------------ 出題
   function ask(tier, extra) {
@@ -67,19 +79,39 @@
   // 1×□・□×1（九九の いちばん軽いもの）
   function isOne(p) { return /^mul_(mix|\d)/.test(p.skill) && /(^1 ?×)|(× ?1$)/.test(String(p.text)); }
   function tooManyOnes(p) { return X.B.ones >= Tune.onesMax && isOne(p); }
+  // この合戦では もう多すぎる計算か（同じ計算・やさしすぎる計算・小5の基礎。上限は tune.js）
+  function tooMuch(q) {
+    var B = X.B, n = X.save.battles | 0, g5 = G.gradeKey() === 5;
+    if (tooManyOnes(q)) return true;
+    if (B.firstEver) return false;
+    if (Tune.light[q.skill] && n >= Tune.lightMaxFrom && B.nLight >= Tune.lightMax + (B.phase === 'rush' && B.slow ? 1 : 0)) return true;      // ゆっくりな子の流星タイムだけ、もう1問
+    if (g5) return !!Tune.baseSkills[q.skill] && n >= Tune.lightFrom && B.phase !== 'rush' && (B.nBase[B.phase] | 0) >= Tune.baseMax;
+    return (B.nSkill[q.skill] | 0) >= Tune.sameMax;
+  }
   // すぐ答えの出る問題。やさしすぎる計算（tune.light）が2問つづくときは引き直す
   // （生まれて初めての合戦と、目安よりゆっくりな子の はじめの数合戦は、そのまま：やさしい計算の連打が、その子の「なぎ払う」になる）
-  function askQuick(tier, extra) {
-    var o = { quick: true }, k, B = X.B, p, strict = !B.firstEver && (B.kidPace < Tune.slowPace || X.save.battles >= Tune.lightFrom);
+  // bad = ほかに ことわる理由（省ける）
+  function askQuick(tier, extra, bad) {
+    var o = { quick: true }, k, B = X.B, p, strict = !B.firstEver && (!B.slow || X.save.battles >= Tune.lightFrom);
     for (k in extra) o[k] = extra[k];
-    p = askUntil(tier, o, function (q) { return (strict && B.lastLight && Tune.light[q.skill]) || tooManyOnes(q); }, 2);
+    p = askUntil(tier, o, function (q) { return (strict && B.lastLight && Tune.light[q.skill]) || tooMuch(q) || (bad && bad(q)); }, Tune.quickTry);
     B.lastLight = !!(p && Tune.light[p.skill]);
     return p;
   }
+  // 小2：解いた数が とびぬけて少ない九九の段（苦手な段ほど、やさしい層に出てこない）。無ければ ''
+  function thinDan() {
+    var sum, a;
+    if (G.gradeKey() === 5 || X.B.firstEver) return '';
+    try { sum = KG.Learn.summary(X.learn, Date.now()); } catch (e) { return ''; }
+    a = sum.skills.filter(function (s) { return /^mul_[2-9]$/.test(s.id) && s.unlocked; }).sort(function (x, y) { return x.n - y.n; });
+    return a.length >= 4 && a[0].n < a[a.length >> 1].n * Tune.thinK ? a[0].id : '';
+  }
+  function askThin(tier) { var id = thinDan(), p = id ? ask(tier, { quick: true, skill: id }) : null; if (p) X.B.lastLight = false; return p; }
   // 復習を頼む。この合戦で もう seenMax 回出た式は頼まない（1つの苦手に合戦の3割を使わない）。
   // light = 重い相手（std が上限をこえる）は見送って、もう1つ軽い相手をさがす（重い相手は、圧のない一騎打ちの前か「じっくり」に出す）
   function askReview(light) {
-    var B = X.B, over = Object.keys(B.seen).filter(function (k) { return B.seen[k] >= Tune.seenMax; }), p, i;
+    var B = X.B, crowd = B.phase !== 'duel' && !(B.phase === 'gen' && B.gen.step >= B.gen.combo), p, i;     // 群れの幕と連撃：答えを写したばかりの重い式は、翌日に回す
+    var over = Object.keys(B.seen).filter(function (k) { return B.seen[k] >= Tune.seenMax || (crowd && B.copied[k]); });
     function bad(q) { return over.indexOf(q.key) >= 0 || (light && stdOf(q) > light); }
     for (i = 0; i < 2; i++) {
       p = ask('review', { avoid: over.slice() });
@@ -91,11 +123,15 @@
   }
   // 一騎打ちの1問目（＝武将の名前になる計算）：いま伸ばしている計算のうち、その子に やさしすぎないもの
   function askBoss() {
-    var B = X.B, g5 = G.gradeKey() === 5, p, id, i;
+    var B = X.B, g5 = G.gradeKey() === 5, p, id, i, fb = Tune.firstBoss[G.gradeKey()];
     function dull(q) { var sk = skillOf(q); return !!Tune.duelDull[q.skill] || isOne(q) || (g5 && !!sk && sk.group === Tune.duelBase); }
     // 復習は、はじめの1人だけ にげ武将として出る（onPresent）。2人目は武将の名前になるので、やさしすぎる式なら見送る（大乱戦か総大将で会う）
     function bad(q) { return q.review ? B.duel.pre && dull(q) : dull(q) || (B.softStart && stdOf(q) > Tune.vanReviewStd); }
-    if (B.firstEver) return ask('core');
+    if (B.firstEver) {
+      p = ask('core');
+      if (p && fb && stdOf(p) > fb.max && KG.Learn.discard(X.learn, p)) p = ask('core', { skill: fb.list[Math.floor(X.rng() * fb.list.length) % fb.list.length], lvl: fb.lvl });
+      return p;
+    }
     p = askUntil('core', null, bad, Tune.duelTry);
     // それでも「8 − 4」のような計算しか来ない（エンジンが、さっき つまずいた 10までの計算に ずっと戻っている）：もう会ったことのある計算を名指しする。
     // つまずいた式のほうは、にげ武将として いつもどおり戻ってくる。2問つづけて つまずいた直後（ひと息）は、やさしいままにする
@@ -117,13 +153,13 @@
     }).slice(-5);
     return a.length ? a[Math.floor(X.rng() * a.length) % a.length].id : '';
   }
-  // 小5の「先どり」：まだ数えるほどしか解いていない受験の計算を、日に1回だけ やさしい型で。無ければ ''
+  // 「先どり」（tune.saki。小5は受験の計算・小2は3年生の入り口）：まだ数えるほどしか解いていない計算を、日に1回だけ やさしい型で。無ければ ''
   function sakiSkill(slow) {
     var list = Tune.saki[G.gradeKey()], s = X.save, day = ZB.Meta.dayKey(Date.now()), seen = {}, best = '', bn = 6, sum;
     if (!list || (s.battles | 0) < 2 || s.saki === day || (s.day && s.day.k === day && s.battles === s.day.n)) return '';   // 1日目は出さない
     try { sum = KG.Learn.summary(X.learn, Date.now()); } catch (e) { return ''; }
     sum.skills.forEach(function (k) { seen[k.id] = k.n; });
-    if (slow) list = list.filter(function (id) { var sk = KG.Learn.skill ? KG.Learn.skill(id) : null; return !sk || sk.targetMs <= Tune.jikkuriStd.slow; });     // ゆっくりな子には、写して終わらない重さのものだけ
+    if (slow) list = list.filter(function (id) { var sk = KG.Learn.skill ? KG.Learn.skill(id) : null; return !sk || sk.targetMs <= Tune.sakiStd; });     // ゆっくりな子には、写して終わらない重さのものだけ
     list.forEach(function (id) { if ((seen[id] | 0) < bn) { bn = seen[id] | 0; best = id; } });
     if (best) s.saki = day;
     return best;
@@ -140,6 +176,8 @@
     return KG.Learn.peekDue(X.learn, Date.now()) > 0;
   }
 
+  function hasBlank(q) { return /[□？?]/.test(String(q.text)); }       // □ + 8 = 10 のような、答えのマスが式の中にある問題
+
   A.pick = function () {
     if (forced.length) return forced.shift();
     var B = X.B, g = B.gen, rally = B.rally > 0, p = null, tier, id;
@@ -150,16 +188,21 @@
         // 先陣で見送った重い相手がいる・期限の来た相手がたまっている：圧のない ここで、武将の前に にげ武将として1人
         if (!B.duel.made && !B.duel.pre && (B.duel.owe || KG.Learn.peekDue(X.learn, Date.now()) >= Tune.duelReviewAt)) p = askReview(0);
         if (!p) p = B.duel.made ? ask('core') : askBoss();
-        if (B.duel.skill && B.fail < 2 && p.skill !== B.duel.skill && KG.Learn.discard(X.learn, p)) p = ask('core', { skill: B.duel.skill });
+        if (B.duel.easy && B.duel.skill && B.fail < 2 && KG.Learn.discard(X.learn, p)) {        // 1問目に長くかかった：同じ計算の やさしい型で決着。それでも重いなら、エンジンに任せる
+          p = ask('core', { skill: B.duel.skill, lvl: 0 });
+          if (p && stdOf(p) > Tune.duelEasyStd && KG.Learn.discard(X.learn, p)) p = ask('core');
+        } else if (B.duel.skill && B.fail < 2 && p.skill !== B.duel.skill && KG.Learn.discard(X.learn, p)) p = ask('core', { skill: B.duel.skill });
         break;
       case 'rush':               // 流星タイム：即答型だけ（ARCHITECTURE 12.3）で、答えが2打まで。null を返さない
-        p = askQuick('sure', { maxKeys: Tune.rushKeys });
+        // 目安よりゆっくりな子は、軽いものを優先（12 秒で3発、で終わらない）
+        p = askQuick('sure', { maxKeys: Tune.rushKeys }, B.slow ? function (q) { return stdOf(q) > Tune.rushSlowStd; } : null);
         break;
       case 'melee':              // 大乱戦：easy 7：core 3。にげ武将が 1〜3 回わりこむ
-        id = Tune.meleePattern[G.gradeKey()]; id = id.charAt(B.melee.i % id.length);
+        id = Tune.meleePattern[B.slow ? 'slow' : G.gradeKey()]; id = id.charAt(B.melee.i % id.length);
         tier = rally ? 'sure' : id === 'c' ? 'core' : 'easy';
         if (wantReview()) p = askReview(Tune.vanReviewStd);     // null のことがある（ARCHITECTURE 11.1-1）。そのときは下でふつうの層
-        if (!p) { p = id === 'q' && !rally ? askQuick(tier) : askUntil(tier, null, tooManyOnes, 1); B.melee.i++; }
+        if (!p && id === 'q' && !rally && Tune.thinMelee.indexOf(B.melee.i) >= 0 && (p = askThin(tier))) B.melee.i++;
+        if (!p) { p = id === 'q' && !rally ? askQuick(tier) : askUntil(tier, null, function (q) { return tooMuch(q) || stdOf(q) > Tune.meleeStd; }, 3); B.melee.i++; }
         break;
       case 'gen':
         if (g.step < g.combo) {
@@ -192,7 +235,8 @@
         tier = B.asked < (B.firstEver ? Tune.vanSureFirst : Tune.vanSure) || rally ? 'sure' : 'easy';
         // 期限の来た相手。重いものは先陣の連打を止めてしまうので見送り（もう1つ軽い相手をさがす）、一騎打ちの前に出す
         if (wantReview()) p = askReview(Tune.vanReviewStd);
-        if (!p) p = B.asked < Tune.vanQuick && (tier === 'sure' || !B.firstEver) ? askQuick(tier) : askUntil(tier, null, tooManyOnes, 1);
+        if (!p && B.asked === Tune.thinVan && !rally) p = askThin(tier);
+        if (!p) p = B.asked < Tune.vanQuick && (tier === 'sure' || !B.firstEver) ? askQuick(tier, null, B.firstEver && B.asked < Tune.firstPlain ? hasBlank : null) : askUntil(tier, null, tooMuch, 2);
     }
     if (rally) B.rally--;
     p = p || ask('easy');
@@ -208,18 +252,22 @@
   // ほめるのは、つまずいた手応えのある式だけ：10までの計算・1×□ は対象にしない（「3×1　6.2 → 3.1びょう！」は うそっぽく、本物の のび まで軽くなる）。
   // 前が「まちがい」だった式は、秒でくらべない（打ちまちがえて時間がかかっただけ）：「こんどは せいかい！」と言う
   function compareMs(c, hit, res) {
-    var B = X.B, p = c.p, key = p.key, prev = prevMs(key), m = X.save.slowMs || (X.save.slowMs = {}), wrong = X.save.slowMiss || (X.save.slowMiss = {}), missed = c.judge.misses > 0 || c.revealed, ks;
-    if (c.noTime || c.stuck || Tune.light[p.skill] || isOne(p)) { if (hit.clean && prev) { delete m[key]; delete wrong[key]; } return; }
+    var B = X.B, p = c.p, key = p.key, prev = prevMs(key), m = X.save.slowMs || (X.save.slowMs = {}), wrong = X.save.slowMiss || (X.save.slowMiss = {}), missed = c.judge.misses > 0 || c.revealed, ks,
+      day = X.save.slowDay || (X.save.slowDay = {}), today = ZB.Meta.dayN(Date.now());
+    if (c.noTime || c.stuck || Tune.light[p.skill] || isOne(p)) { if (hit.clean && prev) { delete m[key]; delete wrong[key]; delete day[key]; } return; }
     if (hit.clean && prev && (wrong[key] ? c.ms <= prev : prev - c.ms >= Tune.shrinkMin && c.ms <= prev * Tune.shrinkK)) {
       if (wrong[key]) hit.note = T('fixed'); else hit.note = T('shrink', (prev / 1000).toFixed(1), (c.ms / 1000).toFixed(1));
-      B.shrink.push({ name: exprOf(p), a: prev, b: c.ms, w: c.par.w, wrong: !!wrong[key] });
+      // real = 結果の画面と成長ノートに「まえ → いま」と出してよいか：前が ほかの日で、いまが その式の ふだんより はっきり速いときだけ
+      // （前の1回が たまたま遅かっただけの式まで出すと、変わらない子にも 6〜7割の合戦で「のびた」と出る）
+      B.shrink.push({ name: exprOf(p), a: prev, b: c.ms, w: c.par.w, wrong: !!wrong[key], base: !!Tune.baseSkills[p.skill],
+        real: !wrong[key] && (day[key] | 0) !== today && (!(c.usual > 0) || c.ms - c.par.typeMs <= c.usual * Tune.growK) });
       G.log('shrink', { key: key, a: Math.round(prev), b: Math.round(c.ms), wrong: !!wrong[key] });
     }
     if (hit.clean ? !prev && !(res && res.addedToReview) : false) return;       // つまずいていない式は覚えない
-    delete m[key]; delete wrong[key];                                           // 入れ直して、いちばん新しい所へ
-    if (!(res && res.review && res.review.cleared)) { m[key] = Math.round(hit.clean ? c.ms : Math.max(prev, c.ms)); if (missed) wrong[key] = 1; }
+    delete m[key]; delete wrong[key]; delete day[key];                          // 入れ直して、いちばん新しい所へ
+    if (!(res && res.review && res.review.cleared)) { m[key] = Math.round(hit.clean ? c.ms : Math.max(prev, c.ms)); day[key] = today; if (missed) wrong[key] = 1; }
     ks = Object.keys(m);
-    if (ks.length > Tune.slowKeys) { delete m[ks[0]]; delete wrong[ks[0]]; }
+    if (ks.length > Tune.slowKeys) { delete m[ks[0]]; delete wrong[ks[0]]; delete day[ks[0]]; }
   }
 
   A.onPresent = function (c, now) {
@@ -227,11 +275,14 @@
     A.flush();                   // 前の幕の締めのあとに待たせていた登場（総大将）が まだなら、いま出す（一時停止をはさんだとき）
     B.seen[p.key] = (B.seen[p.key] | 0) + 1;
     if (isOne(p)) B.ones++;
+    B.nSkill[p.skill] = (B.nSkill[p.skill] | 0) + 1;
+    if (Tune.light[p.skill]) B.nLight++;
+    if (Tune.baseSkills[p.skill]) B.nBase[B.phase] = (B.nBase[B.phase] | 0) + 1;
     // もどってきた相手：まえに かかった時間を、式の下に小さく出しておく（時間の線は出さない。まちがえた式は、秒を言わない）
     if (prev >= 1500 && (p.review || fledOf(p.key)) && !(X.save.slowMiss && X.save.slowMiss[p.key])) c.note = T('prevMs', ZB.sec(prev));
     if (B.calmNext) { B.calmNext = false; c.eligible = false; }
     if (B.phase === 'gen' && p.review && B.gen.step === B.gen.combo) {          // じっくりの問題が、にげた相手だった
-      Fx.setBanner(label(T('stun'), 'bannerGold'), label(T('nigeAlly', ZB.Text.nigeName(p, skillOf(p))), 'sub'), 1.7);
+      band(label(T('stun'), 'bannerGold'), label(T('nigeAlly', ZB.Text.nigeName(p, skillOf(p))), 'sub'), 1.7);
     }
     if (B.phase === 'duel' && !B.duel.made) {
       // 一騎打ちの1問目が復習（この合戦で逃げた相手・期限の来た相手）だった：武将の問題にまぜずに、にげ武将として先に1回だけ出す。
@@ -251,6 +302,7 @@
   A.strike = function (c, hit, t, res) {
     var B = X.B, S = ZB.Strike, n = hit.n, got = n, h = G.hud;
     compareMs(c, hit, res);
+    if (c.revealed && (!c.p.quick || c.ms >= Tune.copyMs)) B.copied[c.p.key] = 1;
     if (c.phase === 'duel' && !c.nige) c.last = B.duel.left <= 1 || t - B.duel.startAt >= Tune.duelSoftMs;
     if (c.phase === 'gen' && c.step > B.gen.combo) {             // とどめ：必ず決まる（答えを見て打っても、総大将はたおれる）
       got = n + Tune.genBonus + Tune.finAll;
@@ -288,6 +340,7 @@
   // ------------------------------------------------------------ 幕を進める（正解した瞬間に呼ばれる）
   A.advance = function (c, t) {
     var B = X.B, delay = Tune.nextDelay, g = B.gen;
+    B.bandAt = c.big ? t + Tune.bandWait : 0;      // 大きい一撃（じっくり・一騎打ちの最後・ためた一撃）のあとは、つぎの話を少し待つ
     switch (B.phase) {
       case 'van':
         if (t - B.phaseAt >= Tune.vanMs) enterDuel(t);
@@ -295,6 +348,8 @@
       case 'duel':
         if (c.nige) { B.duel.preAt = t; break; }   // 一騎打ちの前の にげ武将：武将のよろいは へらない（次の問題で武将が名乗る）
         B.duel.left--;
+        // 1問目に長くかかった：つぎの1問で決着（そのぶんの よろいも割る）
+        if (!c.last && !B.duel.easy && B.duel.left > 1 && c.ms >= Tune.duelLongMs) { F.bossSkip(B.duel.left - 1); B.duel.left = 1; B.duel.easy = true; }
         if (c.judge.misses > 0 || c.revealed) B.duel.bad = true;
         if (c.last) {
           B.duel.won = true;
@@ -322,10 +377,11 @@
         if (g.step === g.combo) {                  // 連撃が終わった：総大将が気絶 → じっくり1問（圧なし）
           F.bossStun();
           Sfx.stun(); Sfx.bgmMode('calm');
-          Fx.setBanner(label(T('stun'), 'bannerGold'), label(T('jikkuri'), 'sub'), 1.3);
+          B.bandAt = Math.max(B.bandAt, t + Tune.bandStun);
+          band(label(T('stun'), 'bannerGold'), label(T('jikkuri'), 'sub'), 1.3);
           G.log('boss', { state: 'stun' });
         } else if (g.step === g.combo + 1) {
-          Fx.setBanner(label(T('todome'), 'bannerGold'), null, 1.3);
+          band(label(T('todome'), 'bannerGold'), null, 1.3);
           Sfx.bgmMode('gen');
           G.log('boss', { state: 'todome' });
         }
@@ -361,7 +417,7 @@
   }
 
   function makeDuelBoss(p, now) {
-    var B = X.B, name = ZB.Text.bossName(skillOf(p), p.mix);      // p.mix：2問目から別の計算に替わる → 1つのスキルの名前では名乗らない（「分数奉行」）
+    var B = X.B, name = B.duel.name = ZB.Text.bossName(skillOf(p), p.mix);      // p.mix：2問目から別の計算に替わる → 1つのスキルの名前では名乗らない（「分数奉行」）
     B.duel.made = true;
     B.duel.startAt = now;
     B.duel.skill = B.duel.shown = p.mix ? '' : p.skill;
@@ -369,19 +425,18 @@
     G.hud.bossName = name;
     Sfx.bossIn();
     // 直前に にげ武将をたおしたところなら、その知らせ（「うちとったり！」「どうの はた！」）を読むひまを残してから名乗る（名前は上の札にすぐ出る）
-    var show = function () { if (X.B === B && B.phase === 'duel') Fx.setBanner(label(T('bossIn', name), 'banner'), label(T('bossInSub'), 'sub'), 1.5); };
-    if (B.duel.preAt && now - B.duel.preAt < 1000) G.after(850, show); else show();
+    if (B.duel.preAt && now - B.duel.preAt < 1000) B.bandAt = Math.max(B.bandAt, now + 850);
+    band(label(T('bossIn', name), 'banner'), label(T('bossInSub'), 'sub'), 1.5);
     G.log('boss', { state: 'in', kind: 'duel', name: name, skill: p.skill });
   }
 
-  // それでも名乗りとちがう計算が出たとき（つまずきが続いて、確実な問題に替えた など）：武将が わざを かえる（名前と旗のしるしを、その計算に）
+  // それでも名乗りとちがう計算が出たとき（つまずきが続いて、確実な問題に替えた など）：武将が わざを かえる。
+  // 言葉は出さない（いま解いた手応えに かぶせない）：体の色・旗のしるし・名札が替わるだけ。さっきの名前にもどるときも同じ
   function changeWaza(p) {
-    var B = X.B, name = ZB.Text.bossName(skillOf(p), '');
+    var B = X.B, name = p.skill === B.duel.skill ? B.duel.name : ZB.Text.bossName(skillOf(p), '');
     B.duel.shown = p.skill;
     F.bossTurn(markOf(p), lookOf(p));
     G.hud.bossName = name;
-    Fx.setBanner(label(T('bossTurn'), 'banner'), label(name, 'sub'), 1.1);
-    Sfx.stomp();
     G.log('boss', { state: 'turn', kind: 'duel', name: name, skill: p.skill });
   }
 
@@ -428,7 +483,7 @@
     var B = X.B;
     B.phase = 'melee'; B.phaseAt = now;
     // ⑤に入る予定の時刻まで。予定より遅れている合戦では、遅れのぶん短くなる（ゆっくりな子でも総大将まで届く）
-    B.melee.ms = clamp(Tune.planGenAt - (now - B.t0), Tune.meleeMinMs, Tune.meleeMs);
+    B.melee.ms = clamp((B.slow ? Tune.planGenSlow : Tune.planGenAt) - (now - B.t0), Tune.meleeMinMs, Tune.meleeMs);
     B.melee.i = 0;
     B.rv.n = 0; B.rv.since = Tune.reviewGap - Tune.meleeReviewFrom;  // 入りの数問は、にげ武将を割り込ませない（連打でなぎ払う）
     F.arena = false;
@@ -441,7 +496,7 @@
 
   // wait = 総大将が出てくるまでの ms（流星の締めの帯を読む間）。省くと すぐ
   function enterGen(now, wait) {
-    var B = X.B, g = B.gen, late = now - B.t0 - (Tune.planGenAt - (B.melee.on ? 0 : 27000));
+    var B = X.B, g = B.gen, late = now - B.t0 - ((B.slow ? Tune.planGenSlow : Tune.planGenAt) - (B.melee.on ? 0 : 27000));
     G.softSave();
     if (B.melee.on) G.log('melee', { state: 'end' });
     B.phase = 'gen'; B.phaseAt = now;
@@ -459,7 +514,7 @@
       F.bossEnter('gen', '★', g.combo + 2, 0, ZB.Stages.lookOf(X.stage));
       G.hud.bossName = name;
       Sfx.genIn(); Sfx.bgmMode('gen');
-      Fx.setBanner(label(name, 'banner'), label(T('genSub_' + g.kuse) || T(X.stage.kind === 'shiro' ? 'genSub' : 'fortSub'), 'sub'), 1.5);
+      band(label(name, 'banner'), label(T('genSub_' + g.kuse) || T(X.stage.kind === 'shiro' ? 'genSub' : 'fortSub'), 'sub'), 1.5);
       G.log('boss', { state: 'in', kind: 'gen', combo: g.combo, slow: g.slow });
     };
     if (wait > 0) G.after(wait, function () { if (X.B === B) A.flush(); }); else A.flush();
@@ -473,7 +528,7 @@
     Sfx.bgmStop(0.2);
     X.ui.clearProblem(true);     // とどめの答えは金色のまま残す。テンキーは「もう打たなくてよい」見た目に
     G.log('finisher', {});
-    G.after(700, function () { Fx.setBanner(label(T(X.stage.season ? 'fin_' + X.stage.season : 'dawn'), 'bannerGold'), null, 1.3); });
+    G.after(1050, function () { Fx.setBanner(label(T(X.stage.season ? 'fin_' + X.stage.season : 'dawn'), 'bannerGold'), null, 1.05); });      // 総大将が空へ飛んでいくのを見てから
     G.after(Tune.finaleMs, function () { ZB.Result.show(); });
   }
 
@@ -492,9 +547,10 @@
     F.bossEnter('nige', markOf(p), 1, p.review && p.review.light ? 0 : Score.flag(box, p.review && p.review.left));
     G.hud.bossName = name;
     Sfx.nigeIn();
-    c.teach = (X.save.nigeMet | 0) < Tune.nigeTeach;             // はじめの数人だけ、帯で「にげぶしょう」を教える。あとは名札と、出てくる絵だけ
-    X.save.nigeMet = (X.save.nigeMet | 0) + 1;
-    if (c.teach) Fx.setBanner(label(T(f ? 'nigeBack' : 'nigeIn'), 'banner'), label(name, 'sub'), 1.2);
+    // はじめの数人だけ、帯で「にげぶしょう」を教える。あとは名札と、出てくる絵だけ。生まれて初めての合戦では教えない（新しい言葉は、なぎ払う・武将・流星・とどめ だけにする）
+    c.teach = !B.firstEver && (X.save.nigeMet | 0) < Tune.nigeTeach;
+    if (!B.firstEver) X.save.nigeMet = (X.save.nigeMet | 0) + 1;
+    if (c.teach) band(label(T(f ? 'nigeBack' : 'nigeIn'), 'banner'), label(name, 'sub'), 1.2);
     G.log('nige', { state: 'in', key: p.key, name: name, back: !!f, box: box });
   }
 
@@ -560,12 +616,12 @@
     G.log('nige', { state: 'fled', key: p.key, name: name, slow: slow, to: res.addedToReview });
   }
 
-  // 逃げていく絵。すぐ帯が出るとき（武将の登場・気絶 など）は、式の札だけにする（ボスの顔の上に字が重なった）
+  // 逃げていく絵。字（「◯◯丸が にげた！」）は、すぐ帯が出るとき・武将や総大将が立っている間・流星タイム・生まれて初めての合戦では出さない（式の札を持って逃げる絵だけ）
   function showFlee() {
     var B = X.B, f = B.fleeing, b = Fx.banner;
     if (!f) return;
     B.fleeing = null;
-    ZB.Strike.flee(f.name, f.slow, !!(b && b.t < 0.7) || !!B.intro || (B.phase === 'duel' && !B.duel.made));
+    ZB.Strike.flee(f.name, f.slow, B.firstEver || !!(b && b.t < 0.7) || !!B.intro || B.phase === 'duel' || B.phase === 'rush' || B.phase === 'gen');
   }
 
   // ------------------------------------------------------------ おだい（2しゅうめ から。合戦ごとに1つ。線は さいきんの自分＝meta.js の odaiLine）
@@ -575,8 +631,9 @@
     if (!o) return;
     was = o.done;
     if (o.k === 'rush') { o.now = B.rush.count; o.done = o.now >= o.n; o.lost = B.rush.done && !o.done; }
-    else if (o.k === 'combo') { o.now = o.done ? o.n : B.maxStreak; o.done = B.maxStreak >= o.n; }
-    else if (o.k === 'kami') { o.now = o.done ? o.n : B.maxKami; o.done = B.maxKami >= o.n; }
+    // 連続の おだいは「いま何連続か」を出す（今までの最高を出すと、ミスのあと 9 / 11 のまま動かず、こわれて見えた）
+    else if (o.k === 'combo') { o.done = B.maxStreak >= o.n; o.now = o.done ? o.n : B.okRun; }
+    else if (o.k === 'kami') { o.done = B.maxKami >= o.n; o.now = o.done ? o.n : B.kami; }
     else if (o.k === 'kuzure') { o.now = B.kuzure; o.done = o.now >= o.n; o.lost = !o.done && B.phase === 'gen'; }
     else if (o.k === 'miss') { o.now = B.wrong; o.lost = o.now > o.n; o.done = !o.lost && B.phase === 'fin'; }
     else if (o.k === 'duel') { o.lost = !!B.duel.bad; o.done = !o.lost && B.duel.won; }

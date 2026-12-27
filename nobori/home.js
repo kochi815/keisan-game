@@ -1,6 +1,7 @@
 /*
- * ほしのぼり — 待機・結果の画面まわりの DOM（spec §8・§9）：きょうの やること・下の入口・図鑑や なかまの知らせ・
- * そらランクのお祝い・入口の先の画面（タイムアタックの種目／図鑑／わたしの星空／キャラクター）・タイムアタックの結果。
+ * ほしのぼり — 待機・結果の画面まわりの DOM（spec §8・§9）：きょうの やること・下の入口・図鑑に ふえたものの札・
+ * そらランクのお祝い・入口の先の画面（とっくん／タイムアタックの種目／図鑑／キャラクター／にがての星空）・タイムアタックの結果。
+ * 押せるものは「白くて影がある」、押せないものは平らな字、にそろえる（結果の札がボタンと同じ見た目なのに、押しても何も起きなかった）。
  * 場面の切りかえは hub.js、中身の決まりは collect.js。絵は art.js / art2.js の部品を小さな canvas に写して使う（絵文字は使わない）。
  */
 (function () {
@@ -9,8 +10,9 @@
   var KG = globalThis.KG;
   var $ = function (id) { return document.getElementById(id); };
   var tx, Art, profile, taps = [], toastSeq = 0;
-  var DOCK = ['quit', 'chara', 'drills', 'zukan', 'hoshi'];
-  var DOCK_ID = { quit: 'btnQuit', chara: 'btnChara', drills: 'btnDrills', zukan: 'btnZukan', hoshi: 'btnHoshi' };
+  var DOCK = ['quit', 'toku', 'drills', 'zukan'];
+  var DOCK_ID = { quit: 'btnQuit', toku: 'btnToku', drills: 'btnDrills', zukan: 'btnZukan' };
+  var TAB_ID = { zukan: 'tabZukan', chara: 'tabChara', hoshi: 'tabHoshi' };
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -64,77 +66,41 @@
 
   // ------------------------------------------------------------------ きょうの やること
 
-  // たびの のこりが、ラストジャンプのぶんだけ へっていく（0.9 秒）
-  function countDown(node, row, info, m) {
-    var name = info.reward.id ? tx.charas[info.reward.id] : '', to = info.reward.left, t0 = performance.now(), plus = el('em', 'nb-todo-plus', '+' + tx.meters(m) + 'm');
-    row.appendChild(plus);
-    node.textContent = tx.todoTabi(to + m, name);
-    (function step() {
-      if (!node.isConnected) return;
-      var u = Math.max(0, Math.min(1, (performance.now() - t0 - 700) / 900));
-      node.textContent = tx.todoTabi(to + Math.round(m * (1 - u)), name);
-      if (u < 1) requestAnimationFrame(step);
-    })();
-    anim(plus, [{ transform: 'translateY(-26px) scale(1.5)', opacity: 0 }, { transform: 'translateY(0) scale(1.15)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 700, delay: 150, fill: 'backwards', easing: 'ease-out' });
+  // 1行の字を、箱の中におさめる（1024×768 で「きのうの じぶん 1,285m」の右はしが、札から はみ出していた）
+  function fit(node) {
+    node.style.fontSize = '';
+    var w = node.scrollWidth, m = node.clientWidth;
+    if (m > 0 && w > m) node.style.fontSize = (parseFloat(getComputedStyle(node).fontSize) * m / w * 0.98).toFixed(1) + 'px';
   }
 
-  function todoRows(box, info, mode, jump) {
+  // 待機（mode 'ready'）とタイトル（'title'）の札。3行まで：相手・いつもの高さ（タイトルは つぎの星座）・たび（近いときだけ）
+  function todoRows(box, info, mode) {
     clear(box);
-    var on = info.flights > 0 && (!!info.ghost || info.due > 0 || info.tabi.total > 0);
-    box.classList.toggle('nb-on', on);
-    if (!on) return;
-    // きょうのメダル（取ったものは色つき）。待機・タイトルでは見出しの右、結果では相手の行の右
-    var md = null, row, head = null;
-    if (info.ghost && info.rungs.length) {
+    var us = info.usual, near = us > 0 && info.reward.left <= us * NB.Tune.TABI_FAR, rows = [], row, head, md;
+    if (info.ghost) rows.push([icon(Art.spr.ghost, 26), tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far, info.ghost.old), info.ghost.alt)]);
+    if (mode === 'ready' && us > 0 && !(info.ghost && Math.abs(info.ghost.alt - us) < us * 0.03)) rows.push([icon(Art.spr.starSmall, 26), tx.todoUsual(us)]);
+    if (mode === 'title' && info.star) rows.push([icon(Art.spr.starSmall, 26), tx.todoStar(tx.star(info.star), info.starUp)]);
+    // たび：いちばん近い ごほうび（つぎに なかまになるキャラクター）、みんな そろったら つぎの行き先まで。
+    // 残りが TABI_FAR 回ぶんより多い間は言わない（「あと 41,034m」では、近づいた気がしない）
+    if (near || (info.reward.id && !(us > 0) && info.tabi.total > 0)) rows.push([info.reward.id ? charaIcon(info.reward.id, 26, false) : icon(Art.dest(info.tabi.dest), 26), tx.todoTabi(info.reward.left, info.reward.id, info.tabi.dest)]);
+    box.classList.toggle('nb-on', info.flights > 0 && rows.length > 0);
+    if (!(info.flights > 0) || !rows.length) return;
+    head = el('div', 'nb-todo-head');
+    head.appendChild(el('span', '', info.cont ? tx.cont[info.cont] : tx.todo));
+    if (mode === 'ready' && info.ghost && info.rungs.length) {
+      // きょうのメダル（取ったものは色つき）
       md = el('span', 'nb-todo-medals');
       info.rungs.forEach(function (k) { md.appendChild(medal(k, info.medals.indexOf(k) >= 0)); });
+      head.appendChild(md);
     }
-    if (mode !== 'res') {
-      head = el('div', 'nb-todo-head');
-      head.appendChild(el('span', '', info.cont ? tx.cont[info.cont] : tx.todo));
-      if (md && mode === 'ready') head.appendChild(md);
-      box.appendChild(head);
-    }
-    if (info.ghost) {
+    box.appendChild(head);
+    rows.forEach(function (r) {
       row = el('div', 'nb-todo-row');
-      row.appendChild(icon(Art.spr.ghost, 26));
-      row.appendChild(el('span', '', tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far, info.ghost.old), info.ghost.alt)));
-      if (md && mode !== 'ready') row.appendChild(md);
+      row.appendChild(r[0]);
+      row.appendChild(el('span', '', r[1]));
       box.appendChild(row);
-    }
-    // じこベスト（待機の画面だけ。ものさしの星の印と同じ絵。相手が じこベスト のときは、上の行が同じことを言っている）
-    if (mode === 'ready' && info.best > 0 && !(info.ghost && info.ghost.kind === 'gold')) {
-      row = el('div', 'nb-todo-row');
-      row.appendChild(icon(Art.spr.starSmall, 26));
-      row.appendChild(el('span', '', tx.todoBest(info.best)));
-      box.appendChild(row);
-    }
-    if (info.due > 0) {
-      row = el('div', 'nb-todo-row');
-      row.appendChild(icon(Art.starLv[0], 26));
-      row.appendChild(el('span', '', tx.todoDue(info.due)));
-      box.appendChild(row);
-    }
-    // たび：いちばん近い ごほうび（つぎに なかまになるキャラクター）まで。みんな そろったら、ゴールまで
-    row = el('div', 'nb-todo-row');
-    row.appendChild(info.reward.id ? charaIcon(info.reward.id, 26, false) : icon(Art.spr.moon, 26));
-    var tabiTx = el('span', '', tx.todoTabi(info.reward.left, info.reward.id ? tx.charas[info.reward.id] : ''));
-    row.appendChild(tabiTx);
-    box.appendChild(row);
-    // 結果の画面：ラストジャンプの金色の「+43m」が、ここへ入る（のこりが へる所を見せる）
-    if (mode === 'res' && jump > 0) countDown(tabiTx, row, info, jump);
-    // タイトル：つぎに さがす星座（きょう遊ぶと見つかるもの）
-    if (mode === 'title' && info.star) {
-      row = el('div', 'nb-todo-row');
-      row.appendChild(icon(Art.spr.starSmall, 26));
-      row.appendChild(el('span', '', tx.todoStar(tx.star(info.star))));
-      box.appendChild(row);
-    }
-    if (mode === 'res') return;          // 結果の画面では、進みの線は出さない（低い画面で吹き出しにかからない高さにする）
-    var bar = el('div', 'nb-tabibar'), fill = el('i');
-    fill.style.width = Math.max(2, Math.min(100, info.tabi.frac * 100)).toFixed(1) + '%';
-    bar.appendChild(fill);
-    box.appendChild(bar);
+    });
+    requestAnimationFrame(function () { Array.prototype.forEach.call(box.querySelectorAll('.nb-todo-row span'), function (n) { fit(n); }); });
   }
 
   // ------------------------------------------------------------------ 入口の先の画面
@@ -147,6 +113,22 @@
     clear(body);
     body.scrollTop = 0;
     return body;
+  }
+
+  // とっくん：カードを1つ押すだけ（押すと すぐもどる）
+  function sheetToku(list, cur) {
+    var body = sheet(tx.tkTitle, tx.tkSub), grid = el('div', 'nb-tkgrid');
+    [{ id: 'auto' }].concat(list).forEach(function (g) {
+      var on = g.id === 'auto' ? !cur : g.id === cur, b = el('button', 'nb-tkcard' + (on ? ' nb-cur' : ''));
+      b.setAttribute('data-kg-act', 'toku-' + g.id);
+      b.appendChild(el('b', '', tx.toku[g.id]));
+      b.appendChild(el('span', '', tx.tokuEx[g.id]));
+      if (on) b.appendChild(el('i', 'nb-tk-tag', tx.tkNow));
+      else if (g.old) b.appendChild(el('i', 'nb-tk-tag nb-old', tx.tkOld));
+      tap(b, function () { NB.Hub.pickToku(g.id); });
+      grid.appendChild(b);
+    });
+    body.appendChild(grid);
   }
 
   function sheetDrills(list) {
@@ -185,16 +167,17 @@
     body.appendChild(grid);
   }
 
+  // たび：はじめは月まで（とちゅうで なかまが3人）。月に着いたら、つぎの行き先まで（火星 → 木星 → 土星 …）
   function tabiBar(tabi, cur) {
     var wrap = el('div', 'nb-tabi');
     var head = el('div', 'nb-tabi-head');
-    head.appendChild(el('b', '', tx.tabiTitle));
-    head.appendChild(el('span', '', tx.tabiLine(tabi.into, tabi.goal) + (tabi.lap > 0 ? '　' + tx.tabiLap(tabi.lap) : '')));
+    head.appendChild(el('b', '', tx.tabiTitle(tabi.dest)));
+    head.appendChild(el('span', '', tx.tabiLine(tabi.into, tabi.goal) + (tabi.lap > 0 ? '　' + tx.tabiLap(NB.Collect.destOf(tabi.lap - 1).id) : '')));
     wrap.appendChild(head);
     var line = el('div', 'nb-tabi-line'), fill = el('i');
     fill.style.width = Math.max(1, Math.min(100, tabi.frac * 100)).toFixed(1) + '%';
     line.appendChild(fill);
-    tabi.marks.forEach(function (m) {
+    if (!tabi.lap) tabi.marks.forEach(function (m) {
       var mk = el('div', 'nb-tabi-mark' + (m.open ? ' nb-open' : ''));
       mk.style.left = (m.at / tabi.goal * 100).toFixed(1) + '%';
       mk.appendChild(charaIcon(m.id, 44, !m.open));
@@ -204,10 +187,10 @@
     me.style.left = Math.max(0, Math.min(100, tabi.frac * 100)).toFixed(1) + '%';
     me.appendChild(charaIcon(cur, 40, false));
     line.appendChild(me);
-    var moon = el('div', 'nb-tabi-mark nb-tabi-moon nb-open');
-    moon.style.left = '100%';
-    moon.appendChild(icon(Art.spr.moon, 50));
-    line.appendChild(moon);
+    var end = el('div', 'nb-tabi-mark nb-tabi-moon nb-open');
+    end.style.left = '100%';
+    end.appendChild(icon(Art.dest(tabi.dest), 50));
+    line.appendChild(end);
     wrap.appendChild(line);
     return wrap;
   }
@@ -218,7 +201,8 @@
   }
 
   // 空で見つけた星座（新しい順。見つけていないものは、数と、つぎにうかぶ2つの影だけ）
-  function starGrid(body, save) {
+  // news = { zoo, star }：ふえたもの（図鑑を開いたとき、そこまで送って光らせる）
+  function starGrid(body, save, news) {
     var St = NB.Stars, ids = Object.keys(save.stars).filter(function (id) { return St.get(id); }), n = ids.length, all = St.LIST.length, hi = document.getElementById('app').getAttribute('data-grade') === 'hi';
     var h = el('h3', 'nb-zk-h', tx.zkStars + '  ' + n + ' / ' + all), g = St.golds(save);
     if (g > 0) { h.appendChild(icon(Art.spr.starSmall, 22)); h.appendChild(document.createTextNode('×' + g)); }
@@ -226,7 +210,7 @@
     body.appendChild(el('p', 'nb-zk-how', tx.zkStarsHow));
     var grid = el('div', 'nb-stargrid');
     ids.reverse().forEach(function (id) {
-      var c = St.get(id), e = save.stars[id], card = el('div', 'nb-starcard' + (e.g ? ' nb-gold' : ''));
+      var c = St.get(id), e = save.stars[id], card = el('div', 'nb-starcard' + (e.g ? ' nb-gold' : '') + (news && news.star === id ? ' nb-new' : ''));
       card.appendChild(NB.SkyShow.icon(id, 118, 84, !!e.g));
       card.appendChild(el('b', '', hi ? c.kanji : c.kana));
       card.appendChild(el('span', '', tx.zkSeason[c.season] + (hi && c.note ? '\n' + c.note : '')));
@@ -241,22 +225,16 @@
     body.appendChild(grid);
   }
 
-  function sheetZukan(list, tabi, save) {
+  function sheetZukan(list, tabi, save, news) {
     var body = sheet(tx.zkTitle, '');
     body.appendChild(tabiBar(tabi, NB.Render.charaId()));
-    // これまでに取ったメダル（きのう取った銀が、つぎの日に消えたように見えないように）
-    var mn = save.medals || {}, mrow = el('div', 'nb-zk-medals');
-    if ((mn.gold || 0) + (mn.silver || 0) + (mn.bronze || 0) > 0) {
-      mrow.appendChild(el('b', '', tx.zkMedals));
-      ['gold', 'silver', 'bronze'].forEach(function (k) { var sp = el('span', ''); sp.appendChild(medal(k, true)); sp.appendChild(document.createTextNode('×' + (mn[k] || 0))); mrow.appendChild(sp); });
-      body.appendChild(mrow);
-    }
-    starGrid(body, save);
+    // 空の なかま（12 こ）を先に。星座は 71 こまで ふえるので、後ろに置く（前は、星座が 10 こをこえると なかまが画面の外に出て、
+    // 「ききゅうが ふえた」と言われて開いても見つからなかった）
     var open = list.filter(function (z) { return z.open; }).length;
     body.appendChild(el('h3', 'nb-zk-h', tx.zkNakama + '  ' + open + ' / ' + list.length));
     var grid = el('div', 'nb-zoogrid');
     list.forEach(function (z) {
-      var card = el('div', 'nb-zoocard' + (z.open ? ' nb-open' : '')), pic = el('div', 'nb-zoo-pic');
+      var card = el('div', 'nb-zoocard' + (z.open ? ' nb-open' : '') + (news && news.zoo.indexOf(z.id) >= 0 ? ' nb-new' : '')), pic = el('div', 'nb-zoo-pic');
       pic.style.background = skyCss(z.zone);
       pic.appendChild(icon(z.open ? Art.zoo[z.id] : Art.shade(Art.zoo[z.id], z.zone === 'stars' || z.zone === 'aurora' || z.zone === 'moon' ? 'rgba(150,165,235,0.5)' : 'rgba(16,22,78,0.5)'), 84));
       card.appendChild(pic);
@@ -266,6 +244,24 @@
       grid.appendChild(card);
     });
     body.appendChild(grid);
+    starGrid(body, save, news);
+    // これまでに取ったメダル（きのう取った銀が、つぎの日に消えたように見えないように）
+    var mn = save.medals || {}, mrow = el('div', 'nb-zk-medals');
+    if ((mn.gold || 0) + (mn.silver || 0) + (mn.bronze || 0) > 0) {
+      mrow.appendChild(el('b', '', tx.zkMedals));
+      ['gold', 'silver', 'bronze'].forEach(function (k) { var sp = el('span', ''); sp.appendChild(medal(k, true)); sp.appendChild(document.createTextNode('×' + (mn[k] || 0))); mrow.appendChild(sp); });
+      body.appendChild(mrow);
+    }
+  }
+  // ふえたもののカードまで送って、1回光らせる（画面に出てから呼ぶ）
+  function showNew() {
+    var body = $('sheetBody'), list = body.querySelectorAll('.nb-new'), first = list[0], a, b;
+    if (!first) return;
+    a = first.getBoundingClientRect(); b = body.getBoundingClientRect();
+    if (a.bottom > b.bottom - 8) body.scrollTop += a.top - b.top - (b.height - a.height) / 2;
+    Array.prototype.forEach.call(list, function (n, i) {
+      anim(n, [{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(0.98)' }, { transform: 'scale(1)' }], { duration: 520, delay: 260 + 120 * i, easing: 'ease-out' });
+    });
   }
 
   function starItem(lv, text) {                 // text には答え方の指定（「分数で」など）がもう入っている
@@ -321,15 +317,16 @@
     body.appendChild(cols);
   }
 
-  function sheetChara(list, cur, tabi) {
+  function sheetChara(list, cur, tabi, fresh) {
     var body = sheet(tx.chTitle, ''), grid = el('div', 'nb-chgrid');
     list.forEach(function (c) {
-      var b = el('button', 'nb-chcard' + (c.open ? '' : ' nb-lock') + (c.id === cur ? ' nb-cur' : ''));
+      var b = el('button', 'nb-chcard' + (c.open ? '' : ' nb-lock') + (c.id === cur ? ' nb-cur' : '') + (fresh && fresh.indexOf(c.id) >= 0 ? ' nb-new' : ''));
       b.setAttribute('data-kg-act', 'chara-' + c.id);
       if (!c.open) b.setAttribute('aria-disabled', 'true');
       b.appendChild(charaIcon(c.id, 110, !c.open));
       b.appendChild(el('b', '', c.open ? tx.charas[c.id] : tx.zkLock));
       if (!c.open) b.appendChild(el('span', '', tx.chLock(c.left)));
+      else if (fresh && fresh.indexOf(c.id) >= 0) b.appendChild(el('span', '', tx.chNew));
       if (c.open) tap(b, function () { NB.Hub.pickChara(c.id); });
       grid.appendChild(b);
     });
@@ -404,6 +401,19 @@
     anim($('deTime'), [{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.4)' });
   }
 
+  // 入口のボタンの中身：上に小さい字・まん中に大きい字・下に小さい字（空ならその行は無い）。はばに入らない字は縮める
+  function two(b, top, main, sub, md, cls) {
+    clear(b);
+    b.classList.toggle('nb-invite', cls === 'nb-invite');
+    b.classList.toggle('nb-picked', cls === 'nb-picked');
+    var a = [], sm;
+    if (top) { b.appendChild(el('small', '', top)); a.push(b.lastChild); }
+    b.appendChild(el('b', '', main)); a.push(b.lastChild);
+    if (sub) { sm = el('small', '', ''); if (md) sm.appendChild(medal(md, true)); sm.appendChild(document.createTextNode(sub)); b.appendChild(sm); a.push(sm); }
+    b.appendChild(el('i', 'nb-dot'));
+    requestAnimationFrame(function () { a.forEach(function (n) { fit(n); }); });
+  }
+
   // ------------------------------------------------------------------ 公開
 
   NB.Home = {
@@ -414,73 +424,56 @@
         b.textContent = tx.dock[k];
         b.appendChild(el('i', 'nb-dot'));
       });
+      Object.keys(TAB_ID).forEach(function (k) { $(TAB_ID[k]).textContent = tx.tabs[k]; $(TAB_ID[k]).appendChild(el('i', 'nb-dot')); });
       $('btnBack').textContent = tx.back;
       $('btnDrillBack').setAttribute('aria-label', tx.back);
     },
-    icon: icon, charaIcon: charaIcon,
+    icon: icon, charaIcon: charaIcon, medal: medal,
 
-    // きょうの やること（待機：左の札／結果：カードの下）
-    todo: function (info, scene, jump) {
-      todoRows($('readyTodo'), info, 'ready');
-      todoRows($('resTodo'), info, 'res', jump);
-    },
+    // きょうの やること（待機の、左の札。結果の画面には出さない：言うことは カードの3つまで）
+    todo: function (info) { todoRows($('readyTodo'), info, 'ready'); },
     titleTodo: function (info) { todoRows($('titleTodo'), info, 'title'); },
 
-    // 下の入口：遊んだ回数で1つずつ出る。まだ開いていない・新しいものがある入口には印
+    // 下の入口：遊んだ回数で1つずつ出る。まだ開いていない・新しいものがある入口には印。
+    // ボタンのはばは、中の字が替わっても変えない（さそいが出ると列がずれて、位置で覚えた子が ちがう画面を開いていた。4:3 では板にもかかった）
     dock: function (info) {
       DOCK.forEach(function (k) {
         var b = $(DOCK_ID[k]);
         b.classList.toggle('nb-on', !!info.dock[k]);
         b.classList.toggle('nb-fresh', !!info.fresh[k] && k !== 'quit');
       });
-      // タイムアタックへの さそい（collect.js の invite）
-      var d = $('btnDrills'), v = info.invite, sm;
-      clear(d);
-      d.classList.toggle('nb-invite', !!v);
-      if (!v) d.appendChild(document.createTextNode(tx.dock.drills));
-      else {
-        d.appendChild(el('span', '', v.name));
-        sm = el('small', '', '');
-        if (v.kind === 'medal') sm.appendChild(medal(v.medal, true));
-        sm.appendChild(document.createTextNode(tx.drInvite(v, tx.resMedal)));
-        d.appendChild(sm);
-      }
-      d.appendChild(el('i', 'nb-dot'));
+      // とっくん：いま選んでいる組の名前
+      two($('btnToku'), tx.dock.toku, tx.toku[info.tokuNow || 'auto'], '', null, info.tokuNow ? 'nb-picked' : '');
+      // タイムアタック：ふだんは名前だけ。さそい（collect.js の invite）のときは、名前の下に種目と「金まで ◯びょう」
+      var v = info.invite;
+      if (!v) two($('btnDrills'), '', tx.dock.drills, '', null, '');
+      else two($('btnDrills'), tx.dock.drills, tx.drShort[v.id] || v.name, tx.drInvite(v, tx.resMedal), v.kind === 'medal' ? v.medal : null, 'nb-invite');
     },
+    // 図鑑・キャラクター・にがての見出し（どれを見ているか・新しいものの印）
+    tabs: function (fresh) { Object.keys(TAB_ID).forEach(function (k) { $(TAB_ID[k]).classList.toggle('nb-fresh', !!fresh[k]); }); },
+    showNew: showNew,
 
-    // 結果：この回に見つけた星座（カードの下。ほぼ毎回ある）
-    foundStar: function (r) {
-      var box = $('resCon');
-      clear(box);
-      box.classList.toggle('nb-on', !!r);
-      if (!r) return;
-      box.setAttribute('data-gold', r.gold ? '1' : '0');
-      box.appendChild(NB.SkyShow.icon(r.id, 76, 58, r.gold));
-      box.appendChild(el('span', '', tx.starRes(r, tx.star(r.id), r.count, NB.Stars.LIST.length)));
-      anim(box, [{ transform: 'translateX(-30px)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 260, delay: 320, fill: 'backwards', easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
-    },
-
-    // 結果：図鑑に増えた・なかまになった・月に着いた（いちばん大きい知らせを1つだけ）。delay（秒）＝お祝いのカードが消えてから出す
+    // 結果：図鑑に ふえたものの札（1つにまとめる。押すと図鑑へ）と、鳴らす音の種類（無ければ null）。なかま・行き先に着いた は、カードの主役が言う。
+    // delay（秒）＝お祝いのカードが消えてから出す
     toast: function (res, delay) {
-      var box = $('toast'), c = res && res.collect, seq = ++toastSeq;
+      var box = $('resTag'), c = (res && res.collect) || { charas: [], zoo: [] }, st = res && res.star && (res.star.first || res.star.up) ? res.star : null, zoo = c.zoo, seq = ++toastSeq;
+      var pics = el('span', 'nb-tag-pics'), text = '', kind = c.charas.length ? 'chara' : c.moon ? 'moon' : c.medalStar ? 'medal' : zoo.length ? 'zoo' : null;
       clear(box);
       box.classList.remove('nb-on');
-      if (!c) return null;
-      var kind = c.charas.length ? 'chara' : c.moon ? 'moon' : c.medalStar ? 'medal' : c.zoo.length ? 'zoo' : null;
-      if (!kind) return null;
-      if (kind === 'chara') { box.appendChild(charaIcon(c.charas[0], 52, false)); box.appendChild(el('span', '', tx.chNew(tx.charas[c.charas[0]]))); }
-      else if (kind === 'medal') { box.appendChild(icon(Art.spr.starSmall, 46)); box.appendChild(el('span', '', tx.medalStar(c.medalStar))); }
-      else if (kind === 'moon') { box.appendChild(icon(Art.spr.moon, 46)); box.appendChild(el('span', '', tx.moonArrive)); }
-      else {
-        // いくつも増えた回は、増えたものの絵を小さく横にならべる（どれに会ったのかが分かる）
-        var many = c.zoo.length > 1, pics = el('span', 'nb-toast-pics' + (many ? ' nb-many' : ''));
-        c.zoo.slice(-6).forEach(function (id) { pics.appendChild(icon(Art.zoo[id], 52)); });
-        box.appendChild(pics);
-        box.appendChild(el('span', '', many ? tx.zooNewN(c.zoo.length) : tx.zooNew(tx.zoo[c.zoo[0]])));
+      if (c.medalStar && !zoo.length) { pics.appendChild(icon(Art.spr.starSmall, 46)); text = tx.medalStar(c.medalStar); }
+      else if (zoo.length || st) {
+        if (st) pics.appendChild(NB.SkyShow.icon(st.id, 76, 58, st.gold));
+        zoo.slice(st ? -1 : -3).forEach(function (id) { pics.appendChild(icon(Art.zoo[id], 48)); });
+        text = !zoo.length ? tx.starRes(st, tx.star(st.id), st.count, NB.Stars.LIST.length) : zoo.length + (st ? 1 : 0) > 1 ? tx.zooNewN(zoo.length + (st ? 1 : 0)) : tx.zooNew(tx.zoo[zoo[0]]);
       }
-      if (delay > 0) setTimeout(function () { if (seq === toastSeq && $('result').classList.contains('nb-on')) { box.classList.add('nb-on'); NB.Sfx.unlock2(kind); } }, delay * 1000);
-      else box.classList.add('nb-on');
-      anim(box, [{ transform: 'translateX(-30px)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 260, delay: 500, fill: 'backwards', easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
+      if (text) {
+        box.appendChild(pics);
+        box.appendChild(el('span', '', text));
+        box.appendChild(el('i', 'nb-tag-go'));
+        if (delay > 0) setTimeout(function () { if (seq === toastSeq && $('result').classList.contains('nb-on')) box.classList.add('nb-on'); }, delay * 1000);
+        else box.classList.add('nb-on');
+        anim(box, [{ transform: 'translateX(-30px)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 260, delay: 520, fill: 'backwards', easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
+      }
       return kind;
     },
 
@@ -498,7 +491,7 @@
       setTimeout(function () { box.classList.remove('nb-on'); }, 2800);
     },
 
-    sheetDrills: sheetDrills, sheetZukan: sheetZukan, sheetHoshi: sheetHoshi, sheetChara: sheetChara,
+    sheetToku: sheetToku, sheetDrills: sheetDrills, sheetZukan: sheetZukan, sheetHoshi: sheetHoshi, sheetChara: sheetChara,
     drillEnd: drillEnd,
   };
 })();

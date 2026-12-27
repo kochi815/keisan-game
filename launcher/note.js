@@ -4,6 +4,7 @@
  *
  *   var note = KG.Growth.render(el, profile, { tab: 'mite', onBack: fn, now: Date.now(), sound: fn(kind) });
  *       el は大きさの決まった要素（その中いっぱいに描く）。onBack を渡すと「もどる」ボタンが出る。
+ *       events（launcher/day.js の events(profile)）を渡すと、みてみてカードが ゲームのできごと（国をとった など）も題材にする。
  *       → { el, tab(id), refresh(), model(), destroy() }
  *   KG.Growth.TABS   タブの id の一覧
  *   KG.GrowthView    ページを書くための道具（h / add / tx / prep / softStar …）と、ページの登録先 PAGES
@@ -21,6 +22,7 @@
 
   // ---------------------------------------------------------------- 文言・数字
   V.tx = function (k, kanji, vars) { return KG.LauncherText.t('note.' + k, kanji ? 5 : 2, vars); };
+  V.nm = function (name, kanji) { return KG.LauncherText.tidy(name, kanji ? 5 : 2); };      // 計算の名前（小5は わかち書きを取る）
   V.sec1 = function (ms) { return (Math.round(ms / 100) / 10).toFixed(1); };
   V.comma = function (n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
   V.clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; };
@@ -39,11 +41,11 @@
   V.arrow = function () { return h('i', 'gr-arrow'); };
   // 数字＋小さな単位
   V.withUnit = function (numText, unit, cls) { var s = h('span', 'gr-num' + (cls ? ' ' + cls : ''), numText); s.appendChild(h('span', 'gr-unit', unit)); return s; };
-  // 式の文字列（'2/3 + 1/4（小数で）'）を、分数だけ上下に積んで入れる
+  // 式の文字列（'2/3 + 1/4（小数で）'）を、分数だけ上下に積んで入れる。「（小数で）」「を約分」のような注は、小さい字で横に
   V.mathInto = function (el, text) {
-    String(text).split(/(\d+\/\d+)/).forEach(function (part) {
+    KG.LauncherText.math(text).split(/(\d+\/\d+|（[^）]*で）|を約分)/).forEach(function (part) {
       var m = /^(\d+)\/(\d+)$/.exec(part);
-      if (!m) { if (part) el.appendChild(doc.createTextNode(part)); return; }
+      if (!m) { if (part) el.appendChild(/^[（を]/.test(part) ? h('small', 'gr-mnote', part) : doc.createTextNode(part)); return; }
       el.appendChild(add(h('span', 'gr-frac'), h('i', '', m[1]), h('i', '', m[2])));
     });
     return el;
@@ -196,12 +198,12 @@
   // 各ページは V.PAGES[id](body, m, ctx) → 後から描く関数（大きさが決まってから Canvas を描く）か null
   G.render = function (container, profile, opts) {
     opts = opts || {};
-    var tx = V.tx, kanji = (profile.grade || 2) >= 5;
+    var tx = V.tx, kanji = (profile.grade || 2) >= 5, more = { events: opts.events };
     var root = h('div', 'gr'), rail = h('div', 'gr-rail'), tabsEl = h('div', 'gr-tabs'), page = h('div', 'gr-page');
     var head = h('div', 'gr-head'), title = h('h2'), sub = h('p'), body = h('div', 'gr-body');
     var name = h('div', 'gr-name', tx('title', kanji));
     name.appendChild(h('small', '', profile.name || ''));
-    var offs = [], btns = {}, m = G.model(profile, opts.now), cur = null, redrawFn = null, ctx = { state: { table: 'mul9' }, cleanup: null };
+    var offs = [], btns = {}, m = G.model(profile, opts.now, more), cur = null, redrawFn = null, ctx = { state: { table: 'mul9' }, cleanup: null };
     var dead = false, ro = null;
     m.unit = tx('sec', kanji);
     // うでだめしは、記録が1つも無いあいだはタブごと出さない（「まだ」だけの一覧を見せない）
@@ -241,7 +243,7 @@
 
     function show(id, keep) {
       if (!V.PAGES[id] || !has(id)) id = 'mite';
-      if (!m) { m = G.model(profile, opts.now); m.unit = tx('sec', kanji); }
+      if (!m) { m = G.model(profile, opts.now, more); m.unit = tx('sec', kanji); }
       if (ctx.cleanup) { ctx.cleanup(); ctx.cleanup = null; }
       cur = id;
       tabs.forEach(function (t) {
@@ -249,7 +251,7 @@
         if (x.b.classList.contains('gr-on') !== on) { x.b.classList.toggle('gr-on', on); drawIcon(x.cv, t.id, on ? t.c : null); }
         if (on) {
           title.textContent = tx(t.h, kanji);
-          sub.textContent = t.id === 'table' ? tx('tbTap', kanji) : t.id === 'speed' && m.gains.length ? tx('gainHow', kanji) : '';
+          sub.textContent = t.id === 'table' ? tx('tbTap', kanji) : '';
         }
       });
       body.textContent = '';

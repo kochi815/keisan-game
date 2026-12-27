@@ -59,12 +59,12 @@
     var s = playSize();
     R.prepare(s.w, s.h, stage.bg);
     R.later(function () { Art.label(ZB.T('battleGo'), 'banner'); Art.label(ZB.Text.stageName(stage), 'sub'); });
-    R.later(function () { Art.warmBoss('gen', ZB.Stages.lookOf(stage)); });      // つぎのステージの総大将
+    R.later(function () { Art.warmBoss('gen', ZB.Stages.lookOf(stage)); ZB.Lords.warm(ZB.Stages.lookOf(stage)); });      // つぎのステージの総大将
     if (warmed) return;                            // ここから下は1回だけ（ステージによらない絵）
     warmed = true;
     R.later(function () { Art.warmBoss('nige'); });
     // 一騎打ちの武将は、計算のしるしで色がちがう（acts.js の lookOf）。その学年で出る色を先に作る
-    (profile.grade >= 4 ? ['duelR', 'duelB', 'duelY', 'duelG', 'duelP'] : ['duelR', 'duelB', 'duelY']).forEach(function (k) { R.later(function () { Art.warmBoss('duel', k); }); });
+    (profile.grade >= 4 ? ['duelR', 'duelB', 'duelY', 'duelG', 'duelP'] : ['duelR', 'duelB', 'duelY']).forEach(function (k) { R.later(function () { Art.warmBoss('duel', k); ZB.Lords.warm(k); }); });
     R.later(ZB.Strike.warm);
     R.later(function () { Art.label(ZB.T('ikioi'), 'note'); Art.label(ZB.T('hudToBest'), 'note'); });
   }
@@ -137,9 +137,9 @@
           wearLate = false;
           Art.setWear(Meta.wear(G.X.save));
           if (it.k === 'w') ZB.Strike.fresh = it.name;             // つぎの合戦の最初の一撃で、武器の名前をもう1回 言う
-        });
+        }, d.head.k === 'unlock');                                 // 見出しが「◯◯が ひらいた！」なら、左の帯では くり返さない
       }
-      if (d.perfect) ZB.Strike.perfect(ups.length ? 0.4 + 2.1 * Math.min(3, ups.length) : 1);
+      if (d.perfect) ZB.Strike.perfect(ups.length ? 0.4 + 2.1 * Math.min(3, ups.length) : 0.6, d.head.k === 'perfect');
     };
     G.init({ profile: profile, ui: UI, rng: rng, stage: fixed });
     Home.title();                                                // 2日目からは「きのうの つづき」と「きょうやること」

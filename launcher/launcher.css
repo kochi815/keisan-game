@@ -191,14 +191,7 @@
 .lc-guest {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--u) * 18);
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 10);
-  padding: 6px 8px 6px 8px;
-  border-radius: 999px;
-  background: rgba(10, 12, 60, 0.5);
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.13);
+  bottom: calc(var(--u) * 24);
   transform: translateX(-50%);
   white-space: nowrap;
 }
@@ -212,40 +205,6 @@
   --kg-btn-glow: rgba(140, 240, 215, 0.85);
   min-width: 132px;
   min-height: 64px;
-}
-
-.lc-seg {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.lc-seg button {
-  min-width: 88px;
-  min-height: 64px;
-  padding: 0 calc(var(--u) * 16);
-  border: 0;
-  border-radius: 999px;
-  font: inherit;
-  font-size: calc(var(--u) * 20);
-  color: rgba(255, 255, 255, 0.8);
-  background: transparent;
-  cursor: pointer;
-  outline: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.lc-seg button.lc-on {
-  color: #0b2a55;
-  background: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-
-.lc-seg button.kg-pressed {
-  transform: scale(0.95);
 }
 
 /* 「ホーム画面に追加」のひとこと */

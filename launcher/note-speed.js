@@ -3,28 +3,28 @@
  * 数え方の決まりは shared/growth.js の冒頭（KG.Growth.NOBI）。
  *
  * はやさのページで決めたこと:
- * - いちばん上は「はやく なった けいさん ◯こ」と、のびた順に3つの「はじめ ◯びょう → いま ◯びょう（◯びょう ちぢんだ）」。
- *   みてみてカードが「はやく なった！」の日は、同じ計算を「いつも → きょう」で先頭に出す（2つのページで同じ話をする）。
- *   カードに のびポイントの「+◯」は書かない。書くと、足し算しても大きい数と合わない（数え方がちがうので合わなくて正しいが、
- *   子どもには計算まちがいに見える。3枚以下の日は、144 日中 144 日が合わなかった）。
- * - のびた計算が無いとき：遊びはじめて7日までは出さない（下の「スタートの はやさ」が話の中身になる）。
- *   それより長く続けている子には「はやさは おなじくらい。ふえたのは…」と、本当に増えた数（できるように なった もんだい など）を出す。
- *   続けている子に「つづけると でるよ」と言わない。
- * - 下は のびポイント（これまでの最高）と、日ごとの積み上がりの線。たての目もりは引きのばさない
- *   （m.nobi.top。はかりのゆれだけの子は下のほうで横ばい、のびている子は上まで届く）。
- *   のびポイントが まだ 0 のあいだ（はじめの4〜5日。変わらない子はもっと長い）は、0 点も空のグラフも出さずに「スタートの はやさ」
- *   ＝これから くらべる元の秒数を3つ出す。グラフは、0 より大きい控えが2つ そろってから。
- *   のびポイントが付いたあとでも、「はじめ → いま」の札が1枚も無い日（はじめの1週間の 3〜5%）は、上に「スタートの はやさ」を出す。
- * - のびポイントが目もりの 1/4 に届くまで（はじめの1〜2週間。速さの変わらない子は1か月以上）は、線でなく「ほしの みち」を出す：
- *   50・100・200… の節目に星がならび、通った星は金色、「つぎの 100てんまで あと 65」。目もりは引きのばさない決まりのままなので、
- *   線だと地面をはって見え、すぐ上の「はやく なった けいさん 4こ」と話が合わなかった（7日目で高さ3〜21%）。
+ * - 上は「はやく なった けいさん」（3枚まで）。いちばん左は、ゲームの結果で見た同じ式の伸び（m.grew。「7×7 まえ 7.4 → きょう 3.3びょう」）。
+ *   きょう遊んでいない・きょうは伸びた式が無い日は、7日前までの いちばん新しいもの（日付を付ける）。そのあとに、計算ごとの「はじめ → いま」を のびた順に。
+ *   みてみてカードが「はやく なった！」の日は、同じ計算を「いつも → きょう」で出す（2つのページで同じ話をする。きょうの話が先）。1枚も無い日は、上の段ごと出さない。
+ *   見出しの「◯こ」は、札より多くあるときだけ書く（札の数と合わない数を書かない）。カードに のびポイントの「+◯」は書かない（足し算しても合わない）。
+ * - 下の箱は1つだけ。何を出すかは、その子に「うごいているもの」で決める：
+ *     小5 … 受験の計算（3.14・割合・逆算・分数・比）の、といた数と いまの速さ。はっきり速くなった計算だけ「はじめ → 今」と ▲。遅くなった行に下向きの印は付けない（数字はそのまま）。
+ *           のびポイントは、遅い子では2週目から45日目まで同じ数・同じ絵だった。といた数は、遅い子でも1週間で倍になる。
+ *     小2 … のびポイントが さいごの7日に ふえた子は、その線（下）。はじめの5日で まだ 0 なら「スタートの はやさ」＝これから くらべる元の秒数。
+ *           どちらでもない子（速さの変わらない子）は「ふえて いるよ」：おぼえた 九九・できるように なった もんだい・ほしが ついた けいさん（どれも毎日ふえる本当の数）。
+ *           前は 20日・863問の子に「ここから スタート！」と言い、「つぎの 50てんまで あと 17」の同じ絵が45日目まで続いた。
+ * - のびポイントの線：たての目もりは引きのばさない（m.nobi.top。はかりのゆれだけの子は下のほうで横ばい、のびている子は上まで届く）。
+ *   線は、0 より大きい控えが2つ そろってから。のびポイントが目もりの 1/4 に届くまでは、線でなく「ほしの みち」を出す：
+ *   50・100・200… の節目に星がならび、通った星は金色、「つぎの 100てんまで あと 65」（線だと地面をはって見える）。
  * - 「きょう +◯」は、ふえた日だけ出す。はじめの1週間は、はじめた日を左はしにして右へのびる形（これからの日は点線の丸）。
  */
 (function () {
   'use strict';
   var KG = (globalThis.KG = globalThis.KG || {});
   var V = KG.GrowthView, PAGES = V.PAGES, G = KG.Growth;
-  var h = V.h, add = V.add, tx = V.tx, arrow = V.arrow, withUnit = V.withUnit, sec1 = V.sec1, comma = V.comma, clamp = V.clamp;
+  var h = V.h, add = V.add, tx = V.tx, arrow = V.arrow, withUnit = V.withUnit, sec1 = V.sec1, comma = V.comma, clamp = V.clamp, nm = V.nm;
+
+  var START_DAYS = 5;                                               // 「スタートの はやさ」を出すのは、遊んだ日が これまで
 
   // ---------------------------------------------------------------- のびポイントの積み上がり
   function drawNobi(cv, m) {
@@ -134,54 +134,76 @@
     c.fillStyle = '#2f6fe4'; c.beginPath(); c.arc(ex, ey, 9.5 * U, 0, 7); c.fill();
   }
 
-  // 「はじめ → いま」のカード1枚。g = { name, before, now }（ms）。today のときは「いつも → きょう」
+  // 「まえ → いま」のカード1枚。g = { name, before, now }（ms）。labels = [左の字, 右の字]、tag = 右上の札（きょう！・12/25。無ければ null）
   // 単位は「いま」の数字にだけ付ける（「はじめ 5.1 → いま 4.2びょう」。カードの幅に収める）
-  function gainCard(g, m, today) {
-    var k = m.kanji, card = h('div', 'gr-gain' + (today ? ' gr-gain-today' : '')), ba = h('div', 'gr-ba' + (g.before >= 9950 || g.now >= 9950 ? ' gr-long' : ''));
-    add(ba, h('small', '', tx(today ? 'usual' : 'from', k)), h('small', '', tx(today ? 'today' : 'now', k)),
+  function gainCard(g, m, labels, tag, today) {
+    var k = m.kanji, card = h('div', 'gr-gain' + (tag ? ' gr-gain-tag' : '') + (today ? ' gr-gain-today' : '')), ba = h('div', 'gr-ba' + (g.before >= 9950 || g.now >= 9950 ? ' gr-long' : ''));
+    add(ba, h('small', '', labels[0]), h('small', '', labels[1]),
       h('span', 'gr-num gr-was', sec1(g.before)), arrow(), withUnit(sec1(g.now), m.unit, 'gr-is'));
     // ちぢんだ秒数は、見えている2つの数の差（画面の上で引き算が合う）
     var by = (Math.round(g.before / 100) - Math.round(g.now / 100)) / 10;
-    return add(card, h('b', g.name.length >= 8 ? 'gr-long' : '', g.name), today ? h('em', '', tx('gainToday', k)) : null, ba, h('u', 'gr-by', tx('gainBy', k, { s: by.toFixed(1) + m.unit })));
+    return add(card, V.mathInto(h('b', KG.LauncherText.math(g.name).length >= 8 ? 'gr-long' : ''), g.name), tag ? h('em', '', tag) : null, ba, h('u', 'gr-by', tx('gainBy', k, { s: by.toFixed(1) + m.unit })));
+  }
+  // これから くらべる元（はじめの5日で、のびポイントが まだ無い子）
+  function startBox(m, starts, alone) {
+    var k = m.kanji, st = h('div', 'gr-start'), cards = h('div', 'gr-start-row');
+    starts.forEach(function (g) {
+      cards.appendChild(add(h('div', 'gr-start-c'), h('b', g.name.length >= 8 ? 'gr-long' : '', nm(g.name, k)), withUnit(sec1(g.sec), m.unit), h('em', '', tx('stHere', k))));
+    });
+    return add(st, starts.length ? h('span', 'gr-start-h', tx('stT', k)) : null, starts.length ? cards : null, h('small', '', tx(starts.length ? 'stNote' : alone ? 'nbNone' : 'nbNote', k)));
+  }
+  // 本当に増えている数（速さの変わらない子）
+  function growBox(m, alone) {
+    var k = m.kanji, box = h('div', 'gr-start gr-grow'), row = h('div', 'gr-start-row');
+    [['stayLit', m.lit.n, m.lit.today], ['stayCleared', m.cleared.length, m.clearedToday], ['stayStars', m.starred, m.starredToday], ['stayNear', m.near.length, 0]].filter(function (q) { return q[1] > 0; }).slice(0, 3)
+      .forEach(function (q) {
+        row.appendChild(add(h('div', 'gr-start-c'), h('b', '', tx(q[0], k)), withUnit(comma(q[1]), tx('ko', k)), q[2] > 0 && m.today.n > 0 ? h('em', '', tx('today', k) + ' +' + q[2]) : null));
+      });
+    return add(box, h('span', 'gr-start-h', tx(alone ? 'stayT' : 'growT', k)), row);
+  }
+  // 小5：受験の計算を1か所に
+  function examBox(m) {
+    var k = m.kanji, x = m.exam, q = tx('q', k), box = h('div', 'gr-exam'), head = h('div', 'gr-exam-h');
+    add(head, h('span', '', tx('exT', k)), withUnit(comma(x.n), q, 'gr-is'), h('small', '', tx('exKinds', k, { n: x.kinds })));
+    box.appendChild(head);
+    x.rows.forEach(function (r) {
+      var fam = tx('exam.' + r.id, k), row = h('div', 'gr-exam-r' + (r.n ? '' : ' gr-none')), name = nm(r.name, k), t = h('span', 'gr-exam-t');
+      if (r.now) {
+        if (r.before) add(t, h('span', 'gr-num gr-was', sec1(r.before)), arrow(), withUnit(sec1(r.now), m.unit, 'gr-is'), h('i', 'gr-up'));
+        else add(t, h('small', '', tx('exNow', k)), withUnit(sec1(r.now), m.unit));
+      }
+      add(row, h('b', '', fam), r.n ? withUnit(comma(r.n), q, 'gr-exam-n') : h('span', 'gr-exam-n', tx('exNone', k)), h('span', 'gr-exam-s', name && name !== fam ? name : ''), t);
+      box.appendChild(row);
+    });
+    return box;
   }
 
   PAGES.speed = function (body, m) {
-    var k = m.kanji, nb = m.nobi, c = m.mite, today = null, list = m.gains, starts = m.starts;
+    var k = m.kanji, nb = m.nobi, c = m.mite, list = m.gains, w = m.grew, cards = [];
     if (!(m.totals.n > 0)) return V.emptyBox(body, tx('nbNone', k));
-    var wrap = h('div', 'gr-fill gr-speed'), top = h('div', 'gr-gains'), head = h('div', 'gr-gains-h'), row = h('div', 'gr-gain-row');
-    if (c.kind === 'speed') {
-      today = { name: c.skill, before: parseFloat(c.before) * 1000, now: parseFloat(c.after) * 1000 };
-      starts = starts.filter(function (g) { return g.id !== c.id; });
-      list = list.filter(function (g) { return g.id !== c.id; }).slice(0, clamp(m.gainCount - 1, 0, 2));   // きょうの札とあわせて、見出しの「◯こ」より多く ならべない
+    var wrap = h('div', 'gr-fill gr-speed'), top = h('div', 'gr-gains'), head = h('div', 'gr-gains-h'), row = h('div', 'gr-gain-row'), base = [tx('from', k), tx('now', k)];
+    if (w) {
+      var p = G.util.keyParts(w.d), day = p.m + '/' + p.d;
+      // 計算の名前で言ったものは「はじめ → いま」（下の札と同じ物差し）、式で言ったものは「まえ → きょう」
+      cards.push(gainCard({ name: w.skill ? nm(w.q, k) : w.q, before: w.a, now: w.b }, m, w.skill ? base : [tx('prev', k), w.today ? tx('today', k) : day], w.today ? tx('gainToday', k) : null, w.today));
+      list = list.filter(function (g) { return g.id !== w.skill; });
     }
-    if (today || list.length) {
+    if (c.kind === 'speed' && !(w && w.skill === c.id)) {
+      cards[w && !w.today ? 'unshift' : 'push'](gainCard({ name: nm(c.skill, k), before: parseFloat(c.before) * 1000, now: parseFloat(c.after) * 1000 }, m, [tx('usual', k), tx('today', k)], tx('gainToday', k), true));
+      list = list.filter(function (g) { return g.id !== c.id; });
+    }
+    list.forEach(function (g) { if (cards.length < 3) cards.push(gainCard({ name: nm(g.name, k), before: g.before, now: g.now }, m, base)); });
+    if (cards.length) {
       head.appendChild(h('span', '', tx('gainT', k)));
-      if (m.gainCount > 0) add(head, h('b', 'gr-num', String(m.gainCount)), h('span', '', tx('ko', k)));
-      if (m.gainCount > 3 && !m.gainMixed) head.appendChild(h('small', '', tx('gainTop', k)));
-      if (today) row.appendChild(gainCard(today, m, true));
-      list.forEach(function (g) { row.appendChild(gainCard(g, m)); });
-    } else if (m.totals.days >= 7) {
-      head.appendChild(h('span', '', tx('stayT', k)));
-      [['stayCleared', m.cleared.length, m.cleared.length >= 300], ['stayStars', m.starred], ['stayNear', m.near.length], ['stayLit', m.lit.n]].filter(function (q) { return q[1] > 0; }).slice(0, 3)
-        .forEach(function (q) { row.appendChild(add(h('div', 'gr-gain gr-stay'), h('b', '', tx(q[0], k)), withUnit(comma(q[1]) + (q[2] ? '+' : ''), tx('ko', k), 'gr-is'))); });
+      if (m.gainCount > cards.length) add(head, h('b', 'gr-num', String(m.gainCount)), h('span', '', tx('ko', k)));
+      cards.forEach(function (e) { row.appendChild(e); });
+      if (cards.length === 1) row.className += ' gr-one';
+      wrap.appendChild(add(top, head, row)); wrap.className += ' gr-has-gains';
     }
-    // のびポイントは もう あるのに、いま「はじめ → いま」に出せる計算が無い日（はじめの1週間）：点と空のグラフだけのページにしない
-    if (!row.firstChild && nb.total > 0 && starts.length) {
-      head.appendChild(h('span', '', tx('stT', k)));
-      starts.forEach(function (g) { row.appendChild(add(h('div', 'gr-gain gr-stay'), h('b', g.name.length >= 8 ? 'gr-long' : '', g.name), withUnit(sec1(g.sec), m.unit, 'gr-is'))); });
-    }
-    if (row.firstChild) { if (row.childNodes.length === 1) row.className += ' gr-one'; wrap.appendChild(add(top, head, row)); wrap.className += ' gr-has-gains'; }
 
-    if (!(nb.total > 0)) {
-      // まだ のびポイントが無い：これから くらべる元を見せる
-      var st = h('div', 'gr-start'), cards = h('div', 'gr-start-row');
-      starts.forEach(function (g) {
-        cards.appendChild(add(h('div', 'gr-start-c'), h('b', g.name.length >= 8 ? 'gr-long' : '', g.name), withUnit(sec1(g.sec), m.unit), h('em', '', tx('stHere', k))));
-      });
-      add(st, starts.length ? h('span', 'gr-start-h', tx('stT', k)) : null, starts.length ? cards : null, h('small', '', tx(starts.length ? 'stNote' : row.firstChild ? 'nbNote' : 'nbNone', k)));
-      add(body, add(wrap, st));
-      return null;
-    }
+    if (k && m.exam) { add(body, add(wrap, examBox(m))); return null; }
+    if (!(nb.total > 0) && (m.totals.days <= START_DAYS || !(m.lit.n + m.cleared.length + m.starred > 0))) { add(body, add(wrap, startBox(m, m.starts, !cards.length))); return null; }
+    if (!nb.moving) { add(body, add(wrap, growBox(m, !cards.length))); return null; }
     var box = h('div', 'gr-nobi'), side = h('div', 'gr-nb-side'), chart = h('div', 'gr-nb-chart'), cv = h('canvas');
     var ready = nb.series.filter(function (e) { return e.v > 0; }).length >= 2, ni = nextMile(nb.total), miles = ni >= 0 && (!ready || nb.total < nb.top * LOW);
     add(side, h('span', '', tx('nbT', k)), h('b', 'gr-num' + (nb.total >= 10000 ? ' gr-vlong' : nb.total >= 1000 ? ' gr-long' : ''), comma(nb.total)));
@@ -239,7 +261,7 @@
     var order = m.drills.slice().sort(function (a, b) { return (b.best ? 1 : 0) - (a.best ? 1 : 0); });
     order.forEach(function (d) {
       var card = h('div', 'gr-dr' + (d.best ? '' : ' gr-none')), a = h('div', 'gr-dr-a'), b = h('div', 'gr-dr-b');
-      add(a, h('i', 'gr-medal ' + (d.medal ? 'gr-' + d.medal : 'gr-no')), h('b', '', d.name));
+      add(a, h('i', 'gr-medal ' + (d.medal ? 'gr-' + d.medal : 'gr-no')), h('b', '', nm(d.name, k)));
       if (d.best) {
         a.appendChild(h('span', 'gr-dr-n', d.history.length + tx('times', k)));
         // 同じ種目どうしの比較なので、ちぢんだ秒数をそのまま言ってよい

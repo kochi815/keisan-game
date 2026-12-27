@@ -423,7 +423,7 @@
 
 /* 結果では、カードと重ならないよう足場の下に出す */
 .nb-app[data-scene="result"] .nb-balloon {
-  top: calc(var(--kg-vh) * 0.6 + var(--kg-u) * 76);
+  top: calc(var(--kg-vh) * 0.6 + var(--kg-u) * 72);
 }
 
 .nb-balloon.kg-pressed {
@@ -696,6 +696,24 @@
 .nb-pause .kg-btn-small {
   min-height: 64px;
   min-width: 120px;
+}
+
+/* 止めている間は、「つぎ」の予告も見せない（.nb-on の visibility が、親の hidden を打ち消していた） */
+.nb-app[data-scene="pause"] .nb-next.nb-on {
+  visibility: hidden;
+}
+
+/* ラストジャンプの間：テンキーは受け付けないが、灰色にしない（空の光で ふちが光る。灰色になるのは、結果のカードが出てから） */
+.nb-app[data-ending="1"] .kg-pad.kg-disabled {
+  opacity: 1;
+  transition: none;
+}
+
+/* いちばん大きい iPad（1366×1024）：キーを少し大きくして、式バーのすぐ下から始める（式とテンキーが 76px はなれて、目が遠くを往復していた） */
+@media (min-width: 1300px) and (min-height: 900px) {
+  .nb-padbox {
+    --kg-key-max: 164px;
+  }
 }
 
 /* タイトル・一時停止の間は、テンキーと式を隠す（上にかぶせた画面ごしに押せそうに見えない・止めている間に考えられない） */

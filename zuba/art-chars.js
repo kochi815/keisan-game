@@ -241,7 +241,7 @@
 
   // ------------------------------------------------------------ 武将（200×220、足もと 100,206。右向き＝主人公をにらむ）
   var BOSS_BODY = [[100, 132, 60], [52, 152, 37], [148, 152, 37], [70, 94, 39], [128, 90, 43]];
-  // 見た目の設定：体・よろい・かぶとの色と、頭のかざり（orn）、マントの色（cape。総大将だけ）。形と動きは どれも同じ。
+  // 見た目の設定：体・よろい・かぶとの色と、頭のかざり（orn）、マントの色（cape。総大将だけ）。体の形は どれも同じ（動き・武器・わざは lords.js）。
   //   一騎打ち（duel…）＝計算のしるしで体の色が決まる（＋赤・−青・×黄・÷緑・小数と分数は紫。acts.js の lookOf）
   //   総大将 ＝ 一のとりで gen（隊長）／二のとりで gen2（番長）／城 lord_◯◯（国ごとの大王。stages.js の look）
   function look(body, hi, lo, armor, armorLo, helm, helmLo, more) {
@@ -378,6 +378,25 @@
     poly(g, [138, 140, 144, 140, 141, 131]); fillStroke(g, '#ffffff', INK, 2.4); g.fill();
   }
 
+  // 目を回した顔（気絶しているとき・たおれるとき。どの武将も同じ）：顔の所だけ体の色で塗りなおして、うずまきの目・下がった まゆ・ぽかんと開いた口にする
+  function drawKo(g, p) {
+    g.save();
+    T.blobPath(g, BOSS_BODY, 0); g.clip();
+    g.beginPath(); g.ellipse(127, 122, 60, 45, 0, 0, Math.PI * 2); g.clip();
+    g.fillStyle = p.body; g.fillRect(60, 70, 130, 100);
+    disc(g, 62, 62, 56, p.hi);
+    g.restore();
+    [[104, 114], [149, 112]].forEach(function (q) {
+      var i, a, r;
+      ell(g, q[0], q[1], 14.5, 15.5, '#ffffff', INK, 3.4);
+      g.beginPath();
+      for (i = 0; i <= 26; i++) { a = i * 0.52; r = 0.6 + i * 0.4; if (i) g.lineTo(q[0] + Math.cos(a) * r, q[1] + Math.sin(a) * r); else g.moveTo(q[0], q[1]); }
+      g.strokeStyle = INK; g.lineWidth = 3.2; g.stroke();
+    });
+    line(g, 88, 97, 112, 88, INK, 6.5); line(g, 140, 87, 165, 95, INK, 6.5);
+    ell(g, 128, 151, 9.5, 8, '#8a2438', INK, 4); ell(g, 129, 155, 5.5, 3, '#ff9a9a');
+  }
+
   // よろいの部品（同じ大きさの Canvas に1つずつ。割れたら描かないだけ）
   function plateStrips(g, x, p) {
     [[x + 3, 122], [x, 137], [x + 3, 152]].forEach(function (q, i) {
@@ -470,6 +489,7 @@
     function spr(fn) { return T.sprite(200 + px * 2, 220 + py, 100 + px, 206 + py, function (g) { g.translate(px, py); fn(g); }); }
     return (bodies[key] = {
       base: spr(function (g) { drawBossBase(g, p, kind); }),
+      ko: kind === 'nige' ? null : T.sprite(126, 100, 38, 134, function (g) { g.translate(-62, -72); drawKo(g, p); }),      // 基準点は体の絵と同じ足もと
       plates: list.map(function (fn) { return spr(function (g) { fn(g, p, kind); }); }),
       // 部品が割れて飛ぶときの中心（基準点からの位置）
       plateAt: kind === 'nige' ? [[0, -150]] : [[-70, -64], [70, -64], [0, -30], [0, -150]],
@@ -482,7 +502,7 @@
       if (banners.size > 24) banners.delete(banners.keys().next().value);
       banners.set(key, bn);
     }
-    return { base: b.base, plates: b.plates, plateAt: b.plateAt, banner: bn };
+    return { base: b.base, ko: b.ko, plates: b.plates, plateAt: b.plateAt, banner: bn };
   };
   // 先に作っておく（1回に1種類。数 ms ずつ）
   Art.warmBoss = function (kind, name) { Art.makeBoss(kind, kind === 'gen' ? '★' : '+', 0, name); };

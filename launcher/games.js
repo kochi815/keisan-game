@@ -1,11 +1,13 @@
 /*
  * ランチャーから見た2本のゲーム（ホームのカードの「つぎは ◯◯」・その日のできごと・見出し絵の中身）。読むだけで、ゲームの保存には書かない。
  *   KG.LauncherGames.next(id, profile, now)   つぎの めあて → { text（1行。まだ遊んでいない・分からないときは ''）,
- *       lap（2しゅうめ からの「2しゅうめ」。無ければ ''）, tabi: null | { frac（0〜1）, text }（ほしのぼり：つぎの なかまが 遠い日に添える、たびの進み）}
+ *       best（めあての相手が自己ベスト ＝ 数がもう書いてある）, tabi: null | { frac（0〜1）, pic(c, x, y, r) }（ほしのぼり：つぎの なかまが 遠い日に添える、たびの進み。
+ *       pic は つぎの なかま（いなければ 月）の絵。名前は書かない）}
  *   KG.LauncherGames.facts(id, profile, now, base)   そのゲームで きょうあったこと → [{ k, … }]（大事な順。文は launcher/text.js の fact*）
  *       zuba   → 'kuni'（国をとった s）・'crown'（おうかん n こ）
  *       nobori → 'chara'（なかま s）・'beat'（m: bronze|silver, far）・'zoo'（ずかん s）・'con'（見つけた星座 s。often: true ＝ ほとんど毎回あるので、ほかの話と かわりばんこに）
- *   KG.LauncherGames.base(profile)            朝の控え（日付の無い数だけ：いまは おうかんの数）。facts の base にわたす
+ *   KG.LauncherGames.base(profile)            朝の控え（日付の無い数だけ：おうかんの数・たおした にげぶしょうの数）。facts・won の base にわたす
+ *   KG.LauncherGames.won(profile, base)       きょう ズバッとで たおした にげぶしょうの数（結果の画面の「◯人 たおした」の合計）
  *   KG.LauncherGames.nigeName(w)              復習の式の、ズバッとでの呼び名（「7×8丸」）。分からなければ ''
  *   KG.LauncherGames.prepare()                見出し絵の部品を先に作っておく（1回だけ。ひまな間に呼ぶ）
  *   KG.LauncherGames.look(id, profile)        見出し絵に入れるもの
@@ -95,7 +97,7 @@
   var GAMES = {
     zuba: {
       open: function (profile) { var p = copyOf(profile, 'zuba'); return p ? window.ZB.Meta.load(p) : null; },
-      // 2しゅうめ からは、季節の名前（「さくらの くさはら・一の とりで」）と「2しゅうめ」の札を付ける（はじめの日と同じ文にもどらないように）
+      // 2しゅうめ からは、季節の名前を付ける（「さくらの くさはら・一の とりで」。はじめの日と同じ文にもどらないように）
       next: function (save, grade) {
         var ZB = window.ZB, st, name, season;
         if (!(save.battles > 0)) return null;
@@ -103,9 +105,11 @@
         st = ZB.Meta.next(save);
         name = ZB.Text.stageName(st);
         season = st && st.season ? ZB.T('seasonOf_' + st.season) : '';
-        return { text: ZB.T('contNext', season + name), lap: st && st.lap >= 2 ? ZB.T('lapN', st.lap) : '', tabi: null };
+        return { text: ZB.T('contNext', season + name), best: false, tabi: null };
       },
-      base: function (save) { return { crown: sumOf(save.crown) }; },
+      base: function (save) { return { crown: sumOf(save.crown), nige: save.nigeWon | 0 }; },
+      // 控えが無い・控えに この数が無い（古い形）ときは 0。朝は まだズバッとを遊んだことが無かった子の控えは 空（＝ぜんぶ きょうのぶん）
+      won: function (save, base) { return !base || (base.crown != null && base.nige == null) ? 0 : Math.max(0, (save.nigeWon | 0) - (base.nige | 0)); },
       facts: function (save, grade, now, base) {
         var ZB = window.ZB, day = dayOf(now), out = [], id, n;
         ZB.Text.use(grade);
@@ -144,7 +148,7 @@
       open: function (profile) { var p = copyOf(profile, 'nobori'); return p ? window.NB.Meta.open(p) : null; },
       next: function (save, grade, now) {
         if (!(save.flights > 0)) return null;
-        var NB = window.NB, C = NB.Collect, tx = NB.Text.get(grade), list = NB.Meta.zones(save, grade).list, per = usual(save), day = dayOf(now), out = { text: '', lap: '', tabi: null };
+        var NB = window.NB, C = NB.Collect, tx = NB.Text.get(grade), list = NB.Meta.zones(save, grade).list, per = usual(save), day = dayOf(now), out = { text: '', best: false, tabi: null };
         var r = C.nearReward(save, grade), name = r.id ? tx.charas[r.id] : '';     // だれが なかまになるかは、ゲームの結果の画面と同じ名前で言う
         // たびの進み：前の ごほうび（さいごに なかまになった高さ）から、つぎの ごほうびまで。1つ前の ごほうびが無い・月に着いたあとは 0 から
         var t = C.tabi(save, grade), at = r.id || !t.lap ? t.total : t.into, from = 0;
@@ -162,7 +166,12 @@
         if (gap <= save.best * 0.1) out.text = zone();
         // 3) もうすぐの なかま・たびの ゴール
         else if (r.left <= per * NEAR_PLAYS) { out.text = chara(); return out; }
-        out.tabi = { frac: frac, text: TX.t(r.id ? 'tabiBar' : 'tabiBarGoal', grade, { c: name, p: Math.floor(frac * 100) }) };
+        out.tabi = { frac: frac, pic: function (c, x, y, q) {
+          var A = NB.Art;
+          if (r.id) { if (!A.chara[r.id]) A.initChara('#ff5d6c'); inside(A.chara[r.id].poses.float)(c, x, y, q * 1.12); return; }
+          c.fillStyle = '#fff3c4'; c.beginPath(); c.arc(x, y, q * 0.8, 0, 7); c.fill();
+          c.fillStyle = 'rgba(214,190,130,.55)'; [[-0.25, -0.2, 0.17], [0.25, 0.1, 0.22], [-0.1, 0.38, 0.12]].forEach(function (k) { c.beginPath(); c.arc(x + k[0] * q, y + k[1] * q, k[2] * q, 0, 7); c.fill(); });
+        } };
         if (out.text) return out;
         // 4) ずかん：あと1日 とどけば ふえる。きょう もう とどいた空なら、あした
         var zoo = C.zooList(save).filter(function (z) {
@@ -172,7 +181,7 @@
         if (zoo) { out.text = TX.t(zd && zd.d === day ? 'nextZooTom' : 'nextZoo', grade, { z: tx.zones[zoo.zone] }); return out; }
         // 5) つぎの相手（ゲームの待機画面に出るのと同じ相手・同じ高さ。日ごとに変わる）→ きのうの相手に ぜんぶ勝ったあとは、はじめての空
         var opp = NB.Meta.opponent(save, now);
-        if (opp && opp.alt > 0 && (opp.kind !== 'last' || gap > save.best * 0.25)) out.text = TX.t('nextRival', grade, { g: tx.ghostName(opp.kind, opp.far, opp.old), n: comma(opp.alt) });
+        if (opp && opp.alt > 0 && (!/^(last|usual)$/.test(opp.kind) || gap > save.best * 0.25)) { out.best = Math.round(opp.alt) >= Math.round(save.best); out.text = TX.t('nextRival', grade, { g: tx.ghostName(opp.kind, opp.far, opp.old), n: comma(opp.alt) }); }
         else out.text = gap <= save.best * 0.25 ? zone() : chara();
         return out;
       },
@@ -215,7 +224,8 @@
 
   function open(id, profile, fn, def) { return safe(function () { var s = GAMES[id].open(profile); return s ? fn(GAMES[id], s) : def; }, def); }
   KG.LauncherGames = {
-    next: function (id, profile, now) { return open(id, profile, function (g, s) { return g.next(s, profile.grade, now || Date.now()); }, null) || { text: '', lap: '', tabi: null }; },
+    next: function (id, profile, now) { return open(id, profile, function (g, s) { return g.next(s, profile.grade, now || Date.now()); }, null) || { text: '', best: false, tabi: null }; },
+    won: function (profile, base) { return open('zuba', profile, function (g, s) { return g.won(s, base && base.zuba); }, 0); },
     facts: function (id, profile, now, base) { return open(id, profile, function (g, s) { return g.facts(s, profile.grade, now || Date.now(), base && base[id]); }, []); },
     base: function (profile) { var o = {}; Object.keys(GAMES).forEach(function (id) { o[id] = open(id, profile, function (g, s) { return g.base(s); }, {}); }); return o; },
     nigeName: function (w, grade) { return safe(function () { window.ZB.Text.use(grade); return window.ZB.Meta.nigeName(w); }, ''); },

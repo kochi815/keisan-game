@@ -13,7 +13,7 @@
 
   var app, panel, eq, bar, ring, msgEl, pad, view;
   var barAnim = null, ringAnim = null, popAnim = null;
-  var msgTimer = 0, orderTimer = 0, sticky = '', countTimer = 0;
+  var msgTimer = 0, orderTimer = 0, sticky = '', resTimers = [], wrongEl = null, wrongTimer = 0;
   var swapped = false;           // 結果の画面で、大きいボタンが「ちずを みる！」になっているか（国を取った合戦のあと）
 
   function anim(node, frames, opts) {
@@ -40,10 +40,8 @@
     app.style.setProperty('--zb-me', (ZB.Colors[profile.id] || ZB.Colors.guest).main);
     $('titleBackL').textContent = T('back');
     $('again').textContent = T('again');
-    $('resHead').textContent = T('resHead');
     $('resPerL').textContent = T('resPer');
     $('resAccL').textContent = T('resAcc');
-    $('resRushL').textContent = T('resRush');
     $('pauseTitle').textContent = T('pause');
     $('resume').textContent = T('resume');
     $('quit').textContent = T('quit');
@@ -64,7 +62,7 @@
 
   UI.setScene = function (name) {
     app.setAttribute('data-scene', name);
-    if (name !== 'result') clearInterval(countTimer);
+    if (name !== 'result') { resTimers.forEach(clearTimeout); resTimers.length = 0; }
   };
 
   // ------------------------------------------------------------ 式のパネル
@@ -73,6 +71,7 @@
     popAnim = cancel(popAnim);
     panel.classList.remove('zb-pop', 'zb-pop-S', 'zb-pop-A', 'zb-pop-B');
     pad.hint(null);
+    wrongOff();
     view.show(p);
     sticky = o.note || '';
     clearTimeout(msgTimer);
@@ -100,12 +99,28 @@
     barAnim = cancel(barAnim); ringAnim = cancel(ringAnim);
     panel.classList.add('zb-calm');
   };
-  UI.typed = function (n) { view.setTyped(n); };          // n = 打てた数か、打った字の配列
+  UI.typed = function (n) { wrongOff(); view.setTyped(n); };          // n = 打てた数か、打った字の配列
   // 答えの枠をゆっくり点滅させる（分数の打ちかけで止まった：「わくを おすと けせるよ」と いっしょに）
   UI.blink = function (on) { panel.classList.toggle('zb-blink', !!on); };
   UI.flash = function (key, kind) { pad.flash(key, kind); };
   UI.hint = function (key) { pad.hint(key == null ? null : key); };
-  UI.miss = function () { view.miss(); };
+  // まちがえた：枠がゆれて、押した数字（key）が、つぎに入るはずだったマスに赤く出て すぐ消える（枠ぜんぶは赤くしない。合っていた前の字は金のまま）。
+  // key が無ければ（答えを見せたあと）ゆれるだけ
+  UI.miss = function (key) {
+    var ch = eq.querySelector('.kg-ans-ch.kg-next');
+    view.miss();
+    wrongOff();
+    if (key == null || !ch || !/^[0-9.]$/.test(key)) return;
+    wrongEl = document.createElement('i'); wrongEl.className = 'zb-wrong'; wrongEl.textContent = key;
+    ch.appendChild(wrongEl);
+    panel.classList.add('zb-oops');
+    wrongTimer = setTimeout(wrongOff, ZB.Tune.missShow);
+  };
+  function wrongOff() {
+    clearTimeout(wrongTimer);
+    if (wrongEl && wrongEl.parentNode) wrongEl.parentNode.removeChild(wrongEl);
+    wrongEl = null; panel.classList.remove('zb-oops');
+  }
   // 一の位から打った：打った数字（＝答えのいちばん右の数字と同じ）を右のマスに少しだけ うすく見せて、左のマスをはずませる
   UI.order = function () {
     var box = eq.querySelector('.kg-ans-box'), ch = box ? box.querySelectorAll('.kg-ans-ch') : [], last = ch[ch.length - 1], first = ch[0];
@@ -115,7 +130,15 @@
     anim(last, [{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
     orderTimer = setTimeout(function () { last.classList.remove('zb-ghost'); first.classList.remove('zb-here1'); }, 750);
   };
-  UI.reveal = function () { view.reveal(); };
+  // 答えを見せる。考え方の1行（「21×(9+11)」など）は、長い式ほど いっしょに縮んで読めなくなるので、パネルのあいている所まで大きくする（式は動かさない）
+  UI.reveal = function () {
+    view.reveal();
+    var h = eq.querySelector('.kg-problem-hint'), row = view.el.firstChild;
+    if (!h || !row || !(h.offsetWidth > 0)) return;
+    var px = parseFloat(getComputedStyle(h).fontSize), top = h.getBoundingClientRect().top, room = eq.getBoundingClientRect().bottom - top;
+    var to = Math.min(app.clientHeight * 0.029, px * eq.clientWidth / h.offsetWidth, room / 1.2);
+    if (to > px) h.style.fontSize = Math.floor(to * 10) / 10 + 'px';
+  };
 
   // 正解の瞬間：式が金色に光って 118% にポップ（パネルの中だけ）
   UI.pop = function (rank) {
@@ -123,8 +146,9 @@
     pad.hint(null);
     panel.classList.add('zb-pop', 'zb-pop-' + rank);
     // 長い式は 118% にするとパネルからはみ出すので、収まる倍率までにする
-    var row = view.el.firstChild, rw = row ? row.offsetWidth : 0, s = rw > 0 ? Math.min(1.18, (panel.clientWidth - 10) / rw) : 1.18;
+    var row = view.el.firstChild, rw = row ? row.offsetWidth : 0, s = rw > 0 ? Math.min(1.18, (panel.clientWidth - 28) / rw) : 1.18;
     s = Math.max(1, Math.min(s, (panel.clientHeight - 30) / Math.max(1, row ? row.offsetHeight : 1)));
+    if (eq.querySelector('.kg-revealed') || eq.classList.contains('kg-revealed')) s = Math.min(s, 1.03);       // 答えを見せた問題：下の考え方の1行が、案内の文に重ならないように
     popAnim = anim(eq, [{ transform: 'scale(1)' }, { transform: 'scale(' + s + ')', offset: 0.5 }, { transform: 'scale(' + (1 + (s - 1) * 0.85) + ')' }],
       { duration: 100, easing: 'ease-out', fill: 'forwards' });
   };
@@ -147,14 +171,20 @@
   };
 
   // ------------------------------------------------------------ 結果（docs/spec-zuba.md §7）
-  // d = { stars, best, first, near:{kind,n,to,k,id}|null, star3:{count}, quick（九九1もんの ms。出せない合戦は 0）, quick0（はじめの3合戦の ふつう。くらべて縮んでいるときだけ）, quickBest,
-  //       perfect（全問正解）, shrink:{name,a,b}（同じ式の まえ → いま）, flags:{name,flag}（上がった わざの旗）, n, ok, rush, rushBest, rushPrev, grow, skills[], nigeWon, nigeFled, nakama, chase, stage,
-  //       crown（おうかんを もらったか）, crownLine（その線。まだ無ければ 0）, odai:{k,n,now,done}|null, nearFriend（あと1回で なかまになる相手の名前）,
-  //       level, unlock（つぎに開くもの）, news（meta.js の知らせ：国とり・解放・きょうのぶん）, advance（つぎの合戦へ進むか）, target（大きいボタンの行き先）}
-  // 押せるボタンは最初から出ている（カウントアップ中でも押せる）。お世辞は言わない：祝うのは自己ベストのときだけ
-  // 結果のボタンを、押せる見た目（true）／まだの見た目（false。うすく、少し下に）にする（時刻は result.js の R.guard）
+  // 見せるのは、かえした星・★・いちばん大きいこと1つ（d.head）・小さい1行（d.sub）・うすい表（小2は「27 / 28もん」だけ、小5は 九九1問の秒と正答率）・つぎに開くもの・ボタン。
+  // d の中身は result.js（R.show）。押せるボタンは最初から出ている（押せるようになる時刻は R.guard）。お世辞は言わない
   UI.resultReady = function (on) { $('resBtns').classList.toggle('zb-wait', !on); };
-  function line(text, cls) { var el = document.createElement('div'); el.className = cls; el.textContent = text; return el; }
+  // まだ押せない間に押した：ボタンが小さく ゆれて、木の音がする
+  UI.resultWait = function () {
+    anim($('retry'), [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 160 });
+    ZB.Sfx.keyOff();
+  };
+  // 1行の字が箱に入らないときだけ、字を小さくする
+  UI.fit = function (node) {
+    node.style.fontSize = '';
+    var w = node.clientWidth, t = node.scrollWidth;
+    if (t > w && w > 0) node.style.fontSize = Math.floor(parseFloat(getComputedStyle(node).fontSize) * w / t * 98) / 100 + 'px';
+  };
   // 結果のボタン。ふだん：大「つぎへ！／もう1回！／おいかける！」＋小「ちずへ」「おなじ かっせん」。国を取ったあと：大「ちずを みる！」＋小「つぎへ！」
   function resultButtons(d, news) {
     var big = $('retry'), small = $('toMap'), name = ZB.Text.stageName(d.target || d.stage);
@@ -163,94 +193,56 @@
     big.setAttribute('data-kg-act', swapped ? 'map' : 'retry');
     small.setAttribute('data-kg-act', swapped ? 'retry' : 'map');
     $('retryMain').textContent = swapped ? T('toMapBig') : goMain;
-    // 「おいかける！」のときは、だれを追うのか（にげた人数）も言う：上の知らせは3行までなので、「◯人 にげた」が出ていないことがある。国の名前は省く
+    big.style.setProperty('--kg-btn-size', swapped ? 'calc(var(--kg-u) * 47)' : '');       // 「ちずを みる！」は字が多い（4:3 の画面で ふちに くっつく）
+    // 「おいかける！」のときは、だれを追うのか（にげた人数）も言う。国の名前は省く
     $('retrySub').textContent = swapped ? '' : d.chase ? T('chaseTo', d.nigeFled, name.split('・').pop()) : d.advance ? T('nextTo', name) : T('sameTo', name);
     small.textContent = swapped ? goMain : T('toMap');
     small.style.display = news.lap ? 'none' : '';              // つぎの しゅう が始まる：地図の場面を とばさせない
     $('again').style.display = d.advance ? '' : 'none';
   }
-  // 知らせの行を画面に収める：長い行は字を小さく。画面が低くて（Safari のタブバーなど）ボタンと重なるときは、下の行（大事でないほう）から出さない
-  function fitLines(box) {
-    var w = box.clientWidth, i, el, stage = $('resStage');
-    for (i = 0; i < box.children.length; i++) { el = box.children[i]; if (el.scrollWidth > w && w > 0) el.style.fontSize = (Math.floor(parseFloat(getComputedStyle(el).fontSize) * w / el.scrollWidth * 98) / 100) + 'px'; }
-    stage.style.display = '';
-    function over() { return box.getBoundingClientRect().bottom > $('toMap').getBoundingClientRect().top - 2; }
-    if (over() && box.children.length > 2) box.removeChild(box.lastChild);
-    if (over()) stage.style.display = 'none';
-    if (over() && box.children.length > 1) box.removeChild(box.lastChild);
+  // とどめのとき左の戦場で回った合計が、右の数字の場所へ飛んできて そのまま収まる（もう見た数を 0 から数え直さない）
+  function flyStars(node) {
+    var f = $('cv').getBoundingClientRect(), r = node.getBoundingClientRect(), x = f.left + f.width * (ZB.Render.mirror ? 0.53 : 0.47) - (r.left + r.width / 2), y = f.top + f.height * 0.4 - (r.top + r.height / 2);
+    ZB.Fx.texts.forEach(function (t) { if (t.kind === 'roll') t.t = t.d; });
+    return anim(node, [{ transform: 'translate(' + x + 'px,' + y + 'px) scale(1.05)' }, { transform: 'translate(0,0) scale(1)', easing: 'ease-out' }], { duration: 260, easing: 'cubic-bezier(0.5, 0, 0.6, 1)', fill: 'backwards' });
   }
   UI.showResult = function (d) {
-    var Sfx = ZB.Sfx, el = $('resStars'), best = $('resBest'), s3 = $('resS3'), lines = $('resLines'), rd = $('resRushD');
-    var i = 0, steps = Math.max(1, Math.min(16, d.stars)), tick = 0, k, L = [], pd = $('resPerD'), pf = $('resPerfect');
-    var news = d.news || { unlocks: [] }, lv = d.level, ups = news.unlocks || [];
+    var Sfx = ZB.Sfx, news = d.news, h = d.head, hd = $('resHead'), s3 = $('resS3'), ln = $('resLine'), words = T.apply(null, [(h.k.indexOf('near_') === 0 ? '' : 'hd_') + h.k].concat(h.args)), i, per = !ZB.Text.kid && d.quick > 0 && h.k !== 'quick';
+    function at(ms, fn) { resTimers.push(setTimeout(fn, ms)); }
+    resTimers.forEach(clearTimeout); resTimers.length = 0;
     view.clear();
-    best.className = 'zb-res-best';
-    best.textContent = '';
-    s3.className = 'zb-res-s3';
-    s3.setAttribute('data-n', String(d.star3 ? d.star3.count : 0));
     // ★3つのとなりに おうかん（線がある合戦だけ）と、おだいの 花まる（2しゅうめ から）
-    $('resCrown').style.display = d.crownLine > 0 ? '' : 'none';
-    $('resCrown').classList.toggle('zb-got', !!d.crown);
-    $('resOdai').style.display = d.odai ? '' : 'none';
-    $('resOdai').classList.toggle('zb-got', !!(d.odai && d.odai.done));
+    s3.className = 'zb-res-s3'; s3.setAttribute('data-n', String(d.star3 ? d.star3.count : 0));
+    $('resCrown').style.display = d.crownLine > 0 ? '' : 'none'; $('resCrown').classList.toggle('zb-got', !!d.crown);
+    $('resOdai').style.display = d.odai ? '' : 'none'; $('resOdai').classList.toggle('zb-got', !!(d.odai && d.odai.done));
     $('resStage').textContent = ZB.Text.stageName(d.stage);
+    $('resStars').textContent = String(d.stars);
     resultButtons(d, news);
-    // レベルの棒（この合戦でふえたぶんが のびる）と「つぎに ひらく：◯◯　あと◯こ」
-    if (lv && ZB.Home) ZB.Home.lvBar('res', lv, d.unlock, d.stars);
-    // 九九・1けたの計算1問の秒と、いままでの さいこう（問題数が少ない合戦は出さない）
-    $('resPerRow').style.display = d.quick > 0 ? '' : 'none';
-    $('resPer').textContent = d.quick > 0 ? ZB.sec(d.quick) : '';
-    pd.textContent = d.quickBest ? T('resRushBest') : d.quick0 > 0 ? T('resPerFrom', (d.quick0 / 1000).toFixed(1)) + ' →' : '';
-    pd.className = d.quickBest ? 'zb-is-best' : '';
-    pf.textContent = d.perfect ? T('resPerfect') : '';
-    pf.className = 'zb-res-perfect';
+    // いちばん大きいこと1つ
+    hd.className = 'zb-res-head zb-tone-' + h.tone + (words[0] ? '' : ' zb-one');
+    $('resHeadS').textContent = words[0]; $('resHeadB').textContent = words[1];
+    UI.fit($('resHeadS')); UI.fit($('resHeadB'));
+    ln.className = 'zb-res-line' + (d.sub ? ' zb-res-' + d.sub.tone : ''); ln.textContent = d.sub ? d.sub.text : '';
+    UI.fit(ln);
+    // うすい表：小2は「せいかい 27 / 28もん」だけ、小5は「九九・わり算 1問　はじめ 2.2 → 1.4秒」と正答率
+    $('resPerRow').style.display = per ? '' : 'none';
+    if (per) $('resPer').textContent = d.quick0 > 0 ? T('resFrom', (d.quick0 / 1000).toFixed(1), (d.quick / 1000).toFixed(1)) : ZB.sec(d.quick);
+    $('resPerRow').className = d.quick0 > 0 ? 'zb-up' : '';
     $('resAcc').textContent = d.n ? T('resAccV', d.ok, d.n) : '-';
-    $('resRush').textContent = T('resQ', d.rush);
-    // 流星タイム：自己最高との差（最高のときは「さいこう！」、そうでなければ今までの最高を小さく）
-    rd.textContent = d.rushBest ? T('resRushBest') : d.rushPrev > 0 ? T('resRushTo', T('resQ', d.rushPrev)) : '';
-    rd.className = d.rushBest ? 'zb-is-best' : '';
-    while (lines.firstChild) lines.removeChild(lines.firstChild);
-    // 知らせは3行まで（大事な順）：国とり → 金の国 → なかま → 開いたもの → おだい → 同じ式の「まえ → いま」→ わざの旗 → きょうのぶん → のびた所（同じスキルどうしの比較だけ）→ もうすぐ なかま → にげ武将 → 小5はスキル別の秒
-    if (news.took) L.push([news.all ? T('tookAll') : T('took', ZB.Text.kuniName(news.took)), 'zb-res-gold zb-res-took']);
-    if (news.gold) L.push([T('kuniGold', ZB.Text.kuniName(ZB.Stages.get(d.stage).kuni)), 'zb-res-gold zb-res-took']);
-    if (d.nakama > 0) L.push([T('resNakama', d.nakama), 'zb-res-gold']);
-    ups.forEach(function (x) { L.push([T('unlocked', ZB.Text.wearLong(x.k, x.id)), 'zb-res-gold zb-res-open']); });
-    if (d.odai && d.odai.done) L.push([T('resOdai', ZB.Text.odai(d.odai)), 'zb-res-gold']);
-    if (d.shrink) L.push([d.shrink.wrong ? T('resFixed', d.shrink.name) : T('resShrink', d.shrink.name, (d.shrink.a / 1000).toFixed(1), (d.shrink.b / 1000).toFixed(1)), 'zb-res-grow zb-res-shrink']);
-    if (d.flags) L.push([T('resFlag', d.flags.name, d.flags.flag), 'zb-res-gold']);
-    if (news.dailyDone) L.push([T('dailyDone'), 'zb-res-daily']);
-    if (!d.shrink && d.grow && d.grow.a - d.grow.b >= 100) L.push([T('resGrow', d.grow.name, (d.grow.a / 1000).toFixed(1), (d.grow.b / 1000).toFixed(1)), 'zb-res-grow']);
-    if (d.odai && !d.odai.done) L.push([T('resOdaiMiss', ZB.Text.odai(d.odai)), 'zb-res-note']);
-    if (d.nearFriend) L.push([T('nearFriend', d.nearFriend), 'zb-res-gold']);
-    if (d.nigeWon > 0) L.push([T('resNigeWon', d.nigeWon), 'zb-res-gold']);
-    if (d.nigeFled > 0 && swapped) L.push([T('resNigeFled', d.nigeFled), 'zb-res-note']);      // ふだんは大きいボタンに出ている（「1人 にげた！ つぎは …」）
-    if (!ups.length && news.lvTo > news.lvFrom) L.push([T('lvUp', news.lvTo), 'zb-res-note']);
-    if (!ZB.Text.kid && d.skills && d.skills.length) L.push([d.skills.map(function (x) { return x.name + ' ' + ZB.sec(x.ms); }).join('　'), 'zb-res-skills']);
-    L.slice(0, 3).forEach(function (x) { lines.appendChild(line(x[0], x[1])); });
-    fitLines(lines);
-    el.textContent = '0';
-    clearInterval(countTimer);
-    // かえした星が、音程を上げながらカウントアップ（その間も「もう1回」は押せる）
-    countTimer = setInterval(function () {
-      i++;
-      el.textContent = String(Math.round(d.stars * i / steps));
-      Sfx.count(tick++, i >= steps);
-      if (i < steps) return;
-      clearInterval(countTimer);
-      anim(el.parentNode, [{ transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.5)' });
-      s3.className = 'zb-res-s3 zb-on';             // ★が左から順に ともる
-      // 自己ベストのときだけ祝う。そうでなければ「あと少し」を1つだけ（いちばん近いもの）
-      // 全問正解は、事実なのでいつも祝う（自己ベストと重なったら、音は1回だけ）
-      if (d.perfect) pf.className = 'zb-res-perfect zb-on';
-      if (d.best || d.perfect) Sfx.best(); else if (d.crown) Sfx.crown();
-      if (d.crown && !d.best) { best.textContent = T('resCrown'); best.className = 'zb-res-best zb-is-best'; }
-      else if (d.best) { best.textContent = T('resBest'); best.className = 'zb-res-best zb-is-best'; }
-      else if (d.near && !(d.first && d.near.kind === 'level' && d.near.n > 50) && !((d.near.kind === 'unlock' || d.near.kind === 'best' || (d.near.kind === 'crown' && d.star3.count < 3)) && d.near.n > d.stars * 0.6)) {   // つぎの解放は、次の1合戦で届きそうなときだけ言う（いつもの表示はレベルの棒にある）
-        k = d.near;
-        best.textContent = T('near_' + k.kind, k.n, k.to, k.kind === 'unlock' ? ZB.Text.wearLong(k.k, k.id) : '');
-        best.className = 'zb-res-best zb-is-near';
-      } else if (d.first) best.textContent = T('resFirst');
-      if (!d.best && !d.perfect && !ups.length && news.dailyDone) Sfx.daily();      // 開いたものの音は、左の戦場で絵が落ちてきたとき（strike.js の S.prize）
-    }, 62);
+    if (ZB.Home) ZB.Home.nextBar($('resNext'), ZB.Game.X.save, true);
+    // 数字が飛んできて（0.26秒）収まる → 見出し → ★ → 小さい1行
+    flyStars($('resStars').parentNode);
+    for (i = 0; i < 5; i++) at(i * 50, Sfx.count.bind(Sfx, i * 2, false));
+    at(270, function () {
+      Sfx.count(12, true);
+      anim($('resStars').parentNode, [{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
+      hd.classList.add('zb-on');
+    });
+    at(430, function () {
+      s3.className = 'zb-res-s3 zb-on';            // ★が左から順に ともる
+      if (h.k === 'crown') Sfx.crown(); else if (h.tone === 'gold') Sfx.best(); else if (h.tone === 'win' && h.k !== 'unlock') Sfx.odai(); else if (d.crown) Sfx.crown();      // 開いたものの音は、左の戦場で絵が落ちてきたとき（strike.js の S.prize）
+      else if (!news.unlocks.length && news.dailyDone) Sfx.daily();
+      ln.classList.add('zb-on');
+    });
   };
 })();

@@ -422,8 +422,9 @@
     F.boss = {
       kind: kind, art: ZB.Art.makeBoss(kind, mark, flag | 0, look), x: -0.22, tx: kind === 'nige' ? Tune.nigeBossX : Tune.bossX, z: Tune.heroZ + 0.01,
       t: 0, hits: 0, total: total, broken: 0, flinch: 0, stun: false, dying: -1, flee: -1, hop: 0, landed: 0, size: SIZE[kind] || 172,
-      charge: 0, pulse: 0, bubble: 0, spin: 0, back: 0, flag: flag | 0, inMs: kind === 'nige' ? 0.6 : 0.95,
+      charge: 0, pulse: 0, bubble: 0, spin: 0, back: 0, flag: flag | 0, inMs: kind === 'nige' ? 0.6 : 0.95, crack: 0, fly: false,
     };
+    ZB.Lords.attach(F.boss, look);                 // 1体ずつちがう見せ場（lords.js）
     if (kind === 'nige') F.hush = true; else F.arena = true;
     return F.boss;
   };
@@ -444,7 +445,8 @@
     np = b.art.plates.length;
     b.hits++;
     b.flinch = 1;
-    b.charge = 0; b.bubble = 0;                    // ためていた力が ふきとぶ
+    b.charge = 0; b.bubble = 0; b.crack = 0;       // ためていた力が ふきとぶ
+    ZB.Lords.hit(b, !!last);
     b.stomp = -rnd(2.4, 3.4);                      // 打たれた直後は足ぶみしない
     var bx = b.x * F.W, by = F.gy(b.z), k = b.size * u / 220;
     breakPlates(b, last ? np : Math.min(np - 1, Math.round(b.hits / b.total * np)));
@@ -456,10 +458,20 @@
     F.startle(1);
     return { x: bx, y: by - 110 * k };
   };
+  // 答えの とちゅうの、正しい1字（n = 何字目か）：よろいに ひびが1本入って、破片が少し飛ぶ（さいごの1字の一撃で割れる）
+  F.bossChip = function (n) {
+    var b = F.boss, u = F.u, k;
+    if (!b || b.dying >= 0 || b.flee >= 0 || b.kind === 'nige') return;
+    k = b.size * u / 220;
+    b.crack = Math.max(b.crack, Math.min(5, n)); b.flinch = Math.max(b.flinch, 0.3);
+    Fx.shards(b.x * F.W + rnd(-30, 40) * k, F.gy(b.z) - rnd(70, 130) * k - b.hop, u, 3, 0.8);
+  };
   // 連撃を切り上げた：そのぶんのよろいも割る
   F.bossSkip = function (n) { var b = F.boss; if (!b || n <= 0) return; b.hits += n; breakPlates(b, Math.round(b.hits / b.total * b.art.plates.length)); };
   F.bossStun = function () { if (F.boss) { F.boss.stun = true; F.boss.charge = 0; } };
-  F.bossDie = function () { var b = F.boss; if (b) { b.dying = 0; if (b.kind === 'nige') F.hush = false; } };
+  // 総大将は、目を回したまま空へ飛んでいって星になる（FLY_SEC。とどめのスローモーションの間に ゆっくり うき上がる）
+  var FLY_SEC = 0.6;
+  F.bossDie = function () { var b = F.boss; if (b) { b.dying = 0; b.fly = b.kind === 'gen'; b.fx = b.x; b.fhop = b.hop; if (b.kind === 'nige') F.hush = false; } };
   // にげ武将が また逃げる（左へ走り去る）
   F.bossFlee = function () { var b = F.boss; if (b) { b.flee = 0; b.stun = false; F.hush = false; Fx.dust(b.x * F.W, F.gy(b.z), F.u, 8, 1.2); } };
   // わざを かえる：ひと回りして、体の色と旗のしるしが変わる（よろいの割れぐあいは そのまま）
@@ -467,6 +479,7 @@
     var b = F.boss, u = F.u;
     if (!b || b.dying >= 0 || b.flee >= 0) return;
     b.art = ZB.Art.makeBoss(b.kind, mark, b.flag, look);
+    ZB.Lords.turn(b, look);
     b.spin = 1; b.stomp = -rnd(2.4, 3.4);
     Fx.dust(b.x * F.W, F.gy(b.z), u, 10, 1.3);
     Fx.sparks(b.x * F.W, F.gy(b.z) - b.size * u * 0.5, u, 12, 1);
@@ -484,7 +497,7 @@
   F.bossPos = function () {
     var b = F.boss;
     if (!b) return { x: F.frontX() * F.W, y: F.gy(0.5) - 40 * F.u };
-    return { x: b.x * F.W, y: F.gy(b.z) - b.size * F.u * 0.5 };
+    return { x: b.x * F.W, y: F.gy(b.z) - b.size * F.u * 0.5 - b.hop * 0.8 };
   };
 
   function stepBoss(b, simDt) {
@@ -507,9 +520,10 @@
       var step = Math.floor(Math.min(1, b.t / b.inMs) * 3);
       if (step > b.landed) { b.landed = step; Fx.dust(b.x * F.W, F.gy(b.z), u, b.kind === 'nige' ? 5 : 10, 1.2); Fx.shake(b.kind === 'nige' ? 2 : 5); }
     } else if (b.dying < 0) {
-      b.hop = b.stun ? 0 : Math.abs(Math.sin(b.t * 3.2)) * 5 * u;
+      var own = ZB.Lords.step(b, simDt);           // 大王・武将ごとの動き（true ＝ 下の足ぶみは しない）
+      if (!own || b.stun) b.hop = b.stun ? 0 : Math.abs(Math.sin(b.t * 3.2)) * 5 * u;
       // 足ぶみ：ときどき大きくとんで「ずしん」。子どもが考えている間も、にらみ合いが続いて見えるように
-      if (!b.stun) {
+      if (!b.stun && !own) {
         if (b.stomp == null) b.stomp = -rnd(2.0, 3.0);
         b.stomp += simDt;
         if (b.stomp >= 0.34) {
@@ -524,6 +538,16 @@
     if (b.flinch > 0) b.flinch = Math.max(0, b.flinch - simDt * 3.4);
     if (b.dying >= 0) {
       b.dying += simDt;
+      if (b.fly) {
+        var q = Math.min(1, b.dying / FLY_SEC), e = q * q * (3 - 2 * q);
+        b.flyK = q; b.x = b.fx + (0.15 - b.fx) * (1 - (1 - e) * (1 - e)); b.hop = b.fhop + (F.gy(b.z) - F.hz * 0.3 - b.fhop) * e;      // 先に左へ、それから上へ（まん中の大きな数字の下に かくれない）
+        if (q < 1) { if (Math.random() < simDt * 40) Fx.sparks(b.x * F.W, F.gy(b.z) - b.hop, u, 1, 0.5, ZB.Art.star); return true; }
+        // キラン：空の星になる
+        Fx.slash({ k: 'ring', d: 0.45, x: b.x * F.W, y: F.hz * 0.3, r0: 10, r1: 190, flat: 1, gold: true });
+        Fx.sparks(b.x * F.W, F.hz * 0.3, u, 20, 1.2, ZB.Art.star);
+        F.landStar({ x1: b.x * F.W, y1: F.hz * 0.3, size: 17, big: true });
+        return false;
+      }
       if (b.dying > 0.2) return false;
     }
     return true;

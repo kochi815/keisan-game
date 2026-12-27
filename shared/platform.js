@@ -53,6 +53,12 @@
   var noop = function () {};
 
   function now() { return performance.now(); }
+  // その出来事が起きた時刻。画面の切りかえが重くて受け取りがおくれても、「指を離してからの時間」を正しく測れる
+  // （時刻が無い・時計の種類がちがう・先の時刻のときは、いまの時刻で代える）
+  function evT(e) {
+    var n = now(), t = e && e.timeStamp;
+    return typeof t === 'number' && t > 0 && t <= n ? t : n;
+  }
   function on(target, type, fn, opt) { target.addEventListener(type, fn, opt === undefined ? false : opt); }
   function later(err) { setTimeout(function () { throw err; }, 0); }   // 他の処理を止めずにエラーを表に出す
   function closest(t, sel) { return t && t.closest ? t.closest(sel) : null; }
@@ -435,7 +441,8 @@
       if (e.__kgTap && e.__kgTap !== el) return;
       e.__kgTap = el;
       var t = now();
-      if (t - (el.__kgTapAt || -1e9) < GHOST_MS || t - lastTap.t < GHOST_MS) return;
+      var at = evT(e);
+      if (at - (el.__kgTapAt || -1e9) < GHOST_MS || at - lastTap.t < GHOST_MS) return;
       if (disabled() || t < guardUntil) return;
       fire(e);
     }
@@ -454,7 +461,7 @@
   // iOS は指を離したあと「そのとき指の下にある要素」へ click を送る。pointerdown で画面を切り替えると、
   // 新しい画面の同じ位置にあるリンクなどが押されてしまう（ゴーストクリック）ので、ここで捨てる
   function bustGhostClick(e) {
-    if (!lastTap.el || now() - lastTap.t > GHOST_MS) return;
+    if (!lastTap.el || evT(e) - lastTap.t > GHOST_MS) return;
     if (lastTap.el.contains(e.target)) return;                 // 自分への click は onTap 側で捨てる
     if (Math.abs(e.clientX - lastTap.x) > 30 || Math.abs(e.clientY - lastTap.y) > 30) return;
     e.stopPropagation();

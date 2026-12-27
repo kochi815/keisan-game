@@ -19,6 +19,7 @@
   var timers = [];               // 実時間の予約（一時停止中は進まない）
   var pausedAt = 0, lastInput = 0, prevInput = 0, landed = 0;
   var doneKey = null;            // 前の問題を終えたキー（2度押しの見分けに使う）
+  var okKey = null, okAt = 0;    // さいごに受け取った（合っていた）キーと時刻（とちゅうの字の「トトン」の見分けに使う）
   // さいごの1字だけ残った答え（25.1_）を、はじめから打ち直した子：1字目（2）で正解になってしまうと、続き（5.12）が次の問題に流れこむ。その続きを受け流す
   var echo = { keys: [], at: 0 };
   var events = (G.events = []);
@@ -26,7 +27,7 @@
   G.scene = 'boot';
   G.hud = { show: false, stars: 0, starPulse: 9, ikioi: 0, ikioiPulse: 9, omamori: true, front: 0.45, frontOn: false, timed: false,
     gauge: 0, rushOn: false, rushLeft: 0, rushCount: 0, rushPulse: 9, rushHold: false, rushLast: false, bossName: '',
-    toBest: 0, prevBest: 0, crown: 0, toCrown: 0, crownPulse: 9, odai: null, odaiPulse: 9 };
+    toBest: 0, prevBest: 0, crown: 0, toCrown: 0, goalOn: false, crownPulse: 9, odai: null, odaiPulse: 9 };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function label(text, style) { return Art.label(text, style); }
@@ -76,12 +77,13 @@
 
   // 出題エンジンの公開の集計から、いまの様子：
   //   stars{スキル: 星}（わざの旗。結果の画面で「たし算の はたが きんに なった！」を言うために、合戦のはじめに控える）
+  //   ms{スキル: ふだん考える時間}（「まえ → いま」が、たまたま遅かった1回とくらべただけでないかを見る）
   //   pace（いちばん新しい日の速さが、流暢の目安の何倍か。目安どおり＝1。分からなければ 1）、keyMs（キーを打つ間）
   G.learnNow = function () {
-    var o = { stars: null, pace: 1, keyMs: 0 }, s, i;
+    var o = { stars: null, ms: {}, pace: 1, keyMs: 0 }, s, i;
     try { s = KG.Learn.summary(X.learn, Date.now()); } catch (e) { return o; }
     o.stars = {}; o.keyMs = s.keyMs || 0;
-    s.skills.forEach(function (k) { o.stars[k.id] = k.stars | 0; });
+    s.skills.forEach(function (k) { o.stars[k.id] = k.stars | 0; o.ms[k.id] = k.ms || 0; });
     for (i = s.days.length - 1; i >= 0; i--) if (s.days[i].pace > 0) { o.pace = s.days[i].pace; break; }
     return o;
   };
@@ -104,7 +106,7 @@
       recent: [], rally: 0, rallyUntil: 0, routUntil: 0, gauge: 0,
       pace: clamp(save.pace || Tune.pace0, Tune.paceMin, Tune.paceMax), paceN: 0,   // この子の ms÷T（時間の圧つきの問題）の移動平均
       times: [], quick: [], grown: [], ranks: { S: 0, A: 0, B: 0 }, run: { rank: null, n: 0 }, topRun: 0, bySkill: {}, fail: 0,
-      prevBest: ZB.Meta.bestOf(save, st), crownLine: line, stars0: before.stars, kidPace: before.pace,
+      prevBest: ZB.Meta.bestOf(save, st), crownLine: line, stars0: before.stars, ms0: before.ms, kidPace: before.pace,
       tailMs: clamp((before.keyMs || 300) * Tune.tailK, Tune.tailMin, Tune.tailMax),
       mashed: G.scene === 'result' && lastInput - prevInput < Tune.mashGap,      // 結果の画面をたたき続けて始まった
     });
@@ -114,7 +116,7 @@
     F.reset(Tune.front0);
     Fx.reset();
     h.show = true; h.stars = 0; h.ikioi = 0; h.omamori = true; h.gauge = 0; h.rushOn = false; h.rushCount = 0; h.bossName = ''; h.frontOn = true;
-    h.toBest = B.prevBest; h.prevBest = B.prevBest; h.crown = line; h.toCrown = line; h.crownPulse = 9; h.odai = B.odai; h.odaiPulse = 9; h.rushLast = false;
+    h.toBest = B.prevBest; h.prevBest = B.prevBest; h.crown = line; h.toCrown = line; h.crownPulse = 9; h.goalOn = save.battles >= 2; h.odai = B.odai; h.odaiPulse = 9; h.rushLast = false;
     X.ui.clearProblem();                           // 前の合戦のとどめの色（金）を消してから始める
     Sfx.bgmStart();
     setScene('play');
@@ -151,9 +153,13 @@
       frac: p.answer.keys.indexOf('/') >= 0, nige: null, beatAt: now + Tune.idleFirst, beatN: 0, power: 0, note: '', hold: 0, ms: 0,
       keep: 0,                   // まちがえた字の前までの、合っていた字の数（消さずに残してある。judge には、つぎのキーのときに打ち直す）
       tail: 0, tailAt: 0,        // まちがえた答えの続きとして受け流す、残りの数と、さいごに受け流した時刻
+      usual: 0,                  // この式・この計算を ふだん考える時間（出題エンジンの記録の、短いほう。無ければ 0）
+      big: false,                // 大きい一撃で終わったか（じっくり・一騎打ちの最後・ためた一撃。つぎの話の帯を少し待たせる）
       stuck: false,              // 分数の打ちかけが行き止まりで、ゲームが消した（この問題の時間は記録に使わない）
       early: B.asked === 0 && B.mashed ? Tune.earlyMash : 0,
     });
+    try { c.usual = KG.Learn.factStat(X.learn, p.key).ms || 0; } catch (e) { c.usual = 0; }
+    if (B.ms0[p.skill] > 0) c.usual = c.usual > 0 ? Math.min(c.usual, B.ms0[p.skill]) : B.ms0[p.skill];
     ZB.Acts.onPresent(c, now);                     // 武将の登場・流星タイムの開始・にげ武将の登場。c.phase はここで決まった幕。c.note・c.eligible もここで変わることがある
     eligible = c.eligible;
     // 群れが迫るのは先陣と大乱戦。流星タイムは線だけ（時計は壁時計）
@@ -200,6 +206,8 @@
     if (tail) { c.tail--; c.tailAt = t; log('ignored', { key: key }); Sfx.keyOff(); return; }
     if (!open || early) return;
     var j = c.judge, r, before, redo = c.keep > 0 && key === c.p.answer.keys[0];
+    // 答えの とちゅうの「トトン」：いま受け取ったばかりの字と同じキーが すぐもう1回来て、つぎの字は それではない。計算は合っているので、何もしない（44 のように つぎも同じ字なら、ふつうに受け取る）
+    if (key === okKey && t - okAt <= Tune.twinMs && !c.keep && j.count > 0 && key !== c.p.answer.keys[j.count]) { okAt = t; log('ignored', { key: key, twin: true }); Sfx.keyOff(); return; }
     if (c.keep && t >= j.ignoreUntil) {            // 合っていた字が残っている：続きから。はじめから打ち直す子（1文字目のキー）は、はじめから
       if (key === c.p.answer.keys[0] && key !== c.p.answer.keys[c.keep]) c.keep = 0; else putBack(c, t);
     }
@@ -213,12 +221,14 @@
     switch (r.status) {
       case 'ok':
         c.idleFrom = t; c.nudged = false;
+        okKey = key; okAt = t;
         ui.typed(j.count);
         ui.flash(key, 'ok');
         ui.hint(c.revealed && !r.done ? j.assist(t) : null);
         if (r.done) { doneKey = key; echo.keys = redo ? c.p.answer.keys.slice(1) : []; echo.at = t; correct(c, t); break; }
         Sfx.key(r.index);
         F.heroCharge(j.count);
+        if (c.phase === 'duel' || c.phase === 'gen') F.bossChip(j.count);      // 武将が相手：正しい1字ごとに、よろいへ ひびが入る（さいごの1字で割れる）
         break;
       case 'miss':
         c.idleFrom = t;
@@ -285,7 +295,7 @@
     c.keep = !c.revealed && typed.length === r.index && typed.every(function (k, i) { return k === ks[i]; }) ? typed.length : 0;
     c.tail = Math.max(1, ks.length - 1 - r.index); c.tailAt = now;
     ui.typed(c.keep ? ks.slice(0, c.keep) : 0);
-    ui.miss();
+    ui.miss(c.revealed ? null : key);              // 押した数字を、入るはずだったマスに赤く見せる（指で かくれて「となりを押しただけ」か「計算がちがう」かが分からない）
     ui.flash(key, 'ng');
     Sfx.miss();
     F.heroRecoil();              // 武器が「コツン」とはじかれ、モクモクが一歩前へ
@@ -315,11 +325,13 @@
   }
 
   // 「あぶない → おしかえした！」：前線が dangerAt をこえた瞬間の絵と音（主人公がふんばる・先頭が前のめり・太鼓が増える）。
-  // 迫る速さも、押し返す量も変えない。文字と時間の線も変えない（せかさない）
+  // 迫る速さも、押し返す量も変えない。文字と時間の線も変えない（せかさない）。
+  // はじめの2合戦と、武将が出てくる直前（先陣の終わり）には出さない（いちばん見せたい「武将が あらわれた」に重なる）
   function dangerTick(press, now) {
     var B = X.B, d = B.danger;
     if (!d.on) {
       if (!press || B.n < Tune.dangerFrom || B.front < Tune.dangerAt || d.n >= Tune.dangerMax || now - d.at < Tune.dangerGap) return;
+      if (X.save.battles < Tune.dangerBattles || (B.phase === 'van' && now - B.phaseAt > Tune.vanMs - Tune.dangerVanTail)) return;
       d.on = true; d.n++; d.at = now; d.beatAt = now + 700;
       F.danger = 1; F.dangerPulse = 1;
       Sfx.danger(true);
@@ -392,7 +404,7 @@
     if (vr && vr === B.run.rank) B.run.n++; else { B.run.rank = vr; B.run.n = vr ? 1 : 0; }
     var n = Score.kill({
       w: c.par.w, rank: rank, ikioi: B.ikioi, revealed: c.revealed, first: B.n === 1,
-      rush: c.phase === 'rush' && B.rush.on, rushStep: B.rush.count, comboStep: c.phase === 'gen' && c.step < B.gen.combo ? c.step : null,
+      rush: c.phase === 'rush' && B.rush.on, rushStep: B.rush.count, comboStep: c.phase === 'gen' && c.step <= B.gen.combo ? Math.min(c.step, Tune.comboTop) : null,      // 「じっくり」は、連撃の次の段（いちばん考えた1問の数字が、軽い連撃より小さくならない）
       loose: B.firstEver,
     });
     // 前線は、一撃の絵を決める前に動かす（あぶない所から押し返した一撃は、絵を1段上げる）
@@ -401,16 +413,21 @@
     X.ui.pop(vr || 'B');
     // 段（小・中・大・特大）は倒す数で決まる。しんそくは最低でも「中」。特大が続いたら、次は「大」の絵にする（毎回最大にしない）
     var tier = Math.max(Score.tierOf(n, G.gradeKey()), vr === 'S' ? 1 : 0);
+    // 重い計算を解いた一撃は、絵と音の段を上げる（14 秒がんばっても 2 秒の九九と同じ絵、にしない。星の数はそのまま）。一騎打ちと「じっくり」は、言葉と たまった力も
+    var hard = clean && c.par.std >= Tune.heavyStd, jik = c.phase === 'gen' && c.step === B.gen.combo, power = c.revealed ? 0 : c.power;
+    if (hard || (clean && ms >= Tune.heavyMs)) tier = Math.max(tier, B.ikioi >= Tune.heavyIkioi ? 3 : 2);
+    if (clean && jik) power = Math.max(power, Tune.jikkuriPower); else if (hard && c.phase === 'duel' && !c.nige) power = Math.max(power, Tune.heavyPower);
     if (tier === 3 && B.topRun >= Tune.tierRun) { tier = 2; B.topRun = 0; } else B.topRun = tier === 3 ? B.topRun + 1 : 0;
     // 生まれて初めての合戦で、はじめて いきおいが上がった一撃（3連続正解。開始 6〜12 秒）は、絵だけ「特大」：この先に もっとすごい一撃がある、と見せる
     if (B.firstEver && lvUp === 1) tier = 3;
     if (back) tier = Math.min(3, tier + 1);
     // 総大将の連撃：問題数の多い城では、1発の星を そのぶん割り引く（絵の段は、割り引く前の数で決めてある）
     var pw = Score.powOf(n);
-    if (c.phase === 'gen' && c.step < B.gen.combo) n = Score.comboFair(n, B.gen.combo, B.gen.std);
+    if (c.phase === 'gen' && c.step < B.gen.combo) { n = Score.comboFair(n, B.gen.combo, B.gen.std); B.gen.top = Math.max(B.gen.top, n); }
+    if (clean && jik) n = Math.max(n, Math.round(B.gen.top * Tune.jikkuriTop));
     // power = 考えている間に たまった力（idle.js）。絵と音だけが派手になる（星の数は同じ）
     var hit = { vr: vr, n: n, ms: rank ? ms : null, combo: B.streak, stamp: vr ? Score.stamp(vr, B.run.n, rank ? ms : 0) : null, clean: clean,
-      tier: tier, pw: pw, kind: '', power: c.revealed ? 0 : c.power, note: '' };
+      tier: tier, pw: pw, kind: '', power: power, note: '' };
     if (back) { B.danger.back++; hit.back = true; hit.note = T('pushBack'); B.backUntil = t + 420; G.dangerOff(); Sfx.pushBack(); log('pushback', { drop: Math.round(drop * 100) / 100 }); }
     var got = ZB.Acts.strike(c, hit, t, res);      // 幕ごとの一撃の絵と音。戻り値＝この正解で返した星（武将の星などを足した数）
     B.afterNige = !!c.nige;                        // にげ武将に勝った直後は、旗の知らせが読めるように、総くずれを次の正解まで待つ
@@ -418,6 +435,7 @@
     B.gauge = Math.min(1, B.gauge + got / 260);
     log('correct', { key: p.key, ms: Math.round(ms), rank: rank, n: got, tier: hit.tier, kind: hit.kind, misses: j.misses, revealed: c.revealed,
       quickFix: j.quickFix, phase: c.phase, w: c.par.w, ikioi: B.ikioi });
+    c.big = !!c.last || jik || power >= 2;
     X.cur = null;
     ZB.Acts.advance(c, t, res);
     ZB.Acts.odaiTick();
@@ -532,7 +550,7 @@
     KG.Platform.tapGuard(250);
     KG.Platform.resume('zuba');
   };
-  G.touch = function () { prevInput = lastInput; lastInput = performance.now(); if (G.scene === 'result') ZB.Result.touch(lastInput); };
+  G.touch = function () { prevInput = lastInput; lastInput = performance.now(); if (G.scene === 'result') ZB.Result.touch(lastInput, lastInput - prevInput); };
   // 答えの枠をさわった：分数の打ちかけを消して、はじめから打ち直す（約分前の分母を打って気づいた子が、わざとまちがえなくても直せる）。
   // ミスにも、助けまでの時計にも、考えた時間にも影響しない
   G.retype = function () {

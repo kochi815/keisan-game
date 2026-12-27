@@ -61,16 +61,25 @@
     Sfx.unlock();
     Sfx.start();
     G.start();
+    requestAnimationFrame(G.holdStart);       // 待機の画面が1回 描かれてから、もう一度数えなおす（画面づくりが重い端末でも、2度たたきの守りが短くならない）
   }, { on: 'up', sound: false });
   P.onTap($('btnPause'), function () { G.pause('button'); });
   P.onTap($('btnResume'), function () { G.resume(); }, { on: 'up' });
   P.onTap($('btnQuit'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnQuit2'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnTitleBack'), function () { G.quit(); }, { on: 'up' });
-  // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる
-  ['chara', 'drills', 'zukan', 'hoshi'].forEach(function (name) {
+  // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる。図鑑の中の見出し（ずかん・キャラ・にがて）も同じ
+  ['toku', 'drills', 'zukan'].forEach(function (name) {
     P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
   });
+  ['zukan', 'chara', 'hoshi'].forEach(function (name) {
+    P.onTap(document.querySelector('.nb-tabs [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
+  });
+  // 結果の知らせ：なかまになった子・図鑑に ふえたものは、押すと その場所へ行く
+  P.onTap($('resHead'), function () { if ($('resHead').classList.contains('nb-press')) Hub.open('chara', { fresh: true }); }, { on: 'up', sound: false });
+  P.onTap($('resTag'), function () { Hub.open('zukan', { fresh: true }); }, { on: 'up', sound: false });
+  // タイトルの絵を押した子に、どこを押すのかを見せる（ボタンが1回はずむ）
+  P.onTap($('title'), function (e) { if (!e.target.closest || !e.target.closest('button')) UI.pokeStart(); }, { sound: false });
   P.onTap($('btnBack'), function () { Hub.back(); }, { on: 'up' });
   P.onTap($('btnDrillBack'), function () { Hub.back(); }, { on: 'up' });
 

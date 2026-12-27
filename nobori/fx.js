@@ -105,11 +105,13 @@
       labels.push({ x: x, y: y, text: text, t: 0, life: o.life || 0.9, size: o.size || 26, color: o.color || '#ffffff', big: !!o.big, vy: o.vy == null ? -28 : o.vy, sub: o.sub || '', slot: o.slot || '' });
     },
 
-    wave: function (color) { if (waves.length < 3) waves.push({ t: 0, life: 0.55, color: color || '255,255,255' }); },
+    // delay（秒）：おくれて出す波（ラストジャンプで、つづけて2〜3回）
+    wave: function (color, delay) { if (waves.length < 4) waves.push({ t: -(delay || 0), life: 0.55, color: color || '255,255,255' }); },
     flashSky: function (a, color) { flash.a = Math.max(flash.a, a); flash.color = color || '255,255,255'; },
 
-    // dt 秒すすめる。scrollPx = この1フレームで世界（足場の層）が下へ流れた px
-    update: function (dt, scrollPx) {
+    // dt 秒すすめる。scrollPx = この1フレームで世界（足場の層）が下へ流れた px。
+    // real = スローモーションでない時間（色の波と 空の光は、いつもの速さで進める。ゆっくり重ねると、空が1秒ちかく にごって見えた）
+    update: function (dt, scrollPx, real) {
       var i, p, u;
       for (i = parts.length - 1; i >= 0; i--) {
         p = parts[i];
@@ -141,10 +143,10 @@
         if (p.t >= p.life) labels.splice(i, 1);
       }
       for (i = waves.length - 1; i >= 0; i--) {
-        waves[i].t += dt;
+        waves[i].t += real == null ? dt : real;
         if (waves[i].t >= waves[i].life) waves.splice(i, 1);
       }
-      if (flash.a > 0) flash.a = Math.max(0, flash.a - dt * 2.6);
+      if (flash.a > 0) flash.a = Math.max(0, flash.a - (real == null ? dt : real) * 2.6);
     },
   };
 

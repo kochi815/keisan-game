@@ -10,6 +10,7 @@
  *     速さランクは「きらきら」（S＝鈴、A＝高い鐘1つ）にだけ効く：しんそくでも、軽い問題は軽い音のまま（毎回最大にしない）。
  *   - 高さのある音（キー・鐘・星・ジングル）は、いま鳴っている曲の調（Sfx.tone。sfx-bgm.js が国ごとに決める）に合わせる。
  *   - 一撃の形は「手応えの条件」（立ち上がり 5ms 以内／頭の 60ms に 150〜400Hz と 1.5kHz 以上／0.15〜0.4 秒で −20dB）を守る。
+ *   - 合図（いきおい・おしかえした・おうかん・おだい・新記録）が同じ一撃に重なったら、順番に鳴らす（cue）。きらきらのてっぺんは 3.1kHz まで（hi）。
  *   - ミス・助け・にげ武将は責めない音：低くやわらかい木の音、下がるだけの短い音。ブザーは使わない。
  */
 (function () {
@@ -58,6 +59,21 @@
     if (tail) { o.decay = tail; o.release = tail; }
     A.note(m, o);
   }
+
+  // 重ねる きらきらのフレーズ。てっぺんが 3.1kHz（MIDI 103）をこえる調では、全体を1オクターブ下げる（上がっていく形は そのまま。4〜5kHz の鐘が続くと耳に痛い）
+  function hi(list) { var a = degs(list), m = Math.max.apply(null, a), d = 0; while (m - d > 103) d += 12; return a.map(function (x) { return x - d; }); }
+
+  // ------------------------------------------------------------ 合図の交通整理（いきおい・おしかえした・おうかん・おだい・新記録）
+  // 同じ一撃で2つ3つ重なることがある。どれも同じ高さの短いフレーズなので、同時に鳴らすと どれか分からず、声の上限（28）にも当たる：前の合図が終わってから鳴らす
+  var cueEnd = -9, relAt = -9, ikAt = -9, finAt = -9, tookAt = -9;       // 前の合図が終わる時刻／星の玉・いきおい・とどめ・国とり を さいごに鳴らした時刻
+  function cue(min, len) {                                 // min = いつもの遅れ、len = フレーズの長さ。戻り値 = 何秒後に鳴らすか
+    var t = A.now(), d = Math.max(min, cueEnd - t);
+    if (!(d < 1.3)) d = min;                               // 時計が巻きもどったとき（音の作り直し）は待たない
+    cueEnd = t + d + len;
+    return d;
+  }
+  function same(at) { var g = A.now() - at; return g >= 0 && g < 0.06; }      // 同じ瞬間に鳴らした音か
+  Sfx._reset = function () { cueEnd = relAt = ikAt = finAt = tookAt = -9; };         // 検査用（オフライン描画のたびに時計が はじめに もどる）
 
   Sfx.init = function (profile) {
     try {
@@ -138,8 +154,8 @@
     A.tone({ type: 'triangle', freq: f * 0.5, slideTo: f * 0.75, slideTime: 0.07, dur: 0.03, attack: 0.004, release: 0.06, vol: 0.05 * V, tag: 'kc' });   // 力がたまっていく
   };
 
-  // ミスの直後 0.35 秒に押したキー（判定は受け取らない）：押したことが分かるだけの、小さく低い「コッ」
-  Sfx.keyOff = function () { A.tone({ type: 'triangle', freq: 210, slideTo: 170, slideTime: 0.04, dur: 0.01, attack: 0.001, release: 0.05, vol: 0.09 * sn('key', 1), tag: 'ko' }); };
+  // ミスの直後 0.35 秒に押したキー（判定は受け取らない）：押したことが分かるだけの、小さな木の「コッ」。ふつうのキー（588Hz〜）より低く、iPad のスピーカーで出る 300Hz より上に置く
+  Sfx.keyOff = function () { A.tone({ type: 'triangle', freq: 470, slideTo: 370, slideTime: 0.03, dur: 0.012, attack: 0.001, release: 0.055, vol: 0.1 * sn('key', 1), tag: 'ko' }); };
 
   // ------------------------------------------------------------ 一撃
   // o = { rank:'S'|'A'|'B'（速さ。きらきらだけ変わる）, tier: 0〜3（段。倒す数で決まる＝重さ）, combo（連続正解。鐘が音階を上がる）,
@@ -153,7 +169,7 @@
       return;
     }
     var tier = clamp(o.tier == null ? 1 : o.tier | 0, 0, 3), heavy = !!o.heavy, p = POW[tier], size = SIZE[tier], shape = o.shape || 'sweep';
-    var V = sn('strike', [0.7, 0.8, 0.9, 0.92])[tier] * (heavy ? sn('heavy', 0.62) : 1), dir = (rr++ & 1) ? -1 : 1, i;
+    var V = sn('strike', [0.7, 0.8, 0.9, 0.92])[tier] * (heavy ? sn('heavy', 0.62) : 1), dir = (rr++ & 1) ? -1 : 1, i, lit = same(relAt);      // lit = 星の玉を放った一撃：上の鐘は そちらが鳴らす
     A.duck(sn('duck', [0.3, 0.5, 0.7, 0.85])[tier], 0.14 + 0.07 * tier);
     // --- 太鼓と斬撃（形ごと）
     if (shape === 'triple') {            // 三連斬り「ドン・カ・ドン」
@@ -179,7 +195,7 @@
     }
     if (tier >= 2) ka(V * 1.1, 0.003, 0.5);                                    // 大きい一撃は、ふちの「カッ」で頭がはっきりする
     if (tier >= 3 && shape !== 'triple') taiko(0.86, V * 0.72, 0.09, 0.55, 'f');  // 特大は「ド・ドォン」
-    if (tier >= 1) kin(p, V);
+    if (tier >= 1 && !lit) kin(p, V);
     // --- 武器の音（一撃の形はくずさない：小さく・高い所に1つ足すだけ）
     if (o.weapon === 'yari') {
       A.tone({ type: 'triangle', freq: 2100, slideTo: 3300, slideTime: 0.05, dur: 0.02, attack: 0.001, release: 0.09, vol: 0.07, pan: 0.2, tag: 'wy' });
@@ -192,13 +208,13 @@
     var li = ladder(o.combo), bv = V * (0.11 + 0.03 * tier) * (heavy ? 0.8 : 1);
     bell(nt(li), bv, 0);
     if (tier >= 1) bell(nt(li + 3), bv * 0.6, 0.045, 'bell', 0.2, 0.2);
-    if (tier >= 2) bell(nt(li + 5), bv * 0.5, 0.09, 'bell', 0.2, 0.2);
-    if (tier >= 3) bell(nt(li + 8), bv * 0.4, 0.135, 'bell', 0.3);
+    if (tier >= 2 && !lit) bell(nt(li + 5), bv * 0.5, 0.09, 'bell', 0.2, 0.2);
+    if (tier >= 3 && !lit) bell(nt(li + 8), bv * 0.4, 0.135, 'bell', 0.3);
     if (o.rank === 'S') suzu(1, 0.03);                    // 速さのきらきら
     else if (o.rank === 'A') bell(nt(5, 1), 0.07, 0.04, 'chime', 0.25, 0.3);
     if (heavy) return;                   // 武将が相手（よろいの音が続く）：群れの「ポ」とシンバルは無し
     // --- 1体ごとの「ポ」が連なって音階を駆け上がる（多いほど長く高い）。一撃より小さく、0.4 秒までに終える
-    var cnt = clamp(Math.round((o.n || 12) / 7) + 3, 4, Math.min(5 + tier, sn('runMax', 8))), st = (rr % 3);
+    var cnt = same(ikAt) ? 4 : clamp(Math.round((o.n || 12) / 7) + 3, 4, Math.min(5 + tier, sn('runMax', 8))), st = (rr % 3);      // いきおいが上がった一撃は、琴のかけ上がりが主役
     for (i = 0; i < cnt; i++) A.note(nt(st + i), { preset: 'marimba', decay: 0.07, release: 0.05, vol: (0.055 + 0.02 * p) * (0.6 + 0.4 * i / cnt), delay: 0.06 + i * 0.03, priority: 0.1, tag: 'po' });
     if (o.fancy) A.arp(degs([5, 7, 8, 10], 1), 0.05, { preset: 'chime', decay: 0.3, release: 0.3, vol: 0.09, delay: 0.16, reverb: rv(0.3), cresc: 0.4, priority: 0.2 });   // れんぞくの節目
     if (tier >= 3) A.crash({ vol: 0.075, dur: 0.42 });
@@ -206,11 +222,14 @@
   };
 
   // 考えている間に たまった星の玉を放つ（p = 段 1〜4）：吸いこむ風 → 着いた所で鐘の和音と、長く尾をひくシンバル。一撃の太鼓と重なるので、低い音は足さない
+  // 段が上がるほど、鐘が増えて、シンバルが長くなる（鐘の高さは 2.3kHz まで。それより上は、続くと耳に痛い）
   Sfx.unleash = function (p) {
-    var lv = clamp(p | 0, 1, 4);
-    A.noise({ color: 'pink', dur: 0.03, attack: 0.05, release: 0.1, vol: 0.12 + 0.03 * lv, filter: { type: 'bandpass', freq: 900, slideTo: 5200, slideTime: 0.13, q: 1.2 }, tag: 'ul' });
-    A.arp(degs([5, 8, 10, 13, 15].slice(0, 2 + (lv >> 1) + (lv > 3 ? 1 : 0)), 0), 0.035, { preset: 'bell', vol: 0.12 + 0.015 * lv, delay: 0.12, reverb: rv(0.35), priority: 0.4 });
-    A.crash({ vol: 0.07 + 0.03 * lv, delay: 0.12, dur: 0.4 + 0.25 * lv });
+    var lv = clamp(p | 0, 1, 4), t = A.now(), run = hi([[5, 8], [5, 8, 10], [3, 5, 8, 10], [3, 5, 7, 8, 10]][lv - 1]);
+    if (cueEnd > t && cueEnd - t < 1.3) run = run.slice(-2);      // いきおいの かけ上がりと同じ瞬間：鐘は上の2つだけ
+    relAt = t;
+    A.noise({ color: 'pink', dur: 0.03, attack: 0.05, release: 0.1, vol: 0.12 + 0.03 * lv, filter: { type: 'bandpass', freq: 900, slideTo: 5200, slideTime: 0.13, q: 1.2 }, priority: 0.4, tag: 'ul' });
+    A.arp(run, 0.035, { preset: 'bell', vol: 0.12 + 0.015 * lv, delay: 0.12, reverb: rv(0.35), priority: 0.4 });
+    A.crash({ vol: 0.07 + 0.025 * lv, delay: 0.12, dur: 0.4 + 0.25 * lv, priority: 0.45 });       // 声の上限に当たっても、この長い尾は切らせない
   };
 
   // 武将のよろい：「ガキーン、パリーン」。合戦でいちばん重い一撃。金属の「キン」を、太鼓にうもれない高さ（1.2kHz と 2.5kHz）ではっきり
@@ -220,7 +239,7 @@
     A.tone({ type: 'sine', freq: 830, dur: 0.01, attack: 0.001, release: 0.3, vol: 0.1, fm: { ratio: 2.76, index: 3, decay: 0.15 }, tag: 'gk2' });
     A.noise({ dur: 0.004, attack: 0.0005, release: 0.05, vol: 0.16, filter: { type: 'highpass', freq: 5200 }, tag: 'gkn' });
     A.noise({ dur: 0.02, attack: 0.001, release: 0.3, vol: 0.2, delay: 0.13, filter: { type: 'highpass', freq: 4800 }, tag: 'pr' });       // パリーン
-    A.arp(degs([9, 8, 6, 5, 3], 1), 0.035, { preset: 'bell', vol: 0.11, delay: 0.14, reverb: rv(0.3) });
+    A.arp(degs(same(relAt) ? [9, 6, 3] : [9, 8, 6, 5, 3], 1), 0.035, { preset: 'bell', vol: 0.11, delay: 0.14, reverb: rv(0.3) });
   };
 
   // ------------------------------------------------------------ ミス・助け（責めない）
@@ -251,11 +270,12 @@
 
   // ------------------------------------------------------------ いきおい・幕
   Sfx.ikioi = function (level) {     // いきおいが上がった：琴のかけ上がりと、しめ太鼓「テテン」。BGM の楽器が1つ増える
-    var n = 3 + level, list = [], i;
+    var n = 3 + level, list = [], i, d = cue(0.12, 0.045 * n + 0.08);
+    ikAt = A.now();
     for (i = 0; i < n; i++) list.push(nt(i * 2 - (level > 2 ? 0 : 1)));
-    A.arp(list, 0.045, { preset: 'koto', vol: 0.2, cresc: 0.5, delay: 0.12, reverb: rv(0.2) });
-    taiko(0, 0.7, 0.12, 0.3, 'i1'); taiko(0.1, 0.9, 0.12 + 0.045 * (n - 1), 0.3, 'i2');
-    if (level >= 4) { A.crash({ vol: 0.07, dur: 0.5, delay: 0.12 + 0.045 * n }); bell(nt(10), 0.1, 0.12 + 0.045 * n, 'chime', 0.3); }
+    A.arp(list, 0.045, { preset: 'koto', vol: 0.2, cresc: 0.5, delay: d, reverb: rv(0.2) });
+    taiko(0, 0.7, d, 0.3, 'i1'); taiko(0.1, 0.9, d + 0.045 * (n - 1), 0.3, 'i2');
+    if (level >= 4) { A.crash({ vol: 0.07, dur: 0.5, delay: d + 0.045 * n }); bell(nt(10), 0.1, d + 0.045 * n, 'chime', 0.3); }
   };
   // 武将の登場：大太鼓ひとつ → ほら貝の名乗り → 静かな緊張（BGM は太鼓だけになる）
   Sfx.bossIn = function () {
@@ -267,12 +287,13 @@
   };
   // 武将をたおした：大きな星になって、後ろの群れをボウリングのようになぎ倒す（1秒で終える。すぐ流星タイムが始まる）
   Sfx.bossDown = function () {
-    var i;
+    var i, lit = same(relAt) || same(ikAt);
     A.duck(0.7, 0.9);
+    cueEnd = Math.max(cueEnd, A.now() + 0.6);              // おだい たっせい は、勝ちどきの和音のあとに
     // 太鼓は一撃（Sfx.strike）が鳴らしている：ここは、くずれる音と勝ちどきだけ（同じ瞬間に声を使いすぎない）
     A.noise({ color: 'pink', dur: 0.06, attack: 0.002, release: 0.5, vol: 0.22, drive: 0.4, filter: { type: 'lowpass', freq: 2800, slideTo: 300, slideTime: 0.45, q: 1 }, reverb: rv(0.2), tag: 'bd' });
-    for (i = 0; i < 6; i++) A.hit({ kind: 'pop', power: 0.2 + 0.07 * i, tone: false, vol: 0.34, delay: 0.14 + i * 0.075, pan: 0.5 - i * 0.18, priority: 0.2 });   // ごろごろ…
-    A.arp(degs([0, 3, 5, 8, 10]), 0.06, { preset: 'bell', vol: 0.12, cresc: 0.6, delay: 0.2, reverb: rv(0.3) });
+    for (i = lit ? 2 : 0; i < 6; i++) A.hit({ kind: 'pop', power: 0.2 + 0.07 * i, tone: false, vol: 0.34, delay: 0.14 + i * 0.075, pan: 0.5 - i * 0.18, priority: 0.2 });   // ごろごろ…
+    if (!lit) A.arp(degs([0, 3, 5, 8, 10]), 0.06, { preset: 'bell', vol: 0.12, cresc: 0.6, delay: 0.2, reverb: rv(0.3) });       // 星の玉を放った一撃・いきおいが上がった一撃では、かけ上がる音は そちらが鳴らしている
     ph('3 5 | 5+8+10! - .', { bpm: 230, div: 2, inst: { preset: 'brass', vol: 0.24, attack: 0.008 }, delay: 0.3, reverb: rv(0.25), oct: -1 });
   };
   // 流星タイム（最大の解放）：空が夜になり、星がいっせいに光る。BGM は速く・高く・全部の楽器で（sfx-bgm.js）
@@ -289,7 +310,7 @@
   // lv = 流星タイムの中で つづいた段（0〜2）：上がるほど太鼓が重くなり、最後はシンバルが付く
   Sfx.meteor = function (combo, n, lv) {
     lv = lv | 0;
-    var li = ladder(combo), cnt = clamp(Math.round((n || 30) / 6), 5, 8), i, dir = (rr++ & 1) ? -1 : 1;
+    var li = ladder(combo), cnt = same(ikAt) ? 4 : clamp(Math.round((n || 30) / 6), 5, 8), i, dir = (rr++ & 1) ? -1 : 1;
     A.duck(0.4, 0.15);
     A.tone({ type: 'sine', freq: 2600, slideTo: 620, slideTime: 0.13, dur: 0.07, attack: 0.002, release: 0.07, vol: 0.11, pan: 0.5 * dir, panTo: -0.3 * dir, tag: 'mt' });
     A.hit({ kind: 'zap', power: 0.6, tone: false, vol: 0.62 });
@@ -299,13 +320,14 @@
     for (i = 0; i < cnt; i++) A.note(nt(3 + i), { preset: 'marimba', decay: 0.1, release: 0.1, vol: 0.075 * (0.6 + 0.4 * i / cnt), delay: 0.12 + i * 0.03, priority: 0.1, tag: 'po' });
   };
   Sfx.rushEnd = function (best) {    // 「12びょうで 7もん！」：自己最高のときだけ はなやかに
+    var d = cue(0, best ? 0.75 : 0.45);
     if (best) {
-      ph('0 3 5 | 5+8+10! - - .', { bpm: 200, div: 2, inst: { preset: 'koto', vol: 0.26 }, reverb: rv(0.25) });
-      A.arp(degs([10, 11, 13, 15]), 0.05, { preset: 'chime', vol: 0.1, delay: 0.55, reverb: rv(0.35) });
-      taiko(1, 0.75, 0.45, 0.6, 're'); A.crash({ vol: 0.11, delay: 0.45 });
+      ph('0 3 5 | 5+8+10! - - .', { bpm: 200, div: 2, inst: { preset: 'koto', vol: 0.26 }, delay: d, reverb: rv(0.25) });
+      A.arp(hi([10, 11, 13, 15]), 0.05, { preset: 'chime', vol: 0.12, delay: d + 0.55, reverb: rv(0.35), priority: 0.3 });
+      taiko(1, 0.75, d + 0.45, 0.6, 're'); A.crash({ vol: 0.11, delay: d + 0.45 });
     } else {
-      ph('5 3 | 0+3! - .', { bpm: 200, div: 2, inst: { preset: 'koto', vol: 0.3 }, reverb: rv(0.2) });
-      taiko(0.8, 0.75, 0.3, 0.6, 're'); A.crash({ vol: 0.07, delay: 0.3, dur: 0.5 });
+      ph('5 3 | 0+3! - .', { bpm: 200, div: 2, inst: { preset: 'koto', vol: 0.3 }, delay: d, reverb: rv(0.2) });
+      taiko(0.8, 0.75, d + 0.3, 0.6, 're'); A.crash({ vol: 0.07, delay: d + 0.3, dur: 0.5 });
     }
   };
   // ラスト1発（12 秒たって、いま出ている1問が最後）：時計が止まる「キーン…」。せかさない音
@@ -319,19 +341,29 @@
     if (first) { taiko(0.75, 0.8, 0, 0.5, 'dg'); taiko(0.85, 0.95, 0.13, 0.5, 'dg2'); A.tone({ type: 'triangle', freq: 170, slideTo: 230, slideTime: 0.4, dur: 0.3, attack: 0.08, release: 0.2, vol: 0.1, drive: 0.2, tag: 'dgt' }); }
     else { taiko(0.55, 0.6, d, 0.3, 'dg'); taiko(0.4, 0.42, d + 0.16, 0.3, 'dg2'); }
   };
-  // 「おしかえした！」：一撃に重ねる、ひらける和音（一撃の太鼓が主役なので、高い所だけ）
+  // 「おしかえした！」：一撃に重ねる、ひらける和音。一撃の太鼓（150〜260Hz）と鐘（2kHz〜）の間の、すいている高さ（590〜1800Hz）で鳴らす
   Sfx.pushBack = function () {
-    A.arp(degs([3, 5, 8, 10]), 0.04, { preset: 'brass', vol: 0.12, attack: 0.008, delay: 0.1, reverb: rv(0.3) });
-    A.crash({ vol: 0.1, delay: 0.1, dur: 0.6 });
+    var d = cue(0.1, 0.34);
+    A.arp(degs([0, 3, 5, 8]), 0.045, { preset: 'brass', vol: 0.17, dur: 0.11, attack: 0.008, delay: d, reverb: rv(0.3), priority: 0.45 });
+    A.crash({ vol: 0.08, delay: d, dur: 0.5, priority: 0.2 });
   };
-  // おうかんの線を こえた（合戦の中）・おだい たっせい：短く明るい合図
-  Sfx.crown = function () { A.arp(degs([5, 8, 10, 13], 0), 0.055, { preset: 'bell', vol: 0.15, delay: 0.16, reverb: rv(0.35), cresc: 0.4 }); suzu(1.1, 0.42); };
-  Sfx.odai = function () { A.arp(degs([3, 5, 7]), 0.07, { preset: 'koto', vol: 0.2, delay: 0.14, reverb: rv(0.2) }); bell(nt(10), 0.12, 0.36, 'bell', 0.3); };
+  // おうかんの線を こえた（合戦の中・結果）・おだい たっせい：短く明るい合図。とどめの一撃で こえたときは鳴らさない（スローモーションで こもって にごる。結果の画面で鳴る）
+  Sfx.crown = function () {
+    if (A.now() - finAt >= 0 && A.now() - finAt < 1.5) return;
+    noJingle();
+    var d = cue(0.16, 0.42);
+    A.arp(hi([3, 5, 8, 10]), 0.055, { preset: 'bell', vol: 0.17, delay: d, reverb: rv(0.35), cresc: 0.4, priority: 0.4 }); suzu(1.1, d + 0.26);
+  };
+  Sfx.odai = function () {
+    noJingle();
+    var d = cue(0.14, 0.45);
+    A.arp(degs([3, 5, 7]), 0.07, { preset: 'koto', vol: 0.2, delay: d, reverb: rv(0.2), priority: 0.4 }); bell(nt(10), 0.12, d + 0.22, 'bell', 0.3);
+  };
   // 大乱戦：ほら貝と、たたみかける太鼓
   Sfx.meleeIn = function () {
     var i;
     A.duck(0.8, 0.9);
-    for (i = 0; i < 6; i++) taiko(0.4 + i * 0.1, 0.5 + i * 0.1, i * (0.12 - i * 0.008), 0.5, 'ml' + i);
+    for (i = same(ikAt) ? 2 : 0; i < 6; i++) taiko(0.4 + i * 0.1, 0.5 + i * 0.1, i * (0.12 - i * 0.008), 0.5, 'ml' + i);      // いきおいの合図と同じ瞬間なら、はじめの小さい2つは はぶく（声の上限に当てない）
     hora(nt(0, -1), 0.3, 0.2, 0.04, 0.4); hora(nt(3, -1), 0.42, 0.22, 0.4, 0.4);
     A.crash({ vol: 0.14, delay: 0.56, dur: 0.7 });
   };
@@ -341,7 +373,14 @@
     A.noise({ dur: 0.7, attack: 0.5, release: 0.6, vol: 0.035, delay: 0.2, filter: { type: 'bandpass', freq: 2400, slideTo: 1500, slideTime: 1.2, q: 3 }, pan: 0.5, panTo: -0.3, tag: 'gn2' });
     hora(nt(0, -2), 0.9, 0.17, 0.75, 0.4);
   };
-  Sfx.stomp = function () { taiko(0.6, 0.55, 0, 0.3, 'st'); };   // 武将の足ぶみ（一騎打ちの間の、静かな緊張）
+  // 足ぶみ。武将（一騎打ちの間）は、静かな緊張の太鼓ひとつ。総大将・大王の「ずしん」は、曲の太鼓にうもれないように、地面の音（300〜700Hz。iPad でも出る高さ）を足して拍にのせる
+  Sfx.stomp = function () {
+    if (!(Sfx.scene && Sfx.scene() === 'gen')) { taiko(0.6, 0.55, 0, 0.3, 'st'); return; }
+    var d = Sfx.beat(1);
+    taiko(0.7, 0.3, d, 0.3, 'st');
+    A.tone({ type: 'triangle', freq: 470, slideTo: 250, slideTime: 0.12, dur: 0.02, attack: 0.002, release: 0.24, vol: 0.13, drive: 0.4, delay: d, tag: 'sg' });
+    A.noise({ color: 'pink', dur: 0.04, attack: 0.003, release: 0.26, vol: 0.42, filter: { type: 'bandpass', freq: 900, slideTo: 380, slideTime: 0.22, q: 0.8 }, delay: d, tag: 'sh' });
+  };
   // 総大将が気絶：目を回す「ピヨピヨ」
   Sfx.stun = function () {
     A.tone({ type: 'sine', freq: 1300, slideTo: 420, slideTime: 0.3, dur: 0.24, attack: 0.01, release: 0.1, vol: 0.09, vibrato: { rate: 14, depth: 60 }, tag: 'sn' });
@@ -351,6 +390,7 @@
   // とどめ：一撃 → スローモーション（音がこもって、低く長くのびる）→ 総くずれの大爆発 → 夜明け。2.1 秒後に結果の画面
   Sfx.finisher = function () {
     var i;
+    finAt = A.now();
     if (KY.home) { KY.scale = KY.home; KY.shift = 0; }       // 夜明けは、曲のもとの明るい調で（総大将の間は暗い音階になっている）
     A.duck(1, 1.4);
     taiko(1, 0.92, 0, 0.9, 'f'); ka(1, 0.004, 0.8, 'f'); slash(1, 0.92, 0, 1, 'f'); kin(1, 1.4);
@@ -381,7 +421,7 @@
   Sfx.tame = function (kind, level) {
     var lv = clamp(level | 0, 0, 5), V = sn('tame', 1), d = Sfx.beat ? Sfx.beat(1) : 0, i;
     if (kind === 'power') {
-      A.arp(degs([0, 3, 5, 8, 10].slice(0, 2 + (lv >> 1) + (lv > 3 ? 1 : 0)).map(function (x) { return x + (lv > 2 ? 2 : 0); })), 0.07, { preset: 'chime', vol: (0.085 + 0.008 * lv) * V, decay: 0.5, release: 0.4, reverb: rv(0.3), delay: d, priority: 0.2 });
+      A.arp(hi([0, 3, 5, 8, 10].slice(0, 2 + (lv >> 1) + (lv > 3 ? 1 : 0)).map(function (x) { return x + (lv === 3 ? 2 : 0); })), 0.07, { preset: 'chime', vol: (0.085 + 0.008 * lv) * V, decay: 0.5, release: 0.4, reverb: rv(0.3), delay: d, priority: 0.2 });
       A.tone({ type: 'sine', freq: A.freq(nt(0, -1)), slideTo: A.freq(nt(lv > 2 ? 3 : 1, -1)), slideTime: 0.5, dur: 0.4, attack: 0.15, release: 0.35, vol: (0.05 + 0.007 * lv) * V, delay: d, tag: 'tp' });
     } else if (kind === 'boss') {
       A.tone({ type: 'triangle', freq: 150 + lv * 12, slideTo: 200 + lv * 18, slideTime: 0.4, dur: 0.3, attack: 0.12, release: 0.22, vol: 0.12 * V, drive: 0.2, delay: d, tag: 'tm' });
@@ -415,6 +455,7 @@
   Sfx.nigeWin = function (flag, nakama) {
     var lv = clamp(flag | 0, 0, 3);
     A.duck(0.6, 0.6);
+    cueEnd = Math.max(cueEnd, A.now() + (nakama ? 0.95 : 0.3 + 0.07 * lv));      // おうかん・おだい は、このあとに
     if (nakama) {
       ph('0 2 3 5 | 5+8+10! - - .', { bpm: 210, div: 2, inst: { preset: 'brass', vol: 0.24, attack: 0.008 }, delay: 0.12, reverb: rv(0.3), oct: -1 });
       A.arp(degs([5, 6, 7, 8, 10, 11, 13, 15]), 0.05, { preset: 'bell', vol: 0.13, cresc: 0.5, delay: 0.62, reverb: rv(0.35) });
@@ -442,18 +483,20 @@
     taiko(0.3, 0.6, 0.34, 0.3, 'os');
   };
   Sfx.kuzure = function () {     // 総くずれボーナス
-    A.arp(degs([0, 1, 2, 3, 4, 5, 6, 7, 8, 10]), 0.035, { preset: 'koto', vol: 0.2, cresc: 0.5, reverb: rv(0.2) });
+    cueEnd = Math.max(cueEnd, A.now() + 0.42);             // おうかん・おだい は、このあとに
+    A.arp(degs([0, 2, 3, 5, 6, 8, 10]), 0.05, { preset: 'koto', vol: 0.21, cresc: 0.5, reverb: rv(0.2) });      // 必ず一撃のすぐあとに鳴る：音を へらして、声の上限に当てない
     taiko(0.8, 0.9, 0, 0.6, 'k'); taiko(0.9, 1, 0.35, 0.6, 'k2');
     A.crash({ vol: 0.1, delay: 0.35, dur: 0.6 });
   };
 
   // ------------------------------------------------------------ 結果
-  var jingle = null;
+  var jingle = null;                 // ふつうの回のしめ。ほかのお祝い（自己ベスト・おうかん・おだい・きょうのぶん）が鳴るときは、これを止めて1つにする
+  function noJingle() { if (jingle) { try { jingle.stop(0.01); } catch (e) { /* 続行 */ } jingle = null; } }
   Sfx.count = function (i, last) {   // カウントアップ：音程が上がっていく → 止まった所で「ドン」と しめの和音
     if (last) {
       taiko(0.8, 1, 0, 0.6, 'ct');
       A.chord(degs([5, 8, 10]), { preset: 'bell', vol: 0.26, reverb: rv(0.3) });
-      // ふつうの回のしめ：短く落ち着く（ほめすぎない）。自己ベストのときは Sfx.best がこれを止めて、ファンファーレにする
+      // ふつうの回のしめ：短く落ち着く（ほめすぎない）
       jingle = ph('3 5 | 5+8 - .', { bpm: 150, div: 2, inst: { preset: 'koto', vol: 0.24 }, delay: 0.3, reverb: rv(0.25), oct: -1 });
       return;
     }
@@ -461,7 +504,7 @@
   };
   Sfx.best = function () {       // 自己ベスト：ここだけは はっきり祝う
     var b = 60 / 190 / 2;
-    if (jingle) { try { jingle.stop(0.01); } catch (e) { /* 続行 */ } jingle = null; }
+    noJingle();
     ph('0 2 3 5 | 5+8+10! - 8 10 | 10+13+15! - - .', { bpm: 190, div: 2, inst: { preset: 'brass', vol: 0.26, attack: 0.008 }, delay: 0.1, reverb: rv(0.3), oct: -1 });
     taiko(0.3, 0.7, 0.1, 0.5, 'b0'); taiko(0.4, 0.8, 0.1 + b * 2, 0.5, 'b1'); taiko(1, 1, 0.1 + b * 4, 0.6, 'b2'); taiko(1, 1, 0.1 + b * 8, 0.6, 'b3');
     A.crash({ vol: 0.16, delay: 0.1 + b * 8, dur: 1.2 });
@@ -469,12 +512,13 @@
   };
   // 新しい武器・色が開いた：ふたが「パカッ」と開いて、光が出る
   Sfx.unlock = function () {
+    var d = cue(0.09, 0.4);                                // 結果の画面で おうかん・おだい の合図に続くときは、光の音だけ そのあとに
     ka(1, 0.05, 0.4, 'u');
-    A.arp(degs([5, 7, 8, 10, 13]), 0.06, { preset: 'bell', vol: 0.15, delay: 0.09, reverb: rv(0.3), cresc: 0.3 });
+    A.arp(hi([3, 5, 7, 8, 10]), 0.06, { preset: 'bell', vol: 0.15, delay: d, reverb: rv(0.3), cresc: 0.3 });
     taiko(0.5, 0.8, 0.09, 0.5, 'u');
-    suzu(1, 0.4);
+    suzu(1, d + 0.31);
   };
-  Sfx.daily = function () { ph('3 4 5! - 8! -', { bpm: 210, div: 2, inst: { preset: 'koto', vol: 0.26 }, reverb: rv(0.25) }); };   // きょうのぶんは ばっちり
+  Sfx.daily = function () { noJingle(); ph('3 4 5! - 8! -', { bpm: 210, div: 2, inst: { preset: 'koto', vol: 0.26 }, reverb: rv(0.25) }); };   // きょうのぶんは ばっちり
 
   // ------------------------------------------------------------ 地図・本陣・きがえ
   Sfx.enter = function () {      // タイトル → 地図（最初のタップ。音の解錠）
@@ -498,23 +542,34 @@
     A.noise({ color: 'pink', dur: 0.02, attack: 0.02, release: 0.08, vol: 0.12, filter: { type: 'bandpass', freq: 1400, slideTo: 3200, slideTime: 0.09, q: 1 }, tag: 'wr' });
     A.arp(degs([3, 5]), 0.06, { preset: 'koto', vol: 0.22, delay: 0.04 });
   };
-  // つぎの しゅう が始まる：しずまって → 地ひびきと ほら貝 → 季節の明るい かけ上がり
+  // つぎの しゅう が始まる：みんなの かちどき → 地ひびきと ほら貝 → 季節の明るい かけ上がり
   Sfx.lap = function (step) {
     var i;
-    if (step === 0) { Sfx.took(true); return; }
+    if (step === 0) {
+      if (!(A.now() - tookAt >= 0 && A.now() - tookAt < 6)) { Sfx.took(true); return; }
+      // 地図で国を取った曲（took）が 3 秒前に鳴ったばかり：同じ曲を2回続けず、もう1段高い かちどきで しめる
+      A.duck(0.7, 1.0);
+      ph('5 5 8 5 | 8+10+13! - 10 8 | 10+13+15! - - .', { bpm: 184, div: 2, inst: { preset: 'brass', vol: 0.25, attack: 0.008 }, delay: 0.05, reverb: rv(0.3), oct: -1 });
+      for (i = 0; i < 4; i++) taiko(i % 2 ? 0.3 : 0.7, 0.7 + 0.08 * i, 0.05 + i * 0.163, 0.6, 'lc' + i);
+      taiko(1, 0.95, 0.702, 0.6, 'lcd'); taiko(0.4, 0.8, 1.028, 0.5, 'lce'); taiko(0.5, 0.85, 1.191, 0.5, 'lcf'); taiko(1, 1, 1.354, 0.6, 'lcg');
+      A.crash({ vol: 0.14, delay: 1.354, dur: 1.0 });
+      A.arp(hi([5, 7, 8, 10]), 0.06, { preset: 'bell', vol: 0.12, delay: 1.42, reverb: rv(0.35) });
+      return;
+    }
     if (step === 1) {
       A.noise({ color: 'pink', dur: 0.8, attack: 0.5, release: 0.6, vol: 0.14, filter: { type: 'bandpass', freq: 300, slideTo: 180, slideTime: 1.2, q: 0.8 }, tag: 'lp' });
       for (i = 0; i < 3; i++) taiko(1, 0.7 + 0.15 * i, 0.35 + i * 0.42, 0.6, 'lp' + i);
       hora(nt(0, -2), 0.9, 0.22, 0.4, 0.4); hora(nt(3, -2), 0.9, 0.2, 1.3, 0.4);
       return;
     }
-    A.arp(degs([0, 2, 3, 5, 7, 8, 10, 12, 13, 15]), 0.06, { preset: 'koto', vol: 0.2, cresc: 0.5, reverb: rv(0.3) });
-    A.arp(degs([10, 13, 15], 0), 0.09, { preset: 'chime', vol: 0.12, delay: 0.62, reverb: rv(0.4) });
+    A.arp(hi([0, 2, 3, 5, 7, 8, 10, 12, 13, 15]), 0.06, { preset: 'koto', vol: 0.24, cresc: 0.5, reverb: rv(0.3) });
+    A.arp(hi([5, 8, 10]), 0.09, { preset: 'chime', vol: 0.14, delay: 0.62, reverb: rv(0.4) });
     taiko(1, 1, 0.6, 0.6, 'lpe'); A.crash({ vol: 0.16, delay: 0.6, dur: 1.2 });
   };
   // 国を取った：地図が その子の色に塗られる（all = 8つの国ぜんぶ）
   Sfx.took = function (all) {
     var b = 60 / 184 / 2;
+    if (all) tookAt = A.now();
     A.duck(0.7, 1.0);
     taiko(1, 1, 0, 0.6, 'tk1'); taiko(1, 1, 0.32, 0.6, 'tk2');
     A.noise({ color: 'pink', dur: 0.3, attack: 0.3, release: 0.4, vol: 0.1, filter: { type: 'bandpass', freq: 500, slideTo: 3000, slideTime: 0.7, q: 0.8 }, tag: 'tkw' });   // 色がひろがる

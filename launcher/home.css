@@ -181,14 +181,14 @@
 }
 
 .lc-game-sub {
-  font-size: calc(var(--u) * 17);
+  font-size: calc(var(--u) * 19);
   white-space: nowrap;
   opacity: 0.92;
 }
 
-/* つぎの めあて（遊んだことのある子）：説明の文より目立たせる */
+/* つぎの めあて（遊んだことのある子）：カードで いちばん大事な1行。はなれて見ても読める大きさ */
 .lc-game-sub.lc-goal {
-  font-size: calc(var(--u) * 19);
+  font-size: calc(var(--u) * 23);
   line-height: 1.32;
   color: #ffeeb0;
   opacity: 1;
@@ -198,15 +198,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: calc(var(--u) * 6) calc(var(--u) * 8);
+  gap: calc(var(--u) * 7) calc(var(--u) * 8);
   margin-top: calc(var(--u) * 8);
 }
 
 .lc-game-meta span {
-  padding: 0.26em 0.75em 0.3em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0.24em 0.75em 0.28em;
   border-radius: 999px;
-  font-size: calc(var(--u) * 17);
-  font-size: max(15px, calc(var(--u) * 17));
+  font-size: calc(var(--u) * 19);
   line-height: 1.2;
   white-space: nowrap;
   background: rgba(30, 0, 20, 0.32);
@@ -216,54 +218,51 @@
   background: rgba(0, 20, 80, 0.32);
 }
 
-.lc-game-meta span.lc-due {
+.lc-game-meta span canvas {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+/* あと少しで しんきろく：カードの札で いちばん目立たせる（「もう1回」の理由）。復習の札は、その下で ひかえめに
+   （前は逆で、「あと 9こで しんきろく！」より「つぎに もどってくる 8×5丸」のほうが 目立っていた） */
+.lc-game .lc-game-meta span.lc-k-near {
   color: #4a2a00;
   background: linear-gradient(180deg, #ffe78f, #ffc93c);
 }
 
-/* きょうの復習が ぜんぶ終わった（あわてさせる黄色から、おちついた みどりへ） */
-.lc-game-meta span.lc-done {
+.lc-game .lc-game-meta span.lc-k-due {
+  color: #ffe9b0;
+}
+
+/* きょう たおした・ぜんぶ終わった（あわてさせる黄色から、おちついた みどりへ） */
+.lc-game .lc-game-meta span.lc-k-won {
   color: #0d3a2c;
   background: linear-gradient(180deg, #d9ffe6, #8fe3b4);
 }
 
-/* 2しゅうめ から */
-.lc-game-meta span.lc-lap {
-  color: #5a1a10;
-  background: linear-gradient(180deg, #ffe3ea, #ffb3c4);
-}
-
-/* きょう 本当にあったこと（新記録も「あと◯で こえる！」も出ない回だけ）。金の札より ひかえめに、星をそえる */
-.lc-game-meta span.lc-fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25em;
+/* きょう 本当にあったこと。金の札より ひかえめに、金のふちをそえる */
+.lc-game-meta span.lc-k-fact {
   color: #fff7d6;
   background: rgba(30, 0, 20, 0.5);
   box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(255, 214, 92, 0.9);
 }
 
-.lc-game-b .lc-game-meta span.lc-fact {
+.lc-game-b .lc-game-meta span.lc-k-fact {
   background: rgba(0, 20, 80, 0.5);
 }
 
-.lc-game-meta span.lc-fact canvas {
-  width: 1.15em;
-  height: 1.15em;
-}
-
-/* たびの進み（つぎの なかまが まだ遠い日に、めあての下へ細く添える） */
+/* たびの進み（つぎの なかまが まだ遠い日に、めあての下へ細く添える。右はしは つぎの なかまの絵） */
 .lc-tabi {
   display: flex;
   align-items: center;
-  gap: calc(var(--u) * 8);
-  margin-top: calc(var(--u) * 5);
+  gap: calc(var(--u) * 6);
+  margin: calc(var(--u) * 2) 0 calc(var(--u) * -2);
 }
 
 .lc-tabi span {
   flex: none;
-  width: calc(var(--u) * 210);
-  height: calc(var(--u) * 9);
+  width: calc(var(--u) * 300);
+  height: calc(var(--u) * 10);
   border-radius: 999px;
   background: rgba(0, 20, 80, 0.4);
   overflow: hidden;
@@ -276,27 +275,26 @@
   background: linear-gradient(90deg, #fff3b0, #ffc93c);
 }
 
+.lc-tabi canvas {
+  flex: none;
+  width: calc(var(--u) * 36);
+  height: calc(var(--u) * 36);
+}
+
 .lc-tabi small {
-  font-size: calc(var(--u) * 16);
-  font-size: max(14px, calc(var(--u) * 16));
+  font-size: calc(var(--u) * 17);
+  font-size: max(14px, calc(var(--u) * 17));
   line-height: 1.1;
   white-space: nowrap;
   opacity: 0.92;
 }
 
 /* きょう 自己ベストを こえた：金の札（1日 残る） */
-.lc-game-meta span.lc-new {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25em;
+.lc-game .lc-game-meta span.lc-k-new {
+  font-size: calc(var(--u) * 21);
   color: #6a2a00;
   background: linear-gradient(180deg, #fffbe0, #ffd84a 60%, #ffb52e);
   box-shadow: 0 0 0 calc(var(--u) * 2.5) #ffffff, 0 0 calc(var(--u) * 16) calc(var(--u) * 3) rgba(255, 226, 120, 0.85);
-}
-
-.lc-game-meta span.lc-new canvas {
-  width: 1.15em;
-  height: 1.15em;
 }
 
 .lc-game-meta span.lc-pop {
@@ -307,11 +305,6 @@
   0% { transform: scale(0.6); }
   45% { transform: scale(1.22); }
   100% { transform: scale(1); }
-}
-
-.lc-game-meta i {
-  font-style: normal;
-  margin-left: 0.45em;
 }
 
 .lc-game-meta b {

@@ -102,7 +102,7 @@
       paint(ctx, c, b.x + (geo.flip ? -1 : 1) * 14 * u * e, cy, b.w * sc, b.h * sc, c.pts.length, 0, show.gold, u, 1 - out, 1.15);
       return;
     }
-    if (!S.con || S.con.done || !(S.scene === 'play' || S.scene === 'pause') || S.ending > 0) return;
+    if (!S.con || (S.con.done && !S.starWait) || !(S.scene === 'play' || S.scene === 'pause') || S.ending > 0) return;
     c = NB.Stars.get(S.con.id);
     li = NB.Stars.lit(S.con);
     grow += (li.part - grow) * (1 - Math.exp(-dt * 12));
@@ -302,11 +302,14 @@
       for (i = r.from; i < r.lit; i++) pops[i] = 0;
       p = starXY(c, Math.min(c.pts.length - 1, Math.max(0, r.lit > r.from ? r.lit - 1 : r.lit)), b);
       Fx.fly(x, y - 40 * geo.u, p.x, p.y, r.lit > r.from ? 3 : 1, 'starSmall');
-      if (!r.done) return;
+    },
+    // つながった星座を、大きく見せる（ほかの見せ場と重なったら、次の正解まで待ってから。game.js の starWait）
+    starShow: function (con) {
+      var b = box();
       show = { id: con.id, gold: con.miss === 0, t: 0 };
       Fx.burst(b.x, b.y, { n: 18, speed: 360 * geo.u, life: 1, size: 14, spr: con.miss === 0 ? 'star' : 'spark', g: 180 * geo.u, spin: 6, spread: TAU, world: false });
       Fx.ring(b.x, b.y, { r0: 30, r1: 230, life: 0.7, w: 9, color: con.miss === 0 ? '255,236,150' : '220,235,255', squash: 0.8, world: false });
-      NB.Hud.banner(tx.starFound(tx.star(con.id)), 'found', { life: 1.7 });
+      NB.Hud.banner(tx.starFound(tx.star(con.id)), 'star', { life: 1.7 });
     },
     // 流星ダッシュ：答えた（入れものの星が はずむ）／組が終わった（big＝いっせいに流す。clean＝ノーミスで さいごまで）
     dashHit: function () { dashPop = 1; },
@@ -318,7 +321,7 @@
         meteors.push({ x: p.x + (geo.flip ? -1 : 1) * (i >= hit ? 90 * u : 0), y: p.y - (i >= hit ? 60 : 0) * u, t: -0.055 * i, len: (150 + 40 * (i % 3)) * u, big: clean });
       }
       if (clean) Fx.wave('190,225,255');
-      NB.Hud.banner(tx.dashEnd(hit), clean ? 'gold' : 'zonefx', { life: 1.15 });
+      NB.Hud.banner(tx.dashEnd(hit), 'dash', { life: 1.15, color: clean ? '#ffe066' : null });
     },
     stage: stage,
     // 図鑑・結果の知らせに使う小さな絵（紺の夜空に、線でつないだ星座）。gold / 銀 / null＝まだ（影）

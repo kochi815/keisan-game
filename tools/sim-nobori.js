@@ -14,6 +14,8 @@
  *   node tools/sim-nobori.js --persona yuki --dump /tmp/yuki.txt --plays 20   1プレイぶんの出題を1問1行で書き出す（読む用）
  *   node tools/sim-nobori.js --persona aoi -v --plays 1    1プレイのイベントを時刻順に表示
  *   node tools/sim-nobori.js --set GEAR_NEED=[0,2,3,6,9]   tune.js の値を差しかえて回す（何個でも）
+ *   node tools/sim-nobori.js --persona yuki_slow --toku pi --plays 42 --natural --seeds 12   22 回目から「とっくん」を選びつづける。選んだ計算が1プレイに何問出たか・
+ *                                                         おまかせの回（--toku なし）と高度がどれだけちがうかを見る（どの組でも ±15% に入れる）
  *
  * オプション:
  *   --persona 名前[,名前]   aoi / yuki / aoi_slow / yuki_slow / fast / slow（既定は前の4つ）
@@ -22,11 +24,13 @@
  *   --improve R             プレイごとに考える時間とキー間隔が (1−R) 倍になる子（--steady を含む）
  *   --day-every N           N プレイごとに次の日にする（既定 3。ゴーストのブロンズ・シルバー・ゴールドが回る）。0 でずっと同じ日
  *   --look MS               結果の画面を眺める時間（既定 3500）
+ *   --toku ID [--toku-from N]  N 回目（既定 22）から、とっくんの組（tune.js の TOKU）を選びつづける
  *   --json                  プレイごとの数字を JSON で出す
  *
  * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと平均が ±10% ほどゆれるので、決めるときは --seeds 20 以上で）:
  *   同じ速さの子：1日目の平均と 5〜7 日目の平均の差が ±15% 以内・1日目の最高を1週間こえない子が 25% 以下／速くなる子：+5% 以上の右上がり／
  *   良い知らせ（勝ち・図鑑・なかま・こくふく・★・のびた・いちばん はやい・見つけた星座）が1つも無い回が 3% 以下・2回続けて負けたあとの勝率 60% 以上／
+ *   結果に秒数を出した計算が、その回に1問も出ていない回が 0（news.js）・出だしの連鎖が 4 問以上の回が 95% 以上（flow.js の begin）／
  *   遅い子（aoi_slow・yuki_slow）：ギア5 が合計 8 秒以上のプレイが 7 割以上／速い子（aoi・yuki）：ギア3 まで 15 秒以内・
  *   ギア5 に届くのが中央 20〜45 秒・合計 10 秒以上／実時間の中央 85〜115 秒／時計の停止 31 秒以内／
  *   並べ方（flow.js。プレイテスト1周目）：ばね雲のすぐ次に ふみきり星が来ない・「ぬいた！」の大きな合図は1プレイに 2 回まで・
@@ -55,7 +59,7 @@ const EXAM = new Set(['frac_add_same', 'frac_add_diff', 'frac_sub_diff', 'frac_m
   'inv_easy', 't25_easy', 'pct_easy', 'pct_dec', 'frac_easy', 'ratio_easy', 'unit_easy', 'dist_easy']);      // さいごの8つは「入り口」（learn.js の LANES）
 const DEC = new Set(['dec_add', 'dec_sub', 'dec_mul', 'dec_mul_int', 'dec_div', 'dec_easy']);
 // 小2：2年生の しあげ と 3年生の先取り（flow.js の aheadStep が名指しで出す）、とても軽い計算
-const CARRY = new Set(['sub_2d2d_b', 'add_2d2d_c', 'sub_100', 'mul_blank', 'sub_blank', 'div_basic', 'mul_tens']);
+const CARRY = new Set(['sub_2d2d_b', 'add_2d2d_c', 'sub_100', 'mul_blank', 'sub_blank', 'div_basic', 'mul_tens', 'mul_2d1d_easy', 'div_rem']);
 const LIGHT = new Set(['add_10', 'sub_10', 'comp_10', 'mul_1']);
 const T_STOP_MAX = 31;   // ふみきり星で時計が止まる合計の上限（予算 24 秒。30 秒に届いたら、ゲームが途中でも時計を動かす）
 
@@ -93,7 +97,7 @@ function runOne(o) {
   const NB = (globalThis.NB = globalThis.NB || {});
   const sink = () => new Proxy({}, { get: (t, k) => (k === 'landNote' ? () => 79 : k === 'beatPhase' ? () => null : k === 'view' ? () => null : quiet) });
   NB.Sfx = sink(); NB.UI = sink(); NB.Render = sink();
-  ['tune.js', 'text.js', 'fx.js', 'stardata.js', 'stars.js', 'flow.js', 'collect.js', 'meta.js', 'news.js', 'game.js', 'frame.js'].forEach((f) => {
+  ['tune.js', 'text.js', 'fx.js', 'stardata.js', 'stars.js', 'flow.js', 'toku.js', 'collect.js', 'meta.js', 'news.js', 'game.js', 'frame.js'].forEach((f) => {
     const file = path.join(ROOT, 'nobori', f);
     if (fs.existsSync(file)) require(file);
   });
@@ -183,8 +187,8 @@ function runOne(o) {
   const plays = [], dump = [];
   // 並べ方の数字（プレイごと）
   const newMix = () => ({ exam: 0, dec: 0, dash: [], afterSpring: 0, springs: 0, pass: 0, heavy: 0, early: 0, sunset: null, stars: null,
-    carry: 0, light: 0, timedHeavy: 0, starAt: null, dashEnd: 0, words: 0, quiet: 0, lastShow: 0, passAt: null, kukuHead: false });
-  let mix = newMix(), sprung = false, curKind = '', curHeavy = false;
+    carry: 0, light: 0, timedHeavy: 0, starAt: null, dashEnd: 0, words: 0, quiet: 0, lastShow: 0, passAt: null, launch: 0, asks: {} });
+  let tokuAt = 0, mix = newMix(), sprung = false, curKind = '', curHeavy = false, first = '';
   let ei = 0, frames = 0, ranks = {}, t0 = 0, playNo = 0, curDump = null, discards = 0;
   const maxFrames = 60 * 60 * 6 * o.plays;
   if (o.dump) {
@@ -194,16 +198,20 @@ function runOne(o) {
   while (plays.length < o.plays && frames < maxFrames) {
     simNow += 1000 / 60; frames++;
     speed = Math.pow(1 - (o.improve || 0), plays.length);
+    if (tokuAt && simNow > tokuAt) { tokuAt = 0; NB.Toku.pick(S.save, o.toku, Date.now()); G.setToku(); }      // 結果の画面で「とっくん」を選んだ（hub.js の pickToku と同じこと）
     botStep();
     G.update(1 / 60, simNow);
     for (; ei < S.events.length; ei++) {
       const e = S.events[ei];
-      if (e.type === 'launch') mix = newMix();
+      if (e.type === 'launch') { mix = newMix(); if (first) { mix.launch = 1; mix.asks[first] = 1; } }      // 1問目は、前の結果の画面でもう出ている
       if (e.type === 'spring') { sprung = true; mix.springs++; }
       if (e.type === 'problem') {
         if (sprung && e.kind === 'step') mix.afterSpring++;
         sprung = false; curKind = e.kind; curHeavy = e.kind === 'step' && !!S.item && S.item.par.std >= 6000;
         if (curHeavy) mix.heavy++;
+        if (e.kind === 'launch') mix.launch++;
+        mix.asks[e.skill] = (mix.asks[e.skill] || 0) + 1;
+        first = e.skill;
       }
       if (e.type === 'reveal' && curHeavy && S.judge && S.judge.misses === 0) mix.early++;
       if (e.type === 'pass') { mix.pass++; if (mix.passAt == null) mix.passAt = (simNow - t0) / 1000; }
@@ -235,6 +243,7 @@ function runOne(o) {
         if (curDump) { curDump.result = e; dump.push(curDump); curDump = null; }
         ranks = {}; discards = 0; pauses = 0;
         lookUntil = simNow + 1250 + o.look;
+        if (o.toku && plays.length >= o.tokuFrom - 1) tokuAt = simNow + 2600;
         if (o.dayEvery > 0 && plays.length % o.dayEvery === 0) dayShift += 86400000;
       }
       if (o.v && (o.vPlay ? o.vPlay === playNo : playNo === 1) && /correct|miss|gear|launch|land|result|charm|rush|spring|reveal|assist|fever|zone|pass|medal|rankup|star|dashend|final|finisher/.test(e.type)) {
@@ -318,7 +327,7 @@ function summarize(label, runs, o) {
   };
   // 結果の知らせ（news.js・stars.js）と、続けて負けたあと
   const good = (p, i) => !!((p.ghost && p.ghost.win) || (p.zoo || []).length || (p.charas || []).length || p.cleared || (i && p.newBest) || p.rankUp);
-  const goodLine = (p) => !!p.line && ['clear', 'up', 'grew', 'low', 'polish', 'nomiss'].includes(p.line.kind);
+  const goodLine = (p) => !!p.head && ['clear', 'up', 'grew', 'low', 'polish', 'nomiss', 'perfect', 'usualUp', 'faster', 'toku'].includes(p.head.kind);
   let after2 = 0, win2 = 0, streak3 = 0, none = 0, noneOld = 0, later = 0, focusSw = 0, focusN = 0;
   ok.forEach((r) => {
     let k = 0;
@@ -329,7 +338,7 @@ function summarize(label, runs, o) {
     });
   });
   const lines = {}, nears = {};
-  all.forEach((p) => { const a = p.line ? p.line.kind : '-', b = p.near ? p.near.kind : '-'; lines[a] = (lines[a] || 0) + 1; nears[b] = (nears[b] || 0) + 1; });
+  all.forEach((p) => { const a = p.head ? p.head.kind : '-', b = p.near ? p.near.kind : '-'; lines[a] = (lines[a] || 0) + 1; nears[b] = (nears[b] || 0) + 1; });
   s.news = { none: none / Math.max(1, later), noneOld: noneOld / Math.max(1, later), star: mean(all.map((p) => (p.star ? 1 : 0))), fresh: mean(all.filter((p) => p.star).map((p) => (p.star.first ? 1 : 0))), gold: mean(all.filter((p) => p.star).map((p) => (p.star.gold ? 1 : 0))),
     starAt: all.map((p) => p.mix.starAt).filter((x) => x != null), after2, win2: win2 / Math.max(1, after2), streak3: streak3 / Math.max(1, ok.length), focusSw: focusSw / Math.max(1, focusN), lines, nears,
     jump: mean(all.map((p) => (p.jump || 0) / Math.max(1, p.alt))), why: all.reduce((o2, p) => { o2[p.why] = (o2[p.why] || 0) + 1; return o2; }, {}) };
@@ -341,6 +350,8 @@ function summarize(label, runs, o) {
     dashMed: median(dash) / 1000, dash8: dash.filter((x) => x > 8000).length / Math.max(1, dash.length),
     heavy: m.reduce((n, x) => n + x.heavy, 0), early: m.reduce((n, x) => n + x.early, 0),
     sunset: first4.map((x) => x.sunset).filter((x) => x != null), night: m.map((x) => x.night).filter((x) => x != null),
+    launchShort: m.filter((x) => x.launch < 4).length, focusNone: all.filter((p) => p.focus && p.focus.id && !p.focus.toku && !(p.focus.id === 'kuku69' ? ['mul_6', 'mul_7', 'mul_8', 'mul_9'] : [p.focus.id]).some((k) => p.mix.asks[k])).length,
+    focusShown: all.filter((p) => p.focus).length, usualUp: all.filter((p) => p.usualUp).length / Math.max(1, ok.length), grew: all.filter((p) => p.grew).length,
     carry: at2(3, 21, 'carry'), light: at2(3, 21, 'light'), timedHeavy: at2(0, 21, 'timedHeavy'), dashEnd: at2(0, 21, 'dashEnd'), passAt: m.map((x) => x.passAt).filter((x) => x != null),
     quiet: m.map((x) => x.quiet) };
   return s;
@@ -350,6 +361,13 @@ function zoneLong(runs, o) {
   if (o.plays < 30) return '';
   const r = runs.filter((x) => x.plays.length >= o.plays && !x.plays.some((p) => p.stuck)).map((x) => { const l = x.plays.slice(10); return l.filter((p) => p.zone === 'aurora' || p.zone === 'moon').length / l.length; }).sort((a, b) => a - b);
   return `\n${''.padEnd(22)} ゾーンの長い目 オーロラ以上 ${(mean(r) * 100).toFixed(0)}%（子ごと ${(q(r, 0.1) * 100).toFixed(0)}〜${(q(r, 0.9) * 100).toFixed(0)}%）  20 回に 1 回も着かない子 ${r.filter((x) => x < 0.05).length}/${r.length}`;
+}
+// とっくんを選んだ回に、選んだ計算が何問出たか
+function tokuLine(runs, o) {
+  if (!o.toku) return '';
+  const T = globalThis.NB && globalThis.NB.Tune ? globalThis.NB.Tune : (require(path.join(ROOT, 'nobori/tune.js')), globalThis.NB.Tune), g = T.TOKU.g2.concat(T.TOKU.g5).filter((x) => x.id === o.toku)[0];
+  const ps = [].concat.apply([], runs.map((r) => r.plays.slice(o.tokuFrom - 1).filter((p) => p.toku === o.toku))), n = ps.map((p) => g.skills.reduce((a, k) => a + (p.mix.asks[k] || 0), 0));
+  return `\n${''.padEnd(22)} とっくん ${o.toku} の回 ${ps.length}  選んだ計算 平均 ${mean(n).toFixed(1)} 問・10%点 ${q(n, 0.1)}・5問以上の回 ${(n.filter((x) => x >= 5).length / Math.max(1, n.length) * 100).toFixed(0)}%  高度の平均 ${mean(ps.map((p) => p.alt)).toFixed(0)}m`;
 }
 // 基準高度の決まり（nobori/meta.js の finish）。戻り値 = だめだった所の一覧
 function checkRef() {
@@ -383,7 +401,8 @@ function line(s) {
     `\n${''.padEnd(22)} 出題 受験の計算 ${s.mix.exam.map((x) => x.toFixed(1)).join(' / ')} 問（小数 ${s.mix.dec.map((x) => x.toFixed(1)).join(' / ')}）  ダッシュ 中央 ${s.mix.dashMed.toFixed(1)}s・8秒こえ ${(s.mix.dash8 * 100).toFixed(0)}%  重い星の途中で答え ${s.mix.early}/${s.mix.heavy}  夕やけまで ${q(s.mix.sunset, 0.5).toFixed(0)}/${q(s.mix.sunset, 0.9).toFixed(0)}s  星空から終わり ${q(s.mix.night, 0.5).toFixed(0)}s` +
     `\n${''.padEnd(22)} 名指し（小2）${s.mix.carry.toFixed(1)} 問  とても軽い計算 ${s.mix.light.toFixed(1)} 問  圧つきで目安6秒こえ ${s.mix.timedHeavy.toFixed(2)} 問  流星ダッシュの しめ ${s.mix.dashEnd.toFixed(1)} 回  「ぬいた！」 ${s.mix.passAt.length}/${s.plays} 回・中央 ${q(s.mix.passAt, 0.5).toFixed(0)}s  見せ場のとぎれ（いちばん長い所）中央 ${q(s.mix.quiet, 0.5).toFixed(0)}s・90% ${q(s.mix.quiet, 0.9).toFixed(0)}s` +
     `\n${''.padEnd(22)} 知らせ 1つも無い回 ${(s.news.none * 100).toFixed(0)}%（星座と★を数えなければ ${(s.news.noneOld * 100).toFixed(0)}%）  星座 ${(s.news.star * 100).toFixed(0)}% の回・見つかる秒 ${q(s.news.starAt, 0.1).toFixed(0)}〜${q(s.news.starAt, 0.5).toFixed(0)}〜${q(s.news.starAt, 0.9).toFixed(0)}・金 ${(s.news.gold * 100).toFixed(0)}%  2連敗のあとの勝率 ${(s.news.win2 * 100).toFixed(0)}%（${s.news.after2} 回）・3連敗 ${s.news.streak3.toFixed(2)}/人  のばす計算が替わった回 ${(s.news.focusSw * 100).toFixed(0)}%` +
-    `\n${''.padEnd(22)} 行 ${Object.entries(s.news.lines).sort((x, y) => y[1] - x[1]).map(([k, v]) => k + ' ' + Math.round(v / s.plays * 100) + '%').join(' ')} ／ 楽しみ ${Object.entries(s.news.nears).sort((x, y) => y[1] - x[1]).map(([k, v]) => k + ' ' + Math.round(v / s.plays * 100) + '%').join(' ')} ／ 終わり方 ${JSON.stringify(s.news.why)}・ラストジャンプ 高度の ${(s.news.jump * 100).toFixed(0)}%` +
+    `\n${''.padEnd(22)} 出だしの連鎖が4問より短い回 ${s.mix.launchShort}/${s.plays}  秒数の行を出した回 ${(s.mix.focusShown / s.plays * 100).toFixed(0)}%（うち この回に1問も出ていない ${s.mix.focusNone}）・のびを記録に残した回 ${(s.mix.grew / s.plays * 100).toFixed(0)}%  いつもの高さの更新 ${s.mix.usualUp.toFixed(1)} 回/人` + (s.toku || '') +
+    `\n${''.padEnd(22)} 主役 ${Object.entries(s.news.lines).sort((x, y) => y[1] - x[1]).map(([k, v]) => k + ' ' + Math.round(v / s.plays * 100) + '%').join(' ')} ／ 楽しみ ${Object.entries(s.news.nears).sort((x, y) => y[1] - x[1]).map(([k, v]) => k + ' ' + Math.round(v / s.plays * 100) + '%').join(' ')} ／ 終わり方 ${JSON.stringify(s.news.why)}・ラストジャンプ 高度の ${(s.news.jump * 100).toFixed(0)}%` +
     `\n${''.padEnd(22)} あつめるもの 図鑑 3回目までに ${c.zoo3}・さいご ${c.zooEnd}/12  たびのゴール ${c.goal}m  ペンギン ${when('penguin')}  きつね ${when('kitsune')}  ロケット ${when('rocket')}  月 ${when('moon')}` + (s.zoneLong || '');
 }
 
@@ -428,7 +447,7 @@ if (require.main === module) {
   const base = {
     plays: Number(args.plays || 21), seeds: Number(args.seeds || 3), seed0: Number(args.seed || 1), set: args.set,
     dayEvery: args.dayEvery != null ? Number(args.dayEvery) : 3, look: Number(args.look || 3500), seeded: Number(args.seeded || 0),
-    v: !!args.v, vPlay: Number(args.vPlay || 0), dump: !!args.dump,
+    v: !!args.v, vPlay: Number(args.vPlay || 0), dump: !!args.dump, toku: args.toku && args.toku !== '1' ? args.toku : '', tokuFrom: Number(args.tokuFrom || 22),
   };
   const explicit = args.steady != null || args.improve != null || args.natural != null || args.dump || args.v;
   const modes = explicit ? [{ steady: args.steady != null, improve: Number(args.improve || 0) }] : [{ steady: true, improve: 0 }, { steady: true, improve: 0.03 }];
@@ -444,7 +463,7 @@ if (require.main === module) {
         json.push(Object.assign({ mode }, r, { dump: undefined }));
       }
       const label = `${name}${mode.improve ? ' +' + mode.improve * 100 + '%/回' : mode.steady ? ' 同じ速さ' : ''}`;
-      sums.push(Object.assign(summarize(label, runs, base), { name, mode, zoneLong: zoneLong(runs, base) }));
+      sums.push(Object.assign(summarize(label, runs, base), { name, mode, zoneLong: zoneLong(runs, base), toku: tokuLine(runs, base) }));
     });
   });
   if (args.json) { console.log(JSON.stringify(json)); process.exit(0); }
@@ -473,6 +492,8 @@ if (require.main === module) {
         const w = q(s.wall, 0.5);
         if (w < 85 || w > 115) bad.push(`${s.label}: 実時間の中央が ${w.toFixed(0)}s（85〜115）`);
         if (s.mix.afterSpring) bad.push(`${s.label}: ばね雲のすぐ次が ふみきり星だった回が ${s.mix.afterSpring}`);
+        if (s.mix.launchShort > s.plays * 0.05) bad.push(`${s.label}: 出だしの連鎖が4問より短い回が ${s.mix.launchShort}/${s.plays}（5% 以下）`);
+        if (s.mix.focusNone) bad.push(`${s.label}: 結果に秒数を出した計算が、その回に1問も出ていない回が ${s.mix.focusNone}`);
         if (s.mix.pass > 2) bad.push(`${s.label}: 「ぬいた！」の大きな合図が1プレイに ${s.mix.pass} 回`);
         if (/^yuki/.test(s.name) && s.mix.none1) bad.push(`${s.label}: 1回目に 小数・受験の計算が1問も無い子が ${s.mix.none1}/${s.n}`);
         if (s.mix.early > s.mix.heavy * 0.05) bad.push(`${s.label}: 重い ふみきり星を考えている途中で答えが出た ${s.mix.early}/${s.mix.heavy}`);

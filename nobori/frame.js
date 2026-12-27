@@ -83,6 +83,8 @@
     UI.setFinal(false);
     UI.setSpurt(false);
     padOn(false);
+    UI.setEnding(true);                                   // ラストジャンプの間は、テンキーも空の光で照らす（灰色にするのは、結果のカードが出てから）
+    if (S.starWait) { S.starWait = false; ev('star', { id: S.con.id, gold: S.con.miss === 0, quiet: true }); }     // 大きく見せる前に終わった（結果の札が言う）
     I.setScene('result');
     S.ending = T.LAST_JUMP_MS;
     S.slow = 0.38;
@@ -92,7 +94,6 @@
     // ラストジャンプの高さは、記録の高度には入れない（同じ速さなら同じ高度、を守る）。金色の数字で「つきまでの たび」へ足す
     S.lastM = Math.max(1, Math.round(S.alt * (jumpK || T.LAST_JUMP_RATE.none)));
     Sfx.lastJump();
-    UI.lastJump(why === 'max' ? tx.overMax : tx.lastJump, S.lastM);
     ev('finisher', { why: why, jump: S.lastM });
 
     var alt = Math.round(S.alt), med = I.median(st.times), wallMs = now - st.wallStart;
@@ -101,6 +102,7 @@
     var entry = { t: run.t, game: 'nobori', n: st.n, ok: st.ok, avgMs: med ? Math.round(med) : null, score: alt, sec: Math.round(wallMs / 1000) };
     var meta = null, zonesNow = S.zones;
 
+    var dest = NB.Collect ? NB.Collect.tabi(S.save, prof.grade).dest : 'moon';      // この回の高さを足す前の、たびの行き先
     // 保存（ゴースト・自己ベスト・基準高度・メダル。学習の記録は答えるたびに profile.learn へ入っている）
     try {
       L.endSession(prof.learn, Date.now());
@@ -109,6 +111,7 @@
         var g = M.open(pr), r = M.finish(g, pr.grade, run, S.ghost, Date.now(), { jump: S.lastM, con: S.con, ok: st.ok });
         r.alt = alt;
         r.news = NB.News ? NB.News.close(g, pr.learn, st, r, Date.now()) : null;
+        if (r.news && r.news.grew) entry.grew = r.news.grew;      // 画面に出した のび（成長ノート・みてみてカードが読む。のびの無い回は付けない）
         KG.Store.logSession(pr, entry);
         S.save = g;
         return r;
@@ -116,12 +119,15 @@
     } catch (e) { console.warn('ほしのぼり: 保存に失敗', e); }
     meta = meta || { best: 0, newBest: false, first: false, ghost: null, medal: null, medals: [], subbed: false, refSet: false, rankUp: null, zone: S.zoneIdx, nextZone: null };
 
+    // 勝った回・新記録の回は、ラストジャンプも もう1段 大きく（毎回同じ終わり方にしない）
+    UI.lastJump(why === 'max' ? tx.overMax : tx.lastJump, S.lastM, meta.newBest || (meta.medals || []).length > 0, dest);
+
     // きょうのメダルの段（取ったもの＋これからいどめるもの）
     var medalsToday = S.save.today ? S.save.today.medals.slice() : [], open = M.rungs(S.save).map(function (g) { return g.kind; });
     var rungs = M.RUNGS.filter(function (k) { return medalsToday.indexOf(k) >= 0 || open.indexOf(k) >= 0; });
     S.result = {
       alt: alt, n: st.n, ok: st.ok, miss: st.miss, medMs: med, sec: entry.sec, why: why, overN: overN,
-      focus: meta.news ? meta.news.focus : null, line: meta.news ? meta.news.line : null, near: meta.news ? meta.news.near : null,      // なにを言うか（news.js）
+      head: meta.news ? meta.news.head : null, focus: meta.news ? meta.news.focus : null, near: meta.news ? meta.news.near : null,      // なにを言うか（news.js）
       jump: S.lastM, star: meta.collect && meta.collect.star ? Object.assign({ count: NB.Stars.count(S.save) }, meta.collect.star) : null, air: st.air, gear5Sec: st.gear5Ms / 1000, maxGear: st.maxGear, fevers: st.fevers,
       polished: st.polished, clouded: st.clouded, cleared: st.cleared,
       best: meta.best, newBest: meta.newBest, first: meta.first, ghost: meta.ghost, medal: meta.medal, medals: meta.medals || [],
@@ -136,7 +142,7 @@
       zone: S.result.zone, newBest: meta.newBest, rankUp: !!meta.rankUp, refSet: meta.refSet, ref: S.save.ref, rank: S.save.rank,
       polished: st.polished, clouded: st.clouded, cleared: st.cleared,
       zoo: meta.collect ? meta.collect.zoo : [], charas: meta.collect ? meta.collect.charas : [], moon: meta.collect ? meta.collect.moon : 0, total: S.save.total,
-      jump: S.lastM, star: S.result.star, line: S.result.line, near: S.result.near, focus: S.result.focus });
+      jump: S.lastM, star: S.result.star, head: S.result.head, near: S.result.near, focus: S.result.focus, grew: entry.grew || null, usualUp: meta.usualUp || null, toku: S.save.toku ? S.save.toku.id : null });
     (meta.medals || []).forEach(function (k) { ev('medal', { kind: k }); });
     if (meta.rankUp) ev('rankup', { rank: meta.rankUp.rank, ref: meta.rankUp.ref, before: meta.rankUp.before });
     Sfx.calm();
@@ -155,6 +161,7 @@
   // ラストジャンプが終わったら、結果と「次の回の1問目」を出す
   function showResult(now) {
     S.slow = 1;
+    UI.setEnding(false);
     var r = S.result;
     UI.showResult(r);
     Sfx.result(r.ghost ? r.ghost.win : true, r.medal);
@@ -379,23 +386,24 @@
         S.zoneIdx = zi;
         // 「◯◯に とうちゃく！」は その日の1回目だけ、しかけの名前（にじの あしば・おいかぜ…）は その空へ はじめて行った日だけ
         // （1回に 9〜10 こ、毎回同じ順で出ていて、本当に新しい知らせまで読まれなくなっていた）。音と空の色の波は、いつも出す。
-        // オーロラと月は めずらしいので、いつも言う。はじめて来た空では、図鑑のなかまが空にあらわれる（「にじ みつけた！」）
+        // オーロラと月は めずらしいので、いつも言う。はじめて来た空では、図鑑のなかまが空にあらわれる（「にじ みつけた！」）。
+        // 生まれてはじめての回は、どれも ことばで言わない（tune.js の TELL_FROM。図鑑のなかまは絵だけ出て、結果で知る）
         var zid = S.zones.list[zi].id, zd = S.save.zoneDays[zid], td = S.save.today, firstRun = !td || !td.runs.length;
-        if (firstRun || zi >= 4) UI.banner(tx.zoneIn(tx.zones[zid]), 'zone');
-        if (!findZoo(zid) && tx.zoneFx[zid] && (!zd || (zd.n <= 1 && zd.d === M.dayKey(Date.now())))) UI.banner(tx.zoneFx[zid], 'zonefx');
+        if ((firstRun && I.tell('zone')) || zi >= 4) UI.banner(tx.zoneIn(tx.zones[zid]), 'zone');
+        if (!findZoo(zid) && tx.zoneFx[zid] && I.tell('zonefx') && (!zd || (zd.n <= 1 && zd.d === M.dayKey(Date.now())))) UI.banner(tx.zoneFx[zid], 'zonefx');
         Fx.wave('255,255,255');
         Sfx.zone(zi);
         ev('zone', { zone: S.zones.list[zi].id, at: S.zones.list[zi].from });
       }
-      // 星空の後半：空の絵が 天の川に変わる（ゾーンの数・図鑑・高度は変えない）
-      var gx = S.zones.sky && S.zones.sky[4] && S.zones.sky[4].id === 'galaxy' ? S.zones.sky[4].from : 0;
-      if (gx > 0 && !S.galaxy && S.alt >= gx) {
-        S.galaxy = true;
-        if (zi === 3) {
-          if (!S.save.today || !S.save.today.runs.length) UI.banner(tx.galaxy, 'zone');
-          Fx.wave('255,190,240');
-          Sfx.galaxy();
-          ev('sky', { id: 'galaxy', at: gx });
+      // 空の絵だけの切りかわり（夕やけの中ほど＝夕ぐれ、星空の中ほど＝天の川。ゾーンの数・図鑑・高度は変えない）
+      var si = M.zoneOf(S.zones.sky, S.alt), sid = S.zones.sky[si].id;
+      if (si > S.skyIdx) {
+        S.skyIdx = si;
+        if (sid === 'galaxy' || sid === 'twilight') {
+          if (sid === 'galaxy' && (!S.save.today || !S.save.today.runs.length) && I.tell('zone')) UI.banner(tx.galaxy, 'zone');
+          Fx.wave(sid === 'galaxy' ? '255,190,240' : '255,150,190');
+          if (sid === 'galaxy') Sfx.galaxy(); else Sfx.twilight();
+          ev('sky', { id: sid, at: S.zones.sky[si].from });
         }
       }
       // 町の空のなかま（ことり）は、はじめての回の、発射がおちついたころに
@@ -408,7 +416,7 @@
   function findZoo(zone) {
     var id = NB.Collect && S.save ? NB.Collect.firstZoo(S.save, zone) : null;
     if (!id) return false;
-    UI.banner(tx.zooFound(tx.zoo[id]), 'found');
+    if (I.tell('found')) UI.banner(tx.zooFound(tx.zoo[id]), 'found');
     UI.found(id);
     ev('found', { id: id });
     return true;

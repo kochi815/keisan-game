@@ -32,7 +32,9 @@
  *   ・地図の道順・同じ速さの子：おうかん（★3つの上。さいきん3回の自分をこえる）が、7合戦目から先で 18〜38% の合戦で取れる（だれにとっても 3〜5 合戦に1回）／
  *     「おしかえした！」が 1合戦に 0.6〜2 回／帯（大きい字）が 1合戦に 13 回まで・先陣と大乱戦の一撃に かぶるのが 35% まで／大乱戦の はじめの3問が どれも すぐ答えの出る問題／同じ式が3回以上出る合戦が 15% 以下／
  *     武将が やさしすぎる計算で始まる合戦が 6% 以下／ごほうびが1つも無い日が 3% 以下（--per-day 2 でも見る）／
- *     25 合戦目から2しゅうめ に入り、道順どおりに進む（--battles 48 で最後まで）。おだい の たっせい が 25〜65%
+ *     25 合戦目から2しゅうめ に入り、道順どおりに進む（--battles 48 で最後まで）。おだい の たっせい が 25〜65%／
+ *     「つぎに ひらく　あと◯かっせん」の約束を守る（言った数より おそく開かない・のびない）／「じっくり」の きれいな正解は 連撃より大きい／おうかんが 12 合戦続けて取れない子が 1割まで／
+ *     結果の見出しが「あと少し」の合戦は 4割まで（足りない話ばかりにしない）
  */
 'use strict';
 const fs = require('fs');
@@ -231,7 +233,7 @@ function runKid(kid, mode, seed) {
       bandOn: cor.filter((e) => (e.phase === 'van' || e.phase === 'melee') && env.banners.some((t) => t >= e.t - 1 && t <= e.t + 400)).length,
       melee3: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').slice(0, 3).filter((e) => e.timed).length, meleeN: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').length,
       jik: (() => { const a = ev.filter((e) => e.type === 'problem' && e.phase === 'gen'); return a.length >= 2 ? a[a.length - 2] : null; })(),
-      quick: res.quick || 0, perfect: !!res.perfect, shrink: res.shrink || null, probs, duel, seed, b, ikioi1: (ev.find((e) => e.type === 'ikioi' && e.level === 1) || { t: Infinity }).t - t0,
+      quick: res.quick || 0, perfect: !!res.perfect, head: res.head || '', sub: res.sub || '', grew: res.grew || null, wait: res.wait || 0, dry: res.dry || 0, probs, duel, seed, b, ikioi1: (ev.find((e) => e.type === 'ikioi' && e.level === 1) || { t: Infinity }).t - t0,
       lv: res.lv || 0, took: res.took || '', unlock: res.unlock || '', daily: res.daily || 0, next: res.next || '', total: res.total || 0, day: clock.day,
     });
     nextStage = res.next || undefined;
@@ -312,6 +314,19 @@ for (const kid of KIDS) {
       }
       if (mode === 'steady') {
         const late = flat.filter((x) => x.b >= 6), rate = (a, f) => (a.length ? a.filter(f).length / a.length : 0);
+        // 結果の見出し（いちばん大きいこと1つ）と、つぎの解放の約束・おうかんの日照り・「じっくり」の一撃
+        const heads = {}; late.forEach((x) => { heads[x.head] = (heads[x.head] || 0) + 1; });
+        const subs = {}; late.forEach((x) => { subs[x.sub || '-'] = (subs[x.sub || '-'] || 0) + 1; });
+        const list = (o) => Object.keys(o).sort((a, b) => o[b] - o[a]).map((k) => `${k} ${pct(o[k] / late.length)}`).join('・');
+        console.log(`      ・ 結果の見出し（7合戦目から）：${list(heads)}`);
+        console.log(`      ・ 結果の1行：${list(subs)}　／成長ノートに残す「まえ → いま」のある合戦 ${pct(rate(late, (x) => x.grew))}`);
+        if (late.length >= 60) check(rate(late, (x) => /^near_/.test(x.head)) <= 0.4, `見出しが「あと少し」の合戦は ${pct(rate(late, (x) => /^near_/.test(x.head)))}（40% まで）`);
+        let broke = 0, grew = 0; all.forEach((r) => r.forEach((x, i) => { if (!i || !r[i - 1].wait) return; if (!x.unlock) { if (r[i - 1].wait <= 1) broke++; if (x.wait >= r[i - 1].wait) grew++; } }));
+        check(broke === 0 && grew === 0, `つぎの解放の「あと◯かっせん」：言ったとおりに開かなかった ${broke} 回・数が へらなかった ${grew} 回`);
+        const dry = all.map((r) => { let m = 0, g = 0; r.forEach((x) => { if (!x.line) return; g = x.crown ? 0 : g + 1; m = Math.max(m, g); }); return m; });
+        if (BATTLES >= 48) check(dry.filter((v) => v >= 12).length <= SEEDS * 0.1, `おうかんを続けて取れない いちばん長い所：子ごとに ${dry.join(' ')}（12 以上の子は1割まで）`);
+        const jk = flat.map((x) => { const g = x.probs.filter((p) => p.phase === 'gen' && p.n != null); return g.length >= 3 ? { j: g[g.length - 2], top: Math.max(...g.slice(0, -2).map((p) => p.n)) } : null; }).filter((q) => q && !q.j.misses && !q.j.revealed && q.j.rank);
+        if (jk.length >= 20) check(jk.every((q) => q.j.kind === 'nige' || q.j.n >= q.top), `「じっくり」の きれいな正解は、その前の連撃のどれよりも大きい（${jk.length} 回）`);
         let gaps = []; all.forEach((r) => { let g = 0; r.forEach((x) => { if (x.b < 6) return; g++; if (x.crown) { gaps.push(g); g = 0; } }); });
         if (late.length >= 60) check(rate(late, (x) => x.crown) >= 0.18 && rate(late, (x) => x.crown) <= 0.38, `おうかん：7合戦目から先の ${pct(rate(late, (x) => x.crown))} の合戦で取れる（18〜38%。あいだは平均 ${mean(gaps).toFixed(1)} 合戦）`);
         const full = flat.filter((x) => x.b >= 3 && x.meleeN);

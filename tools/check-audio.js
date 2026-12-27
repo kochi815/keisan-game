@@ -10,7 +10,8 @@
  *     --wav     … デモの全サンプルをオフライン描画した音を <dir> に WAV で保存（ブラウザなしで聞いて確かめる用。[3] を実行したとき）
  *     --only    … 指定した番号の検査だけ実行
  *   終了コード：1 つでも NG があれば 1
- *   全部で 3 分半ほどかかる。tools/playtest/slot.sh で包むとき（1 回 4 分まで）は 2 回に分ける：--only 1,2,3,9（約 1 分半）と --only 4,5,6,7,8（約 2 分半）
+ *   全部で 4 分半ほどかかる。tools/playtest/slot.sh で包むとき（1 回 4 分まで）は 2 回に分ける：--only 1,2,3,9（約 2 分半）と --only 4,5,6,7,8（約 2 分半）
+ *   [10]（2本のゲームの効果音）は、--only に 3 があれば いっしょに走る。それだけ見るときは --only 10（約 1 分）
  *
  * 検査すること
  *   [1] タップ前：AudioContext が動いておらず、どの呼び出しも例外を投げず、声を 1 つも作らない
@@ -28,6 +29,9 @@
  *       hold のあと元にもどる／割れない／途中で呼び直しても段差が出ない／bus の指定／一時停止・画面復帰・reset のあとは開いている／
  *       こもっている間にパンつきの声が出入りしても（バスがモノラル ⇔ ステレオと切りかわっても）段差が出ない／時刻が止まっている間の muffle は捨てる。
  *       ドラムの高さ：{ drum:'tom', freq… } と、音名で書いたドラムのトラック・フレーズ
+ *   [10] 2本のゲームの効果音（zuba/sfx.js・sfx-bgm.js、nobori/sfx.js。あとから足した音・変えた音）：
+ *       割れない・無音でない・iPad の内蔵スピーカー（300Hz より下がほとんど出ない）でも聞こえる大きさ／鐘が高すぎない・曲の音階の中／
+ *       合図が同じ瞬間に重なっても、順番に鳴って、声の上限で大事な音が切られない／2しゅうめ の曲（前奏2種 × 8つの設定）の大きさ
  *
  * 耳では確かめていない（ヘッドレスなので）。「気持ちいいか」はここでは分からない。分かるのは形と大きさだけ。
  * iPad の Safari（WebKit）でも動かしていない。[2] の iOS 向けの動きは、Chromium の上で状態を差し替えたまねで確かめている。
@@ -2006,6 +2010,183 @@ async function main() {
       check("9.39 unmuffle('bgm') は BGM の口だけを開く（口の名前だけを渡してよい）。unmuffle() で全部開く", bn.bgm === 0 && bn.all > 0.95 && bn.sfx > 0.5 && bn.end === 0, 'all ' + f3(bn.all) + ' / bgm ' + bn.bgm + ' / sfx ' + f3(bn.sfx) + ' → unmuffle() ' + bn.end);
       check('9.40 時刻が止まっているあいだ（running のまま）の muffle は捨てる。動きだしたあとは、ふつうに効く', v.stalled === 0 && v.stalls >= 1 && v.afterStall > 0.9, '止まっている間に頼んだあと ' + v.stalled + '（止まったと数えた回数 ' + v.stalls + '）→ 動きだしてから ' + f3(v.afterStall));
       await pl.context().close();
+    }
+
+    // ==================================================================
+    if (run(3) || run(10)) {
+      section(10, '2本のゲームの効果音（足した音・変えた音）');
+      // ゲームの画面は開かず、音のファイルだけを空のページに読みこんで、オフラインで描く
+      const gamePage = async (files) => {
+        const page = await newPage();
+        for (const f of files) await page.addScriptTag({ url: BASE + '/' + f });
+        await page.evaluate(() => {
+          const G = (window.__G = {}), A = KG.Audio, KS = ['tone', 'noise', 'note', 'chord', 'arp', 'phrase', 'hit', 'crash', 'tom'];
+          // 300Hz より下を切ったあと（iPad の内蔵スピーカーのつもり。24dB/oct）の、0.4 秒窓の実効値の最大（dB）
+          G.pad = (b) => {
+            let d = b.getChannelData(0);
+            const sr = b.sampleRate;
+            for (const q of [0.541, 1.307]) {
+              const w = 2 * Math.PI * 300 / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al, k = (1 + c) / 2 / a0, a1 = -2 * c / a0, a2 = (1 - al) / a0, o = new Float32Array(d.length);
+              let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+              for (let i = 0; i < d.length; i++) { const x = d[i], y = k * x - 2 * k * x1 + k * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; o[i] = y; }
+              d = o;
+            }
+            const n = Math.floor(sr * 0.4), h = Math.floor(sr * 0.05), s = new Float64Array(d.length + 1); let mx = 0;
+            for (let i = 0; i < d.length; i++) s[i + 1] = s[i] + d[i] * d[i];
+            for (let i = 0; i === 0 || i + n <= d.length; i += h) mx = Math.max(mx, (s[Math.min(d.length, i + n)] - s[i]) / n);
+            return 10 * Math.log10(mx + 1e-12);
+          };
+          // f の中で頼まれた、高さのある音を控える（音は鳴らさない）：[呼び出し名, MIDI, 何秒後, 音色]
+          G.notes = (f) => {
+            const out = [], old = {}, nul = { dur: 0, stop: () => {} };
+            KS.forEach((k) => { old[k] = A[k]; });
+            KS.forEach((k) => {
+              A[k] = (x, a, b) => {
+                const o = (k === 'arp' ? b : a) || {}, d = o.delay || 0, pre = o.preset || '';
+                if (k === 'note') out.push([k, x, d, pre]);
+                else if (k === 'arp') x.forEach((m, i) => out.push([k, m, d + i * a, pre]));
+                else if (k === 'chord') x.forEach((m) => out.push([k, m, d, pre]));
+                else if (k === 'phrase') out.push([k, null, d, x]);
+                return nul;
+              };
+            });
+            try { f(); } finally { KS.forEach((k) => { A[k] = old[k]; }); }
+            return out;
+          };
+          // 時刻の表 [[秒, 関数]…] を、実機と同じように「その時刻になってから」呼んで描く
+          G.play = async (dur, pre, list) => {
+            const st = {}, q = list.slice().sort((a, b) => a[0] - b[0]);
+            const b = await A.render({ dur, stats: st, step: 0.0125, onStep: (t) => { while (q.length && q[0][0] <= t + 0.004) q.shift()[1](); } }, pre);
+            const m = A.measure(b);
+            return { peak: m.peak, nan: m.nan, stolen: st.stolen, dropped: st.dropped, maxSfx: st.maxSfx, pad: G.pad(b) };
+          };
+        });
+        return page;
+      };
+      const db = (v) => v.toFixed(1) + 'dB';
+
+      // ---------------------------------------------------------------- ズバッと！ほしがえし
+      const pz = await gamePage(['zuba/tune.js', 'zuba/stages.js', 'zuba/sfx.js', 'zuba/sfx-bgm.js']);
+      const z = await pz.evaluate(async () => {
+        const A = KG.Audio, S = ZB.Sfx, G = window.__G, out = { one: [], hi: [], scale: [] };
+        const stage = (id) => { window.ZB.Game = { X: { stage: ZB.Stages.get(id) } }; };
+        const one = async (name, f, dur) => { S._reset(); const b = await A.render({ dur: dur || 2 }, f), m = A.measure(b); out.one.push({ name, peak: m.peak, pad: G.pad(b), end: m.end, nan: m.nan }); };
+        await one('key', () => S.key(0)); await one('strike', () => S.strike({ rank: 'A', tier: 2, combo: 3, n: 50, shape: 'sweep' }));
+        await one('keyOff', () => S.keyOff());
+        for (const p of [1, 2, 3, 4]) await one('unleash' + p, () => S.unleash(p));
+        await one('meteor2', () => S.meteor(9, 45, 2)); await one('rushEnd', () => S.rushEnd(false)); await one('rushEndBest', () => S.rushEnd(true), 2.6); await one('rushLast', () => S.rushLast());
+        await one('danger1', () => S.danger(true)); await one('danger', () => S.danger(false)); await one('pushBack', () => S.pushBack()); await one('crown', () => S.crown()); await one('odai', () => S.odai());
+        await one('power1', () => S.tame('power', 1)); await one('power4', () => S.tame('power', 4));
+        await one('lap0', () => S.lap(0), 4); await one('lap1', () => S.lap(1), 3.4); await one('lap2', () => S.lap(2), 3);
+        // 8つの調ぜんぶで：足した音の鐘・琴・金管が、曲の音階の中にあり、高すぎない（MIDI 103 = 3.1kHz まで）
+        const adds = { unleash4: () => S.unleash(4), rushEndBest: () => S.rushEnd(true), pushBack: () => S.pushBack(), crown: () => S.crown(), odai: () => S.odai(), power4: () => S.tame('power', 4), lap2: () => S.lap(2) };
+        for (const k of ZB.Stages.KUNI) for (const rush of [0, 1]) {
+          stage(k.id + '1'); S.bgmFlush(); S.bgmStart(); if (rush) S.bgmMode('rush');
+          const T = S.tone, pcs = T.scale.map((x) => (T.root + T.shift + x) % 12);
+          for (const n in adds) {
+            S._reset();
+            const got = G.notes(adds[n]).filter((e) => e[1] != null);
+            const top = Math.max(...got.map((e) => e[1])), bad = got.filter((e) => pcs.indexOf(e[1] % 12) < 0).length;
+            if (top > 103 + (n === 'odai' ? 5 : 0)) out.hi.push(k.id + (rush ? '(流星)' : '') + '/' + n + '=' + top);
+            if (bad) out.scale.push(k.id + '/' + n + '×' + bad);
+          }
+          S.bgmStop(0);
+        }
+        // 同じ瞬間に頼まれた合図の順番：いきおい → おしかえした → おうかん → おだい（重ならずに、続けて鳴る）
+        S._reset();
+        out.order = [() => S.ikioi(4), () => S.pushBack(), () => S.crown(), () => S.odai()].map((f) => { const t = G.notes(f).filter((e) => e[0] === 'arp').map((e) => e[2]); return [Math.min(...t), Math.max(...t)]; });
+        S._reset();
+        out.alone = [() => S.pushBack(), () => S.crown(), () => S.odai()].map((f) => { S._reset(); return Math.min(...G.notes(f).filter((e) => e[0] === 'arp').map((e) => e[2])); });
+        // とどめの一撃で おうかんの線を こえたときは鳴らさない／国をとった曲のすぐあとの しゅう の場面は、同じ曲をくり返さない
+        S._reset(); G.notes(() => S.finisher()); out.finCrown = G.notes(() => S.crown()).length;
+        S._reset(); const ph = (f) => G.notes(f).filter((e) => e[0] === 'phrase').map((e) => e[3]).join(' ');
+        out.lapFirst = ph(() => S.lap(0)); out.lapAgain = ph(() => S.lap(0)); out.took = (S._reset(), ph(() => S.took(true)));
+        // 本物の重なり（時刻は、ゲームの中の呼び出しどおり）
+        const hit = (tier, x) => () => S.strike(Object.assign({ rank: 'S', tier, combo: 11, n: [14, 34, 60, 110][tier], shape: 'sweep' }, x));
+        const stars = (t) => Array.from({ length: 24 }, (v, i) => [t + 0.45 + i * 0.03, () => S.starLand()]);
+        const scene = async (st, lv, mode, dur, list) => { S._reset(); stage(st); return G.play(dur, () => { S.bgmFlush(); S.bgmStart(); if (mode) S.bgmMode(mode); S.bgmLevel(lv); }, list); };
+        const T = 1.6;
+        out.sc = {
+          '流星の終わり＋新記録 → 大乱戦': await scene('take1', 4, 'rush', 4.6, [[T - 1.1, () => S.meteor(8, 40, 2)], [T, () => S.meteor(9, 45, 2)], [T, () => { S.bgmMode('melee'); S.meleeIn(); }], [T + 0.48, () => S.rushEnd(true)], ...stars(T)]),
+          '特大＋いきおい＋おしかえした＋おうかん': await scene('kusa2', 3, '', 4, [[T, () => S.ikioi(4)], [T, () => S.pushBack()], [T, hit(3, { fancy: true })], [T, () => S.step()], [T + 0.017, () => S.crown()], ...stars(T)]),
+          '武将をたおす＋星の玉＋おだい → 流星': await scene('kusa3', 4, 'duel', 4.6, [[T, () => S.unleash(2)], [T, hit(3, { heavy: true })], [T, () => S.armor()], [T, () => S.bossDown()], [T, () => S.odai()], [T + 0.95, () => { S.bgmMode('rush'); S.rushStart(); }], ...stars(T)]),
+          'じっくりの一撃＋いちばん大きい玉': await scene('yuki3', 4, 'calm', 4.6, [[T, () => S.unleash(4)], [T, hit(3, { heavy: true })], [T, () => S.armor()], [T + 0.02, () => S.bgmMode('gen')], ...stars(T)]),
+        };
+        // 2しゅうめ の曲：8つの設定 × 前奏2種（後半から始まる曲もある）
+        out.bgm = [];
+        for (const k of ZB.Stages.KUNI) for (const half of [false, true]) {
+          let st = null; for (let i = 0; i < 24 && !st; i++) { const x = ZB.Stages.at(i, 2); if (x.bgm === k.id && !!x.half === half) st = x; }
+          if (!st) { out.bgm.push({ id: k.id + half, rms: 0, peak: 9 }); continue; }
+          window.ZB.Game = { X: { stage: st } };
+          const m = A.measure(await A.render({ dur: 7, step: 0.05, onStep: () => {} }, () => { S.bgmFlush(); S.bgmStart(); S.bgmLevel(2); }));
+          out.bgm.push({ id: st.id + '=' + k.id, rms: m.rms, peak: m.peak });
+        }
+        return out;
+      });
+      const zo = (n) => z.one.find((r) => r.name === n);
+      console.log('  ズバッと：' + z.one.map((r) => r.name + ' ' + f3(r.peak) + '/' + db(r.pad)).join('  '));
+      check('10.1 ズバッと：割れない・無音でない・NaN なし（' + z.one.length + ' 音）', z.one.every((r) => r.peak < 0.95 && r.peak > 0.05 && !r.nan), '最大 ' + f3(Math.max(...z.one.map((r) => r.peak))));
+      check('10.2 ズバッと：足した音が、iPad の内蔵スピーカー（300Hz より上だけ）でも聞こえる大きさ（合図は −28〜−9dB）', z.one.filter((r) => ['key', 'keyOff', 'danger'].indexOf(r.name) < 0).every((r) => r.pad > -28 && r.pad < -9), z.one.filter((r) => ['key', 'keyOff', 'danger'].indexOf(r.name) < 0 && !(r.pad > -28 && r.pad < -9)).map((r) => r.name + ' ' + db(r.pad)).join(', '));
+      check('10.3 受け取らなかったキーの「コッ」は、聞こえて、ふつうのキーより小さい（−2〜−14dB）', zo('keyOff').pad < zo('key').pad - 2 && zo('keyOff').pad > zo('key').pad - 14, 'keyOff ' + db(zo('keyOff').pad) + ' / key ' + db(zo('key').pad));
+      check('10.4 星の玉は、段が上がるほど大きい', [1, 2, 3].every((p) => zo('unleash' + (p + 1)).pad > zo('unleash' + p).pad), [1, 2, 3, 4].map((p) => db(zo('unleash' + p).pad)).join(' → '));
+      check('10.5 8つの調ぜんぶで、きらきらのてっぺんが 3.1kHz 以下（4〜5kHz の鐘が続くと耳に痛い）', z.hi.length === 0, z.hi.join(', '));
+      check('10.6 8つの調ぜんぶで、足した音が曲の音階の中', z.scale.length === 0, z.scale.join(', '));
+      const od = z.order;
+      check('10.7 合図が同じ瞬間に重なったら、順番に鳴る（いきおい → おしかえした → おうかん → おだい）。1つだけなら待たない', od.every((v, i) => i === 0 || v[0] > od[i - 1][1]) && od[3][0] < 1.3 && z.alone.every((v) => v <= 0.17), od.map((v) => f3(v[0]) + '〜' + f3(v[1])).join(' → ') + ' / 1つだけ ' + z.alone.map(f3).join(' '));
+      check('10.8 とどめの一撃では おうかんの合図を鳴らさない／しゅう の場面は、国をとった曲のすぐあとなら別の曲', z.finCrown === 0 && z.lapFirst === z.took && z.lapAgain !== z.took && z.lapAgain.length > 0, '');
+      for (const k in z.sc) console.log('  重なり：' + k + '  peak ' + f3(z.sc[k].peak) + '  声 ' + z.sc[k].maxSfx + '/28  止めた ' + z.sc[k].stolen + '  あきらめた ' + z.sc[k].dropped);
+      const zs = Object.keys(z.sc).map((k) => z.sc[k]);
+      check('10.9 本物の重なり（4 場面）で、割れない・声の上限で音が切られない', zs.every((r) => r.peak < 0.95 && !r.nan && r.stolen === 0 && r.dropped === 0), '');
+      check('10.10 2しゅうめ の曲（前奏2種 × 8つの設定）の実効値が 0.05〜0.1・割れない', z.bgm.length === 16 && z.bgm.every((r) => r.rms >= 0.05 && r.rms <= 0.1 && r.peak < 0.95), z.bgm.map((r) => r.id + ' ' + f3(r.rms)).join(' '));
+      await pz.context().close();
+
+      // ---------------------------------------------------------------- ほしのぼり
+      const pn = await gamePage(['nobori/tune.js', 'nobori/sfx.js']);
+      const n = await pn.evaluate(async () => {
+        const A = KG.Audio, S = NB.Sfx, G = window.__G, out = { one: [], scale: [], count: 0 };
+        const PENTA = [[0, 2, 4, 7, 9], [0, 2, 5, 7, 9], [2, 4, 7, 9, 11]], vol = NB.Tune.SFX.BGM_VOL;
+        const L = (c, x) => { S.landNote(c); S.launch(Object.assign({ combo: c, gear: 5, rank: 'S', air: true, w: 1, streak: 4 }, x)); };
+        const begin = (g) => { S._reset(); S.startBgm(g); S.setGear(g); S._state().step = 6; S._state().combo = 7; };
+        const one = async (name, f, dur) => {
+          NB.Tune.SFX.BGM_VOL = 0;
+          const b = await A.render({ dur: dur || 2, step: 0.025, onStep: () => {} }, () => { begin(3); f(); }), m = A.measure(b);
+          NB.Tune.SFX.BGM_VOL = vol;
+          out.one.push({ name, peak: m.peak, pad: G.pad(b), nan: m.nan });
+        };
+        await one('launch', () => L(7, { gear: 3 }));
+        const adds = { star: () => S.star(false), starGold: () => S.star(true), dashEnd2: () => S.dashEnd(2, false), dashEnd6: () => S.dashEnd(6, true), finalAsk: () => S.finalAsk(), galaxy: () => S.galaxy(), twilight: () => S.twilight(), drillFloor1: () => S.drillFloor(1), drillFloor6: () => S.drillFloor(6) };
+        for (const k in adds) await one(k, adds[k], 2.2);
+        // BGM を回しながら、どの小節でも、足した音が その小節の和音の音階の中にあるか（調はゾーンごと）
+        const song = S._song();
+        for (const zone of [0, 1, 2, 3, 4]) {
+          await A.render({ dur: 9, step: 0.05, onStep: (t) => {
+            const B = S._bgm(), p = B && B.position(); if (!p || t < 0.5) return;
+            const info = song.info[p.pattern]; if (!info) return;
+            const pcs = PENTA[song.chords[info.ch[p.bar % info.ch.length]][2]], bad = [];
+            for (const k of ['star', 'starGold', 'dashEnd6', 'galaxy', 'twilight', 'drillFloor1', 'drillFloor6']) {
+              const st = S._state(), keep = [st.skyAt, st.starAt]; st.skyAt = st.starAt = -9;
+              G.notes(adds[k]).forEach((e) => { if (e[1] == null) return; out.count++; if (pcs.indexOf((((e[1] - info.key - B.transpose) % 12) + 12) % 12) < 0) bad.push(k); });
+              st.skyAt = keep[0]; st.starAt = keep[1];
+            }
+            if (bad.length) out.scale.push('z' + zone + ' ' + (p.bar + 1) + '小節 ' + bad.join(','));
+          } }, () => { NB.Tune.SFX.BGM_VOL = vol; begin(4); if (zone) { S._bgm().setPattern('z' + zone, 'now'); const st = S._state(); st.pat = st.heard = 'z' + zone; st.key = NB.Tune.SFX.ZONE_KEY[zone]; } });
+        }
+        // 本物の重なり：さいごの1問 → 答え＋星座＋流星ダッシュのしめ＋ラストジャンプ → 結果
+        const fin = (extra) => G.play(5.4, () => begin(5), [[0.3, () => S.overtime()], [1.0, () => S.finalAsk()], [2.4, () => S.key(0)], [2.6, () => L(9, { over: 2, w: 1.8 })], [2.6, extra], [2.6, () => { S.lastJump(); S.calm(); }], [3.85, () => { S.result(true, 'gold'); S.unlock2('zoo'); }]]);
+        out.sc = {
+          'さいごの1問：星座（金）＋ダッシュ＋ラストジャンプ': await fin(() => { S.star(true); S.dashEnd(6, true); }),
+          'さいごの1問：みがいた星座＋星座＋ダッシュ＋ラストジャンプ': await fin(() => { S.polish(true); S.star(true); S.dashEnd(6, true); }),
+          'ばね雲＋ギア5＋ダッシュ': await G.play(3.4, () => begin(4), [[1, () => { S.gearUp(5); L(8); S.spring(); S.dashEnd(6, true); S.gauge(0.05); }], [1.45, () => S.land({ note: 9 })]]),
+        };
+        return out;
+      });
+      const no = (k) => n.one.find((r) => r.name === k);
+      console.log('  ほしのぼり：' + n.one.map((r) => r.name + ' ' + f3(r.peak) + '/' + db(r.pad)).join('  '));
+      check('10.11 ほしのぼり：割れない・無音でない・iPad のスピーカーでも聞こえる大きさ（−24〜−12dB。正解の音より大きくしない＋4dB まで）', n.one.every((r) => r.peak < 0.95 && !r.nan && r.pad > -24 && r.pad < -12 && r.pad < no('launch').pad + 4), n.one.filter((r) => !(r.pad > -24 && r.pad < -12 && r.pad < no('launch').pad + 4)).map((r) => r.name + ' ' + db(r.pad)).join(', '));
+      check('10.12 ほしのぼり：足した音が、いま鳴っている小節の和音の音階の中（5 つの空・' + n.count + ' 音）', n.scale.length === 0 && n.count > 500, n.scale.slice(0, 4).join(' / '));
+      for (const k in n.sc) console.log('  重なり：' + k + '  peak ' + f3(n.sc[k].peak) + '  声 ' + n.sc[k].maxSfx + '/28  止めた ' + n.sc[k].stolen + '  あきらめた ' + n.sc[k].dropped);
+      check('10.13 本物の重なり（3 場面）で、割れない・声の上限で音が切られない', Object.keys(n.sc).every((k) => { const r = n.sc[k]; return r.peak < 0.95 && !r.nan && r.stolen === 0 && r.dropped === 0; }), '');
+      await pn.context().close();
     }
 
     section('*', 'ページのエラー');

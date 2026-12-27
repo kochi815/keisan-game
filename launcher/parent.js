@@ -1,13 +1,13 @@
 /*
  * 「おうちの人へ」のページ（大人向け）。仕様は docs/spec-launcher.md の 1-4。
  *   KG.LauncherParent.open(root, { profile, toast, confirm, sfx, close(dirty) })
- * 中身：保存できないときの注意／この7日間のまとめ（子どもごと：結論の1〜2文・まちがいが多い計算と復習中の問題・のびた計算・
- *       時間がかかっている計算・克服した問題・のびポイントの実測）／
+ * 中身：保存できないときの注意／この7日間のまとめ（子どもごと：結論の1〜2文・何をどれだけ解いたか・まちがいが多い計算と復習中の問題・のびた計算・
+ *       時間がかかっている計算・克服した問題。さいごに、このゲームで鍛えられるものの範囲）／
  *       設定／バックアップ（書き出し・読み込み・消去）／iPad での はじめかた（ホーム画面に追加・音・記録の場所・バックアップ）／
  *       こまったとき（音を直す・保存の状態）。
  * 数字は KG.Growth.week()（今の実測をそのまま。子どもの画面のように「これまでの最高」にはしない）。
- * 押せるもの（data-kg-act）: back / set-who-<id> / set-<項目>-<値> / export-copy / export-file / import-run / reset-<id> / audio-reset /
- *                              nobi-note-<id>（のびポイントの数え方を出す・しまう）
+ * 押せるもの（data-kg-act）: back / set-who-<id> / set-<項目>-<値> / export-copy / export-file / import-run / reset-<id> / audio-reset
+ * 1文目：速くなった計算より遅くなった計算のほうが多い週は「横ばい」と書く（はかりのゆれで上に来た1つを「いちばんのびた」と言わない）。
  * 文言は launcher/text.js の parent.* 。
  * 記録を読み込んだ・消したあとは close(true) で閉じ、ランチャーに古い内容を捨てさせる。
  */
@@ -25,7 +25,7 @@
   // 「見出し：式、式、式 ほか」の段落。式の途中では行を折らない（1つの式を1つのかたまりにする）
   function exprLine(head, texts, more) {
     var e = h('p', '', head);
-    texts.forEach(function (t, i) { if (i) e.appendChild(doc.createTextNode('、')); e.appendChild(h('span', 'pr-nb', t)); });
+    texts.forEach(function (t, i) { if (i) e.appendChild(doc.createTextNode('、')); e.appendChild(h('span', 'pr-nb', KG.LauncherText.math(t))); });
     if (more) e.appendChild(doc.createTextNode(' ほか'));
     return e;
   }
@@ -33,6 +33,8 @@
   function fill(s, vars) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; }); }
   function sec1(ms) { return (Math.round(ms / 100) / 10).toFixed(1); }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
+  function comma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function nm(name) { return KG.LauncherText.tidy(name, 5); }      // 計算の名前は子ども向けの わかち書きなので、空白を取る
 
   KG.LauncherParent = {
     open: function (root, api) {
@@ -76,12 +78,15 @@
         if (!w.totals.n) { box.appendChild(h('p', '', T('wNone'))); return box; }
         // 結論の1〜2文：のびた所 → つまずいている所
         // のびた計算は、7日前の控えとくらべたもの → 無ければ はじめて安定して解けたときとくらべたもの（g.base）
-        var gains = w.gains, g0 = gains[0], bad = w.shaky[0];
+        // ぜんたいでは速くなっていない週は、上に来た1つを挙げずに「横ばい」と書く
+        var gains = w.gains, g0 = w.pace.flat ? null : gains[0], bad = w.shaky[0];
         // のびた計算と同じ計算は、「時間がかかっている」のほうには書かない（1つの文で話が2つになる）
-        var late = w.slow.filter(function (x) { return !g0 || x.name !== g0.name; })[0];
+        // 目安を1割もこえていない計算は、1文目では「時間がかかっている」と言わない（「5.1秒。目安は 4.9秒」は、親が心配する差ではない）
+        var late = w.slow.filter(function (x) { return (!g0 || x.name !== g0.name) && x.sec >= x.targetSec * 1.1; })[0];
         box.appendChild(h('p', 'pr-sum', w.placing || w.totals.n < 60 ? T('sFew')
-          : (g0 ? fill(T(g0.base ? 'sGainBase' : 'sGain'), { a: g0.name, x: sec1(g0.before), y: sec1(g0.now) }) : T('sGainNone')) +
-            (bad ? fill(T('sShaky'), { a: bad.name, p: bad.acc }) : late ? fill(T('sSlow'), { a: late.name, s: sec1(late.sec), g: sec1(late.targetSec) }) : T('sFine'))));
+          : (w.pace.flat ? fill(T(w.pace.since ? 'sFlatBase' : 'sFlat'), { a: w.pace.up, b: w.pace.down })
+            : g0 ? fill(T(g0.base ? 'sGainBase' : 'sGain'), { a: nm(g0.name), x: sec1(g0.before), y: sec1(g0.now) }) : T('sGainNone')) +
+            (bad ? fill(T('sShaky'), { a: nm(bad.name), p: bad.acc }) : late ? fill(T('sSlow'), { a: nm(late.name), s: sec1(late.sec), g: sec1(late.targetSec) }) : T('sFine'))));
         stat(T('wSolved'), w.n, T('wQ'));
         stat(T('wAcc'), w.acc, T('wPct'));
         stat(T('wDays'), w.days, T('wDay'));
@@ -98,32 +103,38 @@
           box.appendChild(ul);
         }
         function gainRow(li, g) {
-          return add(li, h('span', '', g.name), g.base ? h('small', '', T('wGainsSince')) : null, h('b', '', sec1(g.before) + ' → ' + sec1(g.now) + T('wSec')));
+          return add(li, h('span', '', nm(g.name)), g.base ? h('small', '', T('wGainsSince')) : null, h('b', '', sec1(g.before) + ' → ' + sec1(g.now) + T('wSec')));
+        }
+        // 何をどれだけ解いたか（この7日間）。小5は、そのうち受験の計算がどれだけかを1文で
+        var kinds = w.kinds.filter(function (x) { return x.n > 0; }), line = h('p', ''), ex = 0, all = w.kindsAll ? w.totals.n : w.n, rest = all;
+        kinds.forEach(function (x) { rest -= x.n; if (/^(frac|pi|pct|inv|ratio)$/.test(x.id)) ex += x.n; });
+        if (kinds.length && rest > 0) kinds.push({ id: 'rest', n: rest });       // 連鎖のつなぎの軽い計算など。たすと「解いた数」に合うように
+        kinds.forEach(function (x, i) {
+          if (i) line.appendChild(doc.createTextNode('、'));
+          line.appendChild(h('span', 'pr-nb', T('kinds.' + x.id) + ' ' + comma(x.n) + T('wQ')));
+        });
+        if (kinds.length) {
+          if (!w.kindsAll && w.totals.n > w.n) line.appendChild(h('span', 'pr-nb', fill(T('wKindsTail'), { n: comma(w.totals.n) })));
+          add(box, h('h3', '', T(w.kindsAll ? 'wKindsAll' : 'wKinds')), line, p.grade >= 5 && ex > 0 ? h('p', '', fill(T('wExam'), { n: comma(ex), p: Math.round(ex / all * 100) })) : null);
         }
         // まちがいが多い所：正答率の低い計算と、復習中の問題（「どこでつまずいているか」。速さより先に知りたいので、いちばん上）
         box.appendChild(h('h3', '', T('wShaky')));
         box.appendChild(h('p', '', w.shaky.length
-          ? w.shaky.map(function (x) { return x.name + '（' + x.acc + T('wPct') + '）'; }).join('、') : T('wShakyNone')));
+          ? w.shaky.map(function (x) { return nm(x.name) + '（' + x.acc + T('wPct') + '）'; }).join('、') : T('wShakyNone')));
         // 学年より上の計算は「つまずき」と分ける（まだ習っていない計算の正答率なので、低くてふつう）
-        if (w.ahead.length) box.appendChild(h('p', '', fill(T('wAhead'), { g: p.grade + 1 }) + '：' + w.ahead.map(function (x) { return x.name + '（' + x.acc + T('wPct') + '）'; }).join('、')));
+        if (w.ahead.length) box.appendChild(h('p', '', fill(T('wAhead'), { g: p.grade + 1 }) + '：' + w.ahead.map(function (x) { return nm(x.name) + '（' + x.acc + T('wPct') + '）'; }).join('、')));
         if (w.weakTop.length) box.appendChild(exprLine(T('wWeakTop') + '：', w.weakTop.map(function (x) { return x.text; }), w.weakCount > w.weakTop.length));
         // のびた計算：7日前の控えと いまを、同じ計算どうしでくらべる。控えに無い計算・まだ差の出ていない計算は「はじめ → いま」（行に「はじめ」と書く）
         list(T('wGains') + (w.gainDays > 0 ? '（' + fill(T('wGainsFrom'), { n: w.gainDays }) + '）' : ''), gains.slice(0, 3), T('wGainsNone'), gainRow);
         if (gains.slice(0, 3).some(function (g) { return g.base; })) box.appendChild(h('p', 'pr-small', T('wGainsBase')));
         list(T('wSlow'), w.slow, T('wSlowNone'), function (li, s) {
-          return add(li, h('span', '', s.name), h('b', '', sec1(s.sec) + T('wSec')), h('small', '', T('wGoal') + ' ' + sec1(s.targetSec) + T('wSec')));
+          return add(li, h('span', '', nm(s.name)), h('b', '', sec1(s.sec) + T('wSec')), h('small', '', T('wGoal') + ' ' + sec1(s.targetSec) + T('wSec')));
         });
         // 克服した問題は、数と式を1行で
         box.appendChild(h('h3', '', T('wCleared')));
         box.appendChild(w.cleared.length
           ? exprLine(w.cleared.length + T('wQ') + '：', w.cleared.slice(0, 6).map(function (c) { return c.text; }), w.cleared.length > 6)
           : h('p', '', T('wClearedNone')));
-        // のびポイント：今の実測（下がる日もある）をそのまま。長い説明は、押したときだけ出す
-        box.appendChild(h('h3', '', T('wNobi')));
-        box.appendChild(h('p', '', fill(T('wNobiLine'), { a: w.nobi.count, p: w.nobi.plus, b: w.nobi.slowCount, m: w.nobi.minus, r: w.nobi.raw })));
-        var why = h('p', 'pr-small kg-hidden', fill(T('wNobiNote'), { s: w.nobi.shown })), more = btn('kg-btn kg-btn-sub kg-btn-small pr-more', 'nobi-note-' + id, T('wMore'));
-        tap(more, function () { why.classList.toggle('kg-hidden'); });
-        add(box, more, why);
         return box;
       }
 
@@ -335,7 +346,7 @@
           body.appendChild(add(warn, h('b', '', T('warnSave')), h('span', '', T('warnSaveBody'))));
         }
         var week = section(T('secWeek')), cols = h('div', 'pr-cols');
-        add(week, add(cols, kidBox('aoi'), kidBox('yuki')), h('p', '', T('weekNote')));
+        add(week, add(cols, kidBox('aoi'), kidBox('yuki')), h('p', '', T('wWhat') + T('weekNote')));
         week.lastChild.style.margin = '10px 0 0';
         var backup = backupBox();
         add(body, week, startBox(), settingsBox(), backup, helpBox(), h('div', 'pr-foot', T('version')));

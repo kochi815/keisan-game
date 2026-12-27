@@ -58,10 +58,12 @@
     nextGhost: null,             // 次の回の相手（結果・待機の間に決めておく）
     zones: null, zoneIdx: 0,     // この回のゾーンの境目 { ref, fixed, blend, list, sky }（その子の基準高度から）
     townFound: false,            // はじめての回で、町の空のなかま（ことり）を見せた
-    galaxy: false,               // 星空の後半（天の川）に入った
+    skyIdx: 0,                   // 空の絵の番号（zones.sky の中。夕ぐれ・天の川は、ゾーンではなく絵だけの切りかわり）
+    run: 1,                      // 何回目のプレイか（いまの物差しで。はじめての子に言うことばを しぼるのに使う）
     look: 0,                     // この回の空の「ちがい」の番号（通算の回数から。夜の星座の形・通りすぎるものは sky.js、町〜夕やけの天気は skyshow.js）
     cleanSky: false,             // 前の回が ノーミスだった（大きな にじの空から始まる）
     con: null,                   // この回の星座さがし { id, k, need, miss, done }（stars.js）
+    starWait: false,             // 星座は つなぎ終わったが、大きな見せ場と重なったので、大きく見せるのを次の正解まで待っている
     dash: null,                  // いまの流星ダッシュ { n, lit, miss }（答えるたびに流れ星が1つたまる。skyshow.js が描く）
     plats: [],                   // 足場 { alt, type, dip, pop, born }
     ch: { y: 0, mode: 'stand', t0: 0, y0: 0, yA: 0, H: 0.2, apexMs: 500, landMs: 1000, hover: false, sy: 1, sv: 0, crouch: 0, rot: 0, spin: 0, vy: 0, big: 0,
@@ -77,7 +79,7 @@
     return { n: 0, ok: 0, miss: 0, air: 0, gear5Ms: 0, gear3At: null, gear5At: null, maxGear: 1, fevers: 0, times: [], grew: null,
       steps: 0, stepMs: 0, springs: 0, wallStart: 0, stoppedMs: 0, labelsAir: 0, polished: 0, clouded: 0, cleared: 0,
       skills: {}, clearedText: '',         // skills：きれいに解いた数（計算の種類ごと）、clearedText：こくふくした式（さいごの1つ）
-      S: 0, fast: {}, ups: [] };           // S：しんそくの数、fast：計算ごとの、この回いちばん速かった1問（ms）、ups：★が上がった計算 [{ id, stars }]
+      S: 0, fast: {}, ups: [], asks: {} }; // asks：解いた数（まちがえた問題も。計算の種類ごと）、S：しんそくの数、fast：計算ごとの、この回いちばん速かった1問（ms）、ups：★が上がった計算 [{ id, stars }]
   }
 
   function ev(type, extra) {
@@ -120,7 +122,12 @@
     Sfx.hush(S.clockStopped, !!item.p.review);           // ふみきり星の間は BGM が静まる（くもり星は、くもった音）
     S.stallGt = S.gt + item.par.T * T.STALL_FIRST;
     UI.showProblem(item, mode);
-    if (item.fresh) UI.banner(tx.ahead(L.skill(item.p.skill).short), 'found');       // 3年生の先取りに、はじめて会った
+    if (item.fresh) UI.banner(tx.ahead(L.skill(item.p.skill).short), 'ahead');       // 3年生の先取りに、はじめて会った
+    else if (S.scene === 'play' && !S.stats.tokuTold) {
+      // とっくんを選んだ回：選んだ計算が はじめて来た所で、1度だけ言う（とんでいる間、選んだことが どこにも見えなかった）
+      var tk = tokuNow();
+      if (tk && tk.skills.indexOf(item.p.skill) >= 0) { S.stats.tokuTold = true; UI.banner(tx.tokuGo(tx.toku[tk.id]), 'toku'); }
+    }
     ev('problem', { key: item.p.key, text: item.p.text, tier: item.p.tier, skill: item.p.skill, kind: item.kind, timed: item.timed, T: Math.round(item.par.T), w: item.par.w });
   }
 
@@ -140,11 +147,12 @@
     S.chainSum = 0; S.chainClean = true; S.chainLen = 0;
     S.over = null; S.final = null; S.lastM = 0; S.ending = 0; S.slow = 1;
     S.dash = null;
+    S.starWait = false;
     S.stats = newStats();
     S.series = [0];
     S.ghostAlt = 0; S.ghostAhead = false; S.passN = 0; S.overBehind = false; S.overPass = false;
     S.zoneIdx = 0;
-    S.galaxy = false;
+    S.skyIdx = 0;
     S.drift = 0;
     S.cruise = 0;
     S.sink = 0;
@@ -156,13 +164,18 @@
     placeStart();
   }
 
+  // 選んでいる「とっくん」の組（おまかせなら null）
+  function tokuNow() { return NB.Toku ? NB.Toku.current(S.save, S.profile.grade, Date.now()) : null; }
+  // はじめての子には、言うことばを しぼる（tune.js の TELL_FROM）
+  function tell(what) { return S.run >= (T.TELL_FROM[what] || 1); }
+
   // 次の1プレイの用意（待機・結果の画面で）：学習のセッションを始め、出題を組み、相手を決めて、1問目を出す。
   // セッションを先に始めるのは、ここで作るランチ連鎖の手を、やめたときに取り消せるようにするため（KG.Learn.discard）
   function prepare(now) {
     var learn = S.profile.learn, wall = Date.now();
     L.startSession(learn, wall);
     S.sessionOpen = true;
-    S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, memo: S.flowMemo, focus: S.save.focus ? S.save.focus.id : null, now: function () { return Date.now(); } });
+    S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, memo: S.flowMemo, focus: S.save.focus ? S.save.focus.id : null, toku: tokuNow(), now: function () { return Date.now(); } });
     S.nextGhost = M.opponent(S.save, wall);
     // はじめて遊ぶ子：エンジンの目安がゆるい間（通算 LOOSE_N 問まで）は、S を A として数える
     var done = 0;
@@ -178,6 +191,7 @@
     S.ghost = S.nextGhost;
     S.zones = M.zones(S.save, S.profile.grade);
     S.look = S.save.flights || 0;
+    S.run = S.look + 1;
     S.cleanSky = !!(S.save.prev && S.save.prev.miss === 0);
     S.con = NB.Stars ? NB.Stars.arm(S.save, S.profile.grade, Date.now()) : null;
     UI.setRun({ ghost: S.ghost, zones: S.zones, save: S.save });
@@ -239,7 +253,7 @@
       if (g >= T.GEAR_MAX) { S.fuel = T.FEVER_MS; S.feverAlt = S.alt; S.stats.fevers++; ev('fever', { n: S.stats.fevers }); }
       Sfx.gearUp(g);
       Fx.wave(g >= 5 ? '255,236,150' : '255,255,255');
-      UI.gearUp(g, g >= T.GEAR_MAX ? tx.gearMax : tx.gear(g));
+      UI.gearUp(g, g >= T.GEAR_MAX ? tx.gearMax : S.run <= T.GEAR_TELL_RUNS && g <= T.GEAR_TELL_MAX ? tx.gear(g) : '');
     } else if (why === 'burn') {
       Sfx.feverEnd();
     } else {
@@ -253,7 +267,7 @@
     var gain = Math.round(S.alt - S.feverAlt);
     S.fuel = 0;
     ev('feverend', { why: why || '', gain: gain });
-    if (why === 'burn') UI.banner(tx.feverEnd(gain), 'fever');
+    if (why === 'burn' && tell('feverend')) UI.banner(tx.feverEnd(gain), 'feverend');
   }
 
   function addGrains(n) {
@@ -280,7 +294,8 @@
     c.yA = Math.min(Math.max(c.y0 + 0.4 * c.H, 0.5 * c.H), 1.08 * c.H);
     c.hover = false;
     c.onStar = false;
-    if (!next) { c.landMs = 900; c.apexMs = 380; }                 // 終わりのラストジャンプ
+    // 終わりのラストジャンプ：スローモーション（LAST_JUMP_MS × 0.38 ＝ 475ms ぶん）の間に頂点をすぎ、結果のカードが出るころに すっと下りる（カードの裏に残らない）
+    if (!next) { c.landMs = 690; c.apexMs = 420; c.H = T.LAST_JUMP_AIR; c.yA = Math.max(c.y0 + 0.4 * c.H, 0.6 * c.H); }
     else if (next.kind === 'step') {
       // ふみきり星：下りて着地するのではなく、星のほうが足もとへ飛んできて受けとめる（正解のあとに下がる絵にしない）。
       // そのまま星にのって横へすべりながら考える
@@ -404,6 +419,7 @@
     if (clean) { st.ok++; S.combo++; S.sinceMiss++; if (!S.charm && S.sinceMiss >= T.CHARM_RECOVER) S.charm = true; }
     S.streakS = clean && rank === 'S' ? S.streakS + 1 : it.light && clean ? S.streakS : 0;
     if (clean && !first && !S.pausedInProblem && !it.light) st.times.push(ms);
+    if (!it.light) st.asks[p.skill] = (st.asks[p.skill] || 0) + 1;
     if (clean && !it.light) st.skills[p.skill] = (st.skills[p.skill] || 0) + 1;
     if (clean && !it.light && !first && !S.pausedInProblem) st.fast[p.skill] = Math.min(st.fast[p.skill] || Infinity, ms);
     if (rank === 'S') st.S++;
@@ -432,9 +448,8 @@
     if (rep.addedToReview === 'days') st.clouded++;
     // 星座さがし：きれいに答えるたびに星がともる（しんそくは 1.5 こぶん）。まちがえると 金でなく銀になる（すぐ打ち直した指すべりは のぞく）
     var sky = S.con ? NB.Stars.add(S.con, rank, clean, j.quickFix) : null;
-    if (sky && sky.done) ev('star', { id: S.con.id, gold: S.con.miss === 0 });
     // 流星ダッシュ：答えるたびに流れ星が1つたまる
-    if (it.dash) { if (!S.dash) S.dash = { n: it.dash.n, lit: 0, miss: 0 }; if (clean) S.dash.lit++; else S.dash.miss++; }
+    if (it.dash && tell('dash')) { if (!S.dash) S.dash = { n: it.dash.n, lit: 0, miss: 0 }; if (clean) S.dash.lit++; else S.dash.miss++; }
     // 途中で閉じても、ここまでの学習の記録は残す（1秒後にまとめて書かれる。失敗しても結果のときに書き直す）
     if (st.n % 6 === 0) KG.Store.saveSoon(S.profile);
     ev('correct', { key: p.key, rank: rank, ms: Math.round(ms), misses: j.misses, kind: it.kind, air: air, gain: Math.round(m + bonus), gear: S.gear, w: par.w });
@@ -456,7 +471,7 @@
     // 流星ダッシュの組が終わった（最後まで・長さの上限・延長に入った）：たまった流れ星が、いっせいに流れる
     var dashEnd = S.dash && (endNow || next.dashEnd) ? { hit: S.dash.lit, clean: S.dash.miss === 0 && S.dash.lit >= S.dash.n } : null;
     if (dashEnd) S.dash = null;
-    if (next && next.dash && next.dash.i === 0) S.dash = { n: next.dash.n, lit: 0, miss: 0 };
+    if (next && next.dash && next.dash.i === 0 && tell('dash')) S.dash = { n: next.dash.n, lit: 0, miss: 0 };
 
     // ---- 演出（入力は止めない）
     S.landNote = Sfx.landNote(S.combo);
@@ -468,18 +483,22 @@
     else if (it.kind === 'step' && clean) { Sfx.stepJump(); ev('stepjump', {}); }
     UI.correct({
       item: it, rank: rank, ms: ms, clean: clean, air: air, inAir: inAir, spring: spring, step: it.kind === 'step',
-      gain: m + bonus, bonus: bonus, grains: gained, gearUp: S.gear > gearBefore, showAir: air && st.labelsAir++ < 2,
+      gain: m + bonus, bonus: bonus, grains: gained, gearUp: S.gear > gearBefore, showAir: air && tell('air') && st.labelsAir++ < 2,
       over: !!S.over, overN: S.over ? S.over.n : 0, streak: S.streakS, w: par.w, chainLen: S.chainLen, launch: it.kind === 'launch',
       cloudy: cloudy, polished: polished, toSky: toSky, pb: !!rep.pb && !loose, text: p.text, waited: S.gt - S.shownGt,
     });
     if (polished) Sfx.polish(toSky);
+    // 星座が つながった：ばね雲・ふみきり星・ギア5 と同じ瞬間なら、大きく見せるのは次の正解まで待つ（見せ場が重なって打ち消し合い、
+    // そのあと 15〜30 秒 何も起きなかった。記録は いま済んでいる）
     if (sky && clean && (sky.done || !S.con.done)) UI.star(S.con, sky);
+    var showStar = S.starWait || (sky && sky.done && (endNow || !(spring || it.kind === 'step' || (S.gear >= T.GEAR_MAX && S.gear > gearBefore))));
+    S.starWait = !!(sky && sky.done && !showStar);
+    if (showStar) { UI.starShow(S.con); Sfx.star(S.con.miss === 0); ev('star', { id: S.con.id, gold: S.con.miss === 0 }); }
     if (dashEnd) {
       var show = dashEnd.hit >= T.DASH_SHOW_MIN;
       UI.dashEnd(dashEnd.hit, dashEnd.clean, show);
       if (show) { Sfx.dashEnd(dashEnd.hit, dashEnd.clean); ev('dashend', { hit: dashEnd.hit, clean: dashEnd.clean }); }
     }
-    if (sky && sky.done) Sfx.star(S.con.miss === 0);
 
     if (endNow) {
       var r = T.LAST_JUMP_RATE;
@@ -694,8 +713,11 @@
       ev('scene', { scene: 'title' });
     },
     start: function () { if (S.scene === 'title') toReady(performance.now()); },
+    holdStart: function () { if (S.scene === 'ready') S.guardUntil = Math.max(S.guardUntil, Math.min(S.guardMax, performance.now() + T.START_GUARD_MS)); },
     onKey: onKey,
     poke: poke,
+    // とっくんを選びなおした（hub.js から）。出ている1問目と出だしの連鎖は そのまま（打ちかけの答えを消さない）
+    setToku: function () { if (S.flow) S.flow.setToku(tokuNow()); },
     padTap: function () { I.padTap(performance.now()); },      // 止めている間のテンキーがたたかれた（ui.js から）
     update: function (dt, now) { I.update(dt, now); },
     accepting: accepting,
@@ -753,5 +775,5 @@
   };
   I.S = S; I.ev = ev; I.clamp = clamp; I.median = median; I.setScene = setScene; I.present = present; I.prepare = prepare;
   I.launch = launch; I.land = land; I.flightY = flightY; I.setGear = setGear; I.endFever = endFever; I.reveal = reveal;
-  I.graceFor = graceFor; I.drainFrac = drainFrac; I.bounced = bounced; I.retype = retype; I.readyHint = readyHint;
+  I.graceFor = graceFor; I.tell = tell; I.drainFrac = drainFrac; I.bounced = bounced; I.retype = retype; I.readyHint = readyHint;
 })();

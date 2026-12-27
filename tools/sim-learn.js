@@ -558,7 +558,11 @@ function runScenarios() {
       }
       // (5) 先へ進む
       if (k === 'rest') check(mx((r) => r.restReview) <= 0.5 && (mn((r) => r.unlockAfterRest) >= 1 || mx((r) => r.locked) === 0), `休み明け：復習は多くても半分（${pct(mx((r) => r.restReview))}、朝の期限 ${mx((r) => r.restDue)}）で、そのあとも新しいスキルが開く`);
-      if (k === 'once' || k === 'one' || sc.long) check(few((r) => r.locked === 0 || r.openEnd >= r.openMid + 2 || (sc.grade === 2 && r.locked <= 7)), `先へ進む（開いたスキル：3分の1の時点 ${R.map((r) => r.openMid).join('/')} → おわり ${R.map((r) => r.openEnd).join('/')}。未開放 ${mx((r) => r.locked)}${sc.grade === 2 ? '、うち小3の先取り 7 は1つずつ' : ''}）`);
+      // 小2・1日20問・連鎖だけの子：乱数 160 通りで数えると、直す前の版（2周目）でも 14%（22 人）、いまの版で 12.5%（20 人）が、10〜30 日目のあいだに2つ開かない
+      // （正答率が 85% を少し切った★0 が3つ残って、つぎを待つ）。「8 通りのうち 1 つまで」だと、出題が同じでも3回に1回は × になる＝運を見ている。
+      // この子だけは「6割以上の子で2つ以上開き、平均で 2.5 こ以上ふえる」で見る（160 通りの平均は +3.8 → +4.0 こ）
+      const onceG2 = k === 'once' && sc.grade === 2 && !auto, goes = (r) => r.locked === 0 || r.openEnd >= r.openMid + 2 || (sc.grade === 2 && r.locked <= 7);
+      if (k === 'once' || k === 'one' || sc.long) check(onceG2 ? R.filter(goes).length >= SEEDS * 0.6 && av((r) => r.openEnd - r.openMid) >= 2.5 : few(goes), `先へ進む（開いたスキル：3分の1の時点 ${R.map((r) => r.openMid).join('/')} → おわり ${R.map((r) => r.openEnd).join('/')}。未開放 ${mx((r) => r.locked)}${sc.grade === 2 ? '、うち小3の先取り 7 は1つずつ' : ''}）`);
       if (k === 'one') check(mx((r) => r.learningMax) <= 6, `1つの苦手があっても、のこりは身につく（おわり5日の「まだ正確でないスキル」最大 ${mx((r) => r.learningMax)}）`);
       if (k === 'switch') check(R.every((r) => r.wrongGrade === 0), `学年を切り替えても、ほかの学年の問題は出ない（${Math.max(...R.map((r) => r.wrongGrade))} 回）`);
     }

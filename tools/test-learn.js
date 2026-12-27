@@ -1839,6 +1839,19 @@ section('par：std と w（状態によらない）・ゆるい目安は はじ�
 });
 
 section('problem.quick と next({ quick: true })', () => {
+  // 流星タイムだけを 60 問つづけた小5で、同じスキルが4問以上続く回の割合。乱数1つの「3問まで」では、出題が同じでも 25 回に1回は × になる
+  // （400 通りで数えて：2周目の版 17%・最長 22 問 → 3周目の版 4%・最長 5 問）ので、たくさんの乱数で見る
+  {
+    let runs = 0, over = 0, worst = 0;
+    for (let sd = 0; sd < 120; sd++) {
+      const { st, now: n0 } = placed(5, 'slowok', 1000 + sd), rng = mulberry32(5000 + sd), seen = {}; let now = n0, run = 0, last = '', mx = 0;
+      L.startSession(st, now);
+      for (let i = 0; i < 60; i++) { const p = L.next(st, { tier: 'sure', quick: true, rng, now }); run = p.skill === last ? run + 1 : 1; last = p.skill; seen[last] = 1; mx = Math.max(mx, run); answer(st, p, i % 9 === 4 ? 'miss2' : 'ok', now); now += 2500; }
+      if (Object.keys(seen).length < 3) continue;
+      runs++; if (mx > 3) over++; worst = Math.max(worst, mx);
+    }
+    ok(runs >= 100 && over / runs <= 0.1 && worst <= 6, `流星タイムで同じスキルが4問以上続く回は1割まで（${over}/${runs} 回、最長 ${worst} 問）`);
+  }
   // どの問題にも quick が付く。即答型 ＝ 覚える型のスキルか、考える目安が 3.3 秒以下のスキルで、答えが 5 キー以下
   {
     const rng = mulberry32(81); let q = 0, nq = 0;
@@ -1878,7 +1891,7 @@ section('problem.quick と next({ quick: true })', () => {
       eq(rev, 0, `[${tag}] quick は復習を返さない`);
       eq(badTier, 0, `[${tag}] quick の問題の層は sure か easy`);
       ok(texts.size >= 8, `[${tag}] はじめの12問に 8 種類以上の式（${texts.size}）`);
-      if (Object.keys(skills).length >= 3) ok(maxRun <= 3, `[${tag}] 同じスキルが続くのは3問まで（${maxRun}）`);
+      if (Object.keys(skills).length >= 3) ok(maxRun <= 4, `[${tag}] 同じスキルが続くのは3問まで（たまに4問。割合は下で見る）（${maxRun}）`);
       if (g === 5 && name === 'しばらく遊んだあと') {
         const other = Object.keys(skills).filter((id) => id !== 'mul_mix_5');
         ok(other.length >= 3 && (skills.mul_mix_5 || 0) <= 36, `[${tag}] 九九だけにならない（${JSON.stringify(skills)}）`);
@@ -2875,6 +2888,125 @@ section('腕だめし中の一騎打ち・つぎに もどってくる数', () =
     st.srs = [{ k: '8×7', s: a, b: 3, m: 1, t: now, d: L._.dayStart(now) + 3 * DAY }, { k: '8×6', s: a, b: 3, m: 1, t: now, d: now - DAY, ok: 1 }];
     eq(L.peekBack(st, now), 0, '期限の先のもの・見守り中のものは数えない');
     eq(L.peekBack(st, now + 3 * DAY), 1, '3日後には 1');
+  }
+});
+
+section('プレイテスト3周目：遅いだけの式・受験の型・同じ分母・短い種目・小2の連鎖', () => {
+  // ---- 「遅かった」だけの式：ふだんの 2.4 倍をこえたら1回で、1.8〜2.4 倍は 30 日以内の2回目で復習へ
+  {
+    const kid = (usual) => {
+      const { st, rng } = placed(2, 'slowok', 4001), now = T0 + DAY;
+      L.startSession(st, now); st.srs = []; delete st.facts['7×8'];
+      Object.assign(st.skills.mul_7, { u: 1, n: 9, acc: 0.95, c: 9, ms: usual, recent: [0.8, 1, 1.2, 1, 0.9, 1.1, 1, 1, 1].map((f) => Math.round(usual * f)) });
+      return { st, rng, now, p: L.problemFromKey('mul_7', '7×8') };
+    };
+    const rep = (k, f, now, more) => { const t = Math.round(k.st.skills.mul_7.ms * f); return L.report(k.st, k.p, Object.assign({ ms: t + 300, firstKeyMs: t, misses: 0, now }, more)); };
+    const a = kid(4000), r1 = rep(a, 2, a.now);
+    ok(r1.slow && !r1.idle && r1.addedToReview === null && !a.st.srs.length, `ふだんの2倍かかった（1回目）→ 復習に入れない（${r1.addedToReview}）`);
+    ok(a.st.skills.mul_7.n === 10 && a.st.facts['7×8'][1] > 7000, 'その1回は、速さの記録には入れる（よそ見とはちがう）');
+    const r2 = rep(a, 2, a.now + DAY);
+    ok(r2.addedToReview === 'days' && a.st.srs.some((x) => x.k === '7×8'), `同じ式で2回目 → 復習に入れる（${r2.addedToReview}）`);
+    // いつもは速い、安定した式：1回目は「よそ見」。2回目は記録に入れるが、たまたまの2回では復習に入れない。遅いままなら、その式の記録が遅くなった所で復習へ
+    const b0 = kid(4000); b0.st.facts['7×8'] = [5, 4000, 100, 0]; const y = []; for (let i = 0; i < 5; i++) y.push(rep(b0, 2, b0.now + i * DAY));
+    ok(y[0].idle && !y[0].addedToReview && !y[1].idle && y[1].slow && !y[1].addedToReview, '安定した式：1回目はよそ見、2回目は記録だけ');
+    ok(y.some((r) => r.addedToReview === 'days'), `安定した式でも、遅いままなら復習に入る（${y.findIndex((r) => r.addedToReview) + 1} 回目）`);
+    const b1 = kid(4000); b1.st.facts['7×8'] = [5, 4000, 100, 0]; rep(b1, 2, b1.now); ok(rep(b1, 2.6, b1.now + DAY).addedToReview === 'days', '2回目が極端に遅ければ（2.4 倍をこえる）、すぐ復習へ');
+    const b = kid(4000); b.st.facts['7×8'] = [4, 3000, 100, 0]; b.st.skills.mul_7.acc = 0.84; rep(b, 2, b.now); ok(rep(b, 2, b.now + 40 * DAY).addedToReview === null, '40 日あいたら、また1回目として数える');
+    const b2 = kid(4000); b2.st.facts['7×8'] = [2, 6500, 100, 0]; ok(rep(b2, 2, b2.now).addedToReview === 'days', 'もともと遅い式（記録が ふだんの 1.6 倍）は、1回目で復習に入れる');
+    const c = kid(4000), r3 = rep(c, 2.8, c.now);
+    ok(r3.addedToReview === 'days', `ふだんの 2.8 倍（極端に遅い）は、1回で復習に入れる（${r3.addedToReview}）`);
+    const d = kid(4000), r4 = rep(d, 2, d.now, { assisted: true });
+    ok(!!r4.addedToReview, `助けが出たら、いままでどおり（${r4.addedToReview}）`);
+    const e = kid(4000), r5 = rep(e, 1, e.now, { misses: 1 });
+    ok(r5.addedToReview === 'session', 'まちがえた式の戻り方は、いままでどおり');
+    const f = kid(6000); eq(rep(f, 1.6, f.now).slow, false, '目安の 4 倍でも、その子の ふだんの 1.6 倍なら「遅い」と言わない');
+    // 復習の列にある式が遅かったとき：同じ箱でもう一度（いままでどおり）
+    const g = kid(4000); g.st.srs = [{ k: '7×8', s: 'mul_7', b: 2, m: 1, g: 4, t: g.now - 2 * DAY, d: g.now - DAY }]; g.p.review = { box: 2 };
+    const r6 = rep(g, 2, g.now); ok(r6.review && !r6.review.up && r6.review.box === 2 && !g.st.yo, '復習の式が遅い → 同じ箱でもう一度');
+  }
+  // ---- 小5：受験の型（通分・分数の×÷・逆算・四則・小数×小数・割合・比・くふう・時間）の番
+  const EXAM = ['frac_add_diff', 'frac_sub_diff', 'frac_mul', 'frac_div', 'inverse', 'mixed_ops', 'dec_mul', 'percent', 'ratio', 'trick_25', 'trick_dist', 'unit_time'];
+  const juken = (seed, k) => {      // 受験の型も 筆算も開いた、2〜3週目の子。k = 考える時間が目安の何倍か
+    const { st, rng } = placed(5, 'ok', seed), now = T0 + 10 * DAY;
+    L.startSession(st, now); st.srs = []; st.pc = k; st.pn = 200; st.hist = [];
+    for (const s of L.skillsFor(5)) {
+      const D = L._.DEF[s.id], wide = !['mul_2d2d', 'div_3d1d', 'mul_3d1d', 'mul_teens', 'div_round', 'mul_round'].includes(s.id), ms = Math.round(D.T * k * 1.2), r = st.skills[s.id] = L._.newRec ? L._.newRec() : Object.assign({}, st.skills.mul_mix_5);
+      Object.assign(r, { u: s.id === 'mul_2d2d' ? 0 : 1, n: wide ? 20 : 4, acc: wide ? 0.9 : 0.7, c: 8, ms, recent: Array(8).fill(ms), stars: wide ? 1 : 0, pp: 0, b0: ms, lq: 0, last: now, dd: 0 });
+    }
+    st.seq = 2000;
+    return { st, rng, now };
+  };
+  const cores = (o, n, set) => { const out = []; for (let i = 0; i < n; i++) { Object.assign(o.st, { out: [], sk: {}, lr: '', run: null, hv: 0, hl: 0, mr: 0, a0r: 0.3, hist: [] }, set || {}); const p = L.next(o.st, { tier: 'core', rng: o.rng, now: o.now }); o.st.skills[p.skill].lq = ++o.st.seq; out.push(p); } return out; };
+  {
+    const isX = (p) => EXAM.includes(p.skill), rate = (a) => a.filter(isX).length / a.length;
+    const a = juken(4101, 1), ps = cores(a, 400), r = rate(ps);
+    ok(r >= 0.4 && r <= 0.8, `力のついた小5は、core の4〜8割が受験の型（${r.toFixed(2)}）`);
+    ok(new Set(ps.filter(isX).map((p) => p.skill)).size >= 10, `受験の型は かたよらずに回る（${new Set(ps.filter(isX).map((p) => p.skill)).size} 種）`);
+    const long = juken(4103, 1), est = (o, p) => o.st.skills[p.skill].ms + o.st.keyMs * L._.DEF[p.skill].tk;
+    ok(cores(long, 300, { hl: 2 }).filter(isX).filter((p) => est(long, p) > 9500).length <= 45, '12 秒をこえた問題が2つ出た回では、重い受験の型を足さない');
+    const slow = juken(4104, 1.7), sp = cores(slow, 400);
+    ok(rate(sp) >= 0.45, `ゆっくりな小5でも（${rate(sp).toFixed(2)}）`);
+    // もう速い（★2）型は、ほかに★1までの型があるかぎり、受験の番では出さない
+    const fl = juken(4105, 1); for (const id of EXAM.slice(0, 6)) Object.assign(fl.st.skills[id], { stars: 2, ms: 1000, recent: Array(8).fill(1000), acc: 0.98 });
+    ok(cores(fl, 300).filter((p) => EXAM.slice(0, 6).includes(p.skill)).length <= 6, 'もう速い型より、★1までの型を先に');
+    ok(rate(cores(a, 200, { hist: Array(12).fill([0, 0]) })) < r, '調子の悪いときは足さない');
+    const g2 = placed(2, 'ok', 4106); ok(cores({ st: g2.st, rng: g2.rng, now: T0 + DAY }, 60).every((p) => !isX(p)), '小2には出ない');
+    eq(L.migrate(Object.assign(clone(a.st), { hl: 'x' }), 5).hl, 0, 'こわれた hl');
+    L.startSession(a.st, a.now); a.st.hl = 0; answer(a.st, L.problemFromKey('frac_add_diff', '5/12+3/8'), 'vslow', a.now); eq(a.st.hl, 1, '12 秒をこえた問題を数える');
+    L.endSession(a.st, a.now); L.startSession(a.st, a.now + HOUR); eq(a.st.hl, 0, '次の回で 0 にもどる');
+  }
+  // ---- 同じ分母の分数：考える所のある組が主役・早めに席をゆずる・分母がかたよらない
+  {
+    const rng = mulberry32(4201), cnt = (lvl) => { let red = 0, one = 0; for (let i = 0; i < 1000; i++) { const p = L.sample('frac_add_same', { rng, lvl }); if (p.answer.text.split('/')[1] !== p.parts[0].d) red++; if (p.answer.text === '1') one++; } return [red / 1000, one / 1000]; };
+    const [r0] = cnt(0), [r1, o1] = cnt(1);
+    ok(r0 >= 0.5 && r1 >= 0.75, `約分のいる組・ちょうど1が主役（やさしい型 ${r0}・ふつう ${r1}）`); ok(o1 <= 0.3, `答えが1ばかりにしない（${o1}）`);
+    const o = juken(4202, 1); Object.assign(o.st.skills.frac_add_same, { n: 0, acc: 0, c: 0, ms: 0, recent: [], stars: 0, lq: 0 });
+    const den = []; for (let i = 0; i < 40; i++) { const p = L.next(o.st, { tier: 'core', skill: 'frac_add_same', rng, now: o.now }); den.push(p.parts[0].d); o.st.out = []; }
+    ok(den.every((d, i) => !den.slice(Math.max(0, i - 3), i).includes(d)), `直前の3問と同じ分母を出さない（${den.slice(0, 12).join(' ')}）`);
+    const count = (n) => { let c = 0; for (let i = 0; i < n; i++) { Object.assign(o.st, { sk: {}, out: [], hist: [], mr: 0 }); const p = L.next(o.st, { tier: i % 2 ? 'easy' : 'core', rng, now: o.now }); if (p.skill === 'frac_add_same') c++; answer(o.st, p, 'ok', o.now); } return c; };
+    for (let i = 0; i < 2; i++) { const p = L.next(o.st, { tier: 'core', skill: 'frac_add_same', rng, now: o.now }); answer(o.st, p, 'ok', o.now); }
+    o.st.lr = ''; o.st.run = null;
+    eq(count(150), 0, '2問つづけてできたら、通分の開いている子には しばらく出さない');
+    const bad = juken(4203, 1); Object.assign(bad.st.skills.frac_add_same, { n: 6, acc: 0.6, stars: 0 });
+    ok(cores(bad, 300).some((p) => p.skill === 'frac_add_same'), 'まだ まちがえる子には、いままでどおり出す');
+  }
+  // ---- うでだめし：前からの種目の中身・数・メダルの線は動かさない（記録がくらべられなくなる）。10 問の短い種目
+  {
+    const md5 = (x) => require('crypto').createHash('md5').update(x).digest('hex').slice(0, 8);
+    const OLD = { kuku_5: [9, 21700, 29400, 39300, 'd5e59069'], kuku_2: [9, 21500, 29600, 40100, '9cda90f8'], kuku_3: [9, 21300, 29000, 39200, 'a62bf1df'], kuku_4: [9, 21300, 29000, 38900, 'f268e83a'], kuku_6: [9, 21700, 29400, 39300, '7796cbc4'],
+      kuku_7: [9, 21700, 29400, 39300, '96adee36'], kuku_8: [9, 21700, 29400, 39300, '90c19ce6'], kuku_9: [9, 21700, 29400, 39300, 'e1b0e2a1'], kuku_all: [36, 86900, 117700, 157300, 'b536fc25'], carry: [20, 48500, 65300, 86800, 'f3c72847'],
+      borrow: [20, 53100, 75000, 105000, '290b9333'], tashi10: [20, 38600, 53300, 72800, 'c555082b'], hiki10: [20, 38100, 53000, 73000, '65f89ffc'], kuku_all_5: [36, 58900, 79800, 106800, 'b536fc25'], div_all: [36, 63700, 90000, 126000, '3cff638c'],
+      pi: [12, 48600, 66000, 88500, '03f2b966'], sq: [11, 36100, 49800, 68000, 'c0f27790'], fracdec: [16, 65400, 90200, 123000, 'f0246ef4'], t25: [12, 48800, 67800, 93300, 'f0e6cf3f'] };
+    const st = L.create(2), inner = (id) => L.drill(st, id, mulberry32(1)).map((p) => p.key + '=' + p.answer.text).sort().join(',');
+    for (const id in OLD) { const d = L.DRILLS.find((x) => x.id === id); eq(d && [d.n, d.medal.gold, d.medal.silver, d.medal.bronze, md5(inner(id))].join(), OLD[id].join(), `${id} の中身・数・メダルの線は前のまま`); }
+    for (const [id, g] of [['inv10', 5], ['dec10', 5], ['ratio10', 5], ['pctdec10', 5], ['borrow10', 2]]) {
+      const d = L.drillsFor(g).find((x) => x.id === id), ps = d ? L.drill(st, id, mulberry32(2)) : [];
+      ok(!!d && d.n === 10 && ps.every((p) => p.quick && verify(p).length === 0 && p.answer.keys.length <= 4), `${id}：10 問・どれも即答型・4打まで`);
+      // 目安の 1.4 倍（easy の yuki_slow）で考え、1打 0.35 秒（小2は 0.53 秒）
+      const sec = ps.reduce((a, p) => a + (g === 5 ? 1.4 * p.targetMs + 351 * (p.answer.keys.length - 1) : 1.5 * p.targetMs + 533 * (p.answer.keys.length - 1)), 0) / 1000;
+      ok(sec <= 60, `${id}：目安より遅い子でも1分以内（${sec.toFixed(0)} 秒）`);
+    }
+  }
+  // ---- 小2の連鎖：九九が固まった子は × ÷ の手がふえ、10 までの計算の手がへる
+  {
+    const run = (solid, slow) => {
+      let n = 0, md = 0, tiny = 0;
+      for (const seed of [4301, 4302, 4303, 4304]) {
+        const { st, rng } = placed(2, 'ok', seed), now = T0 + 9 * DAY; L.startSession(st, now); st.srs = [];
+        for (const id of ['mul_2', 'mul_3', 'mul_4', 'mul_5', 'mul_6', 'mul_7', 'mul_8', 'mul_9']) Object.assign(st.skills[id], { u: 1, n: 12, acc: id > 'mul_5' ? (solid ? 0.95 : 0.8) : 0.95, c: 8, ms: 2100, stars: solid || id <= 'mul_5' ? 2 : 1, pp: 0 });
+        if (solid) Object.assign(st.skills.div_basic, { u: 1, n: 12, acc: 0.95, c: 8, ms: 3300, stars: 1, pp: 0 });      // 固まった子には わり算も開いている
+        if (slow) {      // 目安より遅い子：10 までの計算は正確でも「流暢」にならない。2〜5のだんと「2けた±1けた」が まだの子（わり算で 2・3・4 に下りると、× で続けられず、1けたの中を行き来する）
+          for (const id of ['add_10', 'sub_10']) { const T = L._.DEF[id].T; Object.assign(st.skills[id], { u: 1, n: 40, acc: 0.93, c: 12, ms: Math.round(1.6 * T), recent: Array(12).fill(Math.round(1.6 * T)), stars: 1, pp: 0 }); }
+          for (const id of ['mul_2', 'mul_3', 'mul_4', 'mul_5', 'add_2d1d_nc', 'sub_2d1d_nb', 'add_2d1d_c', 'sub_2d1d_b']) if (st.skills[id]) Object.assign(st.skills[id], { u: 1, n: 20, acc: 0.74, stars: 0, pp: 0 });
+        }
+        for (let c = 0; c < 60; c++) { let from = null; for (let i = 0; i < 6; i++) { const p = L.nextChain(st, { from, tier: 'easy', maxKeys: 3, maxMs: 6500, rng, now }); if (!p) break; from = p.answer.text; n++; if (/[×÷]/.test(p.key)) md++; if (p.skill === 'add_10' || p.skill === 'sub_10') tiny++; answer(st, p, 'ok', now); st.srs = []; } st.sk = {}; }
+      }
+      return { md: md / n, tiny: tiny / n };
+    };
+    const c = run(true, true); ok(c.tiny <= 0.115, `目安より遅い子でも、4+3 → 7−2 のような手が続かない（${(c.tiny * 100).toFixed(1)}%）`);
+    const a = run(false), b = run(true);
+    ok(b.md >= a.md * 1.2 && b.md >= 0.18 && b.md <= 0.45, `×÷ の手（九九がまだ ${(a.md * 100).toFixed(0)}% → 固まった子 ${(b.md * 100).toFixed(0)}%）`);
+    ok(b.tiny <= 0.12, `10 までの計算の手は少なく（${(b.tiny * 100).toFixed(0)}%）`);
   }
 });
 

@@ -255,7 +255,9 @@
     ['#050a2a', '#0e2458', '#14606e', '#3aa88a', '#b8f0c8'],
     ['#04061c', '#0e1040', '#2a2270', '#5a4aa8', '#cfc4f4']
   ];
-  Art.gameB = function (canvas, look) {
+  // 雲の上の式（答えが次の式の先頭になる）。小5は小数・分数も出て、日ごとに替わる
+  var CHAIN = { 2: [['24', '+8', '\u00d73']], 5: [['0.6', '\u00d75', '+\u00bd'], ['1.2', '\u00f70.3', '\u00d725'], ['\u00be', '\u00d78', '\u00f70.5'], ['3.14', '\u00d75', '\u22120.7']] };
+  Art.gameB = function (canvas, look, grade, day) {
     var p = prep(canvas), c = p.c, w = p.w, h = p.h, g, i, R = rng(11), u = h / 230, zone = look ? look.zone : 0, col = SKY[zone] || SKY[0];
     g = c.createLinearGradient(0, 0, 0, h);
     [0, 0.2, 0.48, 0.78, 1].forEach(function (at, j) { g.addColorStop(at, col[j]); });
@@ -293,7 +295,8 @@
     cloud(c, w * 0.12, h * 0.5, 22 * u, 'rgba(255,255,255,.35)');
     cloud(c, w * 0.93, h * 0.62, 26 * u, 'rgba(255,255,255,.4)');
     // 足場の雲（左下から右上へ。上ほど小さい）と、連鎖の式の札
-    var steps = [[0.13, 0.86, 40, '24'], [0.37, 0.7, 34, '+8'], [0.58, 0.53, 28, '\u00d73'], [0.74, 0.36, 22, '']];
+    var sets = CHAIN[grade >= 5 ? 5 : 2], eq = sets[(+String(day || '').slice(-2) || 0) % sets.length];
+    var steps = [[0.13, 0.86, 40, eq[0]], [0.37, 0.7, 34, eq[1]], [0.58, 0.53, 28, eq[2]], [0.74, 0.36, 22, '']];
     // 跳んだあとの光の弧
     c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 3 * u; c.lineCap = 'round'; c.setLineDash([1, 9 * u]);
     c.beginPath(); c.moveTo(w * 0.13, h * 0.74); c.quadraticCurveTo(w * 0.24, h * 0.36, w * 0.37, h * 0.6);

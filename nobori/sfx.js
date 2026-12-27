@@ -137,6 +137,7 @@
     step: -1, combo: 0,          // れんさ音の段と、さいごに聞いた連続正解
     missed: 0,                   // いまの問題でミスしたか（1 = した／2 = おまもりが身代わりした）。キーの音が向かう段を決める
     last: 72, graceAt: 0, missAt: -9, launchAt: -9,
+    skyAt: -9, starAt: -9,       // さいごに「くもり星が星座になった」「星座が つながった」を鳴らした時刻
     bigAt: -9, big: 0,           // さいごに鳴らした大きい合図の時刻と、その大きさ（1 = ギアアップ／2 = ながれ星モード・ばね雲・ふみきり星）
   };
 
@@ -201,6 +202,7 @@
   // ギア5＋正解＋ばね雲＋「ぬいた」が1フレームに重なると 49 声を頼んでいた（上限 28）。にごりと、声のあふれを防ぐ
   function big(n) { st.bigAt = A().now(); st.big = n; }
   function crowd() { return A().now() - st.bigAt < 0.06 ? st.big : 0; }
+  function same(at) { var g = A().now() - at; return g >= 0 && g < 0.06; }      // 同じ瞬間に鳴らした合図か
   // 大きい合図の余韻がまだ鳴っている間（1.2 秒）：とても速い子が、ながれ星モードの合図のすぐあとに ばね雲 をふむと、声の上限に届く
   function echo() { return A().now() - st.bigAt < 1.2 ? st.big : 0; }
 
@@ -476,6 +478,7 @@
       a.tone({ type: 'sine', freq: 900, slideTo: 2400, slideTime: 0.11, dur: 0.07, attack: 0.004, release: 0.08, vol: 0.13, delay: 0.05 });
       a.arp([r, r + 7, r + 12], 0.055, { preset: 'chime', vol: 0.15, delay: 0.13, reverb: rv(0.35) });
       if (!toSky) return;
+      st.skyAt = a.now();
       for (i = 0; i < 4; i++) a.note(b + [12, 19, 12 + c.t, 24][i], { preset: 'chime', vol: 0.13, delay: 0.34 + i * 0.11, pan: [-0.6, 0.5, -0.2, 0.7][i], reverb: rv(0.4), tag: 'sky' + i });
       a.chord([b - 12, b - 12 + c.t, b - 5, b], { preset: 'epiano', dur: 0.7, vol: 0.2, strum: 0.03, delay: 0.8, reverb: rv(0.35) });
     },
@@ -502,18 +505,21 @@
 
     // 星座が つながった：星が下から順にともって（4音）、和音でひらく。金の星座は、上にもう2音。大きい合図と重なったら、そのあとに続ける
     star: function (gold) {
-      var a = A(), c = CH_now(), k = keyNow(), wait = crowd() ? 0.32 : 0.06, i, run = [2, 4, 5, 7].map(function (d) { return tone(c.set, d) + k; });
+      var a = A(), c = CH_now(), k = keyNow(), wait = crowd() ? 0.32 : 0.06, i, dup = same(st.skyAt), run = [2, 4, 5, 7].map(function (d) { return tone(c.set, d) + k; });
+      st.starAt = a.now();
+      // くもり星が星座になった合図（polish）と同じ瞬間：4つの星がともる形も和音も そちらが鳴らしているので、金の2音だけを、その和音のあとに
+      if (dup) { if (gold) a.arp([tone(c.set, 9) + k, tone(c.set, 10) + k], 0.08, { preset: 'chime', vol: 0.15, delay: 0.95, reverb: rv(0.4) }); return; }
       for (i = 0; i < 4; i++) a.note(run[i], { preset: 'chime', vol: 0.13, delay: wait + i * 0.075, pan: [-0.5, 0.4, -0.2, 0.5][i], reverb: rv(0.4), tag: 'st' + i });
       a.chord([c.r, c.r + c.t, c.r + 7, c.r + 12], { preset: 'epiano', dur: 0.5, vol: 0.17, strum: 0.025, delay: wait + 0.34, reverb: rv(0.35) });
       if (gold) a.arp([tone(c.set, 9) + k, tone(c.set, 10) + k], 0.08, { preset: 'chime', vol: 0.13, delay: wait + 0.44, reverb: rv(0.4) });
     },
-    // 流星ダッシュの しめ：たまった流れ星が、いっせいに流れる。上から下へ さらさらと落ちる音（流れた数だけ）＋風。ノーミスなら、着いた所で鈴がひらく
+    // 流星ダッシュの しめ：たまった流れ星が、いっせいに流れる。上から下へ さらさらと落ちる音（流れた数だけ）＋風。ノーミスなら、着いた所で鈴がひらく（星座が つながった合図と同じ瞬間なら、ひらく和音は そちらに まかせる）
     dashEnd: function (n, clean) {
       var a = A(), c = CH_now(), k = keyNow(), run = [], i, m = clamp(n, 2, 6);
       for (i = 0; i < m; i++) run.push(tone(c.set, 5 + m - i) + k);
-      a.arp(run, 0.045, { preset: 'bell', vol: 0.12, reverb: rv(0.35), delay: 0.05 });
-      a.noise({ color: 'pink', dur: 0.12, attack: 0.05, release: 0.45, vol: 0.2, filter: { type: 'bandpass', freq: 3600, slideTo: 700, slideTime: 0.42, q: 1.2 }, pan: 0.5, panTo: -0.5, tag: 'fall' });
-      if (clean) a.chord([c.r + 12, c.r + 12 + c.t, c.r + 19], { preset: 'chime', vol: 0.14, strum: 0.03, delay: 0.1 + m * 0.045, reverb: rv(0.4) });
+      a.arp(run, 0.045, { preset: 'bell', vol: m < 4 ? 0.18 : 0.15, reverb: rv(0.35), delay: 0.05, priority: 0.2 });      // 必ず正解の音（れんさ音）と重なるので、少ない数でも うもれない大きさに
+      a.noise({ color: 'pink', dur: 0.12, attack: 0.05, release: 0.45, vol: 0.26, filter: { type: 'bandpass', freq: 3600, slideTo: 700, slideTime: 0.42, q: 1.2 }, pan: 0.5, panTo: -0.5, tag: 'fall' });
+      if (clean && !same(st.starAt)) a.chord([c.r + 12, c.r + 12 + c.t, c.r + 19], { preset: 'chime', vol: 0.14, strum: 0.03, delay: 0.1 + m * 0.045, reverb: rv(0.4) });
     },
     // さいごの1問：曲が静まって、とまった和音がひとつ（まだ決まらない感じ → 答えると ラストジャンプでひらく）
     finalAsk: function () {
@@ -527,10 +533,17 @@
       A().arp([9, 7, 5, 4, 2].map(function (d) { return tone(c.set, d) + k; }), 0.06, { preset: 'chime', vol: 0.11, reverb: rv(0.4), delay: crowd() ? 0.35 : 0.1 });
     },
 
+    // 夕やけの中ほどで、一番星の夕ぐれに変わった：低い所から ゆっくり のぼる3音（天の川より もっと小さく）
+    twilight: function () {
+      var c = CH_now(), k = keyNow();
+      A().arp([0, 2, 4].map(function (d) { return tone(c.set, d) + k; }), 0.09, { preset: 'epiano', vol: 0.1, reverb: rv(0.4), delay: crowd() ? 0.35 : 0.1 });
+    },
+
     // ---- タイムアタック
-    // 5 段ごとの踊り場：小さな2音。上の段ほど高い
+    // 5 段ごとの踊り場：小さな2音（いまの小節の和音の音階で）。上の段ほど高い
     drillFloor: function (k) {
-      A().arp([tone(0, clamp(k + 1, 0, 10)), tone(0, clamp(k + 3, 0, 10))], 0.07, { preset: 'chime', vol: 0.12, reverb: rv(0.25), delay: 0.08 });
+      var set = chordNow()[2], key = keyNow();
+      A().arp([tone(set, clamp(k + 1, 0, 10)) + key, tone(set, clamp(k + 3, 0, 10)) + key], 0.07, { preset: 'chime', vol: 0.12, reverb: rv(0.25), delay: 0.08 });
     },
     // よーい：とまった和音（sus4）。まだ決まらない感じ → ドン（drillGo）でひらく
     drillReady: function () { A().chord([67, 72, 77], { preset: 'epiano', dur: 0.5, vol: 0.16, strum: 0.05, reverb: rv(0.3) }); },
@@ -599,7 +612,7 @@
     beatPhase: function () { var p = pos(); return p ? ((p.step % 4) + p.phase) / 4 : null; },
 
     // ---- 耳の代わりの数値確認用（KG.Audio.render の中で BGM を作りなおす・れんさ音や曲の中身を読む）
-    _reset: function () { bgm = null; st.pat = 'home'; st.heard = 'home'; st.home = true; st.armed = null; st.ot = false; st.jump = false; st.hush = false; st.muffled = false; st.graceAt = 0; st.bigAt = -9; st.launchAt = -9; st.missAt = -9; },
+    _reset: function () { bgm = null; st.pat = 'home'; st.heard = 'home'; st.home = true; st.armed = null; st.ot = false; st.jump = false; st.hush = false; st.muffled = false; st.graceAt = 0; st.bigAt = -9; st.launchAt = -9; st.missAt = -9; st.skyAt = -9; st.starAt = -9; },
     _last: function () { return st.last; },
     _bgm: function () { return bgm; },
     _state: function () { return st; },

@@ -23,7 +23,7 @@
 
   // 1問の正解で倒す数（＝かえした星）。
   // o = { w: par().w, rank: 'S'|'A'|'B'|null, ikioi: 0〜4, revealed, rush: 流星タイム中か, rushStep: 流星タイムの何発目か（0〜）,
-  //       comboStep: 総大将の連撃の何発目か（無ければ null）,
+  //       comboStep: 総大将の連撃の何発目か（0〜。「じっくり」は連撃の次の段。無ければ null）,
   //       first: 合戦の1問目か, loose: 生まれて初めての合戦か }
   S.kill = function (o) {
     if (o.revealed) return Tune.killRevealed;
@@ -66,10 +66,10 @@
     return { key: B_WORDS[(run - 1) % 3], n: 0, style: 'stampB', fancy: false };
   };
 
-  // 合戦の★3つ：勝ち／正答率／しんそく率（境目は tune の star3Acc・star3S）。d = { n: 解いた数, ok: きれいな正解, s: しんそくの数 }
+  // 合戦の★3つ：勝ち／正答率／しんそく率（境目は tune の star3Acc・star3S・star3Early）。d = { n: 解いた数, ok: きれいな正解, s: しんそくの数, battles: これまでの合戦の数（省けば はじめの数合戦ではない）}
   // needOk / needS = あといくつで届いたか（届いていれば 0）
   S.stars3 = function (d) {
-    var n = Math.max(1, d.n | 0), needOk = Math.max(0, Math.ceil(Tune.star3Acc * n) - (d.ok | 0)), needS = Math.max(0, Math.ceil(Tune.star3S * n) - (d.s | 0));
+    var n = Math.max(1, d.n | 0), needOk = Math.max(0, Math.ceil(Tune.star3Acc * n) - (d.ok | 0)), rate = d.battles != null && d.battles < Tune.star3Early.n ? Tune.star3Early.s : Tune.star3S, needS = Math.max(0, Math.ceil(rate * n) - (d.s | 0));
     return { count: 1 + (needOk === 0 ? 1 : 0) + (needS === 0 ? 1 : 0), acc: needOk === 0, speed: needS === 0, needOk: needOk, needS: needS };
   };
 
@@ -84,26 +84,21 @@
   // レベル lv に届くまでに要る星の合計
   S.levelAt = function (lv) { var n = Math.max(0, (lv | 0) - 1); return Tune.levelBase * n + Tune.levelStep * n * (n - 1) / 2; };
 
-  // 結果の画面の「あと少し」を1つだけ選ぶ：いちばん近いもの。ただし★3つを取った合戦では、いつも おうかんの話（何が足りなかったかが1行で分かるように）
-  // d = { stars, prevBest（この合戦の今までの自己ベスト。無ければ 0）, crown: おうかんの線（こえれば もらえる。まだ無ければ 0）, crowned: もらったか,
-  //       star: stars3 の戻り値, n: 解いた数, total: 星の合計（この合戦を足したあと）,
-  //       unlock: つぎに開くもの { left: あと何この星か, k, id }（無ければ null）, shiro: つぎの合戦が城で、勝てば国を取れるか }
-  // 戻り値 { kind: 'crown'|'best'|'starS'|'starOk'|'unlock'|'kuni'|'level', n, to, k, id }（何も無ければ null）。距離は「あと何割か」でそろえて比べる
+  // 結果の画面の「あと少し」を1つだけ選ぶ：本当に近い（tune.nearK まで）もののうち、いちばん近いもの。遠いものは言わない
+  // （「あと 2079」が毎回出ると、足りない話ばかりになる。遠い日は、結果の画面が自分の伸びのほうを見せる）。つぎに開くものは、下の丸ポチが言う
+  // d = { stars, prevBest（同じ形の合戦の今までの自己ベスト。無ければ 0）, crown: おうかんの線（こえれば もらえる。まだ無ければ 0）, crowned: もらったか,
+  //       star: stars3 の戻り値, n: 解いた数, shiro: つぎの合戦が城で、勝てば国を取れるか }
+  // 戻り値 { kind: 'crown'|'best'|'starS'|'starOk'|'kuni', n, to }（何も無ければ null）。距離は「あと何割か」でそろえて比べる
   S.near = function (d) {
-    var c = [], st = d.star, n = Math.max(1, d.n | 0), lv, cr = d.crown > 0 && !d.crowned ? { kind: 'crown', n: d.crown - d.stars + 1, dist: (d.crown - d.stars + 1) / d.crown } : null;
-    if (cr && st && st.count >= 3) return cr;
-    if (cr) c.push(cr);
-    else if (d.prevBest > 0 && d.stars <= d.prevBest) c.push({ kind: 'best', n: d.prevBest - d.stars + 1, dist: (d.prevBest - d.stars + 1) / d.prevBest });
+    var c = [], st = d.star, n = Math.max(1, d.n | 0), line = d.crown > 0 && !d.crowned ? d.crown : d.crown > 0 ? 0 : d.prevBest;
+    if (line > 0 && d.stars <= line) c.push({ kind: d.crown > 0 ? 'crown' : 'best', n: line - d.stars + 1, dist: (line - d.stars + 1) / line });
     if (st && st.count < 3) {
       // ★が1つ足りないときだけ「あと◯で ★3つ」と言える。2つ足りないときは、近いほうで「★2つ」
-      if (st.needS > 0 && (st.needOk === 0 || st.needS <= st.needOk)) c.push({ kind: 'starS', n: st.needS, to: st.count + 1, dist: st.needS / n + 0.02 });
-      else if (st.needOk > 0) c.push({ kind: 'starOk', n: st.needOk, to: st.count + 1, dist: st.needOk / n + 0.02 });
+      if (st.needS > 0 && (st.needOk === 0 || st.needS <= st.needOk)) c.push({ kind: 'starS', n: st.needS, to: st.count + 1, dist: st.needS / n });
+      else if (st.needOk > 0) c.push({ kind: 'starOk', n: st.needOk, to: st.count + 1, dist: st.needOk / n });
     }
-    // つぎの解放まで：この合戦の星の何割ぶんか（次の1合戦で届きそうなら近い）。ぜんぶ開いたあとは、つぎのレベルまで
-    if (d.unlock) c.push({ kind: 'unlock', n: d.unlock.left, k: d.unlock.k, id: d.unlock.id, dist: d.unlock.left / Math.max(1, d.stars) * 0.4 + 0.04 });
-    else { lv = S.level(d.total | 0); c.push({ kind: 'level', n: lv.left, to: lv.lv + 1, dist: lv.left / 100 + 0.04 }); }
     if (d.shiro) c.push({ kind: 'kuni', n: 1, dist: 0.1 });
-    c.sort(function (a, b) { return a.dist - b.dist; });
+    c = c.filter(function (x) { return x.dist <= Tune.nearK; }).sort(function (x, y) { return x.dist - y.dist; });
     return c.length ? c[0] : null;
   };
 

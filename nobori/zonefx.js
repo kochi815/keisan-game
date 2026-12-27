@@ -17,6 +17,7 @@
   var trail = [];                // 星座の点 { alt, x }
   var birds = [];                // わたり鳥 { x, y, ph }（画面上の位置。群れの形へ寄っていく）
   var kick = 0;                  // 正解の直後の明るさ（オーロラ・鳥のはばたき）
+  var dest = null;               // たびの行き先 { id, frac }（月に着いた子だけ）
   var lastStats = null;
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -163,19 +164,37 @@
     ctx.globalAlpha = 1;
   }
 
+  function destNow() {
+    var t = NB.Collect && S.save && S.profile ? NB.Collect.tabi(S.save, S.profile.grade) : null;
+    return t && t.lap > 0 ? { id: t.dest, frac: t.frac } : null;
+  }
+  // たびの行き先（月に着いたあと）：火星・木星・土星…が、夜の空に小さく見える。たびが進むほど大きくなる（回ごとに少しずつ近づく）。
+  // 月（1プレイでめざす場所。左へ大きくなっていく）とも、とんでいるキャラクターとも重ならない 外がわに。まだ月に着いていない子には出ない
+  function drawDest(ctx, time) {
+    if (!dest) return;
+    var a = Sky.into(3), u = geo.u, s = (70 + 120 * dest.frac) * u, x = geo.left + geo.vis * (geo.flip ? 0.14 : 0.86), y = geo.h * 0.22 + Math.sin(time * 0.5) * 5 * u;
+    if (a <= 0.01) return;
+    ctx.globalAlpha = 0.45 * a * T.GLOW_SCALE;
+    ctx.drawImage(Art.spr.glow, x - s, y - s, s * 2, s * 2);
+    ctx.globalAlpha = a;
+    ctx.drawImage(Art.dest(dest.id), x - s / 2, y - s * 0.5, s, s);
+    ctx.globalAlpha = 1;
+  }
+
   NB.ZoneFx = {
     init: function () { R = NB.Render; geo = R.geo; Art = NB.Art; T = NB.Tune; S = NB.Game.S; Sky = NB.Sky; },
 
     // 雲より奥：オーロラ・月と地球
     back: function (dt, time) {
       if (!S.zones || !geo.w) return;
-      if (S.stats !== lastStats) { lastStats = S.stats; bows.length = 0; trail.length = 0; birds.length = 0; kick = 0; }   // 新しい回
+      if (S.stats !== lastStats) { lastStats = S.stats; bows.length = 0; trail.length = 0; birds.length = 0; kick = 0; dest = destNow(); }   // 新しい回
       kick = Math.max(0, kick - dt * 1.8);
       var ctx = R.ctx(), a;
       if (S.camAlt < S.zones.list[1].from - S.zones.blend) return;          // 町の空
       // 月は、オーロラより手前に描く（めざす場所なので、光のカーテンにすけて ぼやけないように）
       if ((a = fade('aurora')) > 0.01) drawAurora(ctx, a, time);
       drawMoon(ctx, time);
+      drawDest(ctx, time);
     },
     // 雲より手前：にじ・星座の道・わたり鳥
     draw: function (dt, time) {

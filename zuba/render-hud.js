@@ -47,13 +47,19 @@
       g.fillStyle = hud.rushOn ? '#ffffff' : k >= 1 ? '#ffe45c' : '#ffb03a'; g.fill();
     }
 
-    // ---- 自己ベストまで あと何こ（同じ形の合戦の記録があるとき）。こえたら金色の1行に変わる。
-    // 星カウンターの右どなり（下に置くと、まん中の武将の名前と重なる）
-    if ((hud.prevBest > 0 || hud.crown > 0) && !hud.rushOn) {
+    // ---- おうかん（まだ線が無ければ自己ベスト）までの進み。ふだんは かんむりと細い棒だけ（始まった瞬間から「あと 4369」と出ると、やる気が出ない）。
+    // 残りが tune.nearK まで近づいたら、数で言う。こえたら金色の1行に変わる。はじめの2合戦では出さない（hud.goalOn）。星カウンターの右どなり
+    if (hud.goalOn && (hud.prevBest > 0 || hud.crown > 0) && !hud.rushOn) {
       x = x0 + 150 * u;
       plate(g, x - 2 * u, y0, 112 * u, 46 * u, 12 * u, u);
       var cr = hud.toCrown > 0;                    // まず おうかんまで（いつも手が届く所にある）。こえたら自己ベストまで
-      if (cr || (hud.toBest > 0 && !(hud.crown > 0 && hud.crownPulse < 1.6))) {
+      var goal = cr ? hud.crown : hud.prevBest, rest = cr ? hud.toCrown : hud.toBest;
+      if (rest > goal * ZB.Tune.nearK && rest > 0 && !(hud.crown > 0 && hud.crownPulse < 1.6)) {
+        k = Math.max(0, Math.min(1, 1 - rest / goal));
+        if (cr) Art.put(g, Art.crowns[1], x + 20 * u, y0 + 23 * u, 0.7 * u); else Art.put(g, Art.star, x + 20 * u, y0 + 23 * u, 0.5 * u);
+        rrect(g, x + 40 * u, y0 + 18 * u, 62 * u, 10 * u, 5 * u); g.fillStyle = 'rgba(255,255,255,0.2)'; g.fill();
+        if (k > 0.01) { rrect(g, x + 40 * u, y0 + 18 * u, Math.max(10 * u, 62 * u * k), 10 * u, 5 * u); g.fillStyle = '#ffe45c'; g.fill(); }
+      } else if (cr || (hud.toBest > 0 && !(hud.crown > 0 && hud.crownPulse < 1.6))) {
         var tb = Art.label(ZB.T(cr ? 'hudToCrown' : 'hudToBest'), 'note'), left = cr ? hud.toCrown : hud.toBest;
         Art.put(g, tb, x + 54 * u, y0 + 12 * u, Math.min(0.64, 106 / tb.w) * u);
         g.textAlign = 'center'; outlined(g, String(left), x + (cr ? 66 : 54) * u, y0 + 33 * u, (cr && left > 999 ? 20 : 22) * u, '#ffe45c', 5 * u); g.textAlign = 'left';

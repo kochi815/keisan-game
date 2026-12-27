@@ -5,7 +5,8 @@
  *
  *   NB.Art.zoo[id]                              図鑑の絵（96×96）。NB.Art.shade(canvas) で影の絵を作れる
  *   NB.Art.spr.stepCloudy                       くもった ふみきり星
- *   NB.Art.starLv[0〜5]                         星のみがき具合（0＝くもり → 5＝星座のひとつ前）
+ *   NB.Art.starLv[0〜5]                         星のみがき具合（0＝くもり → 5＝そらにのぼるひとつ前）
+ *   NB.Art.dest(id)                             たびの行き先の絵（moon / mars / jupiter / saturn / uranus / neptune / galaxy。はじめて使うときに1回だけ描く）
  */
 (function () {
   'use strict';
@@ -64,7 +65,7 @@
       g.drawImage(Art.spr.town, -22, 58, 140, 44);
     },
     meteor: function (g) {
-      g.save(); g.translate(30, 68); g.rotate(-2.3);
+      g.save(); g.translate(30, 68); g.rotate(0.85);
       g.fillStyle = lin(g, 0, 0, 0, -76, [0, 'rgba(255,255,255,0.95)', 0.5, 'rgba(255,236,150,0.5)', 1, 'rgba(255,236,150,0)']);
       g.beginPath(); g.moveTo(-9, 0); g.lineTo(0, -80); g.lineTo(9, 0); g.closePath(); g.fill();
       g.restore();
@@ -96,7 +97,7 @@
       g.drawImage(Art.spr.spark, 74, 74, 10, 10);
     },
     comet: function (g) {
-      g.save(); g.translate(66, 30); g.rotate(2.2);
+      g.save(); g.translate(66, 30); g.rotate(-2.2);
       g.fillStyle = lin(g, 0, 0, 0, -74, [0, 'rgba(190,240,255,0.95)', 0.6, 'rgba(120,200,255,0.35)', 1, 'rgba(120,200,255,0)']);
       g.beginPath(); g.moveTo(-15, 0); g.lineTo(-26, -78); g.lineTo(26, -78); g.lineTo(15, 0); g.closePath(); g.fill();
       g.restore();
@@ -192,6 +193,81 @@
       }
     });
   }
+
+  // ---------------------------------------------------------------- たびの行き先（月に着いたあとの 火星・木星・土星…）。空の星の世界と、札・図鑑で使う
+  function ball(g, c, R, cols, paint) {
+    ell(g, c, c, R, R);
+    g.fillStyle = lin(g, 0, c - R, 0, c + R, cols); g.fill();
+    g.save(); g.clip();
+    paint(g);
+    g.fillStyle = rad(g, c - R * 0.4, c - R * 0.45, R * 2, [0, 'rgba(255,255,255,0.34)', 0.35, 'rgba(255,255,255,0)', 0.62, 'rgba(6,8,50,0)', 1, 'rgba(6,8,50,0.72)']);
+    g.fillRect(c - R, c - R, R * 2, R * 2);
+    g.restore();
+    g.lineWidth = R * 0.05; g.strokeStyle = 'rgba(255,255,255,0.4)'; ell(g, c, c, R, R); g.stroke();
+  }
+  function band(g, c, R, y, h, col) { g.fillStyle = col; ell(g, c, c + y * R, R * 1.3, h * R); g.fill(); }
+  function ring(g, c, R, front, tilt, cols) {
+    g.save(); g.translate(c, c); g.rotate(tilt);
+    cols.forEach(function (q) { g.beginPath(); g.ellipse(0, 0, R * q[0], R * q[0] * 0.27, 0, front ? 0 : Math.PI, front ? Math.PI : TAU); g.lineWidth = R * q[1]; g.strokeStyle = q[2]; g.stroke(); });
+    g.restore();
+  }
+  var RINGS = [[1.5, 0.2, '#d9b77a'], [1.78, 0.2, '#f1dcae'], [2.0, 0.08, '#b9965c']];
+  var DEST = {
+    mars: function (g, c, R) {
+      ball(g, c, R, [0, '#ffb07a', 0.5, '#e8704a', 1, '#b8452e'], function (g) {
+        g.fillStyle = 'rgba(130,40,26,0.45)';
+        ell(g, c - R * 0.3, c + R * 0.05, R * 0.42, R * 0.17, 0.25); g.fill(); ell(g, c + R * 0.38, c + R * 0.32, R * 0.36, R * 0.14, -0.3); g.fill(); ell(g, c + R * 0.25, c - R * 0.36, R * 0.24, R * 0.09, 0.2); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.92)'; ell(g, c, c - R * 0.98, R * 0.42, R * 0.2); g.fill(); ell(g, c + R * 0.05, c + R * 1.0, R * 0.3, R * 0.13); g.fill();
+      });
+    },
+    jupiter: function (g, c, R) {
+      ball(g, c, R, [0, '#f0d9b5', 0.5, '#fbeccd', 1, '#d8b184'], function (g) {
+        band(g, c, R, -0.62, 0.1, 'rgba(176,116,72,0.55)'); band(g, c, R, -0.3, 0.14, 'rgba(196,122,74,0.75)'); band(g, c, R, 0.02, 0.06, 'rgba(255,250,236,0.8)');
+        band(g, c, R, 0.28, 0.13, 'rgba(188,112,66,0.7)'); band(g, c, R, 0.62, 0.09, 'rgba(160,104,70,0.55)');
+        g.fillStyle = '#d8603c'; ell(g, c + R * 0.36, c + R * 0.33, R * 0.2, R * 0.12); g.fill();
+        g.strokeStyle = 'rgba(255,240,220,0.9)'; g.lineWidth = R * 0.03; ell(g, c + R * 0.36, c + R * 0.33, R * 0.23, R * 0.15); g.stroke();
+      });
+    },
+    saturn: function (g, c, R0) {
+      var R = R0 * 0.56;
+      ring(g, c, R, false, -0.32, RINGS);
+      ball(g, c, R, [0, '#fff0c4', 0.5, '#f3d590', 1, '#cf9f58'], function (g) { band(g, c, R, -0.45, 0.1, 'rgba(190,140,70,0.45)'); band(g, c, R, 0.05, 0.1, 'rgba(200,150,80,0.4)'); band(g, c, R, 0.5, 0.12, 'rgba(180,126,64,0.4)'); });
+      ring(g, c, R, true, -0.32, RINGS);
+    },
+    uranus: function (g, c, R0) {
+      var R = R0 * 0.72, rs = [[1.42, 0.045, 'rgba(220,250,255,0.85)']];
+      ring(g, c, R, false, 1.25, rs);
+      ball(g, c, R, [0, '#d6fbff', 0.5, '#9fe8ee', 1, '#5cbccb'], function (g) { band(g, c, R, -0.35, 0.16, 'rgba(255,255,255,0.3)'); });
+      ring(g, c, R, true, 1.25, rs);
+    },
+    neptune: function (g, c, R) {
+      ball(g, c, R, [0, '#7fb8ff', 0.5, '#3f78ee', 1, '#2446b0'], function (g) {
+        band(g, c, R, -0.4, 0.09, 'rgba(255,255,255,0.22)'); band(g, c, R, 0.4, 0.12, 'rgba(20,40,130,0.3)');
+        g.fillStyle = 'rgba(20,34,110,0.6)'; ell(g, c - R * 0.25, c + R * 0.08, R * 0.26, R * 0.14); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = R * 0.05; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(c - R * 0.02, c - R * 0.2); g.lineTo(c + R * 0.36, c - R * 0.25); g.moveTo(c + R * 0.1, c + R * 0.3); g.lineTo(c + R * 0.36, c + R * 0.27); g.stroke();
+      });
+    },
+    galaxy: function (g, c, R) {
+      var i, k, a, d, s;
+      g.save(); g.translate(c, c); g.rotate(-0.45); g.scale(1, 0.5);
+      g.fillStyle = rad(g, 0, 0, R, [0, 'rgba(255,240,200,1)', 0.16, 'rgba(255,214,190,0.85)', 0.4, 'rgba(190,150,255,0.5)', 1, 'rgba(120,130,255,0)']);
+      g.fillRect(-R, -R, R * 2, R * 2);
+      for (k = 0; k < 2; k++) for (i = 0; i < 70; i++) {
+        a = i / 70 * 4.4 + k * Math.PI; d = R * (0.14 + 0.82 * i / 70); s = R * (0.05 + 0.03 * Math.sin(i * 2.7));
+        g.fillStyle = i % 3 ? 'rgba(206,214,255,0.55)' : 'rgba(255,196,232,0.65)';
+        ell(g, Math.cos(a) * d, Math.sin(a) * d, s, s); g.fill();
+      }
+      g.restore();
+      g.fillStyle = '#ffffff';
+      for (i = 0; i < 9; i++) { ell(g, c + Math.cos(i * 2.4) * R * (0.4 + 0.06 * i), c + Math.sin(i * 2.4) * R * (0.3 + 0.05 * i), R * 0.02, R * 0.02); g.fill(); }
+    },
+  };
+  var destPic = {};
+  Art.dest = function (id) {
+    if (!DEST[id]) return Art.spr.moon;
+    return destPic[id] || (destPic[id] = mk(200, 200, function (g) { DEST[id](g, 100, 88); }));
+  };
 
   Art.shade = shade;
   Art.zoo = {};

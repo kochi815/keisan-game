@@ -3,13 +3,19 @@
  * ここは DOM を使わない（Node でも動く）。画面は launcher/note.js・note-pages.js・note-speed.js・note.css
  * （KG.Growth.render）。ゲームから開くときは、このファイルに続けてその4つと launcher/text.js を読み込む。
  *
- *   KG.Growth.snapshot(profile, now)  1日ぶんの控えを取る（のびポイントの積み上がり・おうちの人ページの「7日前 → いま」・
- *       星の「これまでの最高」・ひかった ます・みてみてカードのアルバム）。
+ *   KG.Growth.snapshot(profile, now, opts)  1日ぶんの控えを取る（のびポイントの積み上がり・おうちの人ページの「7日前 → いま」・
+ *       星の「これまでの最高」・おぼえた ます・みてみてカードのアルバム）。
  *       変わったら true。保存は呼んだ側（KG.Store.saveSoon）。ランチャーがホームを開くたびに呼ぶ
- *   KG.Growth.model(profile, now)     画面に出す中身。profile は書きかえない
- *       .review ＝ きょうの復習 { back（つぎに遊んだら もどってくる数）, left（きょう いちばん少なく なった数か）, n（朝の数）, next（あしたの数）,
+ *   KG.Growth.model(profile, now, opts)     画面に出す中身。profile は書きかえない
+ *       opts.events(now) → その日にゲームであったこと [{ ev, s, big }]（国をとった・相手に勝った・見つけた星座 など。うれしい順。launcher/day.js の events）。
+ *       省くと、みてみてカードは学習の記録だけから選ぶ
+ *       .grew ＝ 同じ式の「まえ → いま」 { q（式か、計算の名前）, a, b（ms。画面に出す秒数そのまま）, d（日）, today, skill（計算の名前のとき、その id）} | null。
+ *       ゲームが結果の画面で言ったものを、遊んだ記録（sessions[].grew）から読む。無い保存では null
+ *       .exam ＝ 受験の計算（小5だけ。無ければ null）{ n, kinds, rows: [{ id: 'pi'|'pct'|'inv'|'frac'|'ratio', n, name, now, before（はっきり速くなっていれば） }] }
+ *       .review ＝ きょうの復習 { back（つぎに遊んだら もどってくる数）, n（朝の数）,
  *       light（にがての一覧に出ない「1回まちがえて すぐ直した・まよった」軽い復習の数）, who（かならず もどってくる式の1つ。無ければ null）, won（きょう とり返した式）}
- *   KG.Growth.week(profile, now)      おうちの人ページ用の「この7日間」（今の実測をそのまま）と、いま つまずいている所（shaky・weakTop）・先取り中の計算（ahead）
+ *   KG.Growth.week(profile, now)      おうちの人ページ用の「この7日間」（今の実測をそのまま）と、いま つまずいている所（shaky・weakTop）・先取り中の計算（ahead）・
+ *       何をどれだけ といたか（kinds）・ぜんたいでは速くなったか（pace）
  *   KG.Growth.gameRecord(profile, id, now)  ゲーム1本の記録（id = 'zuba' | 'nobori'）→ { plays, best, today（きょうの いちばん。0＝まだ）,
  *       last: null | { score（前に遊んだ日の いちばん）, ago（何日前か）}, isNew（きょう自己ベストを こえた）, first（はじめての1回だけの日）,
  *       perfect（きょうの ふつうの回で、10問以上といて ぜんぶ せいかいだった回の いちばん多い問題数。無ければ 0）, at（さいごに遊んだ時刻 ms）}
@@ -33,31 +39,38 @@
  *       行を足さず、さいごの数をそのまま見せる（同じ実測が2回ならぶと「3回の中央の値」をすり抜けて、開いただけで数がふえるため）。
  *     ・控えは profile.games.growth.nobi（ランチャーの持ちもの。ゲームの保存には書かない）。学年が変わったら取り直す。
  *     ・「はやく なった けいさん ◯こ」の数も、同じ理由で「はやく なった数 − おそく なった数」（こちらは今の実測。最高にはしない）。
- *     ・おうちの人ページ（week）には、今の実測（はやく◯こ ＋◯／おそく◯こ −◯／差し引き。下がる日もある）をそのまま出す。
+ *     ・おうちの人ページには出さない（内部の数で、「+190／−267／差し引き 0」が計算まちがいに見えた）。
  * - グラフのたての目もりは「1スキルあたり NOBI.perSkill（30）ポイントで いちばん上」を下限にする（自動で引きのばさない）。
  *   はかりのゆれだけの子は下のほうで横ばい、のびている子は上まで届く。
- * - 「まえ → いま」に出すのは、表示の秒数が 0.15 秒以上ちぢんだもの（「3.1 → 3.1」を のびた と言わない）。
+ * - 「まえ → いま」に出すのは、0.15 秒以上ちぢんで、表示の数でも 0.2 秒以上の差があるもの（「3.3 → 3.2」を のびた と言わない）。
  *   みてみてカードの「はやく なった！」も同じ決まり（summary().highlight が「2.7 → 2.6」のとき、数だけのカードにする）。
  *   その計算が「はじめより おそく なった」側（おくれが NOBI.min 以上）に数えられている日も、数だけのカードにする。
  * - おうちの人ページの「遊んだ時間」「1分あたり」は、「解いた数」と同じ7日（きょうと その前の6日。境目は午前3時）の回だけで数える。
- * - 九九の表は、まだ（夜空）→ ゆっくり → ふつう → はやい → とてもはやい（★3 と同じ基準）。見出しの数は「ひかった ます」（はやい以上）。
- *   小5は 2〜9 のだんの 64 ます（1のだんと ×1 は出題されないので、いつまでも暗いままの ますを作らない）。
- *   はじめに出しておく ますは「とくいな ます」（いちばん上の色のうち、いちばん多く といたもの）。「いちばん はやい」とは言わない
- *   （3回以上といた ますに しぼって「いちばん はやい」と言っていたときは、金の ますが ほかにあるのに 水色の ますを選ぶ日が半分以上あった）。
+ * - 九九の表は、まだ（夜空）→ といた → おぼえた → はやい → とても はやい（★3 と同じ基準）。見出しの大きな数は「おぼえた ます」（2回以上といて、さいきん
+ *   まちがえていない ます。速さは問わない）。段の数は前と同じ5つで、「ゆっくり」「ふつう」をやめた：
+ *   前の「ひかった ます」（めやすより はやい）は、目安より遅い子では 3 → 3 → 2 → 1 と週を追って へり（45日で 12人中12人）、解いた ますの半分に「ゆっくり」と付いた。
+ *   1つの ますは2週間に2〜3回しか とかないので、「その ますの はじめより速い」でも光らない（10日目 0・14日目 1）。はじめより はやくなったことは、
+ *   ますでなく だんごとに出す（行の見出しの ▲。スキルのページと同じ決まり。小5の表には だんごとの記録が無い）。
+ *   数は「これまでの最高」で、へらさない（games.growth.know）。小5は 2〜9 のだんの 64 ます（1のだんと ×1 は出題されないので、いつまでも暗いままの ますを作らない）。
+ *   小5は、3×5 と 5×3 を同じ記録で見せる：出題は はじめの2週間ほど片方の向きだけなので（14日目で 28組のうち 18〜22 が片方だけ）、
+ *   九九をぜんぶ といた子の表に「まだ」が 20 ますほど残り、「覚えた計算」が 40/64 で止まって見えた。
+ *   はじめに出しておく ますは「とくいな ます」（いちばん上の色のうち、いちばん多く といたもの）。「いちばん はやい」とは言わない。
  * - にがて → こくふく は3つの箱（れんしゅう中＝箱0〜2 → おぼえて きた＝箱3〜5 → こくふく）。summary().weakAll の stage で分ける。
  * - カレンダーは、はじめて遊んだ週が5週間以内なら、その週を1行目にして先の週を空けておく（始める前の日を「休んだ日」に見せない）。
  * - 古い控え（games.growth.base、スピードのグラフ用）は使わないので、次の snapshot で消す。snaps（日ごとのスキルの秒数）は今までどおり。
  * - 星は、その日の速さ・正確さで減ることがある（エンジンの決まり）。スキルのページには「これまでの最高」を出し、いま届いていないぶんは
  *   わくだけの金色にする（黙って消さない）。「ほしが ふえた！」と言うのは、はじめて届いた星だけ（もどった星は数えない。
  *   数えていたときは、速さの変わらない子の星カードの約半分が、前にも持っていた星だった）。控えは games.growth.st { スキル: [最高, 届いた日, その日のはじめ] }。
- *   ひかった ます も同じく「これまでの最高」が ふえたときだけ（games.growth.lit [日, 最高, その日のはじめ]）。
- * - みてみてカードは、きょう本当にあったことから1つ：はやく なった → はじめての メダル → じこベスト → はじめての ほし → こくふく → ひかった ます →
- *   そのゲームを はじめて遊んだ日の「はじめての きろく」→（無ければ）数だけ。はじめての日は、ゆっくりな子だと星もますも まだ付かないので、
- *   ぜんもん せいかいでも数だけのカードになっていた。カードにしなかったものは、下の小さな札に出す。良い知らせのカードは1日1枚、games.growth.cards に 30 枚まで残す（アルバム）。
+ *   おぼえた ます も同じく「これまでの最高」が ふえたときだけ（games.growth.know { d: 日, n: { 表: [最高, その日のはじめ] } }）。
+ * - みてみてカードは、きょう本当にあったことから1つ。大きい話：同じ式の伸び（ゲームの結果で見たもの）→ はやく なった計算 → 国をとった → メダル → じこベスト →
+ *   はじめての ほし → こくふく → おぼえた ます。どれも無ければ、小さい話：なかま・相手に勝った・ずかん・ぜんぶ せいかい・星座・とり返した式 →
+ *   はじめて遊んだゲームの「はじめての きろく」→ 数だけ。いちばん はじめの日は、かならず「はじめての きろく」。きのうのカードと同じ種類の大きい話は、ほかに大きい話があれば ゆずる（アルバムが毎日ちがう話になる）。
+ *   前は「◯問 といたよ」だけの夜のぜんぶに、相手に勝った・星座・国 など本当のできごとがあり、国をとった夜（4割）のカードが国の話をした日は0回だった。
+ *   良い知らせのカードは1日1枚、games.growth.cards に 30 枚まで残す（アルバム）。
  *   ゲームの中で iPad を閉じてその日のホームを開かなかったときは、次に開いたときに、その日のカードを作って入れる。
  * - きょうの復習（review）：数は KG.Learn.peekBack ＝ ゲームの地図・待機画面と同じ数。ランチャーの側で足し引きしない（足し引きしていたときは、
- *   遊んでもどったホームの 3〜4割で、ホームとゲームの人数がちがった）。「あと ◯人」と言ってよいのは、その日いちばん少なくなったときだけ（left）。
- *   朝の控えは games.growth.rev { k: 日, n: 朝の数, lo: きょう いちばん少なかった数, b: { 式: 箱 }, s: [朝までに会ったスキル] }（snapshot が取る）。
+ *   遊んでもどったホームの 3〜4割で、ホームとゲームの人数がちがった）。いまのホームは のこりの数を書かず、0 かどうかだけに使う（launcher/day.js）。
+ *   朝の控えは games.growth.rev { k: 日, n: 朝の数, b: { 式: 箱 }, s: [朝までに会ったスキル] }（snapshot が取る）。
  *   「とり返した」と言うのは、朝の控えにあった式のうち、箱が上がったもの（きょう正解した）だけ。
  * - 「はじめ → いま」の札は、本当にちぢんだ計算（10ポイント・0.15秒以上）が1つでもあれば1枚は出す（gainCount が 0 でも。そのとき見出しの個数は書かない）。
  *   札は「1つの計算の事実」、個数と のびポイントは「合計」。合計だけを差し引く（ゲームが「のびた！」と言った直後のノートが、何も言わない日をなくす）。
@@ -65,6 +78,8 @@
  * - おうちの人ページの「のびた計算」（week）は、7日前の控えに あれば それと、無い計算（その日より後に安定した計算）は「はじめ」とくらべる（base: true）。
  *   くらべる控えは、10種類以上の計算が入っている日のものだけ（はじめの日の控えは4〜6種類しか無く、6〜8日目に「まだありません」と出ていた）。
  *   つまずき（shaky）・時間のかかる計算（slow）には、その子の学年より上の先取りを入れない（ahead に分ける）。
+ *   はかりのゆれで上に来た1つを「いちばん のびた」と言わないように、速くなったぶんが 遅くなったぶんを はっきり上回っていない週は pace.flat（ページの1文目が「横ばい」になる）。
+ *   何をどれだけ といたか（kinds）は、7日前までの最後の控え（snaps[].q ＝ 種類ごとの問題数）との差。始めて7日以内なら ぜんぶ、控えが古い形なら「これまで」（all: true）。
  * - ゲームの記録は sessions の score（＝かえした星・高度）。mode の付いた行（タイムアタック 'drill'・途中でやめた回 'half' など）は
  *   遊んだ時間にだけ数え、自己ベスト・きのうの数には入れない。mode の無い行が、最後まで遊んだふつうの回。
  */
@@ -84,7 +99,9 @@
     minTop: 300,      // グラフのいちばん上は、これより小さくしない
     keep: 120,        // 日ごとの控えを残す数（遊んだ日だけ数える）
     showGainMs: 150,  // 「はじめ → いま」に出すのは、0.15 秒以上ちぢんだもの
-    todayMin: 5       // 「きょう +◯」と言うのは、これ以上ふえた日だけ
+    todayMin: 5,      // 「きょう +◯」と言うのは、これ以上ふえた日だけ
+    flat: 1.5         // おうちの人ページ：速くなったぶんが、遅くなったぶんの この倍に届かない週は「横ばい」
+                      // （1 だと、速さの変わらない子でも半分の週に「いちばんのびたのは…」と出た。早回し：変わらない子 33〜57% → 49〜75%、のびる子 0〜12% → 1〜14%）
   });
   var CARDS_KEEP = 30;                                // みてみてカードを残す枚数（1日1枚）
   var REF_SKILLS = 10;                                // 「7日前 → いま」でくらべる控えは、これ以上の種類の計算が入っている日のもの
@@ -93,6 +110,7 @@
   function L() { return KG.Learn; }
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function sec1(ms) { return (Math.round(ms / 100) / 10).toFixed(1); }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function dayKey(t) { var d = new Date(t - SHIFT); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
   function keyNum(k) { var m = /^(\d+)-(\d+)-(\d+)$/.exec(k || ''); return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY) : NaN; }
@@ -143,28 +161,30 @@
     });
     return out;
   }
-  // ひかった ます（はやい以上）の数：[日, 最高, その日のはじめの最高]
-  function litBook(old, sm, day, n) {
-    var b = Array.isArray(old) && typeof old[0] === 'string' ? [old[0], Math.max(0, old[1] | 0), Math.max(0, old[2] | 0)] : [day, 0, 0];
-    if (!Array.isArray(old) && sm.totals.days > 1) return [day, n, n];
-    if (b[0] !== day) b = [day, b[1], b[1]];
-    if (n > b[1]) b[1] = n;
-    return b;
+  // おぼえた ますの数：{ d: 日, n: { 表の id: [最高, その日のはじめの最高] } }。控えが無いまま何日も遊んでいた記録では、いまの数から始める（きょう ふえた ことにしない）
+  function knowBook(old, sm, day, tables) {
+    var has = isObj(old) && typeof old.d === 'string' && isObj(old.n), out = { d: has && old.d === day ? old.d : day, n: {} };
+    tables.forEach(function (t) {
+      var e = has && Array.isArray(old.n[t.id]) ? old.n[t.id] : null, best = e ? Math.max(0, e[0] | 0) : 0, from = e ? (old.d === day ? Math.max(0, e[1] | 0) : best) : 0;
+      if (!has && sm.totals.days > 1) best = from = t.known;
+      out.n[t.id] = [Math.max(best, t.known), from];
+    });
+    return out;
   }
 
   // ================================================================ きょうの復習
   function backAt(learn, now) { var Lr = L(); try { return Math.max(0, (Lr.peekBack || Lr.peekDue)(learn, now) | 0); } catch (e) { return 0; } }
-  // 朝の控え：その日はじめて開いたときに作る。同じ日のうちは、いちばん少なかった数だけを下げる
+  // 朝の控え：その日はじめて開いたときに作る
   function revBook(old, sm, key, back) {
-    if (old && old.k === key) { old.lo = Math.min(num(old.lo), back); return old; }
+    if (old && old.k === key) return old;
     var b = {};
     sm.weakAll.forEach(function (w) { b[w.key] = w.box | 0; });
-    return { k: key, n: back, lo: back, b: b, s: sm.skills.map(function (s) { return s.id; }) };
+    return { k: key, n: back, b: b, s: sm.skills.map(function (s) { return s.id; }) };
   }
   function reviewOf(profile, sm, rev, key, now) {
     var back = backAt(profile && profile.learn, now), low = sm.weakAll.filter(function (w) { return w.box <= 1; }), today = rev && rev.k === key ? rev : null;
     return {
-      back: back, n: today ? num(today.n) : back, left: !!today && back < today.n && back <= today.lo, next: backAt(profile && profile.learn, now + DAY),
+      back: back, n: today ? num(today.n) : back,
       // 軽い復習は一覧（weakAll）に入っていない。「いつでも もどってくる数」（時刻 1 で数えると、日をあける式は入らない）から、一覧の箱0・1をのぞいた残り
       light: Math.max(0, Math.min(back, backAt(profile && profile.learn, 1) - low.length)),
       who: low.length ? { key: low[0].key, text: low[0].text, skill: low[0].skill } : null,
@@ -234,7 +254,7 @@
   }
 
   // ================================================================ 控え
-  G.snapshot = function (profile, now) {
+  G.snapshot = function (profile, now, opts) {
     var Lr = L();
     if (!Lr || !isObj(profile) || !isObj(profile.learn)) return false;
     now = nowOf(now);
@@ -246,7 +266,7 @@
     var before = JSON.stringify(profile.games && profile.games.growth || null);
     var d = gameData(profile, true), g = d.g, key = dayKey(now), played = playedDay(sm, key), last = g.snaps[g.snaps.length - 1];
     if (last && last.d > key) return false;                         // 時計がもどった：新しいほうを残す
-    var entry = { d: played, k: sm.keyMs, s: s };                   // 日付は、さいごに遊んだ日（開いただけの日には控えをふやさない）
+    var entry = { d: played, k: sm.keyMs, s: s, q: countsOf(sm) };  // 日付は、さいごに遊んだ日（開いただけの日には控えをふやさない）
     if (any) { if (last && last.d >= played) g.snaps[g.snaps.length - 1] = entry; else g.snaps.push(entry); }
     // 直近10日は毎日、その前は1週間に1つ（その週の最後）だけ残す
     var today = keyNum(key), keep = [], seen = {}, i, n, w;
@@ -260,61 +280,64 @@
     // のびポイントの積み上がり
     var grade = sm.grade || profile.grade, nn = nobiNow(sm, sm.keyMs || 400);
     g.nobi = { g: grade, d: nobiRows(g.nobi, grade, key, played, nn.net, sm.totals.n).slice(-NOBI.keep) };
-    // 星・ひかった ますの「これまでの最高」
+    // 星・おぼえた ますの「これまでの最高」
     g.st = starBook(g.st, sm, played);
-    g.lit = litBook(g.lit, sm, played, litCount(buildTables(sm, grade, sm.keyMs || 400)));
+    g.know = knowBook(g.know, sm, played, buildTables(sm, grade, sm.keyMs || 400));
     g.rev = revBook(d.rev, sm, key, backAt(profile.learn, now));       // 朝の控え（きょう とり返した式・はじめて会った計算を言うため）
     // みてみてカードのアルバム：きょうのぶん（きょう まだなら、さいごに遊んだ日のぶんが抜けていないか）
     var top = g.cards[0], card;
     if (played === key || !top || top.d < played) {
-      card = G.model(profile, played === key ? now : noonOf(played)).mite;
+      card = G.model(profile, played === key ? now : noonOf(played), opts).mite;
       if (top && top.d === played) g.cards.shift();
-      if (GOOD[card.kind]) { card.d = played; delete card.nobi; g.cards.unshift(card); }
+      if (GOOD[card.kind]) { card.d = played; g.cards.unshift(card); }
       else if (top && top.d === played) g.cards.unshift(top);        // きょう一度出した良い知らせは、あとで数だけの日になっても残す
       g.cards = g.cards.slice(0, CARDS_KEEP);
     }
     if (g.base) delete g.base;                                      // 古い控え（もう使わない）
+    if (g.lit) delete g.lit;
     return JSON.stringify(g) !== before;
   };
-  var GOOD = (G.GOOD = { speed: 1, medal: 1, record: 1, star: 1, cleared: 1, lit: 1 });   // 良い知らせのカード
+  var GOOD = (G.GOOD = { grew: 1, speed: 1, medal: 1, record: 1, star: 1, cleared: 1, lit: 1, event: 1 });   // 良い知らせのカード
   function noonOf(key) { var p = keyParts(key); return new Date(p.y, p.m - 1, p.d, 15).getTime(); }
-  function litCount(tables) { return tables.reduce(function (n, t) { return n + t.lit; }, 0); }
 
   // ================================================================ 画面に出す中身
+  // 0 まだ・1 といた・2 おぼえた・3 はやい・4 とても はやい。2 から上は、2回以上といて、さいきん まちがえていない ますだけ
+  // （acc は新しい回ほど重い正解率。KNOWN_ACC 0.75 ＝ まちがえたあとは 2〜3回つづけて正解すると もどる）。1回だけの まぐれでは付かない
+  var KNOWN_N = 2, KNOWN_ACC = 0.75;
   function tableLevel(n, ms, acc, T) {
     if (!n) return 0;
-    if (ms == null || !(ms > 0) || (acc != null && acc < 0.6)) return 1;
-    var r = ms / T;
-    return r <= 0.7 ? 4 : r <= 1 ? 3 : r <= 1.6 ? 2 : 1;
+    if (n < KNOWN_N || !(acc >= KNOWN_ACC)) return 1;
+    var r = ms > 0 ? ms / T : 9;
+    return r <= 0.7 ? 4 : r <= 1 ? 3 : 2;
   }
   function targetOf(id, def) { var Lr = L(), s = Lr && Lr.skill ? Lr.skill(id) : null; return s && s.targetMs > 0 ? s.targetMs : def; }
 
-  // はじめに出しておく ます（とくいな ます）：いちばん上の色のうち、いちばん多く といたもの。金の ますは1回だけでも選ぶ
-  // （表で いちばん目立つ金を おすと「とても はやい」と出るのに、箱が別の色の ますを「とくい」と言わないように）。ほかの色は2回以上（まぐれを出さない）。
-  // まだ「はやい」ますが無いときは、あと少しで ひかる ます（「ふつう」のうち、目安に いちばん近いもの）
+  // はじめに出しておく ます（とくいな ます）：いちばん上の色のうち、いちばん多く といたもの（同じなら はやいほう）
   function pickStar(cur, it) {
-    if (it.level < 2 || (it.n < 2 && it.level < 4)) return cur;
+    if (it.level < 2) return cur;
     if (!cur || it.level !== cur.level) return !cur || it.level > cur.level ? it : cur;
-    return it.level >= 3 ? (it.n > cur.n || (it.n === cur.n && it.r < cur.r) ? it : cur) : it.r < cur.r ? it : cur;
+    return it.n > cur.n || (it.n === cur.n && it.r < cur.r) ? it : cur;
   }
+  function cellAt(sm, a, b) { return (sm.table && sm.table.cells[a - 1] && sm.table.cells[a - 1][b - 1]) || { n: 0, ms: null, acc: null }; }
   function buildTables(sm, grade, keyMs) {
-    var out = [], a, b, rows = [], gold = 0, lit = 0, done = 0, star = null, from = grade >= 5 ? 2 : 1, size = 10 - from;
+    var out = [], a, b, rows = [], gold = 0, known = 0, done = 0, star = null, from = grade >= 5 ? 2 : 1, size = 10 - from;
     var Tmix = targetOf(grade >= 5 ? 'mul_mix_5' : 'mul_mix', 2200);
     for (a = from; a <= 9; a++) {
       rows.push([]);
       for (b = from; b <= 9; b++) {
-        var c = (sm.table && sm.table.cells[a - 1] && sm.table.cells[a - 1][b - 1]) || { n: 0, ms: null, acc: null };
+        var c = cellAt(sm, a, b), rev = grade >= 5 ? cellAt(sm, b, a) : c, la = a, lb = b;
+        if (rev.n > c.n) { c = rev; la = b; lb = a; }              // 小5：3×5 と 5×3 は1つの計算。よく といたほうの記録を見せる（式も、といたほうで書く）
         var T = grade >= 5 ? Tmix : targetOf('mul_' + a, Tmix);
         var lv = tableLevel(c.n, c.ms, c.acc, T);
         if (lv === 4) gold++;
-        if (lv >= 3) lit++;
+        if (lv >= 2) known++;
         if (lv > 0) done++;
-        var cellIt = { a: a, b: b, label: a + X + b, ans: String(a * b), n: c.n, ms: c.ms, sec: c.ms ? (c.ms + keyMs * (a * b >= 10 ? 2 : 1)) : null, level: lv, r: c.ms ? c.ms / T : null };
+        var cellIt = { a: a, b: b, label: la + X + lb, ans: String(a * b), n: c.n, ms: c.ms, sec: c.ms ? (c.ms + keyMs * (a * b >= 10 ? 2 : 1)) : null, level: lv, r: c.ms ? c.ms / T : null };
         if (a > 1 && b > 1) star = pickStar(star, cellIt);         // 1のだん・×1 は外す（とくいと言うほどの計算ではない）
         rows[rows.length - 1].push(cellIt);
       }
     }
-    out.push({ id: 'mul9', kind: 'grid', from: from, rows: rows, gold: gold, lit: lit, done: done, total: size * size, star: star });
+    out.push({ id: 'mul9', kind: 'grid', from: from, rows: rows, gold: gold, known: known, done: done, total: size * size, star: star });
     // おぼえる表（小5：3.14・平方数・分数と小数）。分数と小数は、同じ組（1/8 と 0.125）の2つの向きを1ますにまとめる
     (Array.isArray(sm.tables) ? sm.tables : []).forEach(function (t) {
       var items = [], byPair = {}, g2 = 0, l2 = 0, d2 = 0, st2 = null;
@@ -330,7 +353,7 @@
       items.forEach(function (it) {
         var lvs = it.facts.map(function (f) { return tableLevel(f.n, f.ms, f.acc, t.targetMs); });
         var tried = lvs.filter(function (x) { return x > 0; });
-        it.level = !tried.length ? 0 : tried.length < lvs.length ? Math.min(3, Math.min.apply(null, tried)) : Math.min.apply(null, lvs);
+        it.level = !tried.length ? 0 : tried.length < lvs.length ? 1 : Math.min.apply(null, lvs);      // 2つの向きの、両方を おぼえたら
         it.n = it.facts.reduce(function (s, f) { return s + f.n; }, 0);
         var mss = it.facts.filter(function (f) { return f.ms > 0; }).map(function (f) { return f.ms; });
         it.ms = mss.length ? Math.max.apply(null, mss) : null;
@@ -338,17 +361,51 @@
         it.sec = it.ms ? it.ms + keyMs * it.keys : null;
         it.r = it.ms ? it.ms / t.targetMs : null;
         if (it.level === 4) g2++;
-        if (it.level >= 3) l2++;
+        if (it.level >= 2) l2++;
         if (it.level > 0) d2++;
         st2 = pickStar(st2, it);
         delete it.facts;
       });
-      out.push({ id: t.id, kind: 'list', items: items, gold: g2, lit: l2, done: d2, total: items.length, star: st2 });
+      out.push({ id: t.id, kind: 'list', items: items, gold: g2, known: l2, done: d2, total: items.length, star: st2 });
     });
     return out;
   }
 
-  G.model = function (profile, now) {
+  // ---- 何の計算か：小5の「受験の計算」は5つ（分数の仲間＝分数、くふう・受験の仲間を3つに分けて、のこりは「比・くふう・単位」）。ほかは仲間（GROUPS）のまま
+  var EXAM = ['pi', 'pct', 'inv', 'frac', 'ratio'], EXAM_OF = { pi_mul: 'pi', pct_easy: 'pct', pct_dec: 'pct', percent: 'pct', inv_easy: 'inv', inverse: 'inv' };
+  function kindOf(s) { return s.group === 'g5_frac' ? 'frac' : s.group === 'g5_juken' ? EXAM_OF[s.id] || 'ratio' : s.group; }
+  function countsOf(sm) { var q = {}; sm.skills.forEach(function (s) { var k = kindOf(s); q[k] = (q[k] || 0) + s.n; }); return q; }
+  // 行に出す計算は1つ：はっきり速くなった計算のうち いちばん ちぢんだもの → 無ければ、いちばん多く といた計算の いまの速さ（ちがう計算の秒数を まぜて平均しない）
+  function examOf(sm, gains, type) {
+    var rows = EXAM.map(function (id) { return { id: id, n: 0, name: '', now: null, before: null, top: 0 }; }), n = 0, kinds = 0;
+    sm.skills.forEach(function (s) {
+      var r = rows[EXAM.indexOf(kindOf(s))];
+      if (!r) return;
+      r.n += s.n; n += s.n; kinds++;
+      if (s.ms > 0 && s.n > r.top) { r.top = s.n; r.name = s.short || s.name; r.now = s.ms + type(s); }
+    });
+    gains.forEach(function (g) {                                     // 大きい順（shown）
+      var s = sm.skills.filter(function (x) { return x.id === g.id; })[0], r = rows[EXAM.indexOf(kindOf(s))];
+      if (r && r.before == null) { r.name = g.name; r.before = g.before; r.now = g.now; }
+    });
+    return n ? { n: n, kinds: kinds, rows: rows } : null;
+  }
+  function bare(t) { return String(t).replace(/\s+/g, ''); }        // ほしのぼりは 計算の名前で言う（小5は わかち書きなし）
+  // 同じ式の「まえ → いま」：きょう（きょう遊んでいなければ、7日前までの いちばん新しい日）の、いちばん ちぢんだもの
+  function grewOf(profile, key, now) {
+    var best = null, Lr = L(), todayN = keyNum(key);
+    (profile && Array.isArray(profile.sessions) ? profile.sessions : []).forEach(function (s) {
+      var g = isObj(s) && isObj(s.grew) && s.t > 0 && s.t <= now + 60000 ? s.grew : null, d, cut;
+      if (!g || typeof g.q !== 'string' || !g.q || g.q.length > 24 || !(g.a > 0) || !(g.b > 0)) return;
+      d = dayKey(s.t); cut = Math.round(g.a / 100) - Math.round(g.b / 100);
+      if (cut < 2 || d > key || todayN - keyNum(d) > 7) return;
+      if (!best || d > best.d || (d === best.d && cut >= best.cut)) best = { q: g.q, a: g.a, b: g.b, d: d, cut: cut, today: d === key, skill: '' };
+    });
+    if (best) (Lr.SKILLS || []).forEach(function (k) { if (k.track === (profile.grade >= 5 ? 5 : 2) && (bare(k.short) === bare(best.q) || bare(k.name) === bare(best.q))) best.skill = k.id; });
+    return best;
+  }
+
+  G.model = function (profile, now, opts) {
     var Lr = L();
     now = nowOf(now);
     var grade = profile && profile.grade >= 1 ? profile.grade : 2, kanji = grade >= 5;
@@ -395,16 +452,19 @@
       // きょう ふえた分。きょう 10 問以上といて、きょうの実測が前の回より下がっていない日だけ
       // （最高に入るのが1日おくれるので、調子の出なかった日に「きょう +◯」と言わないように）
       today: isToday && sm.today.n >= 10 && nn.net >= prevRaw ? hi - prevHi : 0,
-      raw: nn.net, plus: nn.plus, minus: nn.minus,                 // 今の実測（おうちの人ページ用）
       count: nn.items.length, slowCount: nn.slow.length, bases: nn.bases,
       items: nn.items, slow: nn.slow,
       series: series,
-      top: top
+      top: top,
+      moving: false                                                // さいごの7日に ふえたか（ふえていない子に、止まった絵を何週間も見せない）
     };
+    var weekAgo = 0;
+    series.forEach(function (e) { if (e.x <= todayN - 7) weekAgo = e.v; });
+    m.nobi.moving = hi > weekAgo;
     // 「はやく なった けいさん ◯こ」も、おそく なった計算の数を差し引く（ゆれだけの子に「12こ」と言わない）。カードは多くても3つ
     // ならびは、カードに出す「◯びょう ちぢんだ」の大きい順（割合の順にすると「のびた じゅんに」と書いた下で 0.9 → 1.8 とならび、まちがいに見える）
     function cut(it) { return Math.round(it.before / 100) - Math.round(it.now / 100); }
-    var shown = nn.items.filter(function (it) { return it.before - it.now >= NOBI.showGainMs; }).sort(function (a, b) { return (cut(b) - cut(a)) || (b.pt - a.pt); });
+    var shown = nn.items.filter(function (it) { return it.before - it.now >= NOBI.showGainMs && cut(it) >= 2; }).sort(function (a, b) { return (cut(b) - cut(a)) || (b.pt - a.pt); });
     var back = nn.slow.filter(function (it) { return it.now - it.before >= NOBI.showGainMs; });
     m.gainCount = NOBI.net ? Math.max(0, shown.length - back.length) : shown.length;
     m.gains = shown.slice(0, Math.min(3, Math.max(m.gainCount, shown.length ? 1 : 0)));
@@ -445,19 +505,20 @@
       }
       gi.items.push(it);
     });
-    groups.sort(function (p, q) { return p.order - q.order; });
+    // 小5は 受験 → 分数 → 小数 → 整数 → きほん の順（知りたいものが2画面ぶん下に うもれていた）
+    groups.sort(function (p, q) { return kanji ? q.order - p.order : p.order - q.order; });
     m.skills = groups;
     var sc = [0, 0, 0, 0];
     sm.skills.forEach(function (s) { sc[clamp(s.stars | 0, 0, 3)]++; });
     m.starCount = sc[1] + sc[2] * 2 + sc[3] * 3;
     m.skillCount = sm.skills.length;
-    m.starred = 0;                                                 // ★が1つでも付いたことのある計算の数
+    m.starred = 0; m.starredToday = 0;                             // ★が1つでも付いたことのある計算の数（きょう はじめて付いた数）
     // あと少しで星がふえる計算を2つ：つぎの線までの残りの割合が小さい順。はじめの日などで足りなければ、あと数問で星1つの計算
     m.almost = [];
     function gap(it) { return it.next.kind === 'more' ? 1 + it.next.n : it.next.ms / it.ms; }
     groups.forEach(function (g) {
       g.items.forEach(function (it) {
-        if (it.best > 0) m.starred++;
+        if (it.best > 0) { m.starred++; if (stars[it.id] && stars[it.id][1] === key && !stars[it.id][2]) m.starredToday++; }
         var to = { more: 1, to2: 2, to3: 3 }[it.next.kind];
         if (to > it.best) m.almost.push(it);                       // はじめて届く星だけ（前に届いた星にもどるのは「ふえる」と言わない）
       });
@@ -466,8 +527,25 @@
 
     // ---- 表
     m.tables = buildTables(sm, grade, keyMs);
-    var lit = litBook(store.g.lit, sm, played, litCount(m.tables));
-    m.lit = { n: lit[1], today: lit[0] === key ? lit[1] - lit[2] : 0 };
+    var know = knowBook(store.g.know, sm, played, m.tables);
+    m.lit = { n: 0, today: 0 };                                    // おぼえた ます（表ぜんぶの合計）
+    m.tables.forEach(function (t) {
+      var e = know.n[t.id];
+      t.known = e[0];                                              // 見出しの数は「これまでの最高」（へらさない）
+      m.lit.n += e[0];
+      if (know.d === key) m.lit.today += e[0] - e[1];
+    });
+    // はじめより はやくなった だん（小2。スキルのページの ▲ と同じ決まり）
+    m.tables[0].ups = {};
+    if (!kanji) shown.forEach(function (it) { var d = /^mul_(\d)$/.exec(it.id); if (d) m.tables[0].ups[d[1]] = 1; });
+
+    // ---- 受験の計算（小5）・同じ式の伸び（ゲームの結果が言ったもの）
+    m.exam = kanji ? examOf(sm, shown, function (s) { return keyMs * (s.tk > 0 ? s.tk : 1.8); }) : null;
+    m.grew = grewOf(profile, key, now);
+    // 計算の名前で言ったものは、数字を いまのものにそろえる（すぐ下の札と ちがう数を出さない）。きょうの話でなければ、いまも「はじめより はやい」計算のときだけ
+    var gs = m.grew && m.grew.skill;
+    if (gs && byId[gs]) { m.grew.a = byId[gs].before; m.grew.b = byId[gs].now; }
+    else if (gs && (!m.grew.today || nn.slow.some(function (it) { return it.id === gs; }))) m.grew = null;
 
     // ---- うでだめし（記録はゲームB「ほしのぼり」のタイムアタックで付く）
     var defs = Lr.drillsFor ? Lr.drillsFor(grade) : (Lr.DRILLS || []).filter(function (d) { return d.grade === (grade >= 5 ? 5 : 2); });
@@ -516,18 +594,24 @@
       // 「はやさ」のページで「はじめより おそく なった」に数えている計算を、同じ日に「はやく なった！」と言わない（2つのページで話が合わなくなる）
       else if (nn.slow.some(function (it) { return it.id === h.skill; })) card = null;
     }
-    if (!(sm.today.n > 0)) card = { kind: sm.totals.n > 0 ? 'rest' : 'new' };
-    else if (!card) {
-      card = news.medal ? { kind: 'medal', skill: news.medal.name, medal: news.medal.medal, ms: news.medal.ms }
-        : news.records.length ? { kind: 'record', game: news.records[0].game, score: news.records[0].score }
-        : newStar ? newStar
-        : news.cleared ? { kind: 'cleared', text: m.cleared[0].text }
-        : news.lit > 0 ? { kind: 'lit', lit: news.lit, total: m.lit.n }
-        : news.firsts.length ? { kind: 'record', first: 1, game: news.firsts[0].game, score: news.firsts[0].score }
-        : { kind: 'count' };
-    }
     m.cards = store.cards.filter(function (c) { return c.d < key; });  // 前の日のカード（新しい順）
-    card.nobi = sm.today.n > 0 && m.nobi.today >= NOBI.todayMin ? m.nobi.today : 0;   // きょう ふえた のびポイント（ふえた日だけ）
+    var speed = card, big = [], small = [], events = [], yest = m.cards[0] && todayN - keyNum(m.cards[0].d) <= 3 ? m.cards[0] : null, sort;
+    if (!(sm.today.n > 0)) card = { kind: sm.totals.n > 0 ? 'rest' : 'new' };
+    else {
+      if (opts && typeof opts.events === 'function') { try { events = opts.events(now) || []; } catch (e) { events = []; } }
+      if (m.grew && m.grew.today) big.push({ kind: 'grew', text: m.grew.q, before: sec1(m.grew.a), after: sec1(m.grew.b) });
+      if (speed) big.push(speed);
+      events.forEach(function (e) { (e.big ? big : small).push({ kind: 'event', ev: e.ev, s: e.s }); });
+      if (news.medal) big.push({ kind: 'medal', skill: news.medal.name, medal: news.medal.medal, ms: news.medal.ms });
+      if (news.records.length) big.push({ kind: 'record', game: news.records[0].game, score: news.records[0].score });
+      if (newStar) big.push(newStar);
+      if (news.cleared) big.push({ kind: 'cleared', text: m.cleared[0].text });
+      if (news.lit > 0) big.push({ kind: 'lit', lit: news.lit, total: m.lit.n });
+      if (news.won.length) small.push({ kind: 'event', ev: 'won', s: news.won[0].text });
+      if (news.firsts.length) small.push({ kind: 'record', first: 1, game: news.firsts[0].game, score: news.firsts[0].score });
+      sort = function (c) { return c.kind + (c.ev || c.first || ''); };   // 「はじめての きろく」の あくる日の「じこベスト」は、ゆずらない
+      card = sm.totals.days <= 1 && news.firsts.length ? small.pop() : big.filter(function (c) { return !yest || sort(c) !== sort(yest); })[0] || big[0] || small[0] || { kind: 'count' };
+    }
     m.mite = card;
     return m;
   };
@@ -590,6 +674,15 @@
       slow.push({ name: s.name, sec: s.ms + type, targetSec: s.targetMs + type, ratio: s.ms / s.targetMs, stars: s.stars });
     });
     slow.sort(function (a, b) { return b.ratio - a.ratio; });
+    // 何をどれだけ といたか：7日前までの さいごの控えとの差 ＝ ちょうど この7日間のぶん。控えが無ければ（始めて7日以内なら）ぜんぶ。控えはあるが問題数が無い（古い形）なら「これまで」
+    var counts = countsOf(sm), old = null, has = false, first = todayN, kinds = [], pace = { up: 0, down: 0, plus: 0, minus: 0, flat: false, since: false };
+    sm.days.forEach(function (d) { if (d.n > 0) first = Math.min(first, keyNum(d.date)); });
+    gameData(profile, false).snaps.forEach(function (q) { if (todayN - keyNum(q.d) >= 7) old = q; });
+    has = old ? isObj(old.q) : todayN - first < 7;
+    (m.grade >= 5 ? ['g5_base', 'g5_int', 'g5_dec', 'frac', 'pi', 'pct', 'inv', 'ratio'] : ['g2_basic', 'g2_2d', 'g2_kuku', 'g2_blank', 'g2_ahead']).forEach(function (id) {
+      var all = counts[id] || 0;
+      if (all) kinds.push({ id: id, n: Math.max(0, all - (has && old ? num(old.q[id]) : 0)) });
+    });
     // のびた計算：5〜9日前の控え（いちばん7日前に近いもの）と いまをくらべる。控えに無い計算と、控えとくらべた のびが無い計算は「はじめ」（baseMs）とくらべる
     var snaps = gameData(profile, false).snaps, ref = null, best = 1e9, gains = [], sinceBase = [];
     snaps.forEach(function (s) {
@@ -604,7 +697,12 @@
         return !!list.push({ name: s.name, before: from + type, now: s.ms + type, rate: (from - s.ms) / from, base: base });
       }
       if (!gain(b, gains, false)) gain(s.baseMs, sinceBase, true);
+      // ぜんたいでは速くなったか（のびポイントと同じ数え方。7日前の控えが無いあいだは「はじめ」とくらべる）
+      var from = ref ? b : s.baseMs, up = from > 0 ? (from / s.ms - 1) * 100 : 0, down = from > 0 ? (s.ms / from - 1) * 100 : 0;
+      if (up >= NOBI.min) { pace.up++; pace.plus += up; } else if (down >= NOBI.min) { pace.down++; pace.minus += down; }
     });
+    pace.since = !ref;
+    pace.flat = pace.up + pace.down > 0 && pace.plus <= pace.minus * NOBI.flat;
     function byRate(a, b) { return b.rate - a.rate; }
     gains = gains.sort(byRate).concat(sinceBase.sort(byRate));
     var cleared = sm.cleared.filter(function (c) { var a = todayN - keyNum(c.date); return a >= 0 && a <= 6; });
@@ -618,7 +716,7 @@
     return { n: n, ok: ok, acc: pct(ok, n), days: days, minutes: ms / 60000, exact: exact, perMin: ms > 0 ? n / (ms / 60000) : null,
       sessions: cnt, slow: slow.slice(0, 5), cleared: cleared, weakCount: m.weakCount, shaky: shaky, ahead: ahead, weakTop: weakTop,
       gains: gains.slice(0, 5), gainDays: ref ? todayN - keyNum(ref.d) : 0,
-      nobi: { raw: m.nobi.raw, plus: m.nobi.plus, minus: m.nobi.minus, count: m.nobi.count, slowCount: m.nobi.slowCount, shown: m.nobi.total, top: m.nobi.items.slice(0, 5), slow: m.nobi.slow.slice(0, 3) },
+      pace: pace, kinds: kinds, kindsAll: !has,
       totals: m.totals, placing: !!sm.placing };
   };
 

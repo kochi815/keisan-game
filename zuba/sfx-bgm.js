@@ -309,6 +309,7 @@
     if (!bgm) return 0;
     try { return clamp(bgm.nextTime(mult || 1) - A.now(), 0, 0.6); } catch (e) { return 0; }
   };
+  Sfx.scene = function () { return bgm ? mode : ''; };        // いまの幕（鳴っていなければ ''）。sfx.js の足ぶみが、曲にうもれない大きさを選ぶ
   // 一撃のあと、次の拍で鳴る太鼓の合いの手（群れが押し寄せている幕だけ）
   Sfx.step = function () {
     if (!bgm || (mode !== 'battle' && mode !== 'melee')) return;

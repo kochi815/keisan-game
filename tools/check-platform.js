@@ -2842,7 +2842,8 @@ function checkJudgeForm() {
     if (fr.length === 2 && (op === '+' || op === '\u2212')) {
       const sg = op === '+' ? 1 : -1;
       const l = fr[0].d / gcd(fr[0].d, fr[1].d) * fr[1].d;
-      out.push([fr[0].n * (l / fr[0].d) + sg * fr[1].n * (l / fr[1].d), l], [fr[0].n * fr[1].d + sg * fr[1].n * fr[0].d, fr[0].d * fr[1].d]);
+      out.push([fr[0].n * (l / fr[0].d) + sg * fr[1].n * (l / fr[1].d), l]);
+      if (fr[0].d !== fr[1].d) out.push([fr[0].n * fr[1].d + sg * fr[1].n * fr[0].d, fr[0].d * fr[1].d]);      // 同じ分母どうし（11/16 − 3/16）を 16×16＝256 で通分する子はいない
     } else if (fr.length === 2 && op === '\u00d7') out.push([fr[0].n * fr[1].n, fr[0].d * fr[1].d]);
     else if (fr.length === 2 && op === '\u00f7') out.push([fr[0].n * fr[1].d, fr[0].d * fr[1].n]);
     else if (fr.length === 1 && ints.length === 1 && op === '\u00d7') out.push([fr[0].n * ints[0], fr[0].d]);

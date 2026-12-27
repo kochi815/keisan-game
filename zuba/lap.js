@@ -12,6 +12,7 @@
   var L = (ZB.Lap = {});
   var $ = function (id) { return document.getElementById(id); };
   var on = false, t0 = 0, raf = 0, cv = null, g = null, W = 0, H = 0, u = 1, dpr = 1, season = null, col = null, boss = null, done = null, friends = 0, timers = [];
+  var FACE = [0, 4, 2, 6, 3, 5, 1, 7];             // せり上がってくる大王（国の番号）：しゅうごとに ちがう相手（草原 → 噴火 → 雪だるま → かみなり …）
   var TURN = 3.0, READY = 4.6;                     // ② が始まる秒・ボタンが出る秒
 
   L.init = function (fn) {
@@ -26,10 +27,10 @@
     var box = $('lapShow'), lap = save.lap, st = Stages.at(0, lap);
     if (on) return;
     on = true; t0 = performance.now(); col = color; season = Stages.seasonOf(lap); friends = Math.min(6, (save.nakama || []).length);
-    boss = Art.makeBoss('gen', '★', 0, Stages.at(2, lap).look);
+    boss = Art.makeBoss('gen', '★', 0, Stages.at(FACE[(lap - 2) % FACE.length] * 3 + 2, lap).look);
     $('lapA').textContent = T('lapAll'); $('lapASub').textContent = T('lapAllSub', ZB.Meta.starCount(save), ZB.Meta.crownCount(save));
     $('lapCome').textContent = T('lapCome'); $('lapB').textContent = T('lapN', lap); $('lapSeason').textContent = T('season_' + season.id);
-    $('lapSub').textContent = T('lapSub'); $('lapSub2').textContent = T('lapSub2'); $('lapGo').textContent = T('lapGo');
+    $('lapSub').textContent = T('lapSub'); $('lapGo').textContent = T('lapGo');
     box.className = 'zb-lapshow zb-on';
     cv = $('lapCv'); W = box.clientWidth; H = box.clientHeight; dpr = Math.min(2, window.devicePixelRatio || 1); u = Math.min(W / 1180, H / 820);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); g = cv.getContext('2d');

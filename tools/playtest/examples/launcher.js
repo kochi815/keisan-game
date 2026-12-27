@@ -7,6 +7,7 @@
  *   --legs a,b,c   子どもの1日の流れ。左から順に行い、そのつどホームへ もどる（子どもが使う道で：地図の「もどる」・「おわる」）。
  *                    zuba:N / nobori:N  そのゲームを N プレイ（結果を眺めて「もう1回」）
  *                    drill:<種目>       ほしのぼりのタイムアタックを1種目（例 drill:kuku_5）
+ *                    toku:<組>          ほしのぼりの待機の画面で「とっくん」の組（kuku / pi / ratio …）を選んでから 1プレイ（例 toku:ratio）
  *                    note               せいちょうノートを開いて、全部のタブを見る（撮る）
  *                    switch:<人>        「ひとを かえる」で aoi / yuki に代わる。代わったあとは、その子のペルソナが遊ぶ（_slow は _slow どうし）。
  *                                       左右・並び・音量が人ごとに替わったかも記録する（例 zuba:1,switch:yuki,nobori:1,switch:aoi,note）
@@ -20,16 +21,16 @@
  *   何も付けなければ、ホームに着いたところで少し眺めて終わる（起動 → ホームの速さ・ゆびならしの確認用）。
  *
  * 既定の進め方（--script なし）との違い：
- *   - プレイヤーを --player（無ければ --persona）で選ぶ。おためしなら --grade 2|5 で学年を選べる
+ *   - プレイヤーを --player（無ければ --persona）で選ぶ。おためしなら --grade 2|5 で学年を選べる（おうちの人ページの設定で変えてから始める）
  *   - 起動から「ホームに着くまで」の時間とタップ数を記録に残す（log と session.shot）
  *   - ホームで勝手にゲームへ進まない（既定のボットは、4 秒進まないと見えているボタンを試す）
  *
  * 前提にしているのは docs/spec-launcher.md 4章と launcher/launcher.js・2本のゲームの index.html の名前：
  *   scene  who / warmup（problem 非 null）/ home / growth / parent
- *   act    player-aoi / player-yuki / player-guest / guest-grade-2 / guest-grade-5 / skip / game-zuba / game-nobori /
+ *   act    player-aoi / player-yuki / player-guest / skip / game-zuba / game-nobori /
  *          growth / switch / back / tab-mite / tab-log / tab-speed / tab-skill / tab-table / tab-drill（記録があるときだけ）/ tab-weak
  *   ゲーム start / battle / retry / map / back（ズバッと）、drills / drill-<種目> / back / quit（ほしのぼり）
- * 「おうちの人へ」（parent）は 1.5 秒の長押しで開く。子どもの役のボットは開かない。
+ * 「おうちの人へ」（parent）は 1.5 秒の長押しで開く。子どもの役のボットは開かない（--grade のときだけ、大人の代わりに開いて set-who-guest → set-grade-N → back）。
  */
 module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefault, args }) => {
   const str = (v, d) => (v != null && v !== true && v !== '' ? String(v) : d);
@@ -50,13 +51,32 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   const tap = async (name, o) => { const ok = await bot.tapAct(page, name, o); if (ok) taps++; else log(`${name} のボタンが無い @${at()}`); return ok; };
   const shot = (name) => session.shot(String(++shots).padStart(2, '0') + '-' + name);
 
+  // おためしの学年：大人が おうちの人ページを長押しで開いて変える
+  async function guestGrade(g) {
+    const r = await page.locator('[data-kg-act="parent"]').filter({ visible: true }).first().boundingBox(), cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] });
+    await bot.sleep(1800);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    if (!(await bot.waitScene(page, 'parent', 3000))) { log('! おうちの人ページが開かない'); return; }
+    await page.evaluate(() => { const e = document.querySelector('[data-kg-act="set-who-guest"]'); if (e) e.scrollIntoView({ block: 'center' }); });
+    await bot.sleep(500);
+    await bot.tapAct(page, 'set-who-guest');
+    await bot.sleep(300);
+    await bot.tapAct(page, 'set-grade-' + g);
+    await bot.sleep(300);
+    await bot.tapAct(page, 'back');
+    await bot.waitScene(page, 'who', 3000);
+    await bot.sleep(500);
+  }
+
   // ---- だれが あそぶ？
   await bot.waitScene(page, ['who', 'home', 'warmup'], 8000);
   let st = await bot.state(page);
   if (st && st.scene === 'who') {
     await session.shot('01-who');
     await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
-    if (player === 'guest' && args.grade) { if (await bot.tapAct(page, 'guest-grade-' + args.grade)) taps++; await bot.sleep(300); }
+    if (player === 'guest' && args.grade) await guestGrade(args.grade);
     if (!(await bot.tapAct(page, 'player-' + player, { wait: 3000 }))) throw new Error('player-' + player + ' のボタンが無い');
     taps++;
     st = await bot.waitScene(page, ['warmup', 'home'], 5000);
@@ -200,6 +220,22 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
     await bot.sleep(600);
   }
 
+  // ---- 「とっくん」の組を選ぶ（選ぶと、すぐ待機の画面へもどる）
+  async function toku(id) {
+    for (let i = 0; i < 20 && timeLeft() > 9000; i++) {
+      const s = await bot.state(page);
+      if (s && s.scene === 'ready') break;
+      await bot.sleep(persona.menuDelay());
+      await bot.tapAct(page, 'start');
+    }
+    await bot.sleep(800);
+    if (!(await tap('toku'))) return;
+    await bot.sleep(1200);
+    await shot('toku');
+    log((await tap('toku-' + id)) ? `とっくん ${id} を選んだ` : `! toku-${id} のボタンが無い`);
+    await bot.sleep(900);
+  }
+
   for (const leg of legs) {
     if (timeLeft() < 4000) { log('時間切れ: ' + leg + ' は していない'); break; }
     const [kind, arg, arg2, arg3] = leg.split(':');
@@ -207,11 +243,12 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
     if (kind === 'note') { await note(); continue; }
     if (kind === 'switch') { await change(arg); continue; }
     if (kind === 'away') { await away(arg || 'home', Number(arg2 || 25), arg3 === 'reload'); continue; }
-    const game = kind === 'drill' ? 'nobori' : kind, g0 = Date.now();
+    const game = kind === 'drill' || kind === 'toku' ? 'nobori' : kind, g0 = Date.now();
     if (!(await tap('game-' + game))) continue;
     for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== game;) await bot.sleep(60);
     await bot.sleep(900);
-    if (kind === 'drill') await drill(arg); else await plays(game, Number(arg || 1), g0);
+    if (kind === 'toku') await toku(arg);
+    if (kind === 'drill') await drill(arg); else await plays(game, kind === 'toku' ? 1 : Number(arg || 1), g0);
     // ホームへ、子どもが使う道で もどる
     const n0 = taps;
     if (game === 'zuba') { await tap('map', { wait: 3000 }); await bot.waitScene(page, 'home', 6000); await bot.sleep(1500); await tap('back'); } else await tap('quit', { wait: 3000 });

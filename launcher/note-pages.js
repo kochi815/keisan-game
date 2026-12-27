@@ -8,27 +8,37 @@
   var KG = (globalThis.KG = globalThis.KG || {});
   var V = KG.GrowthView, PAGES = V.PAGES, doc = document;
   var h = V.h, add = V.add, tx = V.tx, star = V.star, arrow = V.arrow, withUnit = V.withUnit, mathInto = V.mathInto, longCls = V.longCls;
-  var sec1 = V.sec1, comma = V.comma, clamp = V.clamp, X = '\u00d7';
+  var sec1 = V.sec1, comma = V.comma, clamp = V.clamp, nm = V.nm, X = '\u00d7';
 
-  // ---------------------------------------------------------------- みてみてカード
+  // ---------------------------------------------------------------- みてみてカード（小5は「今日の1枚」）
   // 良いことがあった日だけ、後光と星をちらす。無い日は数だけ（無理にほめない）。
+  // カードの下の札は2つまで：きょうの数と、カードにしなかった大きな知らせ1つ（前は同じ大きさの札が5つ並び、新記録や金メダルも うもれていた）。
   // 下に、前の日のカードがならぶ（アルバム。押すと大きく出る）。きょう まだ遊んでいない日は、いちばん新しいカードから見せる
-  var HEAD = { speed: 'mSpeed', star: 'mStar', cleared: 'mCleared', record: 'mRecord', lit: 'mLit', count: 'mCount', rest: 'mRest', 'new': 'mNew' };
+  var HEAD = { grew: 'mSpeed', speed: 'mSpeed', star: 'mStar', cleared: 'mCleared', record: 'mRecord', lit: 'mLit', count: 'mCount', rest: 'mRest', 'new': 'mNew' };
   var MEDAL = { bronze: 1, silver: 2, gold: 3 };
   function medalName(card, k) { return tx('medal', k)[MEDAL[card.medal]] || ''; }
   function gameName(card, k) { return KG.LauncherText.t(card.game === 'nobori' ? 'gameB' : 'gameA', k ? 5 : 2); }
   function amount(card, k) { return KG.LauncherText.t(card.game === 'nobori' ? 'bestB' : 'bestA', k ? 5 : 2, { n: comma(card.score) }); }
 
+  // 計算・式・ゲームの名前の1行。字数が多いときは小さく
+  function pill(text) { return mathInto(h('div', 'gr-card-skill' + (KG.LauncherText.math(text).length > 9 ? ' gr-long' : '')), text); }
   // カードの まん中（大きい所）
   function cardBody(el, card, m) {
     var k = m.kanji, q = tx('q', k), big = h('div', 'gr-card-big'), i;
-    if (card.skill) el.appendChild(h('div', 'gr-card-skill', card.skill));
-    if (card.kind === 'speed') add(big, withUnit(card.before, m.unit, 'gr-was'), arrow(), withUnit(card.after, m.unit, 'gr-is'));
+    function word(text) { big.className += ' gr-word' + (text.length > 9 ? ' gr-vlong' : text.length > 6 ? ' gr-long' : ''); mathInto(big, text); }
+    if (card.skill || card.kind === 'grew') el.appendChild(pill(card.skill ? nm(card.skill, k) : card.text));
+    if (card.kind === 'speed' || card.kind === 'grew') add(big, withUnit(card.before, m.unit, 'gr-was'), arrow(), withUnit(card.after, m.unit, 'gr-is'));
     else if (card.kind === 'star') for (i = 0; i < 3; i++) big.appendChild(star(i < card.stars));
-    else if (card.kind === 'record') { el.appendChild(h('div', 'gr-card-skill', gameName(card, k))); big.appendChild(h('span', 'gr-num gr-is', amount(card, k))); }
+    else if (card.kind === 'record') { el.appendChild(pill(gameName(card, k))); big.appendChild(h('span', 'gr-num gr-is', amount(card, k))); }
     else if (card.kind === 'medal') add(big, h('i', 'gr-medal gr-' + card.medal), add(h('span', 'gr-post2'), withUnit(sec1(card.ms), m.unit)));
     else if (card.kind === 'lit') add(big, h('span', 'gr-num gr-is', '+' + card.lit));
     else if (card.kind === 'cleared') { big.className += ' gr-math'; mathInto(big, card.text); }
+    else if (card.kind === 'event') {
+      if (/^(bronze|silver)/.test(card.ev)) { el.appendChild(pill(gameName({ game: 'nobori' }, k))); big.appendChild(h('span', 'gr-num gr-is', card.s + 'm')); }
+      else if (card.ev === 'perfect') add(big, withUnit(card.s, q, 'gr-is'));
+      else if (card.ev === 'won') { big.className += ' gr-math'; mathInto(big, card.s); }
+      else word(card.ev === 'kuni' ? tx('evKuni', k, { s: card.s }) : card.s);
+    }
     else if (card.kind === 'count') add(big, h('span', 'gr-pre', tx('mCountA', k)), withUnit(comma(m.today.n), q), h('span', 'gr-post', tx('mCountB', k)));
     else if (card.kind === 'rest') add(big, h('span', 'gr-pre', tx('mRestA', k)), withUnit(comma(m.totals.n), q), h('span', 'gr-post', tx('mRestB', k)));
     else { el.appendChild(h('div', 'gr-card-msg', tx('mNewA', k))); return; }
@@ -36,12 +46,23 @@
     if (card.kind === 'cleared') el.appendChild(h('div', 'gr-card-msg', tx('mCleared2', k)));
     if (card.kind === 'lit') el.appendChild(h('div', 'gr-card-msg', tx('mTotal', k, { n: card.total })));
   }
-  function headText(card, k) { return card.kind === 'medal' ? tx('mMedal', k, { m: medalName(card, k) }) : tx(card.first ? 'mFirst' : HEAD[card.kind] || 'mCount', k); }
+  function headText(card, k) {
+    return card.kind === 'medal' ? tx('mMedal', k, { m: medalName(card, k) }) : card.kind === 'event' ? tx('mEvent.' + card.ev, k) : tx(card.first ? 'mFirst' : HEAD[card.kind] || 'mCount', k);
+  }
   // アルバムの小さなカードの1行
   function miniText(card, k) {
-    return card.kind === 'speed' ? card.skill + ' ' + card.after + tx('sec', k) : card.kind === 'star' ? card.skill + ' \u2605' + card.stars
-      : card.kind === 'record' ? tx((card.first ? 'chipFirst.' : 'chipRecord.') + card.game, k) : card.kind === 'medal' ? card.skill + ' ' + medalName(card, k)
-      : card.kind === 'lit' ? tx('chipLit', k) + ' +' + card.lit : card.kind === 'cleared' ? card.text : tx(card.kind === 'count' ? 'mCount' : 'mRest', k);
+    var s;
+    switch (card.kind) {
+      case 'grew': s = card.text.replace(/\s+/g, '').replace(/（[^）]*）/, ''); return s + ' ' + card.after + tx('sec', k);
+      case 'speed': return nm(card.skill, k) + ' ' + card.after + tx('sec', k);
+      case 'star': return nm(card.skill, k) + ' \u2605' + card.stars;
+      case 'record': return tx((card.first ? 'chipFirst.' : 'chipRecord.') + card.game, k);
+      case 'medal': return nm(card.skill, k) + ' ' + medalName(card, k);
+      case 'lit': return tx('chipLit', k) + ' +' + card.lit;
+      case 'cleared': return KG.LauncherText.math(card.text).replace(/\s+/g, '');
+      case 'event': return card.ev === 'kuni' ? tx('evKuni', k, { s: card.s }) : /^(chara|zoo|con|won)$/.test(card.ev) ? card.s : headText(card, k);
+      default: return tx(card.kind === 'count' ? 'mCount' : 'mRest', k);
+    }
   }
   PAGES.mite = function (body, m, ctx) {
     var k = m.kanji, G = KG.Growth, old = m.cards, today = m.mite, playedToday = m.today.n > 0;
@@ -49,36 +70,26 @@
     old.forEach(function (c) { if (c.d === pick) card = c; });
     if (!card) card = pick === m.dayKey || playedToday || !old.length ? today : old[0];
     var isToday = card === today, good = !!G.GOOD[card.kind], wrap = h('div', 'gr-fill gr-mite' + (old.length ? ' gr-has-old' : '')), el = h('div', 'gr-card'), cv = h('canvas');
-    var q = tx('q', k), chips = h('div', 'gr-chips'), news = m.news;
+    var chips = h('div', 'gr-chips'), news = m.news, show = tx('mShow', k);
     add(el, cv, h('div', 'gr-card-date', V.dateText(isToday ? m.dayKey : card.d, k, true) + '　' + m.name), h('div', 'gr-card-head', headText(card, k)));
     cardBody(el, card, m);
     function chip(label, val, unit, cls) {
       var c = h('span', 'gr-chip' + (cls ? ' ' + cls : ''), label);
-      if (val != null) add(c, h('b', 'gr-num', val));
+      if (val != null) add(c, mathInto(h('b', 'gr-num'), String(val)));
       if (unit) c.appendChild(doc.createTextNode(unit));
       chips.appendChild(c);
     }
     if (isToday && playedToday) {
-      if (card.kind !== 'count') chip(tx('today', k), comma(m.today.n), q);
-      // 小2は「22もん・せいかい 21もん」（百分率は小5の内容。「95%」は「95てん」に見える）
-      if (m.today.acc != null && m.today.n >= 5) { if (k) chip(tx('chipAcc', k), m.today.acc, '%'); else chip(tx('chipAcc', k), comma(m.today.ok), q); }
-      // カードにしなかった、きょうの良い知らせ（多くても3つ）
-      var more = [];
-      news.records.forEach(function (r) { if (!(card.kind === 'record' && card.game === r.game)) more.push(function () { chip(tx('chipRecord.' + r.game, k), amount(r, k), '', 'gr-chip-gold'); }); });
-      news.firsts.forEach(function (r) { if (!(card.first && card.game === r.game)) more.push(function () { chip(tx('chipFirst.' + r.game, k), amount(r, k), '', 'gr-chip-gold'); }); });
-      if (news.medal && card.kind !== 'medal') more.push(function () { chip(news.medal.name, medalName(news.medal, k) + tx('chipMedal', k), '', 'gr-chip-gold'); });
-      if (news.stars > (card.kind === 'star' ? 1 : 0)) more.push(function () { chip(tx('chipStars', k), '+' + news.stars); });
-      if (news.cleared > (card.kind === 'cleared' ? 1 : 0)) more.push(function () { chip(tx('chipCleared', k), news.cleared, tx('ko', k)); });
-      if (news.lit > 0 && card.kind !== 'lit') more.push(function () { chip(tx('chipLit', k), '+' + news.lit); });
-      // とり返した式・はじめて会った計算（数は書かない：軽い復習は一覧に無く、ゲームの結果の「◯人 たおした」と合わない日がある）
-      var won = news.won.filter(function (x) { return x.text.length <= 12; })[0];
-      if (won) more.push(function () { chip(tx('chipWon', k), won.text); });
-      if (news.skills.length) more.push(function () { chip(tx('chipNew', k), news.skills[0].name); });
-      if (card.nobi > 0) more.push(function () { chip(tx('chipNobi', k), '+' + comma(card.nobi), '', 'gr-chip-up'); });   // きょう ふえた分（ふえた日だけ）
-      more.slice(0, 3).forEach(function (f) { f(); });
+      if (card.kind !== 'count') chip(tx('today', k), comma(m.today.n), tx('q', k));
+      // カードにしなかった、きょうの大きな知らせを1つ：新記録 → メダル → とり返した式
+      var rec = news.records.filter(function (r) { return !(card.kind === 'record' && card.game === r.game); })[0];
+      var won = news.won.filter(function (x) { return x.text.length <= 12 && !(card.kind === 'event' && card.ev === 'won'); })[0];
+      if (rec) chip(tx('chipRecord.' + rec.game, k), amount(rec, k), '', 'gr-chip-gold');
+      else if (news.medal && card.kind !== 'medal') chip(nm(news.medal.name, k), medalName(news.medal, k) + tx('chipMedal', k), '', 'gr-chip-gold');
+      else if (won) chip(tx('chipWon', k), won.text);
     } else if (card.kind === 'rest') chip(tx('chipDays', k), m.totals.days, tx('days', k));
     if (chips.firstChild) el.appendChild(chips);
-    add(wrap, el, good ? h('div', 'gr-mite-foot', tx('mShow', k)) : null);
+    add(wrap, el, good && show ? h('div', 'gr-mite-foot', show) : null);
 
     // アルバム：きょう ＋ 前の日のカード（新しい順に5枚まで）
     var offs = [];
@@ -159,7 +170,7 @@
   }
   function skillCard(s, m) {
     var k = m.kanji, card = h('div', 'gr-sk'), a = h('div', 'gr-sk-a'), b = h('div', 'gr-sk-b'), nx = s.next, note = h('small', nx.kind === 'max' ? 'gr-good' : ''), fill = null;
-    add(a, h('b', '', s.name), starRow(s));
+    add(a, h('b', '', nm(s.name, k)), starRow(s));
     b.appendChild(s.sec != null ? add(h('strong', 'gr-num', sec1(s.sec)), h('span', 'gr-unit', m.unit)) : h('strong', '', '-'));
     if (k && s.n > 0 && s.acc != null) b.appendChild(h('span', 'gr-sk-acc', tx('skRate', k) + ' ' + Math.round(s.acc * 100) + '%'));
     if (s.gain) note.appendChild(h('i', 'gr-up'));            // はじめより はやい（のびポイントに数えている計算）
@@ -189,7 +200,7 @@
       list.appendChild(grid);
     }
     if (m.almost.length) section(tx('skAlmost', k), m.almost, ' gr-almost');
-    m.skills.forEach(function (g) { section(g.name, g.items); });
+    m.skills.forEach(function (g) { section(nm(g.name, k), g.items); });
     var lg = h('div', 'gr-legend', tx('skLegend', k) + '　');
     if (kept) { var ks = star(false); ks.className += ' gr-kept'; add(lg, ks, doc.createTextNode(tx('skWas', k) + '　')); }
     add(lg, h('i', 'gr-up'), doc.createTextNode(tx('skUp', k)));
@@ -207,7 +218,7 @@
     if (!cur) cur = m.tables[0];
     function show(it, caption) {
       detail.textContent = '';
-      if (!it) { detail.appendChild(h('small', '', tx('tbTap', k))); return; }
+      if (!it) { detail.appendChild(h('small', '', tx('tbHow', k))); return; }
       if (caption) detail.appendChild(h('em', '', caption));
       var eq = it.label + ' = ' + it.ans, b = h('b', eq.length > 13 ? 'gr-vlong' : eq.length > 9 ? 'gr-long' : '');
       mathInto(b, eq);
@@ -238,7 +249,8 @@
       grid.appendChild(h('div', 'gr-hd gr-x', X));
       for (b = cur.from; b <= 9; b++) grid.appendChild(h('div', 'gr-hd', String(b)));
       for (a = cur.from; a <= 9; a++) {
-        grid.appendChild(h('div', 'gr-hd', String(a)));
+        // はじめより はやくなった だんは、見出しに ▲（その ますの秒でなく、だんごとの速さ。1つの ますは2週間に2〜3回しか とかない）
+        grid.appendChild(add(h('div', 'gr-hd' + (cur.ups[a] ? ' gr-hd-up' : ''), String(a)), cur.ups[a] ? h('i', 'gr-up') : null));
         for (b = cur.from; b <= 9; b++) {
           var it = cur.rows[a - cur.from][b - cur.from], c = cell(it);
           c.textContent = it.ans;
@@ -270,20 +282,21 @@
       });
       side.appendChild(subs);
     }
-    // 見出しの数は「ひかった ます」（はやい以上）。とてもはやい（金）だけだと何週間も 0 のままで、進みが見えない
-    var gb = h('b', 'gr-num', String(cur.lit)), bar = h('div', 'gr-bar'), fill = h('i'), gline = h('em');
+    // 見出しの大きな数は「おぼえた」（2回以上 せいかい。速さは問わない。数はへらない）。金の ますは あれば下の小さい行に、無いあいだは「といた ます」
+    var gb = h('b', 'gr-num', String(cur.known)), bar = h('div', 'gr-bar'), fill = h('i'), gline = h('em');
     gb.appendChild(h('small', '', ' / ' + cur.total));
-    fill.style.width = (cur.lit / cur.total * 100) + '%';
-    // 金が まだ無いあいだは「といた ます 52」。ゆっくりな子は ひかった ますが何週間も ふえないが、といた ますは毎日ふえる（「とても はやい 0」と書かない）
+    fill.style.width = (cur.known / cur.total * 100) + '%';
     if (cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('tbGold', k)), h('b', 'gr-num', String(cur.gold)));
     else add(gline, h('i', 'gr-l1'), doc.createTextNode(tx('tbDone', k)), h('b', 'gr-num', String(cur.done)));
-    add(gold, h('span', '', tx('tbLit', k)), gb, add(bar, fill), gline);
-    var key = h('div', 'gr-key');
+    add(gold, h('span', '', tx('tbKnown', k)), gb, add(bar, fill), gline);
+    // 色の見かた。▲のある日は「まだ」（見れば分かる）のかわりに、▲の意味を書く
+    var key = h('div', 'gr-key'), up = cur.ups && Object.keys(cur.ups).length > 0;
     tx('lv', k).forEach(function (name, i) {
-      key.insertBefore(add(h('div'), h('i', 'gr-l' + i), h('span', '', name)), key.firstChild);
+      if (i || !up) key.insertBefore(add(h('div'), h('i', 'gr-l' + i), h('span', '', name)), key.firstChild);
     });
-    // はじめは「とくいな ます」を出しておく（空の箱にしない。良い知らせから見せる）。まだ「はやい」ますが無いときは「もうすこしで ひかる」
-    show(cur.star || null, cur.star ? tx(cur.star.level >= 3 ? 'tbBest' : 'tbSoon', k) : null);
+    if (up) key.appendChild(add(h('div'), add(h('i', 'gr-key-up'), h('i', 'gr-up')), h('span', '', tx('tbUp', k))));
+    // はじめは「とくいな ます」を出しておく（空の箱にしない。良い知らせから見せる）。まだ1つも おぼえて いないときは、おぼえ方
+    show(cur.star || null, cur.star ? tx('tbBest', k) : null);
     add(side, gold, key, detail);
     add(body, add(wrap, sky, side));
     ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
