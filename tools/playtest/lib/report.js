@@ -476,6 +476,7 @@ function hints(run, A) {
   if (A.audio && A.audio.notRunning) bad(`AudioContext が止まったまま発音しようとした ${A.audio.notRunning} 回（音が鳴っていない）`);
   if (A.attempted && A.game.events.correct != null && Math.abs(A.game.events.correct - A.solved) > 1) bad(`正解の数が食い違う: ボット ${A.solved} / ゲームの correct イベント ${A.game.events.correct}`);
 
+  if (run.outOfTime) note(`決めた時間になって、進め方が最後まで行かずに終わった（場面 ${run.outOfTime.scene}）。ゆっくりな役では ふつうに起きる。続きまで見るときは --seconds をのばすか、進め方を分けて --profile-dir で つなぐ`);
   if (an['stale-key']) {
     const m = (run.anomalies || []).filter((a) => a.type === 'stale-key' && a.result === 'miss').length;
     note(`問題が入れ替わった直後に、前の問題の答えを打ってしまった ${an['stale-key']} 回（うち ${m} 回はミスになった）。打っている最中に問題を入れ替えると、子どもには理不尽なミスになる`);
@@ -726,7 +727,7 @@ function summarize(run, A) {
   return L.join('\n') + '\n';
 }
 
-const OUTCOME = { replaced: '途中で入れ替わった', gone: '消えた', left: '場面が変わった', stuck: '進めなくなった', open: '未完' };
+const OUTCOME = { ready: 'よーい（計りはじめた）', replaced: '途中で入れ替わった', gone: '消えた', left: '場面が変わった', stuck: '進めなくなった', open: '未完' };
 const MISS = { wrong: '誤答', slip: '打ち間違い', order: '一の位から打った', form: '分数の打ち方', unexpected: '想定外', soft: '数えないミス', stale: '入れ替わった直後に前の答えを打った' };
 
 /**

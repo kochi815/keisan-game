@@ -316,7 +316,7 @@ function auditChain() {
       const c = p.chain;
       if (!c) { errs.push('chain がない'); break; }
       // 式と chain の対応・答え
-      const expect = `${c.from} ${c.op} ${c.operand}`;
+      const expect = c.op === 'の' ? c.from + c.op + c.operand : `${c.from} ${c.op} ${c.operand}`;      // 「200の25%」（かんたんな割合）は、あいだを空けない
       if (p.key !== c.from + c.op + c.operand + (p.note ? '|' + p.note : '')) errs.push(`key「${p.key}」が正規形（from op operand）でない`);
       if (p.text.replace(/（[^）]*）$/, '') !== expect) errs.push(`text「${p.text}」と chain「${expect}」が合わない`);
       if (from != null && c.from !== from) errs.push(`from=${from} なのに ${c.from} から始まった`);
@@ -347,7 +347,7 @@ function auditChain() {
       if (recent.slice(-10).includes(p.key)) dupNear++;
       recent.push(p.key);
       // 正規形：同じ key から、そのスキルの問題として作り直せる（SRS・習熟度を通常の問題と共有できる）
-      const again = L.problemFromKey(p.skill, p.key);
+      const again = L.problemFromKey(p.skill, p.key, p.parts.some((t) => t.t === 'x' || t.t === 'b') ? p.answer.text : undefined);
       if (!again || again.text !== p.text || again.answer.text !== p.answer.text) canon++;
       if (/^\d+$/.test(c.from) && /^\d+$/.test(c.operand) && !/^10+$/.test(c.operand) && c.op === D && v % 1 !== 0 && p.note !== '小数で') errs.push(`わり切れない整数どうしのわり算に「小数で」がない: ${p.text}`);
       skills[p.skill] = (skills[p.skill] || 0) + 1;

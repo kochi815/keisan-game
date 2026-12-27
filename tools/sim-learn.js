@@ -572,9 +572,9 @@ if (args.scenarios) { runScenarios(); process.exit(process.exitCode || 0); }
 // 「上達しない子」が遊び続けたとき、S（しんそく）の割合が回を追って系統的に下がらないか。下がるなら、それは子どもではなく
 // 目安の決め方のせい（記録の無いスキルをゆるい目安で判定していると、記録がたまるほど S が減る＝スコアが回を追って下がる）。
 // 子ども：考える時間は いつも「流暢の目安 × f × ゆらぎ（対数正規 σ=0.3）」。解いても速くならない。正答率は 95%。
-// 遊び方：ゲームA型とゲームB型を1回ずつ交互（1回 35 問）、1日2回 × 6日。乱数 6 通りの平均
+// 遊び方：ゲームA型とゲームB型を1回ずつ交互（1回 35 問）、1日2回 × 6日。乱数 16 通りの平均
 function runSteady() {
-  const PLAYS = Number(args.plays || 12), N = Number(args.per35 || 35), NSEED = Number(args.steadySeeds || 6);
+  const PLAYS = Number(args.plays || 12), N = Number(args.per35 || 35), NSEED = Number(args.steadySeeds || 16);      // 6 通りだと、1回ぶんの S% が ±4 ポイントゆれて、判定（12 ポイント）を出たり入ったりした
   console.log('');
   console.log(`================ 同じ速さで解き続ける子（1回 ${N} 問 × ${PLAYS} 回。ゲームA型・B型を交互。乱数 ${NSEED} 通りの平均）================`);
   console.log('  f＝考える時間が流暢の目安の何倍か（0.7＝目安より速い子、1.5・2.2＝目安より遅い子）。S の割合が、2回目から先で下がっていかないこと');

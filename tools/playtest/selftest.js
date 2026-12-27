@@ -191,6 +191,21 @@ function offline() {
 }
 
 // ---------------------------------------------------------------- stub を相手に遊ぶ
+// 撮影のついでの読み取りと行きちがいになって、古い読み取りがあとから届いたとき：同じ問題を「入れ替わった」と数えない
+// （前は pid の無い読み取りが返り、ゲームBの 97−88 が3回、100−16 が2回と記録された）
+async function staleRead() {
+  const { Session } = require('./lib/session');
+  const pr = { key: '97\u221288', text: '97 \u2212 88', keys: ['9'], tier: 'core', skill: 'sub_2d2d_b', shownAt: 1000 };
+  const read = (now, typed) => ({ origin: 0, now, dateNow: Date.now(), hasKG: true, game: 'nobori', perf: {}, st: { scene: 'play', accepting: true, typed, stats: {}, problem: Object.assign({}, pr) } });
+  const queue = [read(5000, 0), read(4900, 0), read(5100, 0)];
+  class Quiet extends Session { _wire() {} _startTicker() {} }          // ブラウザは使わない
+  const s = new Quiet({ opts: {}, page: { evaluate: async () => { if (queue.length < 3) await new Promise((k) => setTimeout(k, 8)); return queue.shift(); } }, viewport: { width: 1180, height: 820 } });
+  s.url = 'x';
+  const got = [];
+  for (let i = 0; i < 3; i++) got.push(await s.poll());
+  check('offline', '古い読み取りがあとから届いても、同じ問題は1つと数える', got.every((r) => r.st && r.pid === got[0].pid && r.pid != null) && s.rec.observed.length === 1, `pid ${got.map((r) => r.pid).join(' / ')}  見た問題 ${s.rec.observed.length}`);
+}
+
 async function play(base, o) {
   const persona = bot.persona(o.persona, { seed: o.seed || 1, overrides: o.overrides });
   // --player を省いたときと同じ決め方（yuki / yuki_slow → yuki。stub は guest を特別扱いしないので、ほかは aoi）
@@ -1142,7 +1157,7 @@ async function main() {
   const keep = flag('keep') || !!opt('out', null);
   const outRoot = opt('out', null) ? path.resolve(opt('out')) : fs.mkdtempSync(path.join(os.tmpdir(), 'kg-selftest-'));
   const t0 = Date.now();
-  if (!ONLY || ONLY === 'offline') offline();
+  if (!ONLY || ONLY === 'offline') { offline(); await staleRead(); }
   if (!ONLY || ONLY !== 'offline') {
     const srv = await serve.start({ port: Number(opt('port', 0)) });
     try {

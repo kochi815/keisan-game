@@ -372,6 +372,9 @@ class Session {
     this.lastPollT = b - this.t0;
     if (!r) return { st: null, T: this.T(), failed: true };
     this._ingest(r, a, b);
+    // 撮影のついでの読み取りと行きちがいになって、古い読み取りがあとから届いた：いまの状態としては、いちばん新しい読み取りの状態を返す。
+    // （そのまま返すと、どの問題かの印 pid が付いていないので、ボットが「別の問題に入れ替わった」と数えて、同じ問題を2回・3回と記録していた）
+    if (r.pid === undefined && this.last) { r.st = this.last.st; r.pid = this.last.pid; r.stale = true; }      // q で調べた分（キーの位置など）は、そのまま使う
     return r;
   }
 

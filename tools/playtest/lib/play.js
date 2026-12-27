@@ -75,6 +75,11 @@ function statNum(st, k) {
 const answerable = (st) => !!(st && st.problem && st.accepting);
 
 // ゲームが「正解した」と知らせてきたか：correct イベント、または stats.n / stats.ok が増えた
+// タイムアタックの「よーい」の1問に答えて、計りはじめた合図（drillstart）が来たか。解いた数には入れない（ゲームも正解に数えない）
+function readyDone(S, from) {
+  for (let i = S.rec.events.length - 1; i >= from; i--) if (S.rec.events[i].type === 'drillstart') return true;
+  return false;
+}
 function confirmed(S, st, ctx) {
   for (let i = ctx.evFrom; i < S.rec.events.length; i++) if (S.rec.events[i].type === 'correct') return true;
   return (ctx.stats0.n != null && statNum(st, 'n') > ctx.stats0.n) || (ctx.stats0.ok != null && statNum(st, 'ok') > ctx.stats0.ok);
@@ -240,7 +245,7 @@ async function solveLoop(S, persona, ctl, check, done) {
     };
     S.rec.problems.push(rec);
     const c = {
-      id: p.pid, keys, rec, shownT,
+      id: p.pid, keys, rec, shownT, evFrom: S.rec.events.length,
       attempt: plan.attempt, copying: plan.copy,
       nextAt: shownT + plan.thinkMs + plan.distractMs,
       planned: true,          // nextAt が「予定どおりの時刻」か（遅れ・待ちが入ったら false）
@@ -319,7 +324,7 @@ async function solveLoop(S, persona, ctl, check, done) {
       continue;
     }
     if (!cur || cur.id !== id) {
-      if (cur) close(cur, 'replaced', p.T);
+      if (cur) close(cur, cur.firstTapT != null && readyDone(S, cur.evFrom) ? 'ready' : 'replaced', p.T);
       if (!S.skillMap) await S.skills();
       cur = open(pr, p);
     }
@@ -816,7 +821,12 @@ async function waitScene(page, scene, timeout) {
     const p = await S.poll();
     if (p.st) { last = p.st.scene; if (ok(p.st.scene, p.st)) return p.st; }
     if (S.closed || S.pageClosed) throw new Error('waitScene: ページが閉じた');
-    if (S.T() >= until) throw new Error(`waitScene: ${timeout == null ? 10000 : timeout}ms 待っても scene が ${typeof scene === 'function' ? '条件' : JSON.stringify(scene)} にならない（いまは ${JSON.stringify(last)}）`);
+    if (S.T() >= until) {
+      const e = new Error(`waitScene: ${timeout == null ? 10000 : timeout}ms 待っても scene が ${typeof scene === 'function' ? '条件' : JSON.stringify(scene)} にならない（いまは ${JSON.stringify(last)}）`);
+      // 決めた時間（--seconds）を使い切っていた：ゆっくりな役が、合戦の途中で時間になっただけ。ゲームの不具合でも進め方の失敗でもない（run.js が分けて書く）
+      if (S.timeLeft() <= 0) { e.outOfTime = true; e.scene = last; }
+      throw e;
+    }
     await sleep(40);
   }
 }

@@ -103,6 +103,7 @@ async function runOnce(c) {
   // いつ終わるか：c.ms たったら。--plays があれば、result イベントがその回数に届いたときも（どちらか早いほう）
   s.stopAfter({ ms: c.ms, plays: c.plays, lingerMs: c.linger });
   let failure = null;
+  let ranOut = null;      // 決めた時間のうちに、進め方が最後まで行けなかった（ゆっくりな役で合戦が終わらない、など。失敗ではない）
   let overrun = null;     // 制限時間を過ぎても進め方が戻らなかったときの記録
   let scriptName = `既定（問題が出ていれば解く。出ていなければ ${(c.prefer || []).concat(['start', 'play', 'next', 'retry', 'ok', 'continue', 'resume', 'battle']).join(' / ')} の順に押す）`;
   const body = (async () => {
@@ -119,6 +120,11 @@ async function runOnce(c) {
       await playDefault();
     }
   })().catch((e) => {
+    if (e && e.outOfTime && !stopping && !overrun) {
+      ranOut = { T: Math.round(s.T()), scene: e.scene || s.obs.scene };
+      s.log(`決めた時間になったので、進め方をここで終える（場面 ${ranOut.scene}）`);
+      return;
+    }
     failure = e;
     if (!stopping && !overrun) s.log(`実行中のエラー: ${e && e.stack ? e.stack : e}`);
   });
@@ -140,6 +146,7 @@ async function runOnce(c) {
   if (!s.pageClosed) await bot.sleep(1300);
   const run = await s.finish({ persona: bot.describe(persona), script: scriptName, args: { hold: c.hold, rollover: c.rollover, minutes: c.ms / 60000, plays: c.plays || null } });
   current = null;
+  if (ranOut) run.outOfTime = ranOut;
   if (overrun) run.errors.push({ T: overrun.T, kind: 'ボットの時間切れ', text: `制限時間を過ぎても進め方（${scriptName}）が戻らなかったので、ページを閉じて集計した${overrun.op ? '：' + overrun.op : ''}`, scene: overrun.scene });
   else if (failure && !stopping) run.errors.push({ T: run.durationMs, kind: 'ボットの実行エラー', text: String(failure && failure.message ? failure.message : failure), scene: null });
   const rep = bot.report(run, { out: c.out });
