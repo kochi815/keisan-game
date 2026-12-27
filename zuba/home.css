@@ -420,7 +420,7 @@
 .zb-camp-btns .kg-btn {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 50px;
+  min-height: 56px;
   padding-left: 0.3em;
   padding-right: 0.3em;
   --kg-btn-size: max(17px, calc(var(--kg-u) * 20));

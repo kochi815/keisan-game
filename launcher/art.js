@@ -2,7 +2,8 @@
  * ランチャーの絵（すべて Canvas で描く。画像ファイル・絵文字は使わない）。
  *   KG.LauncherArt.sky(skyCanvas, fxCanvas)  夜明け前の星空。→ { burst(x, y, opts), resize() }
  *   KG.LauncherArt.emblem(canvas, id)         プレイヤーのしるし（あおい＝星、ゆき＝三日月、おためし＝わっかの星）
- *   KG.LauncherArt.gameA(canvas) / gameB(canvas)   ゲームカードの見出し絵（A＝夕やけの朱と金の切り絵、B＝昼の空から宇宙へ）
+ *   KG.LauncherArt.gameA(canvas, look) / gameB(canvas, look)   ゲームカードの見出し絵（A＝夕やけの戦場、B＝空へのぼる雲の階段）
+ *       look ＝ KG.LauncherGames.look(id, profile)。主人公・敵・キャラクターはゲーム本体の絵で、着がえ・とった国の旗・届いた空の色が入る
  *   KG.LauncherArt.icon(canvas, name, color)  小さな絵（note / back / people / play / close / hand）
  *   KG.LauncherArt.star(c, x, y, r, color, rot)   角の丸い星
  * 静かな絵は大きさが決まったときに1回だけ描く。動くのは星空の上の層（fx）だけで、光は起動時に作ったスプライトを drawImage する。
@@ -169,27 +170,7 @@
     sparkle(c, p.w * 0.8, p.h * 0.2, s * 0.1, '#fff');
   };
 
-  // ================================================================ ゲームA：夕やけの切り絵
-  function moku(c, x, y, r, rot, eye) {
-    c.save(); c.translate(x, y); c.rotate(rot || 0);
-    c.fillStyle = 'rgba(40,8,30,.35)';
-    c.beginPath(); c.arc(r * 0.08, r * 0.12, r, 0, TAU); c.fill();
-    c.fillStyle = '#4a1d52';
-    c.beginPath();
-    c.arc(0, 0, r, 0, TAU);
-    c.moveTo(-r * 0.2, -r * 0.62); c.arc(-r * 0.62, -r * 0.5, r * 0.46, 0, TAU);
-    c.moveTo(r * 1.0, -r * 0.45); c.arc(r * 0.6, -r * 0.55, r * 0.5, 0, TAU);
-    c.moveTo(r * 0.4, r * 0.55); c.arc(0, r * 0.6, r * 0.5, 0, TAU);
-    c.fill();
-    if (eye !== false) {
-      c.fillStyle = '#fff';
-      c.beginPath(); c.ellipse(-r * 0.3, -r * 0.08, r * 0.17, r * 0.22, 0, 0, TAU); c.ellipse(r * 0.3, -r * 0.08, r * 0.17, r * 0.22, 0, 0, TAU); c.fill();
-      c.fillStyle = '#2a0f24';
-      c.beginPath(); c.arc(-r * 0.26, -r * 0.04, r * 0.08, 0, TAU); c.arc(r * 0.34, -r * 0.04, r * 0.08, 0, TAU); c.fill();
-    }
-    c.restore();
-  }
-
+  // ================================================================ ゲームA：夕やけの戦場（主人公と敵は、ゲーム本体の絵）
   // 両はしが細くなる三日月の刃（外は円弧、内はふくらみの小さい曲線）
   function blade(c, cx, cy, R, a0, a1, thick, color) {
     var am = (a0 + a1) / 2, rc = 2 * (R - thick) - R * Math.cos((a1 - a0) / 2);
@@ -201,13 +182,14 @@
     c.fill();
   }
 
-  Art.gameA = function (canvas) {
+  // look（launcher/games.js の look('zuba', …)）が無いときは、背景だけを描く
+  Art.gameA = function (canvas, look) {
     var p = prep(canvas), c = p.c, w = p.w, h = p.h, g, i, R = rng(7), u = h / 230;
     g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#4f1a4d'); g.addColorStop(0.28, '#a8283c'); g.addColorStop(0.55, '#ee542b'); g.addColorStop(0.8, '#ff992e'); g.addColorStop(1, '#ffd55c');
+    g.addColorStop(0, '#4b2470'); g.addColorStop(0.26, '#9a3a72'); g.addColorStop(0.52, '#ee5f45'); g.addColorStop(0.78, '#ff9f45'); g.addColorStop(1, '#ffd874');
     c.fillStyle = g; c.fillRect(0, 0, w, h);
     // 夕日と、うちわのような光のすじ
-    var sx = w * 0.62, sy = h * 0.8;
+    var sx = w * 0.36, sy = h * 0.78;
     c.save(); c.translate(sx, sy); c.rotate(0.1);
     for (i = 0; i < 18; i++) {
       c.rotate(TAU / 18);
@@ -218,94 +200,91 @@
     glow(c, sx, sy, h * 0.95, '255,235,160', 0.6);
     c.fillStyle = '#fff3c0'; c.beginPath(); c.arc(sx, sy, h * 0.33, 0, TAU); c.fill();
     c.fillStyle = '#ffe27a'; c.beginPath(); c.arc(sx, sy, h * 0.27, 0, TAU); c.fill();
-    // 遠くの山（切り絵：少しずらした影を先に置く）
-    c.fillStyle = 'rgba(60,10,30,.3)'; hill(c, w, h, h * 0.78, h * 0.05, 1.3, 0.6); c.fill();
-    c.fillStyle = '#a3263a'; hill(c, w, h, h * 0.8, h * 0.05, 1.3, 0.6); c.fill();
-    c.fillStyle = 'rgba(40,5,25,.35)'; hill(c, w, h, h * 0.87, h * 0.04, 1.9, 2.2); c.fill();
-    c.fillStyle = '#6e1836'; hill(c, w, h, h * 0.89, h * 0.04, 1.9, 2.2); c.fill();
+    // 遠くの山と、とった国の旗（国を1つ取るたびに1本ふえる）
+    c.fillStyle = '#8a4283'; hill(c, w, h, h * 0.78, h * 0.05, 1.3, 0.6); c.fill();
+    for (i = 0; i < (look ? look.flags : 0); i++) {
+      var fx = w * (0.06 + i * 0.125), fy = h * 0.78 + Math.sin(fx / w * 1.3 * TAU + 0.6) * h * 0.05 + 2 * u;
+      c.strokeStyle = '#1b2050'; c.lineWidth = 2.6 * u; c.lineCap = 'round'; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx, fy - 27 * u); c.stroke();
+      c.fillStyle = '#ffd84a'; c.lineWidth = 2 * u; c.beginPath(); c.moveTo(fx, fy - 27 * u); c.lineTo(fx + 17 * u, fy - 21.5 * u); c.lineTo(fx, fy - 15 * u); c.closePath(); c.fill(); c.stroke();
+    }
+    c.fillStyle = '#c65a52'; hill(c, w, h, h * 0.87, h * 0.022, 1.9, 2.2); c.fill();
+    c.fillStyle = '#8f3d54'; hill(c, w, h, h * 0.955, h * 0.02, 1.1, 4.2); c.fill();
 
-    // 斬撃：主人公の手もとを中心にした金色の三日月
-    var bx = w * 0.27, by = h * 0.66, BR = h * 0.6;
-    blade(c, bx, by, BR * 1.06, -1.95, 0.22, BR * 0.2, 'rgba(255,214,92,.3)');
-    blade(c, bx, by, BR, -1.85, 0.14, BR * 0.13, '#ffd84a');
-    blade(c, bx, by, BR * 0.985, -1.72, 0.06, BR * 0.06, '#fffbe0');
+    // 斬撃：主人公の手もとを中心にした金色の三日月（敵は左から来る。ゲームと同じ向き）
+    var hx = w * 0.655, hy = h * 0.965, k = u * 1.04, bx = hx - 4 * u, by = hy - 56 * u, BR = h * 0.6, PI = Math.PI;
+    blade(c, bx, by, BR * 1.06, PI - 0.3, PI + 1.75, BR * 0.2, 'rgba(255,214,92,.3)');
+    blade(c, bx, by, BR, PI - 0.22, PI + 1.65, BR * 0.13, '#ffd84a');
+    blade(c, bx, by, BR * 0.985, PI - 0.14, PI + 1.52, BR * 0.06, '#fffbe0');
 
-    // 吹き飛ぶモクモク（刃の外がわ）と、いきおいの線
-    var ms = [[-0.98, 1.3, 18, -0.6], [-0.52, 1.3, 23, 0.4], [-0.1, 1.38, 19, -0.3], [-0.74, 1.8, 15, 0.9], [-0.3, 1.84, 16, 0.2]];
-    c.strokeStyle = 'rgba(255,250,220,.7)'; c.lineCap = 'round'; c.lineWidth = 2.4 * u;
-    ms.forEach(function (m) {
-      var mx = bx + Math.cos(m[0]) * BR * m[1], my = by + Math.sin(m[0]) * BR * m[1];
-      // 刃とモクモクのあいだに、短いいきおいの線
-      for (i = -1; i <= 1; i++) {
-        var aa = m[0] + i * 0.1, r0 = BR * m[1] - m[2] * u * 1.5, r1 = Math.max(BR * 1.1, r0 - (i === 0 ? 16 : 9) * u);
-        if (r0 - r1 < 4 * u) continue;
-        c.beginPath(); c.moveTo(bx + Math.cos(aa) * r0, by + Math.sin(aa) * r0); c.lineTo(bx + Math.cos(aa) * r1, by + Math.sin(aa) * r1); c.stroke();
-      }
-      moku(c, mx, my, m[2] * u, m[3]);
-    });
+    if (look) {
+      // 左から おしよせる群れと、吹き飛ぶモクモク（刃の外がわ）・いきおいの線
+      [[0.03, 0.9, 0.5], [0.13, 0.93, 0.56], [0.23, 0.9, 0.5], [0.07, 1.0, 0.66], [0.19, 1.02, 0.7]].forEach(function (m, j) { look.mob(c, w * m[0], h * m[1] - 28 * m[2] * u, m[2] * u, 0, j); });
+      var ms = [[-0.1, 1.22, 0.86, -0.7], [0.34, 1.3, 0.98, -0.25], [0.78, 1.28, 0.9, 0.5], [0.12, 1.72, 0.66, -1.0], [0.56, 1.7, 0.62, 0.8]];
+      c.strokeStyle = 'rgba(255,250,220,.8)'; c.lineCap = 'round'; c.lineWidth = 2.4 * u;
+      ms.forEach(function (m, j) {
+        var a = PI + m[0], cos = Math.cos(a), sin = Math.sin(a), r = BR * m[1], q, aa, r1 = r - 34 * m[2] * u;
+        for (q = -1; q <= 1; q++) {
+          aa = a + q * 0.09;
+          if (r1 - BR * 1.08 < 4 * u) break;
+          c.beginPath(); c.moveTo(bx + Math.cos(aa) * r1, by + Math.sin(aa) * r1); c.lineTo(bx + Math.cos(aa) * Math.max(BR * 1.08, r1 - (q ? 9 : 16) * u), by + Math.sin(aa) * Math.max(BR * 1.08, r1 - (q ? 9 : 16) * u)); c.stroke();
+        }
+        look.mob(c, bx + cos * r, by + sin * r, m[2] * u, m[3], j + 1);
+      });
+    }
     // 空へ帰る星（右上へ）
-    var stars = [[0.67, 0.13, 12, 0.3], [0.79, 0.09, 16, -0.2], [0.9, 0.16, 21, 0.15], [0.95, 0.37, 13, -0.3], [0.56, 0.07, 9, 0.5]];
+    var stars = [[0.6, 0.1, 10, 0.4], [0.71, 0.17, 13, -0.3], [0.8, 0.08, 16, 0.2], [0.92, 0.17, 20, -0.15], [0.94, 0.42, 12, 0.3], [0.44, 0.07, 9, -0.5]];
     stars.forEach(function (s) {
       glow(c, w * s[0], h * s[1], s[2] * u * 2.3, '255,236,150', 0.55);
       star(c, w * s[0], h * s[1], s[2] * u, '#ffe98a', s[3]);
       star(c, w * s[0], h * s[1] - u, s[2] * u * 0.6, '#fffbe0', s[3]);
     });
-    for (i = 0; i < 12; i++) sparkle(c, w * (0.42 + R() * 0.56), h * (0.03 + R() * 0.3), (2 + R() * 4) * u, 'rgba(255,250,210,.9)');
-
-    // 手前の丘
-    c.fillStyle = '#2a0f24'; hill(c, w, h, h * 0.945, h * 0.03, 1.1, 4.2); c.fill();
-    // 主人公（影絵）：ふみこんで、大筆をふりぬいた形。赤いマフラーがうしろへなびく
-    c.save(); c.translate(w * 0.2, h * 0.955); c.scale(u * 1.12, u * 1.12);
-    c.fillStyle = '#ff4b3a';
-    c.beginPath(); c.moveTo(2, -60); c.quadraticCurveTo(-26, -78, -58, -62); c.quadraticCurveTo(-36, -62, -26, -52); c.quadraticCurveTo(-44, -50, -62, -36); c.quadraticCurveTo(-30, -40, 0, -50); c.closePath(); c.fill();
-    c.fillStyle = '#2a0f24';
-    c.beginPath(); c.arc(8, -74, 13, 0, TAU); c.fill();                                                  // 頭
-    c.beginPath(); c.moveTo(-2, -84); c.quadraticCurveTo(-8, -102, -20, -100); c.quadraticCurveTo(-10, -94, -6, -80); c.closePath(); c.fill();   // たばねた髪
-    c.beginPath(); c.moveTo(-8, -62); c.lineTo(22, -62); c.lineTo(20, -30); c.lineTo(46, -2); c.lineTo(50, 0); c.lineTo(24, 0); c.lineTo(8, -20); c.lineTo(-18, 0); c.lineTo(-44, 0); c.lineTo(-10, -32); c.closePath(); c.fill();   // 体とはかま
-    c.lineCap = 'round'; c.strokeStyle = '#2a0f24'; c.lineWidth = 9;
-    c.beginPath(); c.moveTo(16, -56); c.lineTo(44, -74); c.stroke();                                     // うで
-    c.lineWidth = 5.5; c.beginPath(); c.moveTo(30, -60); c.lineTo(84, -116); c.stroke();                 // 筆の柄
-    c.fillStyle = '#fff3c0';
-    c.beginPath(); c.moveTo(78, -118); c.quadraticCurveTo(98, -130, 104, -150); c.quadraticCurveTo(84, -138, 70, -124); c.closePath(); c.fill();   // 筆の先
-    c.restore();
+    for (i = 0; i < 12; i++) sparkle(c, w * (0.36 + R() * 0.6), h * (0.03 + R() * 0.3), (2 + R() * 4) * u, 'rgba(255,250,210,.9)');
+    if (look) look.hero(c, hx, hy, k, PI + 0.62);
   };
 
-  // ================================================================ ゲームB：昼の空から宇宙へ
-  function rabbit(c, x, y, s) {
-    c.save(); c.translate(x, y); c.rotate(-0.22); c.scale(s, s);
-    c.fillStyle = 'rgba(20,60,140,.25)'; c.beginPath(); c.ellipse(3, 6, 20, 24, 0, 0, TAU); c.fill();
-    c.fillStyle = '#fff';
-    c.beginPath(); c.ellipse(-9, -44, 6.5, 20, -0.18, 0, TAU); c.ellipse(9, -46, 6.5, 20, 0.2, 0, TAU); c.fill();   // 耳
-    c.fillStyle = '#ffc2d4';
-    c.beginPath(); c.ellipse(-9, -44, 2.8, 13, -0.18, 0, TAU); c.ellipse(9, -46, 2.8, 13, 0.2, 0, TAU); c.fill();
-    c.fillStyle = '#fff';
-    c.beginPath(); c.ellipse(0, 6, 18, 20, 0, 0, TAU); c.fill();                       // 体
-    c.beginPath(); c.arc(0, -18, 17, 0, TAU); c.fill();                                // 頭
-    c.beginPath(); c.ellipse(-17, -2, 5, 10, 0.9, 0, TAU); c.ellipse(18, -6, 5, 10, -1.0, 0, TAU); c.fill();        // 手
-    c.beginPath(); c.ellipse(-10, 26, 7, 10, 0.5, 0, TAU); c.ellipse(11, 27, 7, 10, -0.2, 0, TAU); c.fill();        // 足
-    c.fillStyle = '#ff5d6c'; rr(c, -13, -6, 26, 7, 3.5); c.fill();                      // マフラー
-    c.beginPath(); c.moveTo(-10, -2); c.quadraticCurveTo(-30, 2, -36, 14); c.quadraticCurveTo(-24, 8, -8, 4); c.closePath(); c.fill();
-    c.fillStyle = '#2b2f5a';
-    c.beginPath(); c.arc(-6, -20, 2.6, 0, TAU); c.arc(7, -20, 2.6, 0, TAU); c.fill();
-    c.fillStyle = 'rgba(255,140,160,.6)';
-    c.beginPath(); c.arc(-11, -13, 3.4, 0, TAU); c.arc(12, -13, 3.4, 0, TAU); c.fill();
-    c.restore();
-  }
-
-  Art.gameB = function (canvas) {
-    var p = prep(canvas), c = p.c, w = p.w, h = p.h, g, i, R = rng(11), u = h / 230;
+  // ================================================================ ゲームB：届いた空の色（キャラクターは、ゲーム本体の絵）
+  // いちばん上に届いた空（0 まちの空・1 くもの上・2 夕やけ・3 星空・4 オーロラ・5 月）で、空の色が変わる
+  var SKY = [
+    ['#0d1648', '#1b3f9e', '#2f86e6', '#79cbff', '#c9efff'],
+    ['#0d1648', '#1b3f9e', '#2f86e6', '#79cbff', '#c9efff'],
+    ['#1a1f63', '#5a3f9e', '#e06a8a', '#ffab6b', '#ffe6a8'],
+    ['#060a2c', '#141c5c', '#2a3a94', '#5a63c4', '#b0a6ea'],
+    ['#050a2a', '#0e2458', '#14606e', '#3aa88a', '#b8f0c8'],
+    ['#04061c', '#0e1040', '#2a2270', '#5a4aa8', '#cfc4f4']
+  ];
+  Art.gameB = function (canvas, look) {
+    var p = prep(canvas), c = p.c, w = p.w, h = p.h, g, i, R = rng(11), u = h / 230, zone = look ? look.zone : 0, col = SKY[zone] || SKY[0];
     g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#0d1648'); g.addColorStop(0.2, '#1b3f9e'); g.addColorStop(0.48, '#2f86e6'); g.addColorStop(0.78, '#79cbff'); g.addColorStop(1, '#c9efff');
+    [0, 0.2, 0.48, 0.78, 1].forEach(function (at, j) { g.addColorStop(at, col[j]); });
     c.fillStyle = g; c.fillRect(0, 0, w, h);
-    // 上のほうは星空
-    for (i = 0; i < 46; i++) {
-      var sy = R() * h * 0.36;
-      c.fillStyle = 'rgba(255,255,255,' + (0.9 - sy / (h * 0.36) * 0.75).toFixed(2) + ')';
+    // 上のほうは星空（星空より上に届いた子は、下まで星が見える）
+    var deep = zone >= 3 ? 0.62 : 0.36;
+    for (i = 0; i < (zone >= 3 ? 80 : 46); i++) {
+      var sy = R() * h * deep;
+      c.fillStyle = 'rgba(255,255,255,' + (0.9 - sy / (h * deep) * 0.75).toFixed(2) + ')';
       c.beginPath(); c.arc(R() * w, sy, (0.5 + R() * 1.3) * u, 0, TAU); c.fill();
     }
-    glow(c, w * 0.86, h * 0.17, 46 * u, '255,240,170', 0.5);
-    star(c, w * 0.86, h * 0.17, 19 * u, '#ffe27a', 0.2);
-    star(c, w * 0.86, h * 0.17 - u, 12 * u, '#fffbe0', 0.2);
+    if (zone === 4) {
+      // オーロラの帯
+      for (i = 0; i < 2; i++) {
+        g = c.createLinearGradient(0, h * (0.1 + i * 0.12), 0, h * (0.5 + i * 0.12));
+        g.addColorStop(0, 'rgba(120,255,200,0)'); g.addColorStop(0.45, i ? 'rgba(190,140,255,.4)' : 'rgba(120,255,200,.5)'); g.addColorStop(1, 'rgba(120,255,200,0)');
+        c.fillStyle = g;
+        c.beginPath(); c.moveTo(0, h * (0.3 + i * 0.1)); c.bezierCurveTo(w * 0.3, h * (0.02 + i * 0.1), w * 0.6, h * (0.42 + i * 0.1), w, h * (0.1 + i * 0.1));
+        c.lineTo(w, h * (0.42 + i * 0.1)); c.bezierCurveTo(w * 0.6, h * (0.72 + i * 0.1), w * 0.3, h * (0.34 + i * 0.1), 0, h * (0.62 + i * 0.1)); c.closePath(); c.fill();
+      }
+    }
+    if (zone === 5) {
+      // 月（大きな丸と、うすいクレーター）
+      glow(c, w * 0.83, h * 0.24, 92 * u, '255,250,220', 0.55);
+      c.fillStyle = '#fff6d8'; c.beginPath(); c.arc(w * 0.83, h * 0.24, 46 * u, 0, TAU); c.fill();
+      c.fillStyle = 'rgba(214,190,130,.4)';
+      [[-14, -10, 9], [12, 6, 12], [-6, 20, 6], [18, -20, 5]].forEach(function (q) { c.beginPath(); c.arc(w * 0.83 + q[0] * u, h * 0.24 + q[1] * u, q[2] * u, 0, TAU); c.fill(); });
+    } else {
+      glow(c, w * 0.86, h * 0.17, 46 * u, '255,240,170', 0.5);
+      star(c, w * 0.86, h * 0.17, 19 * u, '#ffe27a', 0.2);
+      star(c, w * 0.86, h * 0.17 - u, 12 * u, '#fffbe0', 0.2);
+    }
     sparkle(c, w * 0.7, h * 0.1, 6 * u, '#fff'); sparkle(c, w * 0.95, h * 0.33, 4 * u, '#fff'); sparkle(c, w * 0.56, h * 0.2, 4 * u, '#dff1ff');
     // 遠くのうすい雲
     cloud(c, w * 0.12, h * 0.5, 22 * u, 'rgba(255,255,255,.35)');
@@ -326,7 +305,7 @@
     });
     // 下のふち：ふわっとした雲の海
     for (i = 0; i < 9; i++) cloud(c, w * (i / 8), h * 1.04 + (i % 2) * 5 * u, 30 * u, 'rgba(255,255,255,.9)');
-    rabbit(c, w * 0.5, h * 0.3, 1.02 * u);
+    if (look) look.chara(c, w * 0.49, h * 0.485, 0.86 * u, -0.16);
     sparkle(c, w * 0.42, h * 0.46, 7 * u, '#fff8c0'); sparkle(c, w * 0.34, h * 0.5, 4 * u, '#fff'); sparkle(c, w * 0.6, h * 0.14, 5 * u, '#fff8c0');
   };
 

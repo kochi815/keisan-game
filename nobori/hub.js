@@ -40,7 +40,7 @@
   function open(name) {
     if (!SHEETS[name] || !isHome(S.scene)) return;
     from = S.scene;
-    C.markSeen(S.save, name);
+    C.markSeen(S.save, name, name === 'hoshi' ? L.summary(S.profile.learn, Date.now()).cleared.length : 0);
     KG.Store.saveSoon(S.profile);
     if (name === 'drills') drillSheet();
     else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.zones);

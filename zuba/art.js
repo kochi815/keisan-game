@@ -194,7 +194,7 @@
   // 星を返して、白い小雲になったモクモク（にっこり）
   function drawCloudlet(g) {
     var cs = [[24, 28, 12.5], [13, 31, 8], [35, 31, 8], [19, 21, 8], [29, 20.5, 8.6]];
-    blob(g, cs, '#ffffff', '#aab3ea', 1.8);
+    blob(g, cs, '#ffffff', '#8995e0', 2.4);
     g.save(); blobPath(g, cs, 0); g.clip(); ell(g, 24, 42, 24, 7, '#e4e8fb'); g.restore();
     g.strokeStyle = '#3a4190'; g.lineWidth = 1.7;
     g.beginPath(); g.arc(19.5, 28.5, 2.6, 1.1 * Math.PI, 1.9 * Math.PI); g.stroke();
@@ -338,6 +338,7 @@
     stampB: { font: 'pop', size: 34, fill: '#eef1ff', edge: null, ew: 0, ink: 10 },
     sign: { font: 'round', size: 22, fill: '#1b2050', edge: null, ew: 0, ink: 0 },
     time: { font: 'round', size: 27, fill: '#ffffff', edge: null, ew: 0, ink: 8 },
+    timeGold: { font: 'round', size: 31, fill: '#ffe45c', edge: null, ew: 0, ink: 10 },     // 「5.7 → 2.0びょう！」
     num: { font: 'impact', size: 32, fill: '#ffe45c', edge: null, ew: 0, ink: 9 },
     banner: { font: 'impact', size: 50, fill: '#ffffff', edge: '#e8553d', ew: 9, ink: 17 },
     bannerGold: { font: 'impact', size: 50, fill: '#ffe45c', edge: '#e8362a', ew: 9, ink: 17 },
@@ -401,6 +402,8 @@
     Art.glowP = sprite(64, 64, 32, 32, function (g) { drawGlow(g, tr.glow, 64); }, 1);
     if (Art.buildHero) Art.buildHero(col, Art.scarf, Art.wear);
   };
+
+  Art.crescentOf = function (col) { return sprite(256, 256, 128, 128, function (g) { drawCrescent(g, col); }, 1); };
 
   Art.build = function (playerId, ss, stage, wear) {
     SS = ss || 2;

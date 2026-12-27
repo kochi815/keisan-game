@@ -5,7 +5,8 @@
  *   near 空のつぶ（登った m と 1:1 で流れる）・風の線
  * 空の色が変わる境目は、その子の基準高度から決めたゾーン（NB.Game.S.zones。meta.js）。
  * ゾーンごとの見もの：町の空＝町・気球・かもめ／雲の上＝まぶしい太陽と、つきぬけた雲の海／夕やけ＝雲の海にしずむ夕日／
- * 星空＝天の川と星座／オーロラ＝足もとに地球のふち（オーロラの帯は zonefx.js）／月＝大きな月と地球（zonefx.js）。
+ * 星空＝星座（後半は、空の絵だけが 天の川に変わる）／オーロラ＝足もとに地球のふち（オーロラの帯は zonefx.js）／月＝大きな月と地球（zonefx.js）。
+ * 夜の空は、回ごとに1つ「ちがい」がある（S.look＝通算の回数）：星座の形とならび、星空を通りすぎるもの（ランタン／花火／くじら座／流星群）。
  * 量（またたく星・雲の海の層・流れ星）は tune.js の上限で落とせる。
  */
 (function () {
@@ -39,9 +40,14 @@
   // 夜（星空・オーロラ・月）は、空の色に 敷きつめた星・天の川・星座 を重ねた絵を、画面と同じ大きさで先に作っておき、毎フレームは それを写すだけ
   // （星や天の川を毎回重ねると、広い面を何度もぬることになって重い）。持つのは2まいまで（いまのゾーンと、先に作っておく次のゾーン）。
   // 夜の3つのゾーンは 星のならびが同じなので、境目では空の色だけが変わる
-  var STARS = { milky: 0.95, at: 0.44, rot: 0.6, con: [[0.06, 0.36, 0], [0.5, 0.64, 1], [0.56, 0.1, 2]] };
-  var NIGHT = { stars: STARS, aurora: STARS, moon: STARS };
-  var slots = [{ id: '', c: null, g: null, step: 0 }, { id: '', c: null, g: null, step: 0 }], STEPS = 3, starPat = null;
+  // 星空は星座（うすい天の川）、後半の「天の川」は星座なしで こい天の川。オーロラと月は星だけ。
+  // 星座の形と場所は回ごとに変わる（S.look）
+  var NIGHT = { stars: { milky: 0.3, at: 0.44, rot: 0.6, size: 1, con: true }, galaxy: { milky: 1, at: 0.42, rot: 0.75, size: 1.35 },
+    aurora: { milky: 0.7, at: 0.44, rot: 0.6, size: 1 }, moon: { milky: 0.7, at: 0.44, rot: 0.6, size: 1 } };
+  var CON_AT = [[[0.06, 0.36], [0.5, 0.64], [0.56, 0.1]], [[0.08, 0.6], [0.3, 0.16], [0.62, 0.42]], [[0.1, 0.24], [0.42, 0.5], [0.6, 0.72]]];
+  var slots = [{ id: '', key: '', c: null, g: null, step: 0 }, { id: '', key: '', c: null, g: null, step: 0 }], STEPS = 3, starPat = null;
+  function keyOf(id) { return id === 'stars' ? id + (S.look % 18) : id; }
+  function bands() { return S.zones.sky || S.zones.list; }
   // 背景を1段ずつ描く（0：空の色 → 1：敷きつめた星 → 2：天の川・星座）。先に作っておくときは、1フレームに1段だけ進める
   function paintStep(sl) {
     var cv = ctx.canvas, c = sl.c, id = sl.id, sp = Art.spr, w = geo.w, h = geo.h, u = geo.u, o = NIGHT[id], g, i;
@@ -61,18 +67,19 @@
       g.fillRect(0, 0, w, h);
     } else {
       // 天の川（ななめの帯）
-      var mk = sp.milky, mw = Math.max(geo.vis * 1.5, h * 1.3), mh = mw * mk.h / mk.w;
+      var mk = sp.milky, mw = Math.max(geo.vis * 1.5, h * 1.3) * o.size, mh = mw * mk.h / mk.w;
       g.save();
       g.translate(geo.left + geo.vis * 0.5, h * o.at);
       g.rotate(geo.flip ? o.rot : -o.rot);
       g.globalAlpha = o.milky;
       g.drawImage(mk, -mw / 2, -mh / 2, mw, mh);
+      if (id === 'galaxy') { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.75; g.drawImage(mk, -mw * 0.46, -mh * 0.32, mw * 0.92, mh * 0.64); g.globalCompositeOperation = 'source-over'; }
       g.restore();
-      // 星座
-      for (i = 0; i < o.con.length; i++) {
-        var cs = sp.constel[o.con[i][2]], cw = cs.w * u * 1.25, chh = cs.h * u * 1.25, fx = geo.flip ? 1 - o.con[i][0] : o.con[i][0];
-        g.globalAlpha = 0.85;
-        g.drawImage(cs, geo.left + fx * geo.vis - (geo.flip ? cw : 0), h * o.con[i][1], cw, chh);
+      // 星座（回ごとに、形とならびが変わる）
+      for (i = 0; o.con && i < 3; i++) {
+        var at = CON_AT[S.look % 3][i], cs = sp.constel[(S.look + i * 2) % sp.constel.length], cw = cs.w * u * 1.25, chh = cs.h * u * 1.25, fx = geo.flip ? 1 - at[0] : at[0];
+        g.globalAlpha = 0.95;
+        g.drawImage(cs, geo.left + fx * geo.vis - (geo.flip ? cw : 0), h * at[1], cw, chh);
       }
     }
     sl.step++;
@@ -80,12 +87,12 @@
   // id の夜のゾーンの背景。なければ、keep（いま使っているゾーン）ではないほうの1まいを作りなおす。
   // ahead = 先に作っておく呼び方（1回に1段だけ進める。できあがるまでは null）
   function backOf(id, keep, ahead) {
-    var cv = ctx.canvas, a = slots[0], b = slots[1], sl = a.id === id ? a : b.id === id ? b : null;
+    var cv = ctx.canvas, a = slots[0], b = slots[1], key = keyOf(id), sl = a.key === key ? a : b.key === key ? b : null;
     if (sl && (sl.c.width !== cv.width || sl.c.height !== cv.height || sl.c.flip !== geo.flip)) sl.step = 0;   // 画面の大きさ・向きが変わった
     if (!sl) {
       sl = a.id === keep ? b : a;
       if (!sl.c) sl.c = document.createElement('canvas');
-      sl.id = id; sl.step = 0;
+      sl.id = id; sl.key = key; sl.step = 0;
     }
     if (sl.step >= STEPS) return sl.c;
     if (ahead) { paintStep(sl); return null; }
@@ -93,12 +100,21 @@
     return sl.c;
   }
 
+  // もう できあがっている背景だけ（再発射で 0m まで一気に下りる間は、作りなおさない＝一瞬も止めない）
+  function ready(id) {
+    var i;
+    for (i = 0; i < 2; i++) if (slots[i].id === id && slots[i].step >= STEPS && slots[i].c.width === ctx.canvas.width && slots[i].c.height === ctx.canvas.height) return slots[i].c;
+    return null;
+  }
+
   // 空：いまのゾーンの空を全面に。境目の前後（登る道のりの半分をしめる）は、となりのゾーンの「空の色」の帯を上からうすく重ねる。
   // 星が空いっぱいに出るのは、星空に入った瞬間（ゾーンに入った合図の、色の波・ことばと同時）
   function drawSky() {
-    var alt = S.camAlt, zi = zoneAt(alt), z = zlist(), B = S.zones.blend, cur = z[zi].id, w = geo.w, h = geo.h, nx = zi + 1 < z.length ? z[zi + 1] : null;
+    var alt = S.camAlt, z = bands(), zi = 0, B = S.zones.blend, w = geo.w, h = geo.h, i;
+    for (i = 0; i < z.length; i++) if (alt >= z[i].from) zi = i;
+    var cur = z[zi].id, nx = zi + 1 < z.length ? z[zi + 1] : null, bk = NIGHT[cur] ? (S.diving ? ready(cur) : backOf(cur, '')) : null;
     ctx.globalAlpha = 1;
-    if (NIGHT[cur]) ctx.drawImage(backOf(cur, ''), 0, 0, w, h);
+    if (bk) ctx.drawImage(bk, 0, 0, w, h);
     else ctx.drawImage(Art.sky[cur], 0, 0, 4, 256, 0, 0, w, h);
     if (nx && alt > nx.from - B) {
       ctx.globalAlpha = clamp((alt - (nx.from - B)) / B, 0, 1) * 0.6;
@@ -106,6 +122,12 @@
     } else if (zi > 0 && alt < z[zi].from + B * 0.6) {
       ctx.globalAlpha = (1 - clamp((alt - z[zi].from) / (B * 0.6), 0, 1)) * 0.4;
       ctx.drawImage(Art.sky[z[zi - 1].id], 0, 0, 4, 256, 0, 0, w, h);
+    }
+    // ラストジャンプ：いちばん高い所で、次のゾーンの空が すこしだけ のぞく（結果の「あと◯mで オーロラ」につながる。高度は変えない）
+    if (S.ending > 0 && S.result && S.result.nextZone && Art.sky[S.result.nextZone.id]) {
+      var pk = Math.sin(Math.PI * clamp(1 - S.ending / T.LAST_JUMP_MS, 0, 1));
+      ctx.globalAlpha = 0.7 * pk * pk;
+      ctx.drawImage(Art.sky[S.result.nextZone.id], 0, 0, 4, 256, 0, 0, w, h);
     }
     ctx.globalAlpha = 1;
     // 夜のゾーンに近づいたら、背景を先に作っておく（1フレームに1段ずつ。境目で一瞬止まらないように）
@@ -179,6 +201,66 @@
       tw = 0.5 + 0.5 * Math.sin(time * (1.2 + hash(i, 1, 9) * 2.4) + i * 2.1);
       ctx.globalAlpha = a * tw * tw;
       ctx.drawImage(sp.spark, x - s, y - s, s * 2, s * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 星空を通りすぎるもの（回ごとに1つ。S.look）。星空〜オーロラで、雲より奥に出る。絵だけ
+  function drawVisitor() {
+    var a = into(3) * (1 - into(5)), kind = S.look % 4, u = geo.u, w = geo.vis, h = geo.h, sp = Art.spr, i, k, x, y, s, ph, seed, an, r;
+    if (a <= 0.02 || !(T.SKY_VISITOR > 0) || S.scene === 'title') return;
+    if (kind === 0) {
+      // ランタン：あたたかい灯りが、いくつも ゆっくりのぼっていく
+      for (i = 0; i < 8; i++) {
+        ph = (time * (0.035 + 0.012 * hash(i, 1, 61)) + hash(i, 2, 61) + S.camAlt * 0.0011 * (0.5 + hash(i, 3, 61))) % 1;
+        s = (0.5 + 0.6 * hash(i, 4, 61)) * u;
+        x = geo.left + w * ((0.06 + 0.88 * hash(i, 5, 61)) + 0.02 * Math.sin(time * 0.8 + i)); y = h * (1.08 - 1.2 * ph);
+        ctx.globalAlpha = a * (0.55 + 0.12 * Math.sin(time * 3 + i));
+        ctx.drawImage(sp.glowWarm, x - 48 * s, y - 48 * s, 96 * s, 96 * s);
+        ctx.globalAlpha = a;
+        ctx.drawImage(sp.lantern, x - sp.lantern.w * s / 2, y - sp.lantern.h * s / 2, sp.lantern.w * s, sp.lantern.h * s);
+      }
+    } else if (kind === 1) {
+      // 花火：遠くで、順番にひらく
+      for (k = 0; k < 3; k++) {
+        ph = time * 0.42 + k / 3; seed = Math.floor(ph); ph -= seed;
+        if (ph > 0.75) continue;
+        x = geo.left + w * (0.12 + 0.6 * hash(seed, k, 71)); y = h * (0.2 + 0.34 * hash(seed, k + 5, 71));
+        r = (62 + 70 * hash(seed, k + 9, 71)) * u * (1 - Math.pow(1 - Math.min(1, ph / 0.42), 3));
+        var fw = sp.hanabi[(seed + k) % 3], fa = a * (ph < 0.3 ? 1 : 1 - (ph - 0.3) / 0.45);
+        ctx.globalAlpha = fa * 0.5;
+        ctx.drawImage(sp.glow, x - r, y - r, r * 2, r * 2);
+        ctx.globalAlpha = fa;
+        ctx.drawImage(fw, x - r, y - r + 26 * u * ph * ph, r * 2, r * 2);
+      }
+    } else if (kind === 2) {
+      // くじら座：星と線のくじらが、ゆっくり およいで横切る
+      var wh = sp.whale, dir = geo.flip ? -1 : 1;
+      s = 1.15 * u;
+      ph = (time * 0.028 + 0.1) % 1;
+      x = geo.left + w * (geo.flip ? 1.25 - 1.5 * ph : -0.25 + 1.5 * ph); y = h * 0.34 + Math.sin(time * 0.7) * 16 * u;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(dir, 1);
+      ctx.rotate(Math.sin(time * 0.7 + 1) * 0.06);
+      ctx.globalAlpha = a * 0.95;
+      ctx.drawImage(wh, -wh.w * s / 2, -wh.h * s / 2, wh.w * s, wh.h * s);
+      ctx.restore();
+    } else {
+      // 流星群：ななめに、つぎつぎ流れる
+      for (i = 0; i < 6; i++) {
+        ph = time * (0.3 + 0.12 * hash(i, 1, 81)) + hash(i, 2, 81); seed = Math.floor(ph); ph -= seed;
+        if (ph > 0.55) continue;
+        r = (150 + 130 * hash(seed, i, 81)) * u; an = geo.flip ? -0.95 : 0.95;
+        x = geo.left + w * (0.25 + 0.95 * hash(seed, i + 3, 81)); y = h * (-0.05 + 0.4 * hash(seed, i + 6, 81));
+        k = ph / 0.55 * 430 * u;
+        ctx.save();
+        ctx.translate(x - Math.sin(an) * k, y + Math.cos(an) * k);
+        ctx.rotate(an);
+        ctx.globalAlpha = a * 0.9 * Math.sin(ph / 0.55 * Math.PI);
+        ctx.drawImage(sp.meteor, -6 * u, -r, 12 * u, r);
+        ctx.restore();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -338,7 +420,8 @@
 
   // 風の線：世界が速く流れるほど長く・多く
   function drawWind(dt, scrollPx) {
-    var u = geo.u, sp = scrollPx / Math.max(dt, 0.001), i, l, want = clamp(Math.floor(sp / (240 * u)), 0, 9) + (S.gear >= 3 && S.ch.mode === 'fly' ? S.gear - 2 : 0);
+    // （ラストスパートの間は、いつも多め）
+    var u = geo.u, sp = scrollPx / Math.max(dt, 0.001), i, l, want = clamp(Math.floor(sp / (240 * u)), 0, 9) + (S.gear >= 3 && S.ch.mode === 'fly' ? S.gear - 2 : 0) + (S.phase === 'spurt' && S.scene === 'play' ? 5 : 0);
     while (windLines.length < want) windLines.push({ x: geo.left + Math.random() * geo.vis, y: -Math.random() * geo.h * 0.6, v: 0.8 + Math.random() * 0.6, s: 0.5 + Math.random() });
     for (i = windLines.length - 1; i >= 0; i--) {
       l = windLines[i];
@@ -359,6 +442,7 @@
       drawSky();
       drawSun();
       drawStars();
+      drawVisitor();
     },
     // 月・オーロラ（zonefx.js）より手前：遠くの雲 → 雲の海 → 地球のふち → 町 → ながれ星モードの空 → 手前の雲
     mid: function (dt, t) {
@@ -378,6 +462,8 @@
       drawWind(dt, scrollPx);
     },
     fever: function () { return feverA; },
+    // ながれ星モードの金のもやが出ている空か（星空より下）。ラストスパートの光と重ねないため（render.js）
+    dayFog: function () { return into(3, 1) < 0.98; },
     // 夜の空の背景（空の色＋敷きつめた星＋天の川＋星座の1まい絵）。タイムアタックの空（drillview.js）が、本編の星空と同じ絵を使う
     night: function (id) { return backOf(NIGHT[id] ? id : 'stars', ''); },
     zoneId: function (alt) { return zlist()[zoneAt(alt)].id; },

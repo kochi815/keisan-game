@@ -9,8 +9,13 @@
  *   NB.Collect.tabi(save, grade)   → { total, goal, lap, into, left, frac, marks:[{ id, at, open }] }
  *   NB.Collect.zooList(save)       → [{ id, zone, kind, open, left（あと何日。kind が 'days' のとき）}]
  *   NB.Collect.charaList(save, grade) → [{ id, open, left（あと何 m）}]
+ *   NB.Collect.nearReward(save, grade) → { id（キャラクター。全部なかまになったら null）, left（あと何 m） }  たびの いちばん近い ごほうび
+ *   NB.Collect.firstZoo(save, zone)    → id | null   そのゾーンに はじめて届いたら会える なかま（もう会っていれば null）
+ *   NB.Collect.addHalf(save, grade, alt, now) → { charas }   途中でやめた回の高さを、累計にだけ足す（ベスト・メダル・基準高度には使わない）
  *   NB.Collect.today(save, learn, grade, now, opp)  → { flights, ghost, cont, due, tabi, best, medals, dock:{…}, fresh:{…} }
- *   NB.Collect.drillList(learn, save, now)          → [{ id, name, n, best, medal, next, last, when, plays, rec }]（その子に合う種目だけ）
+ *   NB.Collect.drillList(learn, save, now)          → [{ id, name, n, best, medal, next, last, when, plays, rec }]（その子に合う種目だけ。
+ *                                                      うしろに、まだ開いていない種目 { id, name, n, locked:true, need（あと何問） } がつく）
+ *   NB.Collect.nextGoal(def, best)                  → 次の目標 { kind:'bronze'|'silver'|'gold'|'self', at, gap }（金のあとは自分のベストの少し先）
  *   NB.Collect.drillDone(save, id, run, rep)        タイムアタック1回ぶんを控える（ゴースト用の、1問ごとの通過タイム）
  *   NB.Collect.drillGhost(save, id, n, bestMs)      → [ms…] | null  ベストの回の通過タイム
  *
@@ -35,7 +40,7 @@
   var BASE_CHARAS = ['usagi', 'hoshi', 'neko', 'hikouki'];        // 最初から選べる
   var EXTRA_CHARAS = ['penguin', 'kitsune', 'rocket'];           // たびが進むと なかまになる
   // 学年のはじめの種目（まだ記録の少ない子にも、いつも出す）
-  var DRILL_BASE = { 2: ['tashi10', 'hiki10'], 5: ['kuku_all_5', 'div_all'] };
+  var DRILL_BASE = { 2: ['tashi10', 'hiki10'], 5: ['kuku_all_5', 'div_all', 'pi'] };
   var MEDALS = ['bronze', 'silver', 'gold'];
 
   function T() { return NB.Tune; }
@@ -95,6 +100,19 @@
     return BASE_CHARAS.map(function (id) { return { id: id, open: true, left: 0 }; })
       .concat(EXTRA_CHARAS.map(function (id) { return { id: id, open: !!save.charas[id], left: Math.max(0, charaAt(goal, id) - total) }; }));
   }
+  function nearReward(save, grade) {
+    var goal = goalOf(save, grade), total = save.total || 0, i;
+    for (i = 0; i < EXTRA_CHARAS.length; i++) if (!save.charas[EXTRA_CHARAS[i]]) return { id: EXTRA_CHARAS[i], left: Math.max(1, charaAt(goal, EXTRA_CHARAS[i]) - total) };
+    return { id: null, left: tabi(save, grade).left };
+  }
+  // なかまになる高さに届いたキャラクターを開く
+  function openCharas(save, grade, day) {
+    var goal = goalOf(save, grade), got = [];
+    EXTRA_CHARAS.forEach(function (id) {
+      if (!save.charas[id] && (save.total || 0) >= charaAt(goal, id)) { save.charas[id] = day; got.push(id); }
+    });
+    return got;
+  }
   function charaOpen(save, id) { return BASE_CHARAS.indexOf(id) >= 0 || (EXTRA_CHARAS.indexOf(id) >= 0 && !!save.charas[id]); }
 
   // ---------------------------------------------------------------- 図鑑
@@ -105,6 +123,11 @@
       var zd = save.zoneDays[e.zone], n = zd ? zd.n : 0;
       return { id: e.id, zone: e.zone, kind: e.kind, open: !!save.zoo[e.id], left: e.kind === 'days' ? Math.max(0, need[e.zone] - n) : (n > 0 ? 0 : 1), reached: n > 0 };
     });
+  }
+  function firstZoo(save, zone) {
+    var got = null;
+    ZOO.forEach(function (e) { if (e.zone === zone && e.kind === 'first' && !(save.zoo && save.zoo[e.id])) got = e.id; });
+    return got;
   }
   function zooCount(save) { var n = 0, k; for (k in save.zoo) if (save.zoo[k]) n++; return n; }
 
@@ -127,39 +150,45 @@
     });
     var goal = goalOf(save, grade), total = save.total || 0;
     if (Math.floor(total / goal) > Math.floor(Math.max(0, total - alt) / goal)) out.moon = Math.floor(total / goal);
-    EXTRA_CHARAS.forEach(function (id) {
-      if (!save.charas[id] && total >= charaAt(goal, id)) { save.charas[id] = day; out.charas.push(id); }
-    });
+    out.charas = openCharas(save, grade, day);
     return out;
+  }
+
+  // 途中でやめた回：のぼった高さを、累計（たび）にだけ足す
+  function addHalf(save, grade, alt, now) {
+    repair(save);
+    save.total = Math.max(0, Math.round((save.total || 0) + Math.max(0, alt)));
+    return { charas: openCharas(save, grade, M().dayKey(now)) };
   }
 
   // ---------------------------------------------------------------- 待機・タイトルの「きょうの やること」
 
   // opp＝この回の相手（NB.Meta.opponent の戻り値）。cont＝前に遊んだのが きのう（'yesterday'）・もっと前（'far'）・きょう（null）
   function today(save, learn, grade, now, opp) {
-    var tn = T(), last = save.lastRun, cont = null, due = 0, sm = null, stars = 0;
+    var tn = T(), last = save.lastRun, cont = null, due = 0, sm = null, stars = 0, cleared = 0;
     if (last && M().dayKey(last.t) !== M().dayKey(now)) cont = M().dayKey(now - 86400000) === M().dayKey(last.t) ? 'yesterday' : 'far';
     // 相手が「きのう／このまえの じぶん」のときは、見出しも同じ言い方にそろえる（meta.js の far と同じ決まり）
     if (cont && opp && opp.kind !== 'last') cont = opp.far ? 'far' : 'yesterday';
-    try { due = L().peekDue(learn, now) || 0; sm = L().summary(learn, now); stars = sm.weakCount.total + sm.cleared.length; } catch (e) { due = 0; }
+    try { due = L().peekDue(learn, now) || 0; sm = L().summary(learn, now); cleared = sm.cleared.length; stars = sm.weakCount.total + cleared; } catch (e) { due = 0; }
     var f = save.flights || 0, seen = save.seen || {};
     var extra = 0;
     EXTRA_CHARAS.forEach(function (id) { if (save.charas[id]) extra++; });
     return {
-      flights: f, ghost: opp || null, cont: cont, due: due, stars: stars, tabi: tabi(save, grade), best: Math.round(save.best || 0),
+      flights: f, ghost: opp || null, cont: cont, due: due, stars: stars, tabi: tabi(save, grade), reward: nearReward(save, grade), best: Math.round(save.best || 0),
       medals: save.today && save.today.medals ? save.today.medals.slice() : [],
       rungs: M().rungs(save).map(function (r) { return r.kind; }),
       // 入口は、遊んだ回数で1つずつ出す。ほしぞらは、星が1つでもできてから
       dock: { quit: true, chara: f >= tn.DOCK_AT.chara, drills: f >= tn.DOCK_AT.drills, zukan: f >= tn.DOCK_AT.zukan, hoshi: f >= tn.DOCK_AT.hoshi && stars > 0 },
       // 「あたらしい」の印：まだ開いていない入口・まだ見ていない図鑑のなかま・キャラクター
-      fresh: { drills: !seen.drills, zukan: zooCount(save) > (seen.zoo || 0), hoshi: !seen.hoshi, chara: extra > (seen.charas || 0) },
+      fresh: { drills: !seen.drills, zukan: zooCount(save) > (seen.zoo || 0), hoshi: !seen.hoshi || cleared > (seen.cleared || 0), chara: extra > (seen.charas || 0) },
     };
   }
-  // 入口を開いた：「あたらしい」の印を消す
-  function markSeen(save, what) {
+  // 入口を開いた：「あたらしい」の印を消す（星空は、せいざの数を控える。ふえたら また印がつく）
+  function markSeen(save, what, cleared) {
     var s = save.seen = obj(save.seen);
     if (what === 'zukan') s.zoo = zooCount(save);
     else if (what === 'chara') { var n = 0; EXTRA_CHARAS.forEach(function (id) { if (save.charas[id]) n++; }); s.charas = n; }
+    else if (what === 'hoshi') s.cleared = cleared || 0;
     s[what] = 1;
   }
 
@@ -172,22 +201,27 @@
     for (i = 0; i < order.length; i++) if (!(best > 0) || best > def.medal[order[i]]) return { kind: order[i], at: def.medal[order[i]], gap: best > 0 ? best - def.medal[order[i]] : null };
     return null;
   }
+  // 次の目標：メダルが残っていれば つぎのメダル、金まで取ったら「自分のベストの少し先」（1回で全部とれた子の目標が無くならない）
+  function nextGoal(def, best) {
+    var m = nextMedal(def, best);
+    return m || { kind: 'self', at: Math.floor(best * T().DRILL_SELF_NEXT / 10) * 10, gap: best - Math.floor(best * T().DRILL_SELF_NEXT / 10) * 10 };
+  }
 
-  // その子の学年・進み具合に合う種目だけ（教わる順）。おすすめを1つ（rec:true）
+  // その子の学年・進み具合に合う種目だけ（教わる順）。おすすめを1つ（rec:true）。うしろに、まだ開いていない種目を影のカードで見せる
   function drillList(learn, save, now) {
-    var tn = T(), sm = L().summary(learn, now), day = M().dayKey(now), skills = {}, hist = {}, out = [], base = DRILL_BASE[sm.grade >= 5 ? 5 : 2] || [];
+    var tn = T(), sm = L().summary(learn, now), day = M().dayKey(now), skills = {}, hist = {}, out = [], lock = [], base = DRILL_BASE[sm.grade >= 5 ? 5 : 2] || [];
     sm.skills.forEach(function (s) { skills[s.id] = s; });
     sm.drills.forEach(function (d) { hist[d.id] = d; });
     L().drillsFor(sm.grade).forEach(function (def) {
       var s = skills[def.skill], h = hist[def.id] || { best: null, medal: null, history: [] };
       var open = base.indexOf(def.id) >= 0 || h.history.length > 0 || (!!s && (s.stars >= 1 || (s.n >= tn.DRILL_OPEN_N && s.acc >= tn.DRILL_OPEN_ACC)));
-      if (!open) return;
+      if (!open) { lock.push({ id: def.id, name: def.name, n: def.n, locked: true, need: Math.max(1, tn.DRILL_OPEN_N - (s ? s.n : 0)), rec: false }); return; }
       var last = h.history.length ? h.history[h.history.length - 1] : null, sk = L().skill(def.skill);
       var days = last ? Math.round((Date.parse(day) - Date.parse(last.date)) / 86400000) : null;
       out.push({
         id: def.id, name: def.name, n: def.n, skill: def.skill, order: sk ? sk.order : 999, def: def,
-        best: h.best, medal: h.medal, next: nextMedal(def, h.best), last: last, days: days, plays: h.history.length,
-        stars: s ? s.stars : 0, rec: false,
+        best: h.best, medal: h.medal, next: nextGoal(def, h.best), last: last, days: days, plays: h.history.length,
+        stars: s ? s.stars : 0, seen: !!s && s.n >= tn.DRILL_OPEN_N, rec: false,
       });
     });
     out.sort(function (a, b) { return a.order - b.order; });
@@ -195,13 +229,16 @@
     var bestI = -1, bestS = -1;
     out.forEach(function (d, i) {
       var sc;
-      if (!d.plays) sc = 50 + d.stars * 10;
+      // まだの種目：正確だが まだ速くないもの（★1・★2）を先に、同じなら むずかしいほう（教わる順のうしろ）。
+      // （★が多いほど・教わる順の前ほど高い点だったので、九九を終えた子に ずっと「10までの たし算」をすすめていた）
+      // その計算にまだ会っていない種目（小5の はじめの 3.14）は、少し下げる
+      if (!d.plays) sc = (d.seen ? 50 : 42) + (d.stars >= 3 ? 5 : d.stars * 10) + Math.min(9, d.order * 0.3);
       else if (d.days === 0) sc = 10;
-      else sc = 60 + Math.min(10, d.days || 0) + (d.next && d.next.gap != null && d.next.gap < d.next.at * 0.15 ? 30 : 0);
+      else sc = 60 + Math.min(10, d.days || 0) + (d.next && d.next.kind !== 'self' && d.next.gap != null && d.next.gap < d.next.at * 0.15 ? 30 : 0);
       if (sc > bestS) { bestS = sc; bestI = i; }
     });
     if (bestI >= 0) out[bestI].rec = true;
-    return out;
+    return out.concat(sm.grade >= 5 ? lock : lock.slice(0, tn.DRILL_LOCK_SHOW));
   }
 
   // 1回ぶんを控える。run = { ms, splits:[1問ごとの通過タイム ms], t }、rep = KG.Learn.reportDrill の戻り値
@@ -228,7 +265,8 @@
   NB.Collect = {
     ZOO: ZOO, BASE_CHARAS: BASE_CHARAS, EXTRA_CHARAS: EXTRA_CHARAS, CHARA_IDS: BASE_CHARAS.concat(EXTRA_CHARAS), MEDALS: MEDALS,
     repair: repair, afterRun: afterRun, tabi: tabi, charaList: charaList, charaOpen: charaOpen, zooList: zooList, zooCount: zooCount,
-    today: today, markSeen: markSeen, drillList: drillList, drillDone: drillDone, drillGhost: drillGhost, nextMedal: nextMedal, medalRank: medalRank,
+    today: today, markSeen: markSeen, drillList: drillList, drillDone: drillDone, drillGhost: drillGhost, nextMedal: nextMedal, nextGoal: nextGoal, medalRank: medalRank,
+    nearReward: nearReward, firstZoo: firstZoo, addHalf: addHalf,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = NB.Collect;
 })();

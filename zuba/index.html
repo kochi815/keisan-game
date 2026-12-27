@@ -20,7 +20,8 @@
               ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。一覧は stages.js）
   場面（window.__KG.state().scene）：title / home（地図）/ flags（旗ちょう）/ dress（きがえ）/ play / pause / result
   ボタン（data-kg-act）：start（タイトル）/ battle（しゅつじん！）/ retry（結果の大きいボタン：つぎへ！・もう1回！・おいかける！）/ again（同じ合戦）/
-                        map（ちずへ）/ pause / resume / quit（合戦をやめて地図へ）/ back（旗ちょう・きがえ → 地図、地図 → ランチャー）/
+                        map（ちずへ）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
+                        back（旗ちょう・きがえ → 地図、地図・タイトル → ランチャー）/
                         kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）
 -->
 </head>
@@ -37,8 +38,8 @@
     <div class="zb-panel" id="panel">
       <div class="zb-ring" id="ring"></div>
       <div class="zb-eq"><div class="zb-eq-in" id="problem"></div></div>
-      <div class="zb-bar"><i id="bar"></i></div>
       <div class="zb-msg" id="msg"></div>
+      <div class="zb-bar"><i id="bar"></i></div>
     </div>
     <div class="zb-padbox"><div class="zb-pad" id="pad"></div></div>
 
@@ -46,10 +47,11 @@
       <div class="zb-res-stage" id="resStage"></div>
       <div class="zb-res-head" id="resHead"></div>
       <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
+      <div class="zb-res-perfect" id="resPerfect"></div>
       <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i></div>
       <div class="zb-res-best" id="resBest"></div>
       <div class="zb-res-rows">
-        <div><span id="resPerL"></span><b id="resPer">-</b></div>
+        <div id="resPerRow"><span id="resPerL"></span><span class="zb-res-rush"><em id="resPerD"></em><b id="resPer">-</b></span></div>
         <div><span id="resAccL"></span><b id="resAcc">-</b></div>
         <div><span id="resRushL"></span><span class="zb-res-rush"><em id="resRushD"></em><b id="resRush">-</b></span></div>
       </div>
@@ -121,8 +123,10 @@
       <div class="zb-cont-next" id="contNext"></div>
       <div class="zb-cont-row"><span id="contDue"></span><span class="zb-daily"><span id="contDailyL"></span><span class="zb-pips" id="contPips"></span></span></div>
     </div>
-    <button class="kg-btn kg-btn-big zb-start" type="button" data-kg-act="start" id="start"></button>
+    <!-- だれが遊ぶか（きょうだいで同じ iPad を使うので、始める前に大きく見せる）。ちがったら「もどる」でランチャーへ -->
     <div class="zb-who" id="who"></div>
+    <button class="kg-btn kg-btn-big zb-start" type="button" data-kg-act="start" id="start"></button>
+    <button class="zb-back" type="button" data-kg-act="back" id="titleBack"><i></i><span id="titleBackL"></span></button>
   </div>
 
   <!-- ひとやすみ -->

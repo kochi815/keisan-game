@@ -20,7 +20,7 @@
   var noop = function () {};
 
   // 音のエンジンや sfx-bgm.js が読めなくてもゲームは動かす（呼ばれる名前は全部、空で置いておく）
-  ['init', 'start', 'key', 'strike', 'armor', 'miss', 'hint', 'assist', 'reveal', 'omamori', 'omamoriBack', 'ikioi', 'bossIn', 'bossDown',
+  ['init', 'start', 'key', 'keyOff', 'unleash', 'strike', 'armor', 'miss', 'hint', 'assist', 'reveal', 'omamori', 'omamoriBack', 'ikioi', 'bossIn', 'bossDown',
     'rushStart', 'meteor', 'rushEnd', 'genIn', 'stun', 'stomp', 'finisher', 'starLand', 'oshikura', 'kuzure', 'count', 'best', 'retry',
     'bgmStart', 'bgmLevel', 'bgmMode', 'bgmStop', 'step', 'nigeIn', 'flee', 'nigeWin', 'meleeIn', 'tame', 'warm',
     'go', 'enter', 'pick', 'page', 'locked', 'took', 'unlock', 'daily', 'wear'].forEach(function (k) { Sfx[k] = noop; });
@@ -137,6 +137,9 @@
     A.tone({ type: 'triangle', freq: f * 0.5, slideTo: f * 0.75, slideTime: 0.07, dur: 0.03, attack: 0.004, release: 0.06, vol: 0.05 * V, tag: 'kc' });   // 力がたまっていく
   };
 
+  // ミスの直後 0.35 秒に押したキー（判定は受け取らない）：押したことが分かるだけの、小さく低い「コッ」
+  Sfx.keyOff = function () { A.tone({ type: 'triangle', freq: 210, slideTo: 170, slideTime: 0.04, dur: 0.01, attack: 0.001, release: 0.05, vol: 0.09 * sn('key', 1), tag: 'ko' }); };
+
   // ------------------------------------------------------------ 一撃
   // o = { rank:'S'|'A'|'B'（速さ。きらきらだけ変わる）, tier: 0〜3（段。倒す数で決まる＝重さ）, combo（連続正解。鐘が音階を上がる）,
   //       n（倒した数。「ポ」の数）, shape:'sweep'|'thrust'|'triple'|'quake', small（答えを見て打った小突き）,
@@ -199,6 +202,14 @@
     if (o.fancy) A.arp(degs([5, 7, 8, 10], 1), 0.05, { preset: 'chime', decay: 0.3, release: 0.3, vol: 0.09, delay: 0.16, reverb: rv(0.3), cresc: 0.4, priority: 0.2 });   // れんぞくの節目
     if (tier >= 3) A.crash({ vol: 0.075, dur: 0.42 });
     else if (tier === 2) A.crash({ vol: 0.065, dur: 0.22 });
+  };
+
+  // 考えている間に たまった星の玉を放つ（p = 段 1〜4）：吸いこむ風 → 着いた所で鐘の和音と、長く尾をひくシンバル。一撃の太鼓と重なるので、低い音は足さない
+  Sfx.unleash = function (p) {
+    var lv = clamp(p | 0, 1, 4);
+    A.noise({ color: 'pink', dur: 0.03, attack: 0.05, release: 0.1, vol: 0.12 + 0.03 * lv, filter: { type: 'bandpass', freq: 900, slideTo: 5200, slideTime: 0.13, q: 1.2 }, tag: 'ul' });
+    A.arp(degs([5, 8, 10, 13, 15].slice(0, 2 + (lv >> 1) + (lv > 3 ? 1 : 0)), 0), 0.035, { preset: 'bell', vol: 0.12 + 0.015 * lv, delay: 0.12, reverb: rv(0.35), priority: 0.4 });
+    A.crash({ vol: 0.07 + 0.03 * lv, delay: 0.12, dur: 0.4 + 0.25 * lv });
   };
 
   // 武将のよろい：「ガキーン、パリーン」。合戦でいちばん重い一撃。金属の「キン」を、太鼓にうもれない高さ（1.2kHz と 2.5kHz）ではっきり
@@ -274,12 +285,15 @@
     suzu(1.3, 0.34);
   };
   // 流星タイムの1発：流れ星が落ちてくる「ヒュッ」→ 光線 →「ドン」→ きらきら。軽く・明るく・つづけて鳴っても重ならない長さ
-  Sfx.meteor = function (combo, n) {
+  // lv = 流星タイムの中で つづいた段（0〜2）：上がるほど太鼓が重くなり、最後はシンバルが付く
+  Sfx.meteor = function (combo, n, lv) {
+    lv = lv | 0;
     var li = ladder(combo), cnt = clamp(Math.round((n || 30) / 6), 5, 8), i, dir = (rr++ & 1) ? -1 : 1;
     A.duck(0.4, 0.15);
     A.tone({ type: 'sine', freq: 2600, slideTo: 620, slideTime: 0.13, dur: 0.07, attack: 0.002, release: 0.07, vol: 0.11, pan: 0.5 * dir, panTo: -0.3 * dir, tag: 'mt' });
     A.hit({ kind: 'zap', power: 0.6, tone: false, vol: 0.62 });
-    taiko(0.55, 0.8, 0.1, 0.55, 'm');
+    taiko(0.55 + 0.17 * lv, 0.8 + 0.07 * lv, 0.1, 0.55, 'm');
+    if (lv === 2) A.crash({ vol: 0.07, delay: 0.1, dur: 0.3 });
     bell(nt(li), 0.15, 0); bell(nt(li + 3), 0.09, 0.045); bell(nt(li + 5), 0.07, 0.09);
     for (i = 0; i < cnt; i++) A.note(nt(3 + i), { preset: 'marimba', decay: 0.1, release: 0.1, vol: 0.075 * (0.6 + 0.4 * i / cnt), delay: 0.12 + i * 0.03, priority: 0.1, tag: 'po' });
   };
@@ -341,11 +355,15 @@
 
   // ------------------------------------------------------------ 考えている間の「ため」（小さく短い音。急かさない）
   // kind: 'boss'（武将が力をためる：低いうなり＋太鼓）/ 'sleep'（気絶中の鼻ちょうちん）/ 'hero'（大筆に光がたまる：上がる2音）/
+  //       'power'（主人公の頭の上の星の玉が1段大きくなる：上へ のびる和音。level = 段）/
   //       'crowd'（群れのざわざわ：木の小さな音の波）/ 'flag'（旗が はためく：風）。level = 何回目か（少しずつ高くなる）
   // BGM が鳴っていれば、次の 16 分音符に合わせる（合いの手になる。sfx-bgm.js の Sfx.beat）
   Sfx.tame = function (kind, level) {
     var lv = clamp(level | 0, 0, 5), V = sn('tame', 1), d = Sfx.beat ? Sfx.beat(1) : 0, i;
-    if (kind === 'boss') {
+    if (kind === 'power') {
+      A.arp(degs([0, 3, 5, 8, 10].slice(0, 2 + (lv >> 1) + (lv > 3 ? 1 : 0)).map(function (x) { return x + (lv > 2 ? 2 : 0); })), 0.07, { preset: 'chime', vol: (0.085 + 0.008 * lv) * V, decay: 0.5, release: 0.4, reverb: rv(0.3), delay: d, priority: 0.2 });
+      A.tone({ type: 'sine', freq: A.freq(nt(0, -1)), slideTo: A.freq(nt(lv > 2 ? 3 : 1, -1)), slideTime: 0.5, dur: 0.4, attack: 0.15, release: 0.35, vol: (0.05 + 0.007 * lv) * V, delay: d, tag: 'tp' });
+    } else if (kind === 'boss') {
       A.tone({ type: 'triangle', freq: 150 + lv * 12, slideTo: 200 + lv * 18, slideTime: 0.4, dur: 0.3, attack: 0.12, release: 0.22, vol: 0.12 * V, drive: 0.2, delay: d, tag: 'tm' });
       taiko(0.55, 0.42 * V, d + 0.38, 0.2, 'tm');
     } else if (kind === 'sleep') {

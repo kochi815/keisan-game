@@ -4,10 +4,12 @@
  * 決まり：ここで増えるのは「見た目と行き先」だけ。合戦の威力・かえした星の数には、レベルも解放も地図も影響しない。
  *
  * 保存（profile.games.zuba。v:3）：
- *   battles, bestStars（全ステージの最高）, best{ステージ: 星}, star3{ステージ: ★ 1〜3。★が1つでもあれば「とった」}, bestRush, maxIkioi, pace,
+ *   battles, bestStars（全ステージの最高）, best{ステージ: 星}, bestForm{short, full}（合戦の形ごとの自己ベスト。下の M.bestOf）,
+ *   star3{ステージ: ★ 1〜3。★が1つでもあれば「とった」}, bestRush, bestQuick（「九九・たし算 1もん」のいちばん速い合戦の ms）, maxIkioi, pace,
  *   totalStars（経験値＝かえした星の合計）, fracOk, nakama[{k, n, t}], nigeWon,
  *   took{国: 取った時刻 ms}, day{k: 日付の鍵, n: その日の合戦の数}, last{t, stage, k}（さいごに遊んだ合戦）,
- *   wear{w, s, h, t}（いま身につけている武器・マフラー・かぶと飾り・尾の色）, got（開いた解放の数）, seen（きがえの画面で見た数）
+ *   wear{w, s, h, t}（いま身につけている武器・マフラー・かぶと飾り・尾の色）, got（開いた解放の数）, seen（きがえの画面で見た数）,
+ *   slowMs{式: ms}（つまずいた式に まえに かかった時間。acts.js の compareMs）, saki（小5の先どりを さいごに出した日）
  * 古い形を読んで直す：
  *   v なし（核の試作）… 星の数え方がちがうので、自己ベストは bestStarsV1 / bestRushV1 に残して 0 から。
  *   v:2（地図の前）  … ステージは kusa1（短い合戦）と kusa2（5幕）の2つだった。kusa2 の記録は、いまの kusa3（草原の城＝5幕）へ移す。
@@ -21,6 +23,7 @@
   var M = (ZB.Meta = {});
   var DAY = 86400000, DAY_SHIFT = 3 * 3600000;       // 日付の境目は午前3時（出題エンジンの「1日後」と同じ）
   var SAVE0 = { v: 3, battles: 0, bestStars: 0, bestRush: 0, maxIkioi: 0, totalStars: 0, fracOk: 0, best: {}, star3: {}, nakama: [], nigeWon: 0,
+    bestForm: { short: 0, full: 0 }, bestQuick: 0, slowMs: {}, saki: '',
     took: {}, day: { k: '', n: 0 }, last: { t: 0, stage: '', k: '' }, wear: { w: 'fude', s: 'base', h: 'none', t: 'base' }, got: 0, seen: 0 };
 
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
@@ -61,6 +64,10 @@
       raw.v = 3;
       raw.got = unlockedBy(raw);                   // もう開いている分は、新しく開いた知らせを出さない
     }
+    if (isObj(raw) && raw.v >= 3 && !isObj(raw.bestForm)) {   // 形ごとの自己ベストが無かったころの保存：ステージごとの記録から作る
+      raw.bestForm = { short: 0, full: 0 };
+      Object.keys(raw.best).forEach(function (id) { var st = Stages.get(id), k; if (st) { k = M.form(st); raw.bestForm[k] = Math.max(raw.bestForm[k], num(raw.best[id])); } });
+    }
     s = KG.Store.game(profile, 'zuba', JSON.parse(JSON.stringify(SAVE0)));
     if (!isObj(s.wear)) s.wear = JSON.parse(JSON.stringify(SAVE0.wear));
     if (!isObj(s.day)) s.day = { k: '', n: 0 };
@@ -73,13 +80,18 @@
   // 正しい保存は何も変わらない。直さないと、文字の入った totalStars に星を「足して」文字列になる・pace が数でなくて前線が動かない、などが起きる
   function num(v, max) { v = Math.floor(+v); return isFinite(v) && v > 0 ? Math.min(v, max || 1e9) : 0; }
   function tidy(s) {
-    ['battles', 'bestStars', 'bestRush', 'totalStars', 'fracOk', 'nigeWon'].forEach(function (k) { s[k] = num(s[k]); });
+    ['battles', 'bestStars', 'bestRush', 'bestQuick', 'totalStars', 'fracOk', 'nigeWon'].forEach(function (k) { s[k] = num(s[k]); });
     s.maxIkioi = num(s.maxIkioi, 4); s.got = num(s.got, Tune.unlocks.length); s.seen = num(s.seen, Tune.unlocks.length);
     if (s.pace != null && !(typeof s.pace === 'number' && s.pace > 0 && isFinite(s.pace))) delete s.pace;
     ['best', 'star3', 'took'].forEach(function (k) {
       if (!isObj(s[k])) s[k] = {};
       Object.keys(s[k]).forEach(function (id) { s[k][id] = k === 'star3' ? num(s[k][id], 3) : k === 'took' ? num(s[k][id], 1e14) : num(s[k][id]); });
     });
+    if (!isObj(s.bestForm)) s.bestForm = {};
+    s.bestForm.short = num(s.bestForm.short); s.bestForm.full = num(s.bestForm.full);
+    if (!isObj(s.slowMs)) s.slowMs = {};
+    Object.keys(s.slowMs).forEach(function (k) { s.slowMs[k] = num(s.slowMs[k], 600000); if (!s.slowMs[k]) delete s.slowMs[k]; });
+    if (typeof s.saki !== 'string') s.saki = '';
     s.nakama = (Array.isArray(s.nakama) ? s.nakama : []).filter(function (x) { return isObj(x) && typeof x.k === 'string' && typeof x.n === 'string'; });
     if (typeof s.day.k !== 'string') s.day.k = '';
     s.day.n = num(s.day.n);
@@ -87,6 +99,12 @@
     if (typeof s.last.stage !== 'string') s.last.stage = '';
     s.last.t = num(s.last.t, 1e14);
   }
+
+  // ------------------------------------------------------------ 自己ベスト
+  // くらべる相手は「合戦の形」ごと：④のない短い合戦どうし・5幕の合戦どうし。ステージごとにすると、次のステージへ進む子には
+  // くらべる相手がいつまでも現れない（8つの国を取り終わるまで、1度も自己ベストが出なかった）。同じ形なら、同じ速さの子の星はほぼ横ばい
+  M.form = function (st) { return st && st.melee ? 'full' : 'short'; };
+  M.bestOf = function (save, st) { return (save.bestForm && save.bestForm[M.form(st)]) | 0; };
 
   // ------------------------------------------------------------ 地図
   M.cleared = function (save, id) { return (save.star3 && save.star3[id]) > 0; };
@@ -155,7 +173,7 @@
   };
 
   // ------------------------------------------------------------ 合戦の結果を保存に足す
-  // r = { stage, stars, star3（★の数）, rush, maxIkioi, pace, nigeWon, nakama[] }。戻り値＝知らせ：
+  // r = { stage, stars, star3（★の数）, rush, quick（即答型1問の ms。無ければ 0）, maxIkioi, pace, nigeWon, nakama[] }。戻り値＝知らせ：
   //   { first: このステージを初めて とったか, took: 取った国の id（無ければ ''）, all: 8つの国を ぜんぶ取ったか, lvFrom, lvTo,
   //     unlocks: [新しく開いたもの { lv, k, id }], daily: きょうの合戦の数, dailyDone: ちょうど きょうのぶんに届いたか, next: つぎに行くステージ }
   M.apply = function (save, r, now) {
@@ -164,6 +182,8 @@
     s.battles = (s.battles | 0) + 1;
     s.bestStars = Math.max(s.bestStars || 0, r.stars);
     s.best[st.id] = Math.max(s.best[st.id] || 0, r.stars);
+    s.bestForm[M.form(st)] = Math.max(M.bestOf(s, st), r.stars);
+    if (r.quick > 0) s.bestQuick = s.bestQuick > 0 ? Math.min(s.bestQuick, Math.round(r.quick)) : Math.round(r.quick);
     s.star3[st.id] = Math.max(s.star3[st.id] || 0, r.star3 | 0, 1);
     s.bestRush = Math.max(s.bestRush || 0, r.rush | 0);
     s.maxIkioi = Math.max(s.maxIkioi || 0, r.maxIkioi | 0);
@@ -180,12 +200,24 @@
     // 国とり
     var took = '';
     if (st.n === 3 && !tookBefore) { took = st.kuni; s.took[st.kuni] = t; }
-    // 解放：新しく開いたものは、すぐ身につける（次の合戦で手ざわりが変わる。きがえの画面で もどせる）
-    var got1 = unlockedBy(s), news = [];
-    for (i = got0; i < got1; i++) { news.push(Tune.unlocks[i]); s.wear[Tune.unlocks[i].k] = Tune.unlocks[i].id; }
-    s.got = Math.max(s.got | 0, got1);
+    var news = unlockNew(s, got0);
     return { first: first, took: took, all: !!took && M.kuniCount(s) === Stages.KUNI.length, lvFrom: lv0, lvTo: Score.level(s.totalStars).lv,
       unlocks: news, daily: s.day.n, dailyDone: s.day.n === Tune.dailyGoal, next: M.next(s) };
+  };
+
+  // 解放：新しく開いたものは、すぐ身につける（次の合戦で手ざわりが変わる。きがえの画面で もどせる）。戻り値＝新しく開いたもの
+  function unlockNew(s, got0) {
+    var got1 = unlockedBy(s), news = [], i;
+    for (i = got0; i < got1; i++) { news.push(Tune.unlocks[i]); s.wear[Tune.unlocks[i].k] = Tune.unlocks[i].id; }
+    s.got = Math.max(s.got | 0, got1);
+    return news;
+  }
+  // 合戦を途中でやめた：かえした星だけ持って帰る（計算したぶんは むだにしない）。合戦の数・自己ベスト・★・国とりには入れない。
+  // 戻り値 { stars, unlocks: [新しく開いたもの] }
+  M.bring = function (save, stars) {
+    var got0 = M.unlocked(save);
+    save.totalStars = (save.totalStars || 0) + Math.max(0, stars | 0);
+    return { stars: Math.max(0, stars | 0), unlocks: unlockNew(save, got0) };
   };
 
   // ------------------------------------------------------------ 本陣・旗ちょう（出題エンジンの集計から）

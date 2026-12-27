@@ -500,7 +500,17 @@
       }
     },
 
+    // 星空の後半で、天の川があらわれた：高い所から さらさらと おりてくる鈴（ゾーンの合図より小さく）
+    galaxy: function () {
+      var c = CH_now(), k = keyNow();
+      A().arp([9, 7, 5, 4, 2].map(function (d) { return tone(c.set, d) + k; }), 0.06, { preset: 'chime', vol: 0.11, reverb: rv(0.4), delay: crowd() ? 0.35 : 0.1 });
+    },
+
     // ---- タイムアタック
+    // 5 段ごとの踊り場：小さな2音。上の段ほど高い
+    drillFloor: function (k) {
+      A().arp([tone(0, clamp(k + 1, 0, 10)), tone(0, clamp(k + 3, 0, 10))], 0.07, { preset: 'chime', vol: 0.12, reverb: rv(0.25), delay: 0.08 });
+    },
     // よーい：とまった和音（sus4）。まだ決まらない感じ → ドン（drillGo）でひらく
     drillReady: function () { A().chord([67, 72, 77], { preset: 'epiano', dur: 0.5, vol: 0.16, strum: 0.05, reverb: rv(0.3) }); },
     drillGo: function () {

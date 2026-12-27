@@ -10,9 +10,9 @@
 
   var KID = {
     start: 'タップして スタート',
-    sub: 'モクモクから ほしを とりかえせ！',
+    sub: 'モクモクから ほしを とりかえせ！', whose: function (name) { return name + 'の ほしがえし'; },
     // ---- スタンプ（速さ）。続いたら言葉を変える
-    rankS: 'しんそく！', rankA: 'はやい！', rankB: 'ナイス！', rankB2: 'よし！', rankB3: 'せいかい！',
+    rankS: 'しんそく！', rankA: 'はやい！', rankA2: 'やった！', rankA3: 'ズバッと！', rankB: 'ナイス！', rankB2: 'よし！', rankB3: 'せいかい！',
     runS: function (n) { return 'しんそく ×' + n + '！'; },
     runS3: function (n) { return n + 'れんぞく しんそく！'; },
     runS5: function (n) { return 'とまらない！ ×' + n; },
@@ -25,15 +25,18 @@
     // ---- 幕
     battleGo: 'いざ！', goSub: 'ほしを とりかえせ',
     bossIn: function (name) { return name; }, bossInSub: 'いっきうち！',
+    bossTurn: 'わざを かえてきた！',
     bossDown: 'うちとったり！',
+    tame: 'ためぎり！',                             // 考えている間に 力がたまった一撃
     rushStart: 'りゅうせいタイム！', rushSub: 'どんどん うて！',
     rushEnd: function (n, s) { return s + 'びょうで ' + n + 'もん！'; },
+    rushEndFew: 'りゅうせい おわり！',
     rushBest: 'さいこうきろく！',
     meleeIn: 'だいらんせん！', meleeSub: 'おしかえせ！',
     genSub: 'そうだいしょう あらわる！', fortSub: 'とりでの たいしょうだ！',
     genSub_hayauchi: 'はやうちで くずせ！', genSub_katai: 'よろいが かたいぞ！', genSub_futago: 'わざが かわるがわる！', genSub_moukou: '5れんげきだ！',
     genSub_shinobi: 'にがてを つれてきた！', genSub_hayauchi2: '6れんぱつの はやうち！', genSub_zenbu: 'ぜんぶの わざで しょうぶ！',
-    fortBoss: 'モクモクたいちょう',
+    fortBoss: 'モクモクたいちょう', fortBoss2: 'モクモクばんちょう',
     lord_kusa: 'くさはら大王', lord_take: 'たけやぶ大王', lord_yuki: 'ゆきだるま大王', lord_umi: 'うずしお大王', lord_kazan: 'ふんか大王',
     lord_machi: 'ちょうちん大王', lord_kumo: 'かみなり大王', lord_hoshi: 'モクモク大王',
     stun: 'いまだ！', jikkuri: 'じっくり ねらえ',
@@ -42,6 +45,9 @@
     // ---- にげ武将
     nigeName: function (base) { return base + '丸'; },
     nigeFled: function (name) { return name + 'が にげた！'; },
+    nigePeek: function (name) { return name + 'が みていた。また くる！'; },   // 正解したけれど ゆっくりだった式（にげたとは言わない）
+    nigeAlly: function (name) { return 'にげた ' + name + 'を つれてきた！'; },      // じっくりの問題が、にげた相手だったとき
+    prevMs: function (s) { return 'まえは ' + s; }, shrink: function (a, b) { return a + ' → ' + b + 'びょう！'; },
     nigeIn: 'にげぶしょう あらわる！', nigeBack: 'もどってきた！',
     nigeAgain: 'また にげた！',
     nigeFlag: ['', 'どうの はた！', 'ぎんの はた！', 'きんの はた！'],
@@ -49,8 +55,9 @@
     nigeLast: ['', 'つぎの かっせんで さいごの しょうぶ', 'あした さいごの しょうぶ', '3日ごに さいごの しょうぶ', '7日ごに さいごの しょうぶ', '16日ごに さいごの しょうぶ'],   // つぎに かてば なかま
     nakama: 'まいった！', nakamaSub: 'なかまに なった！',
     // ---- 打ち方の案内・助け
-    unreduced: 'やくぶん！',
-    order: '大きい くらいから！',
+    unreduced: function (f) { return f + ' を やくぶん！'; },
+    order: '左の すうじから！',                     // ゆびならし（launcher/text.js の warmOrder）と同じ言い方
+    retype: 'わくを おすと けせるよ',
     form: '下の数 →「分の」→ 上の数',
     formDec: '分数で：下の数 →「分の」→ 上の数',
     reveal: 'みて おぼえよう',
@@ -63,9 +70,13 @@
     hudToBest: 'ベストまで あと', hudBest: 'じこベスト こうしん中！',
     // ---- 結果
     resHead: 'かえした ほし',
-    resPer: '1もん あたり', resAcc: 'せいかい', resRush: 'りゅうせいタイム',
+    resPer: '九九・たし算 1もん', resAcc: 'せいかい', resRush: 'りゅうせいタイム',
     resQ: function (n) { return n + 'もん'; },
     resRushBest: 'さいこう！', resRushTo: function (n) { return 'さいこう ' + n; },
+    resPerfect: 'ぜんもん せいかい！',
+    resShrink: function (name, a, b) { return name + '　' + a + ' → ' + b + 'びょう！'; },     // まえに つまずいた同じ式
+    resFlag: function (name, flag) { return name + 'の はたが ' + ['', 'どう', 'ぎん', 'きん'][flag] + 'に なった！'; },
+    resPerTo: function (s) { return 'さいこう ' + s; },
     resBest: 'じこベスト！', resFirst: 'はじめての きろく',
     near_best: function (n) { return 'あと' + n + 'こで じこベスト'; },
     near_starS: function (n, to) { return 'あと しんそく' + n + '回で ほし' + to + 'つ'; },
@@ -78,8 +89,9 @@
     resNigeFled: function (n) { return n + '人 にげた（また くる）'; },
     resNakama: function (n) { return 'なかまが ' + n + '人 ふえた！'; },
     retry: 'もう1回！', chase: 'おいかける！', next: 'つぎへ！', again: 'おなじ かっせん', toMap: 'ちずへ', toMapBig: 'ちずを みる！',
-    nextTo: function (name) { return 'つぎは ' + name; }, sameTo: function (name) { return name; },
+    nextTo: function (name) { return 'つぎは ' + name; }, chaseTo: function (n, name) { return n + '人 にげた！ つぎは ' + name; }, sameTo: function (name) { return name; },
     pause: 'ひとやすみ', resume: 'つづける', quit: 'ちずへ もどる',
+    brought: function (n) { return 'ほし ' + n + 'こ もってかえった！'; },       // 合戦を途中でやめたとき
     bossName: function (short, title) { return short + ' ' + title; },
     titles: { g2_basic: 'しょうぐん', g2_kuku: 'たいしょう', g2_2d: 'ぶぎょう', g2_blank: 'かめん', g2_ahead: 'ぐんし', other: 'しょうぐん' },
     groups: { g2_basic: 'たしひき', g2_kuku: '九九', g2_2d: '2けた', g2_blank: 'あなあき', g2_ahead: 'さきどり', any: '計算' },   // 計算の仲間の名前（一騎打ちの問題が2つのスキルにまたがるとき。any＝仲間もまたがる）
@@ -103,7 +115,7 @@
     // ---- レベルと解放（見た目と手ざわりだけ）
     lv: function (n) { return 'レベル ' + n; }, lvUp: function (n) { return 'レベル ' + n + 'に なった！'; },
     unlockNext: 'つぎは', unlockLeft: function (n) { return 'あと ' + n + 'こ'; }, unlockAll: 'ぜんぶ ひらいた！',
-    unlocked: function (name) { return '「' + name + '」が ひらいた！'; },
+    unlocked: function (name) { return '「' + name + '」が ひらいた！'; }, unlockedSub: 'てに いれた！',
     wearKind: { w: 'ぶき', s: 'マフラー', h: 'かぶとかざり', t: 'わざの ひかり' },
     wear_w_fude: '大ふで', wear_w_yari: 'ほしの やり', wear_w_uchiwa: '大うちわ',
     wearHint_w_fude: 'よこなぎ', wearHint_w_yari: 'つきぬけ', wearHint_w_uchiwa: 'たつまき',
@@ -126,8 +138,8 @@
 
   var BIG = {
     start: 'タップして スタート',
-    sub: 'モクモクから星を取り返せ！',
-    rankS: '神速！', rankA: '速い！', rankB: 'ナイス！', rankB2: 'よし！', rankB3: '正解！',
+    sub: 'モクモクから星を取り返せ！', whose: function (name) { return name + 'の ほしがえし'; },
+    rankS: '神速！', rankA: '速い！', rankA2: 'やった！', rankA3: 'お見事！', rankB: 'ナイス！', rankB2: 'よし！', rankB3: '正解！',
     runS: function (n) { return '神速 ×' + n + '！'; },
     runS3: function (n) { return n + '連続 神速！'; },
     runS5: function (n) { return '止まらない！ ×' + n; },
@@ -139,15 +151,18 @@
     sec: function (s) { return s + '秒'; },
     battleGo: 'いざ、出陣！', goSub: '星を取り返せ',
     bossIn: function (name) { return name; }, bossInSub: '一騎打ち！',
+    bossTurn: '技を変えてきた！',
     bossDown: '討ち取ったり！',
+    tame: '全力の一撃！',
     rushStart: '流星タイム！', rushSub: '連打で なぎ払え',
     rushEnd: function (n, s) { return s + '秒で ' + n + '問！'; },
+    rushEndFew: '流星 おわり！',
     rushBest: '最高記録！',
     meleeIn: '大乱戦！', meleeSub: '押し返せ！',
     genSub: '総大将 見参！', fortSub: '砦の大将だ！',
     genSub_hayauchi: '早打ちで崩せ！', genSub_katai: 'よろいが固いぞ！', genSub_futago: '技が代わる代わる！', genSub_moukou: '5連撃だ！',
     genSub_shinobi: '苦手を連れてきた！', genSub_hayauchi2: '6連発の早打ち！', genSub_zenbu: '全部の技で勝負！',
-    fortBoss: 'モクモク隊長',
+    fortBoss: 'モクモク隊長', fortBoss2: 'モクモク番長',
     lord_kusa: '草原大王', lord_take: '竹やぶ大王', lord_yuki: '雪だるま大王', lord_umi: 'うずしお大王', lord_kazan: '噴火大王',
     lord_machi: 'ちょうちん大王', lord_kumo: 'かみなり大王', lord_hoshi: 'モクモク大王',
     stun: '今だ！', jikkuri: 'じっくり狙え',
@@ -155,14 +170,18 @@
     dawn: '夜明け！',
     nigeName: function (base) { return base + '丸'; },
     nigeFled: function (name) { return name + 'が逃げた！'; },
+    nigePeek: function (name) { return name + 'が見ていた。また来る！'; },
+    nigeAlly: function (name) { return '逃げた' + name + 'を連れてきた！'; },
+    prevMs: function (s) { return '前は ' + s; }, shrink: function (a, b) { return a + ' → ' + b + '秒！'; },
     nigeIn: '逃げ武将 あらわる！', nigeBack: '戻ってきた！',
     nigeAgain: 'また逃げた！',
     nigeFlag: ['', '銅の旗！', '銀の旗！', '金の旗！'],
     nigeNext: ['', '次の合戦でまた来る', '明日また来る', '3日後にまた来る', '7日後にまた来る', '16日後に最後の勝負'],
     nigeLast: ['', '次の合戦で最後の勝負', '明日 最後の勝負', '3日後に最後の勝負', '7日後に最後の勝負', '16日後に最後の勝負'],   // 次に勝てば仲間
     nakama: 'まいった！', nakamaSub: '仲間になった！',
-    unreduced: '約分！',
-    order: '大きい位から！',
+    unreduced: function (f) { return f + ' を 約分！'; },
+    order: '左の位から！',
+    retype: '枠を押すと消せるよ',
     form: '下の数 →「分の」→ 上の数',
     formDec: '分数で：下の数 →「分の」→ 上の数',
     reveal: '見て覚えよう',
@@ -174,9 +193,13 @@
     front: '前線',
     hudToBest: 'ベストまで あと', hudBest: '自己ベスト 更新中！',
     resHead: '返した星',
-    resPer: '1問あたり', resAcc: '正答率', resRush: '流星タイム',
+    resPer: '九九・わり算 1問', resAcc: '正答率', resRush: '流星タイム',
     resQ: function (n) { return n + '問'; },
     resRushBest: '最高！', resRushTo: function (n) { return '最高 ' + n; },
+    resPerfect: '全問正解！',
+    resShrink: function (name, a, b) { return name + '　' + a + ' → ' + b + '秒！'; },
+    resFlag: function (name, flag) { return name + 'の旗が ' + ['', '銅', '銀', '金'][flag] + 'になった！'; },
+    resPerTo: function (s) { return '最高 ' + s; },
     resBest: '自己ベスト！', resFirst: '初記録',
     near_best: function (n) { return '自己ベストまで あと' + n; },
     near_starS: function (n, to) { return 'あと神速' + n + '回で 星' + to + 'つ'; },
@@ -189,8 +212,9 @@
     resNigeFled: function (n) { return n + '人 逃げた（また来る）'; },
     resNakama: function (n) { return '仲間が ' + n + '人 増えた！'; },
     retry: 'もう1回！', chase: '追いかける！', next: '次へ！', again: '同じ合戦', toMap: '地図へ', toMapBig: '地図を見る！',
-    nextTo: function (name) { return '次は ' + name; }, sameTo: function (name) { return name; },
+    nextTo: function (name) { return '次は ' + name; }, chaseTo: function (n, name) { return n + '人 逃げた！ 次は ' + name; }, sameTo: function (name) { return name; },
     pause: '一時停止', resume: '続ける', quit: '地図へ戻る',
+    brought: function (n) { return '星 ' + n + '個を 持ち帰った！'; },
     bossName: function (short, title) { return short + title; },
     titles: { g5_base: '大将', g5_int: '将軍', g5_dec: '軍師', g5_frac: '奉行', g5_juken: '仮面', other: '将軍' },
     groups: { g5_base: '基本計算', g5_int: '整数', g5_dec: '小数', g5_frac: '分数', g5_juken: '工夫', any: '計算' },   // 計算の仲間の名前（一騎打ちの問題が2つのスキルにまたがるとき。any＝仲間もまたがる）
@@ -211,7 +235,7 @@
     startCont: 'タップして 続きへ',
     lv: function (n) { return 'レベル ' + n; }, lvUp: function (n) { return 'レベル ' + n + ' になった！'; },
     unlockNext: '次は', unlockLeft: function (n) { return 'あと ' + n; }, unlockAll: 'すべて開いた！',
-    unlocked: function (name) { return '「' + name + '」が開いた！'; },
+    unlocked: function (name) { return '「' + name + '」が開いた！'; }, unlockedSub: '手に入れた！',
     wearKind: { w: '武器', s: 'マフラー', h: 'かぶと飾り', t: '技の光' },
     wear_w_fude: '大筆', wear_w_yari: '星のやり', wear_w_uchiwa: '大うちわ',
     wearHint_w_fude: '横なぎ', wearHint_w_yari: '突きぬけ', wearHint_w_uchiwa: '竜巻',
@@ -251,8 +275,8 @@
       return st ? dict.stageName(dict['kuni_' + st.kuni] || '', dict.stageKind[st.n - 1] || '') : '';
     },
     kuniName: function (id) { return dict['kuni_' + id] || ''; },
-    // 総大将の名前：城は国ごとの大王、とりでは隊長
-    genName: function (st) { return (st && st.kind === 'shiro' && dict['lord_' + st.kuni]) || dict.fortBoss; },
+    // 総大将の名前：城は国ごとの大王、一のとりでは隊長、二のとりでは番長
+    genName: function (st) { return (st && st.kind === 'shiro' && dict['lord_' + st.kuni]) || (st && st.n === 2 ? dict.fortBoss2 : dict.fortBoss); },
     // 解放の名前（きがえの画面：「あかね色」）と、種類が分かる長い名前（知らせ：「あかね色の マフラー」）
     wearName: function (k, id) { return dict['wear_' + k + '_' + id] || ''; },
     wearLong: function (k, id) { var n = dict['wear_' + k + '_' + id] || ''; return dict.wearLong[k] ? dict.wearLong[k](n) : n; },

@@ -118,7 +118,11 @@
     if (dawn > 0.01) { g.globalAlpha = full ? 1 : dawn; g.drawImage(bg.sky[2], 0, 0, 2, 256, -m, -m, W + 2 * m, F.hz + m + 10); }
     // 夕日はしずみ、夜明けの太陽がのぼる
     a = (1 - night) * (1 - dawn);
-    if (a > 0.02) { g.globalAlpha = a; Art.put(g, bg.sun, W * 0.34, F.hz - 6 * u + night * H * 0.3, W * 0.4 / 340); }
+    if (a > 0.02) {
+      g.globalAlpha = a;
+      if (bg.moon) Art.put(g, bg.sun, W * 0.62, F.hz * 0.52 - night * H * 0.05, W * 0.3 / 340);      // 月夜：高い所の月
+      else Art.put(g, bg.sun, W * 0.34, F.hz - 6 * u + night * H * 0.3, W * 0.4 / 340);
+    }
     if (dawn > 0.02) {
       // 朝日の光の筋（ゆっくり回る）。大きな絵を回すより、三角を塗るほうが軽い
       g.save();
@@ -280,6 +284,8 @@
     var k = b.size * u / 220, x = b.x * W - b.flinch * 16 * u, y = F.gy(b.z) - b.hop;
     // 力をためている間は、体が少しふくらんで ふるえる
     var puff = 1 + b.charge * 0.07 + b.pulse * 0.05, kx = k * puff * (1 + 0.16 * b.flinch), ky = k * puff * (1 - 0.18 * b.flinch), i, n = b.art.plates.length;
+    x -= b.back * 13 * u;                          // 主人公の力がたまるほど、じりじり あとずさり
+    if (b.spin > 0) kx *= Math.cos(b.spin * 6.283);   // わざを かえる：くるっと ひと回り
     if (b.stun) x += Math.sin(t * 9) * 3 * u;
     else if (b.charge > 0.05) x += Math.sin(t * 31) * 1.6 * u * b.charge;
     if (b.dying >= 0) { kx = k * (1 + b.dying * 2.2); ky = k * (1 - b.dying * 2.6); }
@@ -311,6 +317,16 @@
       Art.put(ctx, Art.anger, x + 62 * k, y - 172 * k, k * (1.5 + 0.5 * ch) * (1 + Math.sin(t * 11) * 0.12));
       ctx.globalAlpha = 1;
     }
+    if (b.back > 0.4 && b.dying < 0 && b.flinch <= 0) {                    // ひやあせ
+      for (i = 0; i < Math.round(b.back); i++) {
+        ph = (t * 0.9 + i * 0.4) % 1;
+        ctx.globalAlpha = Math.sin(ph * Math.PI);
+        ctx.fillStyle = '#c8ecff'; ctx.strokeStyle = INK; ctx.lineWidth = 2.2 * u;
+        var swx = x + (i % 2 ? 78 : -62) * k, swy = y - (150 - ph * 46) * k;
+        ctx.beginPath(); ctx.moveTo(swx, swy - 13 * k); ctx.quadraticCurveTo(swx + 9 * k, swy + 3 * k, swx, swy + 6 * k); ctx.quadraticCurveTo(swx - 9 * k, swy + 3 * k, swx, swy - 13 * k); ctx.stroke(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     if (b.flinch > 0.4 || b.dying >= 0) {          // 当たった瞬間は白く光る
       ctx.globalAlpha = b.dying >= 0 ? 0.9 : (b.flinch - 0.4) * 1.3;
       Art.put(ctx, Art.glowW, x, y - 105 * k, k * 5.2);
@@ -335,20 +351,78 @@
       if (r.t < 0) continue;
       s = F.sc(r.z) * u; x = r.x * W; hop = Math.abs(Math.sin(r.t * 15 + r.ph)) * 16 * s; y = F.gy(r.z) - hop;
       if (r.kind === 'friend') { Art.put(ctx, Art.friend, x, y - 6 * s, s * 1.25); continue; }
+      if (r.kind === 'stand') { drawStand(r, x, F.gy(r.z), s, t); continue; }
+      if (r.kind === 'peek') { drawPeek(r, x, F.gy(r.z), s * 1.5, t); continue; }
       s *= 1.5;                                    // ほかのモクモクより ひとまわり大きい（どれが逃げているか、ひと目で分かる）
       ctx.globalAlpha = 0.5; Art.put(ctx, Art.glowW, x, y - 30 * s, s * 2.6); ctx.globalAlpha = 1;
       Art.put(ctx, Art.nigeMob, x, y, s);
       sg = r.sign;
       if (sg) {                                    // 頭の上に、式の札
-        var k = Math.min(1, 150 / sg.w) * s * 0.8, bw = sg.w * k + 10 * s, bh = 26 * s, by = y - 72 * s;
-        ctx.save();
-        if (R.mirror) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.translate(-x, 0); }   // 戦場を左右反転していても、字は読める向きに
-        Art.tools.rrect(ctx, x - bw / 2, by - bh / 2, bw, bh, 6 * s);
-        ctx.fillStyle = '#fff7e0'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3 * s; ctx.stroke();
-        Art.put(ctx, sg, x, by, k);
-        ctx.restore();
+        drawSign(sg, x, y - 72 * s, s);
       }
     }
+  }
+
+  // 式の札（字は、戦場を左右反転していても読める向きに）
+  function drawSign(sg, x, y, s) {
+    var k = Math.min(1, 150 / sg.w) * s * 0.8, bw = sg.w * k + 10 * s, bh = 26 * s;
+    ctx.save();
+    if (R.mirror) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.translate(-x, 0); }
+    Art.tools.rrect(ctx, x - bw / 2, y - bh / 2, bw, bh, 6 * s);
+    ctx.fillStyle = '#fff7e0'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3 * s; ctx.stroke();
+    Art.put(ctx, sg, x, y, k);
+    ctx.restore();
+  }
+  // 正解したけれど ゆっくりだった式：地面から顔を出して見ている → 札をふる → もぐる（逃げない）
+  function drawPeek(r, x, y, s, t) {
+    var up = Math.min(1, r.t / 0.18) * (r.t > 1.85 ? Math.max(0, 1 - (r.t - 1.85) / 0.25) : 1), hh = 46 * s * up;
+    if (hh < 1) return;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x - 90 * s, y - 130 * s, 180 * s, 130 * s); ctx.clip();
+    Art.put(ctx, Art.nigeMob, x + Math.sin(t * 5) * 2 * s, y + 46 * s - hh + 8 * s, s);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(22,24,72,0.35)'; ctx.beginPath(); ctx.ellipse(x, y, 26 * s, 5 * s, 0, 0, 6.283); ctx.fill();
+    if (r.sign && up > 0.5) {
+      ctx.save(); ctx.translate(x, y - hh - 24 * s); ctx.rotate(Math.sin(r.t * 9) * 0.12); ctx.translate(-x, -(y - hh - 24 * s));
+      drawSign(r.sign, x, y - hh - 24 * s, s);
+      ctx.restore();
+    }
+  }
+  // 結果の画面：この合戦で なかまになった相手が、名札つきで主人公のとなりに立つ
+  function drawStand(r, x, y, s, t) {
+    var k = s * 3 * Math.min(1, r.t / 0.2), hop = Math.abs(Math.sin(t * 5 + r.ph)) * 12 * s;
+    ctx.fillStyle = 'rgba(22,24,72,0.22)'; ctx.beginPath(); ctx.ellipse(x, y, 40 * s, 7 * s, 0, 0, 6.283); ctx.fill();
+    Art.put(ctx, Art.friend, x, y - 34 * s - hop, k);
+    if (r.sign) drawSign(r.sign, x, y + 20 * s, s * 1.15);
+  }
+
+  // 主人公の頭の上にたまる星の玉（考えている間。段が上がるほど大きく、まわる光と粒がふえる）。残り時間ではなく「たまる」絵：へらない
+  function drawOrb(t) {
+    var h = F.hero, a = h.powerA, o, i, an, n, k, p = h.powerPulse;
+    if (a < 0.05) return;
+    o = F.orbPos(); k = o.r / 24 * (1 + 0.28 * p + Math.sin(t * 5) * 0.03);
+    ctx.globalAlpha = 0.75; Art.put(ctx, Art.glow, o.x, o.y, k * 2.6);
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(t * 0.7);
+    ctx.globalAlpha = 0.5 + 0.12 * a; ctx.drawImage(Art.rays.c, -64 * k * 0.9, -64 * k * 0.9, 128 * k * 0.9, 128 * k * 0.9);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 0.92, 0, 6.283); ctx.fillStyle = 'rgba(255,250,214,0.55)'; ctx.fill();
+    ctx.strokeStyle = '#fff6c4'; ctx.lineWidth = 2.6 * u; ctx.stroke();
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(Math.sin(t * 2.2) * 0.25); ctx.drawImage(Art.star.c, -24 * k * 0.86, -24 * k * 0.86, 48 * k * 0.86, 48 * k * 0.86); ctx.restore();
+    n = Math.round(a) * 3;                         // まわりを回る光の粒と、足もとから のぼっていく粒
+    for (i = 0; i < n; i++) {
+      an = t * (1.6 + 0.3 * (i % 3)) + i * 6.283 / n;
+      ctx.globalAlpha = 0.9;
+      Art.put(ctx, Art.spark, o.x + Math.cos(an) * o.r * 1.75, o.y + Math.sin(an) * o.r * 0.72, u * (0.4 + 0.14 * a));
+      an = (t * 0.8 + i / n) % 1;
+      ctx.globalAlpha = Math.sin(an * Math.PI) * 0.9;
+      Art.put(ctx, Art.spark, o.x + Math.sin(i * 2.3) * 46 * u * (1 - an), F.gy(h.z) - 10 * u - an * (F.gy(h.z) - 10 * u - o.y), u * 0.6);
+    }
+    if (p > 0.02) {                                // 1段大きくなった瞬間：輪が ひろがる
+      ctx.globalAlpha = p; ctx.strokeStyle = '#ffe45c'; ctx.lineWidth = 5 * u * p;
+      ctx.beginPath(); ctx.arc(o.x, o.y, o.r * (1.1 + (1 - p) * 2.4), 0, 6.283); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawHero(t) {
@@ -409,6 +483,7 @@
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+    drawOrb(t);
   }
 
   // ------------------------------------------------------------ 粒・星・斬撃
@@ -564,6 +639,16 @@
           ctx.restore();
         } else Art.put(ctx, t.spr, tx, t.y, s);
         if (t.sub && t.t > 0.07) Art.put(ctx, t.sub, tx + 6 * u, t.y + (t.spr.h * 0.5 + 12) * t.k * u, t.k * u);
+      } else if (t.kind === 'roll') {              // とどめ：この合戦でかえした星の合計が、大きく回って止まる
+        s = t.k * u * (t.t < 0.1 ? 1.5 - 5 * t.t : 1);
+        var rv = Math.round(t.from + (t.to - t.from) * ease(Math.min(1, Math.max(0, t.t - 0.12) / 0.75))), rx = String(rv), px = 58 * s, tw;
+        ctx.globalAlpha = a;
+        ctx.font = Art.font(px, 'impact'); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+        tw = ctx.measureText(rx).width;
+        Art.put(ctx, Art.star, tx - tw / 2 - 30 * s, t.y, 62 * s / 48);
+        ctx.strokeStyle = INK; ctx.lineWidth = 17 * s; ctx.strokeText(rx, tx - tw / 2 + 8 * s, t.y);
+        ctx.strokeStyle = '#e8362a'; ctx.lineWidth = 9 * s; ctx.strokeText(rx, tx - tw / 2 + 8 * s, t.y);
+        ctx.fillStyle = '#ffe45c'; ctx.fillText(rx, tx - tw / 2 + 8 * s, t.y);
       } else {                                     // +18 が浮き上がる
         s = (t.t < 0.1 ? 1.5 - 5 * t.t : 1) * t.k * u;
         y = t.y - 44 * u * ease(Math.min(1, k * 1.3));

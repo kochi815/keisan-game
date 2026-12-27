@@ -28,7 +28,12 @@
  *   同じ速さの子：1回目と 6〜10 回目の平均の差が ±15% 以内／速くなる子：+5% 以上の右上がり／
  *   遅い子（aoi_slow・yuki_slow）：ギア5 が合計 8 秒以上のプレイが 7 割以上／速い子（aoi・yuki）：ギア3 まで 15 秒以内・
  *   ギア5 に届くのが中央 20〜45 秒・合計 10 秒以上／実時間の中央 85〜115 秒／時計の停止 31 秒以内／
+ *   並べ方（flow.js。プレイテスト1周目）：ばね雲のすぐ次に ふみきり星が来ない・「ぬいた！」の大きな合図は1プレイに 2 回まで・
+ *   小5の1回目に 小数か受験の計算（分数・3.14・割合・逆算…）が必ず出る・考えている途中（ミスなし）で答えが出る ふみきり星が 5% 以下／
  *   基準高度（meta.js の ref）は 4 回目で決まり、10 回目までは下がることだけ・上がるのは そらランクだけ（checkRef。作った高度の並びで確かめる）
+ *
+ * 「出題」の行：受験の計算の数（1回目・2〜3回目・4〜10回目。小数は別）／流星ダッシュ1問の中央と 8 秒こえ（はじめの4回）／
+ *   夕やけまでの秒（はじめの4回の中央・90%）／星空に入ってから終わりまで（中央。後半は空の絵が天の川に変わる）。
  *
  * 「あつめるもの」の行（collect.js）：図鑑の数（3回目まで・さいご）／たびのゴール m／キャラクターと月に届いたプレイ（中央値と、届いた乱数の数）。
  *   月まで見るには --plays 70 --day-every 3 くらいで回す（判定には使わない）
@@ -43,6 +48,10 @@ const path = require('path');
 const fs = require('fs');
 const cp = require('child_process');
 const ROOT = path.join(__dirname, '..');
+// 受験の計算（小5）と小数。数えるだけ
+const EXAM = new Set(['frac_add_same', 'frac_add_diff', 'frac_sub_diff', 'frac_mul', 'frac_mul_int', 'frac_div', 'frac_reduce', 'frac_dec', 'pi_mul', 'inverse', 'mixed_ops', 'sq', 'gcd_lcm',
+  'percent', 'ratio', 'unit_metric', 'unit_time', 'trick_25', 'trick_dist', 'mul_teens']);
+const DEC = new Set(['dec_add', 'dec_sub', 'dec_mul', 'dec_mul_int', 'dec_div']);
 const T_STOP_MAX = 31;   // ふみきり星で時計が止まる合計の上限（予算 24 秒。30 秒に届いたら、ゲームが途中でも時計を動かす）
 
 function parseArgs(argv) {
@@ -164,6 +173,9 @@ function runOne(o) {
 
   // ---- 進める
   const plays = [], dump = [];
+  // 並べ方の数字（プレイごと）
+  const newMix = () => ({ exam: 0, dec: 0, dash: [], afterSpring: 0, springs: 0, pass: 0, heavy: 0, early: 0, sunset: null, stars: null });
+  let mix = newMix(), sprung = false, curKind = '', curHeavy = false;
   let ei = 0, frames = 0, ranks = {}, t0 = 0, playNo = 0, curDump = null, discards = 0;
   const maxFrames = 60 * 60 * 6 * o.plays;
   if (o.dump) {
@@ -177,7 +189,22 @@ function runOne(o) {
     G.update(1 / 60, simNow);
     for (; ei < S.events.length; ei++) {
       const e = S.events[ei];
+      if (e.type === 'launch') mix = newMix();
+      if (e.type === 'spring') { sprung = true; mix.springs++; }
+      if (e.type === 'problem') {
+        if (sprung && e.kind === 'step') mix.afterSpring++;
+        sprung = false; curKind = e.kind; curHeavy = e.kind === 'step' && !!S.item && S.item.par.std >= 6000;
+        if (curHeavy) mix.heavy++;
+      }
+      if (e.type === 'reveal' && curHeavy && S.judge && S.judge.misses === 0) mix.early++;
+      if (e.type === 'pass') mix.pass++;
+      if (e.type === 'zone' && e.zone === 'sunset') mix.sunset = (simNow - t0) / 1000;
+      if (e.type === 'zone' && e.zone === 'stars') mix.stars = simNow;
+      if (e.type === 'correct') {
+        if (curKind === 'dash') mix.dash.push(e.ms);
+      }
       if (e.type === 'launch') { t0 = simNow; playNo++; curDump = { no: playNo, rows: [], notes: [] }; }
+      if (e.type === 'problem') { if (EXAM.has(e.skill)) mix.exam++; else if (DEC.has(e.skill)) mix.dec++; }
       if (e.type === 'problem' && curDump) curDump.rows.push({ t: simNow - t0, e, item: S.item && S.item.p.key === e.key ? { std: S.item.par.std, w: S.item.par.w, T: S.item.par.T, light: S.item.light, first: S.item.first, last: S.item.last, quick: !!S.item.p.quick, ans: S.item.p.answer.text, review: !!S.item.p.review, pos: S.item.pos } : null });
       if (e.type === 'correct') {
         ranks[e.rank || '-'] = (ranks[e.rank || '-'] || 0) + 1;
@@ -186,7 +213,8 @@ function runOne(o) {
       if (curDump && /^(gear|spring|rush|zone|pass|charm|reveal|assist|fever|feverend|rankup|medal)$/.test(e.type)) curDump.notes.push({ t: simNow - t0, e });
       if (e.type === 'result') {
         const ranked = (ranks.S || 0) + (ranks.A || 0) + (ranks.B || 0);
-        plays.push(Object.assign({}, e, { S: ranked ? Math.round((ranks.S || 0) / ranked * 100) : 0, placing: !!L.summary(profile.learn, Date.now()).placing, probe: (L.pools(profile.learn) || {}).probe || null, ref: S.save && S.save.ref, rank: S.save && S.save.rank, best: S.save && S.save.best, discards, pauses,
+        mix.night = mix.stars != null ? (simNow - mix.stars) / 1000 : null;
+        plays.push(Object.assign({}, e, { mix, S: ranked ? Math.round((ranks.S || 0) / ranked * 100) : 0, placing: !!L.summary(profile.learn, Date.now()).placing, probe: (L.pools(profile.learn) || {}).probe || null, ref: S.save && S.save.ref, rank: S.save && S.save.rank, best: S.save && S.save.best, discards, pauses,
           tabiGoal: S.save && S.save.tabiGoal, zooN: S.save && S.save.zoo ? Object.keys(S.save.zoo).length : 0 }));
         if (curDump) { curDump.result = e; dump.push(curDump); curDump = null; }
         ranks = {}; discards = 0; pauses = 0;
@@ -270,6 +298,14 @@ function summarize(label, runs, o) {
     zoo3: median(ok.map((r) => r.plays[Math.min(2, r.plays.length - 1)].zooN || 0)), zooEnd: median(ok.map((r) => r.plays[r.plays.length - 1].zooN || 0)),
     goal: median(ok.map((r) => r.plays[r.plays.length - 1].tabiGoal || 0)), at,
   };
+  // 出題の並べ方
+  const m = all.map((p) => p.mix), first4 = [].concat.apply([], ok.map((r) => r.plays.slice(0, 4).map((p) => p.mix))), dash = [].concat.apply([], first4.map((x) => x.dash));
+  const at2 = (a, b, k) => mean([].concat.apply([], ok.map((r) => r.plays.slice(a, b).map((p) => p.mix[k]))));
+  s.mix = { afterSpring: m.reduce((n, x) => n + x.afterSpring, 0), pass: Math.max.apply(null, m.map((x) => x.pass)), exam: [at2(0, 1, 'exam'), at2(1, 3, 'exam'), at2(3, 10, 'exam')],
+    dec: [at2(0, 1, 'dec'), at2(1, 3, 'dec'), at2(3, 10, 'dec')], none1: ok.filter((r) => r.plays[0].mix.exam + r.plays[0].mix.dec === 0).length,
+    dashMed: median(dash) / 1000, dash8: dash.filter((x) => x > 8000).length / Math.max(1, dash.length),
+    heavy: m.reduce((n, x) => n + x.heavy, 0), early: m.reduce((n, x) => n + x.early, 0),
+    sunset: first4.map((x) => x.sunset).filter((x) => x != null), night: m.map((x) => x.night).filter((x) => x != null) };
   return s;
 }
 // 長く遊んだとき、上の空（オーロラ・月）に どのくらい着くか。基準高度が はじめの数回の運で高く決まると「何週間も着かない子」が出る
@@ -307,6 +343,7 @@ function line(s) {
     `${''.padEnd(22)} 1回目 ${s.first} → 6〜10回目 ${s.late}（${pct(s.drift)}）／2〜4回目 ${s.early} → 6〜10回目（${pct(s.drift2)}）→ 最後の3回 ${s.last3}（${pct(s.rise)}）\n` +
     `${''.padEnd(22)} S ${s.S}%（1回目 ${s.S1}%） ${s.n1.toFixed(1)} 問／回  ギア3まで 中央 ${s.gear3.toFixed(1)}s（15s こえ ${s.gear3Late}/${s.plays}）  ギア5 ${s.gear5Reach}/${s.plays} 回・届いた秒 ${q(s.gear5At, 0.1).toFixed(0)}〜${q(s.gear5At, 0.5).toFixed(0)}〜${q(s.gear5At, 0.9).toFixed(0)}・合計の中央 ${s.gear5Sec.toFixed(1)}s（1プレイの ${(s.gear5Share * 100).toFixed(0)}%）・8秒以上 ${s.gear5Ok}/${s.plays}\n` +
     `${''.padEnd(22)} 実時間 ${q(s.wall, 0.05).toFixed(0)}〜${q(s.wall, 0.5).toFixed(0)}〜${q(s.wall, 0.95).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  時計の停止 最長 ${s.stopped.toFixed(1)}s  延長 平均 ${s.over.toFixed(1)} 問  ゴースト ${s.wins}/${s.races} 勝  ランクアップ ${s.rankUps}  ゾーン ${JSON.stringify(s.zones)}` +
+    `\n${''.padEnd(22)} 出題 受験の計算 ${s.mix.exam.map((x) => x.toFixed(1)).join(' / ')} 問（小数 ${s.mix.dec.map((x) => x.toFixed(1)).join(' / ')}）  ダッシュ 中央 ${s.mix.dashMed.toFixed(1)}s・8秒こえ ${(s.mix.dash8 * 100).toFixed(0)}%  重い星の途中で答え ${s.mix.early}/${s.mix.heavy}  夕やけまで ${q(s.mix.sunset, 0.5).toFixed(0)}/${q(s.mix.sunset, 0.9).toFixed(0)}s  星空から終わり ${q(s.mix.night, 0.5).toFixed(0)}s` +
     `\n${''.padEnd(22)} あつめるもの 図鑑 3回目までに ${c.zoo3}・さいご ${c.zooEnd}/12  たびのゴール ${c.goal}m  ペンギン ${when('penguin')}  きつね ${when('kitsune')}  ロケット ${when('rocket')}  月 ${when('moon')}` + (s.zoneLong || '');
 }
 
@@ -391,6 +428,10 @@ if (require.main === module) {
         }
         const w = q(s.wall, 0.5);
         if (w < 85 || w > 115) bad.push(`${s.label}: 実時間の中央が ${w.toFixed(0)}s（85〜115）`);
+        if (s.mix.afterSpring) bad.push(`${s.label}: ばね雲のすぐ次が ふみきり星だった回が ${s.mix.afterSpring}`);
+        if (s.mix.pass > 2) bad.push(`${s.label}: 「ぬいた！」の大きな合図が1プレイに ${s.mix.pass} 回`);
+        if (/^yuki/.test(s.name) && s.mix.none1) bad.push(`${s.label}: 1回目に 小数・受験の計算が1問も無い子が ${s.mix.none1}/${s.n}`);
+        if (s.mix.early > s.mix.heavy * 0.05) bad.push(`${s.label}: 重い ふみきり星を考えている途中で答えが出た ${s.mix.early}/${s.mix.heavy}`);
         if (s.stopped > T_STOP_MAX) bad.push(`${s.label}: 時計の停止が最長 ${s.stopped.toFixed(1)}s`);
         if (s.dropped) bad.push(`${s.label}: 行きづまり（同じ問題で 40 秒進まない）で数えなかった乱数が ${s.dropped} 個`);
       } else if (s.rise < 0.05) bad.push(`${s.label}: 右上がりになっていない（2〜4回目 → 最後の3回 ${pct(s.rise)}）`);

@@ -239,8 +239,8 @@
   // 陣幕の前に、主人公（左）と、なかまの席（右へ6つ）。席は なかま → もうすぐ なかまの にげ武将（旗つき）の順に うまる。空いた席は ざぶとん
   // model = { seats: [{ kind: 'nakama'|'nige', flag }], slots: 席の数, col }
   M.camp = function (cv, w, h, dpr, model) {
-    var g = fit(cv, w, h, dpr), col = model.col, i, x, s, n = model.slots, x0 = w * 0.4, x1 = w * 0.92, seat, top = h * 0.17, bot = h * 0.8, gy = h * 0.9;
-    g.clearRect(0, 0, w, h);
+    var g = fit(cv, w, h, dpr), col = model.col, i, x, s, n = model.slots, x0 = w * 0.38, x1 = Math.min(w * 0.92, w - h * 0.42), seat, top = h * 0.17, bot = h * 0.8, gy = h * 0.9;
+    g.clearRect(0, 0, w, h);      // x1：右はしの席の旗（席の右へ 0.4h 出る）が切れない所まで
     // 陣幕：白い幕に、その子の色の帯と星
     [0.03, 0.97].forEach(function (f) { T.line(g, w * f, h * 0.97, w * f, h * 0.05, INK, h * 0.05); T.line(g, w * f, h * 0.97, w * f, h * 0.05, '#a06a34', h * 0.022); });
     T.rrect(g, w * 0.03, top, w * 0.94, bot - top, h * 0.03);

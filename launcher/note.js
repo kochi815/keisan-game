@@ -8,7 +8,8 @@
  *   KG.Growth.TABS   タブの id の一覧
  *   KG.GrowthView    ページを書くための道具（h / add / tx / prep / softStar …）と、ページの登録先 PAGES
  *
- * 押せるもの：data-kg-act = tab-mite / tab-log / tab-speed / tab-skill / tab-table / tab-drill（記録があるときだけ）/ tab-weak / back / table-<id>
+ * 押せるもの：data-kg-act = tab-mite / tab-log / tab-speed / tab-skill / tab-table / tab-drill（記録があるときだけ）/ tab-weak / back / table-<id> /
+ *              card-today / card-<日付>（みてみてカードのアルバム）
  * うでだめしのタブは、記録が1つも無いあいだは出さない（記録はゲームB「ほしのぼり」のタイムアタックで付く）。
  */
 (function () {
@@ -248,7 +249,7 @@
         if (x.b.classList.contains('gr-on') !== on) { x.b.classList.toggle('gr-on', on); drawIcon(x.cv, t.id, on ? t.c : null); }
         if (on) {
           title.textContent = tx(t.h, kanji);
-          sub.textContent = t.id === 'table' ? tx('tbTap', kanji) : t.id === 'speed' ? tx('gainHow', kanji) : '';
+          sub.textContent = t.id === 'table' ? tx('tbTap', kanji) : t.id === 'speed' && m.gains.length ? tx('gainHow', kanji) : '';
         }
       });
       body.textContent = '';

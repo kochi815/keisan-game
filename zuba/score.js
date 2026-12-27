@@ -22,14 +22,15 @@
   S.streakAt = function (lv) { return lv > 0 ? Tune.ikioiAt[lv - 1] : 0; };
 
   // 1問の正解で倒す数（＝かえした星）。
-  // o = { w: par().w, rank: 'S'|'A'|'B'|null, ikioi: 0〜4, revealed, rush: 流星タイム中か, comboStep: 総大将の連撃の何発目か（無ければ null）,
+  // o = { w: par().w, rank: 'S'|'A'|'B'|null, ikioi: 0〜4, revealed, rush: 流星タイム中か, rushStep: 流星タイムの何発目か（0〜）,
+  //       comboStep: 総大将の連撃の何発目か（無ければ null）,
   //       first: 合戦の1問目か, loose: 生まれて初めての合戦か }
   S.kill = function (o) {
     if (o.revealed) return Tune.killRevealed;
     // 生まれて初めての合戦は、目安がまだゆるく S が出やすい。速さの倍率を一定にして、1合戦目だけ高く出ないようにする
     var sp = o.loose ? Tune.looseMul : o.rank ? Tune.speedMul[o.rank] : 1;
     var n = Tune.killBase * clamp(o.w || 1, 0.6, 3) * sp * Tune.ikioiMul[clamp(o.ikioi | 0, 0, 4)];
-    if (o.rush) n = clamp(n * Tune.rushMul, Tune.killRush[0], Tune.killRush[1]);
+    if (o.rush) n = clamp(n * Tune.rushMul * (1 + Tune.rushStep * (o.rushStep | 0)), Tune.killRush[0], Tune.killRush[1]);   // 流星は1発ごとに大きく
     if (o.comboStep != null) n *= 1 + Tune.comboStep * o.comboStep;       // 連撃は1発ごとに大きく
     n = Math.max(Tune.killMin, Math.round(n));
     if (o.first) n = Math.max(n, Tune.killFirst);                          // 最初の1問は必ず「中」
@@ -42,10 +43,12 @@
   S.powOf = function (n) { return clamp((n - Tune.killMin) / (Tune.powFull - Tune.killMin), 0, 1); };
 
   // スタンプの言葉と絵。run = 同じランクが続いた回数（1〜）。同じ言葉・同じ絵が3回続かないようにする。
-  // 戻り値 { key: text.js の鍵, n: 言葉に入れる数（無ければ 0）, style: 絵の種類, fancy: 節目か }
+  // ms = かかった時間（省けば 0）。6秒以上かかった「はやい」は、言葉と秒が食いちがって見えるので、ほかのほめ言葉にして秒を出さない（ランクと星の数は同じ）
+  // 戻り値 { key: text.js の鍵, n: 言葉に入れる数（無ければ 0）, style: 絵の種類, fancy: 節目か, noSec: 秒を出さないか }
   var S_MILE = { 3: 'runS3', 5: 'runS5', 7: 'runS7', 10: 'runS10', 15: 'runS15', 20: 'runS20' };
   var B_WORDS = ['rankB', 'rankB2', 'rankB3'];
-  S.stamp = function (rank, run) {
+  var A_SLOW = ['rankA2', 'rankA3'];
+  S.stamp = function (rank, run, ms) {
     run = Math.max(1, run | 0);
     if (rank === 'S') {
       if (run <= 2) return { key: 'rankS', n: 0, style: run === 1 ? 'stampS' : 'stampS2', fancy: false };
@@ -53,13 +56,14 @@
       return { key: 'runS', n: run, style: run % 2 ? 'stampS2' : 'stampS', fancy: false };
     }
     if (rank === 'A') {
+      if (ms >= Tune.stampSlow) return { key: A_SLOW[run % 2], n: 0, style: run % 2 ? 'stampA' : 'stampA2', fancy: false, noSec: true };
       if (run <= 2) return { key: 'rankA', n: 0, style: run === 1 ? 'stampA' : 'stampA2', fancy: false };
       return { key: 'runA', n: run, style: run % 2 ? 'stampA' : 'stampA2', fancy: false };
     }
     return { key: B_WORDS[(run - 1) % 3], n: 0, style: 'stampB', fancy: false };
   };
 
-  // 合戦の★3つ：勝ち／正答率 90% 以上／しんそく率 40% 以上。d = { n: 解いた数, ok: きれいな正解, s: しんそくの数 }
+  // 合戦の★3つ：勝ち／正答率／しんそく率（境目は tune の star3Acc・star3S）。d = { n: 解いた数, ok: きれいな正解, s: しんそくの数 }
   // needOk / needS = あといくつで届いたか（届いていれば 0）
   S.stars3 = function (d) {
     var n = Math.max(1, d.n | 0), needOk = Math.max(0, Math.ceil(Tune.star3Acc * n) - (d.ok | 0)), needS = Math.max(0, Math.ceil(Tune.star3S * n) - (d.s | 0));

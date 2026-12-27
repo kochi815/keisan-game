@@ -28,11 +28,17 @@
   var S = {
     scene: 'title',
     profile: null, save: null, flow: null,
+    flowMemo: {},                // 出題の組み立てが、プレイをまたいで覚えておくこと（flow.js）
     gt: 0,                       // ゲーム内の時刻（ms）
     item: null, judge: null,
     shownAt: 0, shownGt: 0, firstKeyAt: null, lastKeyAt: 0, idleFrom: 0, inputGt: 0,
     pausedInProblem: false, revealed: false, assisted: false, nudged: false, charmUsedHere: false, gearCut: false,
+    readyHinted: false,          // 待機の画面で1文字目を光らせた（「助けが出た問題」としては記録しない）
+    preMiss: 0,                  // 待機・結果で出ている1問目の打ちまちがい（発射前なので、ミスに数えない）
     guardUntil: 0,               // これより前（now）は入力を受けない
+    guardMax: 0,                 // 結果の画面・スタートの直後に、たたき続けている間 guardUntil を延ばしてよい上限
+    padOff: false,               // 受け付けない間は、テンキーそのものを止める（沈まない・光らない。「まだ」が見て分かる）
+    doneKey: '', doneAt: -1e9,   // さいごに答えを打ち終えたキーと時刻（指のはね返りを、次の問題のミスにしない）
     clockMs: 0, phase: 'main', clockStopped: false,
     gear: 1, grains: 0, fuel: 0, feverAlt: 0, landGt: 0, stallGt: 0, drainFrom: 0,
     charm: true, sinceMiss: 0, combo: 0, streakS: 0,
@@ -43,9 +49,13 @@
     ending: 0,                   // ラストジャンプの残り（ms）
     slow: 1,                     // 演出の時間の進み方（ラストジャンプのスローモーション）
     stats: null,
-    series: [], ghost: null, ghostAlt: 0, ghostAhead: false, passCool: 0,
+    series: [], ghost: null, ghostAlt: 0, ghostAhead: false,
+    passN: 0, overBehind: false, overPass: false,   // 相手をぬいた回数／延長フライトに負けたまま入った／延長フライトで逆転した
     nextGhost: null,             // 次の回の相手（結果・待機の間に決めておく）
-    zones: null, zoneIdx: 0,     // この回のゾーンの境目 { ref, fixed, blend, list }（その子の基準高度から）
+    zones: null, zoneIdx: 0,     // この回のゾーンの境目 { ref, fixed, blend, list, sky }（その子の基準高度から）
+    townFound: false,            // はじめての回で、町の空のなかま（ことり）を見せた
+    galaxy: false,               // 星空の後半（天の川）に入った
+    look: 0,                     // この回の夜空の「ちがい」の番号（通算の回数から。星座の形・通りすぎるもの。sky.js）
     plats: [],                   // 足場 { alt, type, dip, pop, born }
     ch: { y: 0, mode: 'stand', t0: 0, y0: 0, yA: 0, H: 0.2, apexMs: 500, landMs: 1000, hover: false, sy: 1, sv: 0, crouch: 0, rot: 0, spin: 0, vy: 0, big: 0,
       x: 0, x0: 0, xT: 0, side: 1, kickGt: -1e9, kickAmp: 0, onStar: false, starIn: false },
@@ -58,7 +68,8 @@
 
   function newStats() {
     return { n: 0, ok: 0, miss: 0, air: 0, gear5Ms: 0, gear3At: null, gear5At: null, maxGear: 1, fevers: 0, times: [], grew: null,
-      steps: 0, stepMs: 0, springs: 0, wallStart: 0, stoppedMs: 0, labelsAir: 0, polished: 0, clouded: 0, cleared: 0 };
+      steps: 0, stepMs: 0, springs: 0, wallStart: 0, stoppedMs: 0, labelsAir: 0, polished: 0, clouded: 0, cleared: 0,
+      skills: {}, clearedText: '' };       // skills：きれいに解いた数（計算の種類ごと）、clearedText：こくふくした式（さいごの1つ）
   }
 
   function ev(type, extra) {
@@ -92,6 +103,8 @@
     S.pausedInProblem = false;
     S.revealed = false;
     S.assisted = false;
+    S.readyHinted = false;
+    S.preMiss = 0;
     S.nudged = false;
     S.charmUsedHere = false;
     S.gearCut = false;
@@ -99,6 +112,7 @@
     Sfx.hush(S.clockStopped, !!item.p.review);           // ふみきり星の間は BGM が静まる（くもり星は、くもった音）
     S.stallGt = S.gt + item.par.T * T.STALL_FIRST;
     UI.showProblem(item, mode);
+    if (item.fresh) UI.banner(tx.ahead(L.skill(item.p.skill).short), 'found');       // 3年生の先取りに、はじめて会った
     ev('problem', { key: item.p.key, text: item.p.text, tier: item.p.tier, skill: item.p.skill, kind: item.kind, timed: item.timed, T: Math.round(item.par.T), w: item.par.w });
   }
 
@@ -119,13 +133,15 @@
     S.over = null; S.ending = 0; S.slow = 1;
     S.stats = newStats();
     S.series = [0];
-    S.ghostAlt = 0; S.ghostAhead = false; S.passCool = 0;
+    S.ghostAlt = 0; S.ghostAhead = false; S.passN = 0; S.overBehind = false; S.overPass = false;
     S.zoneIdx = 0;
+    S.galaxy = false;
     S.drift = 0;
     S.cruise = 0;
     S.sink = 0;
     UI.setGear(1);
     UI.setOver(false);
+    UI.setSpurt(false);
     Fx.clear();
     placeStart();
   }
@@ -136,7 +152,7 @@
     var learn = S.profile.learn, wall = Date.now();
     L.startSession(learn, wall);
     S.sessionOpen = true;
-    S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, now: function () { return Date.now(); } });
+    S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, memo: S.flowMemo, now: function () { return Date.now(); } });
     S.nextGhost = M.opponent(S.save, wall);
     // はじめて遊ぶ子：エンジンの目安がゆるい間（通算 LOOSE_N 問まで）は、S を A として数える
     var done = 0;
@@ -151,6 +167,7 @@
   function armRun() {
     S.ghost = S.nextGhost;
     S.zones = M.zones(S.save, S.profile.grade);
+    S.look = S.save.flights || 0;
     UI.setRun({ ghost: S.ghost, zones: S.zones, save: S.save });
   }
 
@@ -160,6 +177,9 @@
     setScene('ready');
     prepare(now);
     armRun();
+    // ボタンを2度たたいた指が、下のテンキー（7・8・0 の所）に当たって、いきなりミスにならないように
+    S.guardUntil = now + T.START_GUARD_MS;
+    S.guardMax = now + T.START_GUARD_MAX_MS;
     Sfx.startBgm(1);
     Sfx.calm();
   }
@@ -175,6 +195,7 @@
       UI.hideResult();
     }
     armRun();
+    S.stats.miss = 0;                         // 発射する前の打ちまちがいは、数えない
     S.stats.wallStart = now;
     setScene('play');
     Sfx.startBgm(1);
@@ -320,12 +341,15 @@
     var it = S.item, p = it.p, j = S.judge, st = S.stats, par = it.par;
     var ms = now - S.shownAt;
     var first = S.scene !== 'play' ? false : st.n === 0;
+    // とても軽い計算（10までの計算・×1）を、まちがえずに遅かっただけ：よそ見とみなして、時間も助けも記録しない（あしたの くもり星にしない）。
+    // 軽い計算の答えは 7 秒で出るので、答えが出るまで手が止まっていた1問も同じ（復習の問題はのぞく。高さは「答えを見た」のまま）
+    var idle = j.misses === 0 && (S.revealed ? !p.review : S.assisted || ms > par.std * T.SLOW_STD) && S.flow.trivial(p);
     var rep = L.report(S.profile.learn, p, {
       ms: ms, firstKeyMs: S.firstKeyAt != null ? S.firstKeyAt - S.shownAt : ms,
-      misses: j.misses, revealed: S.revealed, assisted: S.assisted, quickFix: j.quickFix,
-      noTime: first || S.pausedInProblem, wrong: j.wrong, now: Date.now(),
+      misses: j.misses, revealed: S.revealed && !idle, assisted: S.assisted && !S.readyHinted && !idle, quickFix: j.quickFix,
+      noTime: first || S.pausedInProblem || idle, wrong: j.wrong, now: Date.now(),
     }) || {};
-    var rank = rep.rank || null;
+    var rank = rep.rank || (idle && !S.revealed && !first && !S.pausedInProblem ? 'B' : null);
     var clean = j.misses === 0 && !S.revealed;
     var inAir = S.ch.mode === 'fly' && !S.ch.onStar;
     var air = st.n > 0 && (inAir || rank === 'S');
@@ -370,6 +394,7 @@
     if (clean) { st.ok++; S.combo++; S.sinceMiss++; if (!S.charm && S.sinceMiss >= T.CHARM_RECOVER) S.charm = true; }
     S.streakS = clean && rank === 'S' ? S.streakS + 1 : it.light && clean ? S.streakS : 0;
     if (clean && !first && !S.pausedInProblem && !it.light) st.times.push(ms);
+    if (clean && !it.light) st.skills[p.skill] = (st.skills[p.skill] || 0) + 1;
     if (air) st.air++;
     if (it.kind === 'step') { st.steps++; st.stepMs += ms; }
     if (spring) st.springs++;
@@ -380,10 +405,12 @@
       if (!st.grew || rep.parBefore - rep.parAfter > st.grew.before - st.grew.after) st.grew = { skill: p.skill, before: rep.parBefore, after: rep.parAfter };
     }
     // くもり星（復習）：きれいに答えると みがかれる。卒業（箱5で正解）で星座に加わる。新しくくもった数も数えておく
+    // 時計を止めずに出した軽い復習（流星ダッシュの中）も、みがいた数には入れる。大きな合図は出さない
     var cloudy = it.kind === 'step' && !!p.review, polished = cloudy && clean, toSky = polished && !!rep.review && !!rep.review.cleared;
+    if (!cloudy && p.review && clean) st.polished++;
     if (polished) {
       st.polished++;
-      if (toSky) st.cleared++;
+      if (toSky) { st.cleared++; st.clearedText = p.text; }
       var star = S.plats[S.plats.length - 1];
       if (star && star.cloudy) star.polishGt = S.gt;
       ev('polish', { key: p.key, box: rep.review ? rep.review.box : null, cleared: toSky });
@@ -404,7 +431,7 @@
     // ---- 次の問題（同じフレームで出す。すべり込みの間も打てる）
     var next = null;
     if (!endNow) {
-      next = S.flow.next({ phase: S.phase, misses: j.misses, revealed: S.revealed, stopLeftMs: T.STOP_BUDGET_MS - st.stoppedMs, stepMs: st.steps ? st.stepMs / st.steps : 0, clockMs: S.clockMs, lastMs: ms });
+      next = S.flow.next({ phase: S.phase, misses: j.misses, revealed: S.revealed, assisted: S.assisted, stopLeftMs: T.STOP_BUDGET_MS - st.stoppedMs, stepMs: st.steps ? st.stepMs / st.steps : 0, clockMs: S.clockMs, lastMs: ms });
       S.flow.refresh(next);
     }
 
@@ -420,7 +447,7 @@
       item: it, rank: rank, ms: ms, clean: clean, air: air, inAir: inAir, spring: spring, step: it.kind === 'step',
       gain: m + bonus, bonus: bonus, grains: gained, gearUp: S.gear > gearBefore, showAir: air && st.labelsAir++ < 2,
       over: !!S.over, overN: S.over ? S.over.n : 0, streak: S.streakS, w: par.w, chainLen: S.chainLen, launch: it.kind === 'launch',
-      cloudy: cloudy, polished: polished, toSky: toSky,
+      cloudy: cloudy, polished: polished, toSky: toSky, pb: !!rep.pb && !loose, text: p.text,
     });
     if (polished) Sfx.polish(toSky);
 
@@ -438,6 +465,19 @@
   function miss(key, r, now) {
     var st = S.stats, j = S.judge;
     st.miss++;
+    // 待機・結果の画面に出ている1問目：まだ飛んでいないので、ミスに数えない（おまもりも使わない）。2回つづいたら答えを見せる
+    if (S.scene !== 'play') {
+      S.preMiss++;
+      ev('miss', { key: key, problemKey: S.item.p.key, expected: r.expected, misses: S.preMiss, pre: true });
+      Sfx.miss();
+      UI.miss(key);
+      if (S.revealed) { UI.hint(j.assist(now)); return; }
+      if (S.preMiss >= 2) { reveal(now); return; }
+      S.judge = KG.Judge.create(S.item.p);
+      S.guardUntil = Math.max(S.guardUntil, now + 350);
+      UI.msg(tx.miss, 'miss');
+      return;
+    }
     S.idleFrom = S.gt;                                   // 助けまでの時計は、受理されたキーとミスでだけ戻す
     ev('miss', { key: key, problemKey: S.item.p.key, expected: r.expected, misses: j.misses });
     // 延長フライトはミスで終わる（おまもりが守ったときは続く）。終わるときは「おしい」の音もゆれも出さず、
@@ -496,7 +536,31 @@
 
   function accepting(now) {
     return !!S.item && !!S.judge && (S.scene === 'ready' || S.scene === 'play' || S.scene === 'result') &&
-      !P.paused && now >= S.guardUntil && now >= S.judge.ignoreUntil && !S.judge.done;
+      !P.paused && !S.padOff && now >= S.guardUntil && now >= S.judge.ignoreUntil && !S.judge.done;
+  }
+
+  // 答えの最後のキーを強くたたいた指のはね返り（同じキーが、すぐもう一度）。次の式の1文字目として正しいなら、そのまま受け取る。
+  // 「次の式は 0 秒から受け付ける」は変えない（ほかのキーは、いつでもすぐ打てる）。タイムアタック（drill.js）でも使う
+  function bounced(key, now, judge, p) {
+    return key === S.doneKey && now - S.doneAt < T.BOUNCE_MS && judge.count === 0 && p.answer.keys[0] !== key;
+  }
+
+  // 吹き出し・キャラクター・式バーを押した子への案内（「答えると発射」は変えない。どこで答えるのかを見せる）。
+  // はじめて遊ぶ子の待機の画面では、8 秒待たずに1文字目のキーを光らせる
+  function poke() {
+    var now = performance.now(), drill = !!(NB.Drill && NB.Drill.active());
+    if (drill ? !NB.Drill.waiting(now) : !(S.scene === 'ready' || S.scene === 'result') || !accepting(now)) return false;
+    ev('poke', {});
+    UI.poke();
+    if (!drill && S.scene === 'ready' && S.save && !S.save.flights && !S.revealed) readyHint(now);
+    return true;
+  }
+  function readyHint(now) {
+    if (!S.assisted) ev('assist', { key: S.item.p.key, scene: 'ready' });
+    S.assisted = true;
+    S.readyHinted = true;
+    S.nudged = true;
+    UI.hint(S.judge.assist(now));
   }
 
   // 光らせるキーの決まり（ARCHITECTURE 13.2）：光らせるのは r.light と judge.assist() / nudge() の戻り値だけ。
@@ -506,8 +570,13 @@
     if (NB.Drill && NB.Drill.active()) { NB.Drill.onKey(key); return; }      // タイムアタックの間は drill.js が受ける
     var now = performance.now();
     var open = accepting(now);
+    if (open && bounced(key, now, S.judge, S.item.p)) { ev('key', { key: key, accepted: false }); ev('bounce', { key: key }); return; }
     ev('key', { key: key, accepted: open });
-    if (!open) return;
+    if (!open) {
+      // スタートのボタンを3度・4度たたいている指：止まるまで待つ
+      if (S.scene === 'ready' && now < S.guardUntil && now < S.guardMax) S.guardUntil = Math.min(S.guardMax, now + T.START_GUARD_MS);
+      return;
+    }
     S.inputGt = S.gt;
     var j = S.judge, r = j.press(key, now);
     switch (r.status) {
@@ -523,6 +592,8 @@
         UI.typed(j, key);
         UI.hint(S.revealed && !r.done ? j.assist(now) : null);
         if (r.done) {
+          S.doneKey = key;
+          S.doneAt = now;
           UI.streak(key);
           correct(now);
         } else {
@@ -577,6 +648,8 @@
     },
     start: function () { if (S.scene === 'title') toReady(performance.now()); },
     onKey: onKey,
+    poke: poke,
+    padTap: function () { I.padTap(performance.now()); },      // 止めている間のテンキーがたたかれた（ui.js から）
     update: function (dt, now) { I.update(dt, now); },
     accepting: accepting,
     grainsNow: grainsNow,
@@ -589,7 +662,8 @@
         if (S.flow) S.flow.end(S.item);
         if (S.sessionOpen) L.endSession(S.profile.learn, Date.now());
         S.sessionOpen = false;
-        KG.Store.save(S.profile);
+        if (I.halfAlt() != null) I.saveHalf();
+        else KG.Store.save(S.profile);
       } catch (e) { /* 移動は止めない */ }
       Sfx.stopBgm(0.2);
       P.resume('nobori');
@@ -632,5 +706,5 @@
   };
   I.S = S; I.ev = ev; I.clamp = clamp; I.median = median; I.setScene = setScene; I.present = present; I.prepare = prepare;
   I.launch = launch; I.land = land; I.flightY = flightY; I.setGear = setGear; I.endFever = endFever; I.reveal = reveal;
-  I.graceFor = graceFor; I.drainFrac = drainFrac;
+  I.graceFor = graceFor; I.drainFrac = drainFrac; I.bounced = bounced; I.readyHint = readyHint;
 })();

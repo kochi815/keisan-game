@@ -10,7 +10,7 @@
   var ctx, geo, Art, T, S, tx, Fx;
   var color = '#ff6b9a';
   var time = 0;
-  var st = { altPop: 0, gearPop: 0, overPop: 0, banner: null, queue: [], lastAlt: 0, runAt: 0 };
+  var st = { altPop: 0, gearPop: 0, overPop: 0, ghostPop: 0, banner: null, queue: [], lastAlt: 0, runAt: 0 };
   var MEDAL = { bronze: ['#e9a05c', '#a8612a'], silver: ['#eef3fb', '#8f9fba'], gold: ['#ffe066', '#d99a12'] };
   // 高度ものさしの色：そのゾーンの空の色
   var ZONE_COL = { town: '#58b4fb', cloud: '#e6f5ff', sunset: '#ff9db2', stars: '#3b3a94', aurora: '#27a394', moon: '#ffe9a6' };
@@ -118,10 +118,15 @@
     var shown = Math.round(S.camAlt);
     if (shown !== st.lastAlt) { st.altPop = Math.min(1, st.altPop + 0.5); st.lastAlt = shown; }
     st.altPop = Math.max(0, st.altPop - dt * 5);
+    st.ghostPop = Math.max(0, st.ghostPop - dt * 1.8);
     var as = (50 + 7 * st.altPop) * u, str = tx.meters(shown), impact = "'KG Impact', 'KG Round', sans-serif";
     var tw = textW(str, as, impact);
     text(str, x - 12 * u, 92 * u, as, '#ffffff', 9 * u, impact);
     text('m', x - 12 * u + tw / 2 + 16 * u, 98 * u, 26 * u, '#ffffff', 7 * u, impact);
+    // ラストスパートと延長フライトの間は、高さが 1.5 倍（かせぎ時）だと、ずっと出しておく
+    if (S.phase !== 'main' && S.scene === 'play' && S.item) {
+      text(tx.spurtTag, x - 12 * u + tw / 2 + 70 * u, 90 * u, (27 + 2.5 * Math.sin(time * 9)) * u, '#ffd23e', 6.5 * u, "'KG Pop', 'KG Round', sans-serif");
+    }
 
     // ---- ギア：5つの粒。いまのギアまで色がつき、次の粒に「粒」がたまっていく。
     //      ギア5（ながれ星モード）は金色。燃料がへるにつれて、右から消えていく
@@ -261,10 +266,12 @@
     }
     if (gh) {
       var gy = yy(playing ? S.ghostAlt : gh.alt), gxc = x + dir * 19 * u;
-      // 相手のしるし：メダルの色の丸の上にゴースト（さっきの じぶん は白いまま）
-      if (MEDAL[gh.kind]) medalDot(gxc, gy, 12.5 * u, gh.kind);
+      // 相手のしるし：メダルの色の丸の上にゴースト（さっきの じぶん は白いまま）。もう一度ぬいたときは、印がはねるだけ
+      gxc += dir * Math.sin(st.ghostPop * Math.PI) * 14 * u;
+      var gk = (1 + 0.45 * st.ghostPop) * u;
+      if (MEDAL[gh.kind]) medalDot(gxc, gy, 12.5 * gk, gh.kind);
       ctx.globalAlpha = 0.95;
-      ctx.drawImage(Art.spr.ghost, gxc - 13 * u, gy - 14 * u, 26 * u, 28 * u);
+      ctx.drawImage(Art.spr.ghost, gxc - 13 * gk, gy - 14 * gk, 26 * gk, 28 * gk);
       ctx.globalAlpha = 1;
       // 相手の名前：待機の間と、発射して 5 秒のあいだ（結果の画面では、カードの下の「つぎの あいて」が同じことを言っている）
       // （待機の間は、左の「きょうの やること」が相手を言っている）
@@ -302,12 +309,12 @@
     // 大きなことば。kind で色が決まる
     banner: function (label, kind, o) {
       o = o || {};
-      push({ text: label, t: 0, life: o.life || (kind === 'gear' ? 1.0 : 1.3), size: o.size || (kind === 'zone' || kind === 'zonefx' ? 30 : kind === 'air' ? 30 : kind === 'spring' ? 40 : 38),
-        color: o.color || (kind === 'spurt' || kind === 'over' ? '#ffd23e' : kind === 'pass' ? '#bfffd9' : kind === 'fever' || kind === 'spring' || kind === 'gold' ? '#ffe066' : kind === 'air' || kind === 'zonefx' ? '#bff0ff' : '#ffffff') });
+      push({ text: label, t: 0, life: o.life || (kind === 'gear' ? 1.0 : 1.3), size: o.size || (kind === 'zone' || kind === 'zonefx' ? 30 : kind === 'found' ? 36 : kind === 'air' ? 30 : kind === 'spring' ? 40 : 38),
+        color: o.color || (kind === 'spurt' || kind === 'over' ? '#ffd23e' : kind === 'pass' ? '#bfffd9' : kind === 'fever' || kind === 'spring' || kind === 'gold' || kind === 'found' ? '#ffe066' : kind === 'air' || kind === 'zonefx' ? '#bff0ff' : '#ffffff') });
     },
     // ほかの言葉を消して、これだけを出す（ラストジャンプ）
     only: function (label) { st.queue.length = 0; st.banner = { text: label, t: 0, life: 1.25, size: 40, color: '#ffe066' }; },
-    pop: function (what) { if (what === 'alt') st.altPop = 1; else if (what === 'gear') st.gearPop = 1; else if (what === 'over') st.overPop = 1; },
+    pop: function (what) { if (what === 'alt') st.altPop = 1; else if (what === 'gear') st.gearPop = 1; else if (what === 'over') st.overPop = 1; else if (what === 'ghost') st.ghostPop = 1; },
     MEDAL: MEDAL,
   };
 })();

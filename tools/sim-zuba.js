@@ -10,6 +10,7 @@
  *   node tools/sim-zuba.js --stage map --battles 30 --per-day 3 --mode steady    国とり・レベル・解放・きょうのぶんの進み方を見る
  *   node tools/sim-zuba.js --speedup 0.03      「速くなる子」が1合戦ごとに速くなる割合
  *   node tools/sim-zuba.js --per-day 2         1日に何合戦するか（日をまたぐ復習＝にげ武将が出るように、仮想の日付を進める）
+ *   node tools/sim-zuba.js --stage map --json out.json          合戦ごとの記録（1問ずつ・幕ごと）を JSON にも書く（ほかの集計に使う）
  *   node tools/sim-zuba.js --days 0,0,1,1,2,4,4,8,8,15,15,32,32 --stage map    合戦ごとの日付を指定する（にげ武将が なかまになる所まで回す）
  *
  * 回しているもの：zuba/tune.js・text.js・stages.js・score.js・meta.js・game.js・acts.js・result.js と shared/store.js・learn.js・pad.js（判定）を
@@ -25,7 +26,8 @@
  *   ・速くなる子：星が右上がり（回帰の傾きが正で、8〜10 合戦目の平均 ＞ 1〜3 合戦目の平均）
  *   ・合戦の長さ：あおい役・ゆき役は 105〜135 秒、aoi_slow・yuki_slow は 170 秒以内（標準の5幕。乱数の平均と最長）
  *   ・遅い子（aoi_slow・yuki_slow）：12秒をこえる問題が2問つづくのは 1合戦に 0.6 回まで（重い問題の間あけ。間あけを入れる前の yuki_slow は 0.94 回）
- *   ・地図の道順（--stage map）：最初の解放が2合戦目までに開く／どの子も道順どおりに進む（毎合戦1つ先へ）／3合戦ごとに国を取る／
+ *   ・同じ速さの子：流星タイムの問数が下がっていかない（はじめの3合戦と さいごの3合戦の差が 15% 以内。むずかしい問題がまざると、上手になっても問数がへる）
+ *   ・地図の道順（--stage map）：自己ベストが、はじめの6合戦のうちに6割以上の子で出る（くらべる相手がいつも無い、にならない）／最初の解放が2合戦目までに開く／どの子も道順どおりに進む（毎合戦1つ先へ）／3合戦ごとに国を取る／
  *     1日の3合戦目に「きょうのぶん」の知らせが出る／レベルが下がらない
  */
 'use strict';
@@ -39,7 +41,7 @@ for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a.startsWith('--')) { const k = a.slice(2); const v = process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[++i] : '1'; args[k] = v; }
 }
-const ROOT = path.join(__dirname, '..');
+const ROOT = args.root ? path.resolve(args.root) : path.join(__dirname, '..');   // --root <別の版の置き場所>：前の版とくらべるとき
 const KIDS = args.kid ? String(args.kid).split(',') : ['aoi', 'yuki', 'aoi_slow', 'yuki_slow'];
 // 乱数は 16 通り：8 通りだと、合戦ごとの平均のぶれ（標準誤差 7% ほど）だけで「横ばい ±15%」を出たり入ったりする
 // （ゆっくりな小5役の 3日目の最初の合戦は、復習がまとまって戻るぶん 本当に 13% ほど低い。そこに ぶれが乗る）
@@ -48,6 +50,7 @@ const STAGE = args.stage || 'kusa3', PER_DAY = Number(args['per-day'] || 2), DET
 const DAYS = args.days ? String(args.days).split(',').map(Number) : null;      // 合戦ごとの日付（省くと PER_DAY から）
 const MAP = STAGE === 'map' || STAGE === 'auto';
 const MODES = args.mode ? String(args.mode).split(',') : ['steady', 'faster'];
+const JSON_OUT = args.json || '';
 const TRACE = Number(args.trace || 0);          // --trace N：乱数1の N 合戦目のイベントを全部出す
 const FRAME = 1000 / 60;
 
@@ -193,6 +196,13 @@ function runKid(kid, mode, seed) {
         console.log(`      [${((e.t - t0) / 1000).toFixed(1).padStart(6)}] ${e.type.padEnd(9)} ${JSON.stringify(o)}`);
       });
     }
+    // 1問ずつ（--json）
+    const probs = [];
+    if (JSON_OUT) ev.forEach((e) => {
+      if (e.type === 'problem') probs.push({ t: Math.round(e.t - t0), key: e.key, text: e.text, skill: e.skill, tier: e.tier, phase: e.phase, timed: e.timed, quick: e.quick, review: e.review, w: e.w });
+      else if (e.type === 'correct' && probs.length) Object.assign(probs[probs.length - 1], { ms: e.ms, rank: e.rank, n: e.n, kind: e.kind, misses: e.misses, revealed: e.revealed, ikioi: e.ikioi, at: Math.round(e.t - t0) });
+    });
+    const duel = ev.filter((e) => e.type === 'boss' && e.kind === 'duel' && e.state !== 'down').map((e) => ({ state: e.state, name: e.name, skill: e.skill }));
     const ph = {}; let last = null, lastT = t0;
     ev.forEach((e) => { if (e.type === 'problem' || e.type === 'result') { if (last) ph[last] = (ph[last] || 0) + (e.t - lastT); last = e.type === 'result' ? null : e.phase; lastT = e.t; } });
     const ranked = cor.filter((e) => e.rank), tiers = [0, 0, 0, 0], vanT = [0, 0, 0, 0];
@@ -210,6 +220,7 @@ function runKid(kid, mode, seed) {
       reveal: ev.filter((e) => e.type === 'reveal').length, star3: res.star3 || 0, near: res.near || '', best: !!res.best,
       firstOshi: (ev.find((e) => e.type === 'oshikura') || { t: Infinity }).t - t0,
       rushMs: (ev.find((e) => e.type === 'rush' && e.state === 'end') || {}).ms || 0,
+      quick: res.quick || 0, perfect: !!res.perfect, shrink: res.shrink || null, probs, duel, seed, b, ikioi1: (ev.find((e) => e.type === 'ikioi' && e.level === 1) || { t: Infinity }).t - t0,
       lv: res.lv || 0, took: res.took || '', unlock: res.unlock || '', daily: res.daily || 0, next: res.next || '', total: res.total || 0, day: clock.day,
     });
     nextStage = res.next || undefined;
@@ -225,6 +236,7 @@ const pct = (x) => (x * 100).toFixed(0) + '%';
 function slope(ys) { const n = ys.length, mx = (n - 1) / 2, my = mean(ys); let a = 0, b = 0; ys.forEach((y, i) => { a += (i - mx) * (y - my); b += (i - mx) * (i - mx); }); return a / b; }
 
 let bad = 0;
+const dump = [];
 const check = (cond, text) => { if (!cond) bad++; console.log(`      ${cond ? '○' : '×'} ${text}`); };
 const env0 = boot('guest', 1);                     // ステージの一覧を読むためだけ
 
@@ -233,6 +245,7 @@ for (const kid of KIDS) {
   for (const mode of MODES) {
     const all = [];
     for (let s = 1; s <= SEEDS; s++) all.push(runKid(kid, mode, s));
+    if (JSON_OUT) all.forEach((r) => r.forEach((x) => dump.push(Object.assign({ kid, mode }, x))));
     const col = (fn) => Array.from({ length: BATTLES }, (_, b) => mean(all.map((r) => fn(r[b]))));
     const stars = col((r) => r.stars), secs = col((r) => r.sec), ns = col((r) => r.n), Ss = col((r) => r.S), rush = col((r) => r.rush);
     const flat = all.reduce((a, r) => a.concat(r), []);
@@ -274,6 +287,7 @@ for (const kid of KIDS) {
       console.log('      きょう    ' + r1.map((x) => lpad(x.daily, 7)).join(''));
       const firstUnlock = all.map((r) => r.findIndex((x) => x.unlock) + 1);
       check(firstUnlock.every((v) => v >= 1 && v <= 2), `最初の解放は2合戦目までに開く（乱数ごとの合戦：${firstUnlock.join(' ')}）`);
+      if (BATTLES >= 6) { const b6 = all.filter((r) => r.slice(0, 6).some((x) => x.best)).length; check(b6 >= SEEDS * 0.6, `自己ベストが はじめの6合戦のうちに出る（${b6}/${SEEDS} 人。ぜんぶで1人 ${(flat.filter((r) => r.best).length / SEEDS).toFixed(1)} 回・全問正解 ${(flat.filter((r) => r.perfect).length / SEEDS).toFixed(1)} 回）`); }
       const list = env0.ZB.Stages.list;
       check(all.every((r) => r.every((x, i) => x.stage === list[Math.min(i, list.length - 1)].id || i >= list.length)), `道順どおりに進む（${BATTLES} 合戦で ${r1[Math.min(BATTLES, list.length) - 1].stage} まで）`);
       check(all.every((r) => r.every((x, i) => (i % 3 === 2 && i < list.length) === !!x.took)), '3合戦ごと（城に勝ったとき）に国を取る');
@@ -293,6 +307,8 @@ for (const kid of KIDS) {
     const rest = stars.slice(1), m = mean(rest), dev = Math.max(...rest.map((v) => Math.abs(v - m) / m));
     if (mode === 'steady') {
       check(dev <= 0.15, `横ばい：2〜${BATTLES} 合戦目の星が平均 ${Math.round(m)} の ±15% 以内（最大のずれ ${pct(dev)}。傾き 1合戦あたり ${(slope(rest) / m * 100).toFixed(1)}%）`);
+      const ra = mean(rush.slice(0, 3)), rz = mean(rush.slice(-3));
+      check(rz >= ra * 0.85, `流星タイムの問数が下がっていかない（1〜3 合戦目 ${ra.toFixed(1)} 問 → ${BATTLES - 2}〜${BATTLES} 合戦目 ${rz.toFixed(1)} 問）`);
       check(stars[0] <= m * 1.15, `1合戦目だけ高くない：1合戦目 ${Math.round(stars[0])}（2合戦目からの平均の ${pct(stars[0] / m)}。115% 以下）`);
     } else {
       const a = mean(stars.slice(0, 3)), z = mean(stars.slice(-3));
@@ -300,5 +316,6 @@ for (const kid of KIDS) {
     }
   }
 }
+if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(dump));
 console.log(bad ? `\nゲームA 早回し：× が ${bad} 件` : '\nゲームA 早回し：すべて ○');
 process.exit(bad ? 1 : 0);

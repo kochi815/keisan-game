@@ -8,7 +8,7 @@
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
   var $ = function (id) { return document.getElementById(id); };
-  var tx, Art, profile, taps = [];
+  var tx, Art, profile, taps = [], toastSeq = 0;
   var DOCK = ['quit', 'chara', 'drills', 'zukan', 'hoshi'];
   var DOCK_ID = { quit: 'btnQuit', chara: 'btnChara', drills: 'btnDrills', zukan: 'btnZukan', hoshi: 'btnHoshi' };
 
@@ -101,9 +101,10 @@
       row.appendChild(el('span', '', tx.todoDue(info.due)));
       box.appendChild(row);
     }
+    // たび：いちばん近い ごほうび（つぎに なかまになるキャラクター）まで。みんな そろったら、ゴールまで
     row = el('div', 'nb-todo-row');
-    row.appendChild(icon(Art.spr.moon, 26));
-    row.appendChild(el('span', '', tx.todoTabi(info.tabi.left)));
+    row.appendChild(info.reward.id ? charaIcon(info.reward.id, 26, false) : icon(Art.spr.moon, 26));
+    row.appendChild(el('span', '', tx.todoTabi(info.reward.left, info.reward.id ? tx.charas[info.reward.id] : '')));
     box.appendChild(row);
     if (mode === 'res') return;          // 結果の画面では、進みの線は出さない（低い画面で吹き出しにかからない高さにする）
     var bar = el('div', 'nb-tabibar'), fill = el('i');
@@ -127,6 +128,15 @@
   function sheetDrills(list) {
     var body = sheet(tx.drTitle, tx.drSub), grid = el('div', 'nb-drgrid' + (list.length > 9 ? ' nb-many' : ''));
     list.forEach(function (d) {
+      if (d.locked) {
+        // まだ開いていない種目：影のカードで見せる（こんな種目が待っている、と分かるように）
+        var lk = el('div', 'nb-drcard nb-lock');
+        lk.appendChild(el('b', 'nb-dr-name', d.name));
+        lk.appendChild(el('span', 'nb-dr-n', tx.drN(d.n)));
+        lk.appendChild(el('span', 'nb-dr-best', tx.drLock(d.need)));
+        grid.appendChild(lk);
+        return;
+      }
       var b = el('button', 'nb-drcard' + (d.rec ? ' nb-rec' : ''));
       b.setAttribute('data-kg-act', 'drill-' + d.id);
       if (d.rec) b.appendChild(el('span', 'nb-dr-rec', tx.drRec));
@@ -137,7 +147,10 @@
       best.appendChild(document.createTextNode(tx.drBest + ' ' + (d.best ? tx.drTime(d.best) : tx.drNone)));
       b.appendChild(best);
       var nx = el('span', 'nb-dr-next');
-      if (d.next) {
+      if (d.next && d.next.kind === 'self') {
+        nx.appendChild(icon(Art.spr.starSmall, 18));
+        nx.appendChild(document.createTextNode(tx.drSelfNext(d.next.at)));
+      } else if (d.next) {
         nx.appendChild(medal(d.next.kind, true));
         nx.appendChild(document.createTextNode(d.next.gap != null ? tx.drMedalNext(d.next.gap, tx.resMedal[d.next.kind]) : tx.drTime(d.next.at)));
       }
@@ -324,7 +337,8 @@
     $('deLast').textContent = r.first ? '' : r.best ? tx.drVsBest(r.ms - r.prevBest) : r.prevLast != null ? tx.drVsLast(r.ms - r.prevLast) : '';
     var nx = $('deNext');
     clear(nx);
-    if (r.next && r.next.gap != null) { nx.appendChild(medal(r.next.kind, true)); nx.appendChild(document.createTextNode(tx.drMedalNext(r.next.gap, tx.resMedal[r.next.kind]))); }
+    if (r.next && r.next.kind === 'self') { nx.appendChild(icon(Art.spr.starSmall, 22)); nx.appendChild(document.createTextNode(tx.drSelfNext(r.next.at))); }
+    else if (r.next && r.next.gap != null) { nx.appendChild(medal(r.next.kind, true)); nx.appendChild(document.createTextNode(tx.drMedalNext(r.next.gap, tx.resMedal[r.next.kind]))); }
     var hs = $('deHist'), ch = histChart(r);
     clear(hs);
     if (ch) { hs.appendChild(el('span', '', tx.drHist)); hs.appendChild(ch); }
@@ -364,9 +378,9 @@
       });
     },
 
-    // 結果：図鑑に増えた・なかまになった・月に着いた（いちばん大きい知らせを1つだけ）
-    toast: function (res) {
-      var box = $('toast'), c = res && res.collect;
+    // 結果：図鑑に増えた・なかまになった・月に着いた（いちばん大きい知らせを1つだけ）。delay（秒）＝お祝いのカードが消えてから出す
+    toast: function (res, delay) {
+      var box = $('toast'), c = res && res.collect, seq = ++toastSeq;
       clear(box);
       box.classList.remove('nb-on');
       if (!c) return null;
@@ -375,12 +389,14 @@
       if (kind === 'chara') { box.appendChild(charaIcon(c.charas[0], 52, false)); box.appendChild(el('span', '', tx.chNew(tx.charas[c.charas[0]]))); }
       else if (kind === 'moon') { box.appendChild(icon(Art.spr.moon, 46)); box.appendChild(el('span', '', tx.moonArrive)); }
       else {
-        // いくつも増えた回は、いちばん高い所のものの絵と、増えた数
-        var top = c.zoo[c.zoo.length - 1];
-        box.appendChild(icon(Art.zoo[top], 52));
-        box.appendChild(el('span', '', c.zoo.length > 1 ? tx.zooNewN(c.zoo.length) : tx.zooNew(tx.zoo[top])));
+        // いくつも増えた回は、増えたものの絵を小さく横にならべる（どれに会ったのかが分かる）
+        var many = c.zoo.length > 1, pics = el('span', 'nb-toast-pics' + (many ? ' nb-many' : ''));
+        c.zoo.slice(-6).forEach(function (id) { pics.appendChild(icon(Art.zoo[id], 52)); });
+        box.appendChild(pics);
+        box.appendChild(el('span', '', many ? tx.zooNewN(c.zoo.length) : tx.zooNew(tx.zoo[c.zoo[0]])));
       }
-      box.classList.add('nb-on');
+      if (delay > 0) setTimeout(function () { if (seq === toastSeq && $('result').classList.contains('nb-on')) { box.classList.add('nb-on'); NB.Sfx.unlock2(kind); } }, delay * 1000);
+      else box.classList.add('nb-on');
       anim(box, [{ transform: 'translateX(-30px)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 260, delay: 500, fill: 'backwards', easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
       return kind;
     },

@@ -35,6 +35,7 @@
  *               さいごに遊んだ合戦・解放と きがえ も本物の決まりで入る。ステージは地図の道順どおり kusa1 → kusa2 → kusa3 → take1 …）。
  *               meta.js が読めないときだけ、ひとつ前の形（v:2。ゲームが読んで v:3 に直す）を手で組む
  *     ゲームB … sessions { t, game:'nobori', n, ok, avgMs（中央値）, score（＝高度 m）, sec }
+ *               タイムアタックの回は { t, game:'nobori', mode:'drill', drill, n, ok, avgMs, sec }（score なし。nobori/drill.js と同じ）
  *               games.nobori は本物の nobori/meta.js（open → opponent → finish）に作らせる（v:2。ゴースト・メダル・基準高度・
  *               そらランクも本物の決まりで入る）。meta.js が読めないときだけ、同じ形を手で組む
  *   星の数・高度そのものは、ゲームの式を簡単にした仮の値（基本 × 問題の重さ par().w（絶対基準）× 速さ × いきおい／ギア。
@@ -42,9 +43,9 @@
  *   （はじめの2回：ボットのあおい役 ゲームA 1,480・1,515／ゲームB 504・697、ゆき役 ゲームA 1,822・2,197／ゲームB 980。
  *     仮の値は あおい型 ゲームA 1,290・1,854／ゲームB 403・354、ゆき型 ゲームA 2,607・2,572／ゲームB 900・274）。
  *   合成の子はボットの役より1問に時間がかかるので、1プレイの問題数は少なめ・ゲームAの sec は長めに出る。
- * - うでだめし（付けるとき）：ゲームBのあとに 1 種目（毎回同じ中身なので、タイムがだんだん縮む）。仕様ではゲームBの
- *   タイムアタックが KG.Learn.reportDrill を呼ぶ（spec-nobori 8章）。ゲームにその呼び出しが入るまでは、既定では付けない。
- * - 1日の終わりに KG.Growth.snapshot（のびポイントの積み上がり・「7日前 → いま」の控え）を取る。ゆびならしは済んだことにする。
+ * - うでだめし（付けるとき）：ゲームBのあとに 1 種目（毎回同じ中身なので、タイムがだんだん縮む）。ゲームBのタイムアタックが
+ *   KG.Learn.reportDrill を呼ぶ（spec-nobori 8章）のと同じ記録に、sessions の1行を足す。
+ * - 1日の終わりに KG.Growth.snapshot（のびポイントの積み上がり・「7日前 → いま」・星の最高・みてみてカードの控え）を取る。ゆびならしは済んだことにする。
  */
 'use strict';
 const path = require('path');
@@ -341,15 +342,17 @@ function simulate(id, opts) {
     drillI++;
     const probs = L.drill(st, did, rng);
     if (!probs.length) return t0;
-    let now = t0, total = 0, misses = 0;
+    let now = t0, total = 0, misses = 0, clean = 0;
     L.startSession(st, now);
     probs.forEach((prob, i) => {
       const r = solveOne(prob, now, false);
       total += r.res.ms; misses += r.res.misses;
+      if (!r.res.misses && !r.res.revealed) clean++;
       now += r.res.ms + 150;
     });
     L.reportDrill(st, did, { ms: total, misses, now });
     L.endSession(st, now);
+    p.sessions.push({ t: now, game: 'nobori', mode: 'drill', drill: did, n: probs.length, ok: clean, avgMs: Math.round(total / probs.length), sec: Math.round((now - t0) / 1000) });
     return now + 20000;
   }
 
@@ -421,7 +424,7 @@ function build(o) {
 function describe(p, end) {
   const sm = L.summary(p.learn, end), stars = [0, 0, 0, 0];
   sm.skills.forEach((s) => { stars[s.stars]++; });
-  return `${p.name}（小${p.grade}）: ${sm.totals.n} 問 / ${sm.totals.days} 日 / プレイ ${p.sessions.length} 回 / スキル ${sm.skills.length}（★0〜3: ${stars.join(' ')}）` +
+  return `${p.name}（小${p.grade}）: ${sm.totals.n} 問 / ${sm.totals.days} 日 / プレイ ${p.sessions.filter((s) => !s.mode).length} 回 / スキル ${sm.skills.length}（★0〜3: ${stars.join(' ')}）` +
     ` / 復習待ち ${sm.weak.length} / 克服 ${sm.cleared.length} / うでだめし ${sm.drills.filter((d) => d.best).length} 種目 / きょう ${sm.today.n} 問「${sm.highlight.text}」/ ${(JSON.stringify(p).length / 1024).toFixed(0)}KB`;
 }
 

@@ -211,6 +211,9 @@
     // 先陣：太鼓のロール1小節 → 曲
     pat('intro', 1, 'main', { don: 'o.o.o.o.x.x.xxXX', ka: '......o...o.o.o.', ten: 'ooooooooxxxxxxxx' });
     pat('main', 16, 'main', all(full));
+    // 二のとりで：前奏のあと、曲の後半から始まる（同じ国を続けて遊んでも、同じ出だしにならない）
+    pat('intro2', 1, 'late', { don: 'X...x...X.x.xxXX', ka: '..o...o...o.o.o.', ten: 'o.x.o.x.ooooxxxx' });
+    pat('late', 8, 'main', all([9, 10, 11, 12, 13, 14, 15, 16]));
     // 大乱戦：曲の後半を、こまかい太鼓で
     pat('melee', 8, 'melee', all([9, 10, 11, 12, 13, 14, 15, 16], {
       don: J(['X.x.x.xxX.x.x.x.', 'X.x.x.xxX.x.xxx.', 'X.x.x.xxX.x.x.x.', 'X.xxX.xxX.xxxxxx', 'X.x.x.xxX.x.x.x.', 'X.x.x.xxX.x.xxx.', 'X.x.x.xxX.x.x.x.', 'X.xxX.x.xxxxX...']),
@@ -267,6 +270,7 @@
   Sfx.bgmStart = function () {
     try {
       if (bgm) bgm.stop(0.05);
+      var st = stageNow();
       cfg = cfgNow();
       bgm = get(cfg.song);
       mode = 'battle'; ikioi = 0;
@@ -276,7 +280,7 @@
       bgm.setTranspose(cfg.tr);
       bgm.setBpm(cfg.bpm);
       applyLevel(0);
-      bgm.start({ pattern: 'intro', fadeIn: 0.03 });
+      bgm.start({ pattern: st && st.half ? 'intro2' : 'intro', fadeIn: 0.03 });
     } catch (e) { bgm = null; }
   };
   Sfx.bgmLevel = function (n) { ikioi = n | 0; applyLevel(0.4); };

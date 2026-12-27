@@ -29,6 +29,7 @@
   F.gust = 0;                    // 旗がはためく強さ（考えている間の「ため」）
   F.leaving = [];                // 去っていく武将（倒れた・逃げた）。次の武将が出てきても、最後まで描く
   F.runners = [];                // 逃げていく覆面のモクモク・駆け抜ける なかま
+  F.mix = [0.62, 0.17, 0.13, 0.08];
   F.night = 0; F.dawn = 0; F.nightT = 0; F.dawnT = 0;
   F.boss = null;
   F.sky = { stars: [], seq: 0 };
@@ -56,13 +57,16 @@
   function gapOf(m) { return (F.dense ? Tune.mobGapMelee : Tune.mobGap) * F.u * F.sc(m.z) * m.big / F.W; }
   function mobCap() { return F.dense ? Tune.mobMaxMelee : Tune.mobMax; }
 
+  // 敵4種の割合（ステージの設定の mix。main.js が合戦ごとに F.mix に入れる）
+  function pickKind(r) { var a = F.mix, i = 0; while (i < 3 && r >= a[i]) r -= a[i++]; return i; }
+
   function addMob(lane, x) {
     var m = free.pop() || {};
     var n = Tune.lanes;
     m.lane = lane;
     m.z = clamp((lane + 0.5 + rnd(-0.3, 0.3)) / n, 0.01, 0.99);
     m.x = x;
-    m.v = Math.random() < 0.62 ? 0 : Math.random() < 0.45 ? 1 : Math.random() < 0.6 ? 2 : 3;
+    m.v = pickKind(Math.random());
     m.big = Math.random() < 0.09 ? 1.32 : Math.random() < 0.3 ? 0.86 : 1;
     m.gap = gapOf(m) * rnd(0.9, 1.25);
     m.ph = rnd(0, 6.28);
@@ -314,7 +318,7 @@
     var h = (F.hero = F.hero || { scarf: [] });
     h.x = Tune.heroX; h.z = Tune.heroZ;
     h.swing = -1; h.shape = 'sweep'; h.charge = 0; h.recoil = 0; h.lunge = 0; h.angle = -1.05; h.victory = 0; h.bob = 0; h.glow = 1;
-    h.focus = 0; h.focusPulse = 0;
+    h.focus = 0; h.focusPulse = 0; h.power = 0; h.powerA = 0; h.powerPulse = 0;
     scarfReset(h);
   }
   function scarfReset(h) {
@@ -344,12 +348,22 @@
   F.heroCharge = function (n) { F.hero.charge = n; };
   // 大筆に光がたまっていく（考えている間の「ため」。残り時間ではなく、たまる絵）。k = 0 で消す、それ以外は足す
   F.heroFocus = function (k) { var h = F.hero; if (!k) { h.focus = 0; h.focusPulse = 0; } else { h.focus = Math.min(1, h.focus + k); h.focusPulse = 1; } };
+  // 頭の上の星の玉（考えるほど大きくなる。idle.js）。n = 段 0〜4。0 で消える
+  F.heroPower = function (n) { var h = F.hero; if (n > h.power) h.powerPulse = 1; h.power = n; if (!n) h.powerPulse = 0; };
+  // 星の玉の中心と大きさ（px）
+  F.orbPos = function () {
+    var h = F.hero, u = F.u, r = Tune.orbR, a = h.powerA, i = Math.floor(a), R = (r[i] + ((r[i + 1] || r[i]) - r[i]) * (a - i)) * u;
+    return { x: h.x * F.W - 6 * u, y: F.gy(h.z) - (Tune.heroH + 22) * u - R * 1.1, r: R };
+  };
   F.heroRecoil = function () { F.hero.recoil = 0.26; F.hero.charge = 0; };
 
   function updateHero(dt, simDt) {
     var h = F.hero, u = F.u, sw, k, i, p, q, dx, dy, d, rest;
     h.bob += simDt;
     if (h.focusPulse > 0) h.focusPulse = Math.max(0, h.focusPulse - dt * 1.8);
+    if (h.powerPulse > 0) h.powerPulse = Math.max(0, h.powerPulse - dt * 1.5);
+    h.powerA += (h.power - h.powerA) * Math.min(1, dt * (h.power ? 5 : 14));
+    if (!h.power && h.powerA < 0.05) h.powerA = 0;
     var idle = -1.05 + Math.sin(h.bob * 2.1) * 0.04 - h.charge * 0.13 + (h.charge ? Math.sin(F.rt * 40) * 0.02 : 0);
     if (h.victory) idle = -1.45 + Math.sin(h.bob * 3) * 0.06;
     h.lunge = 0;
@@ -394,13 +408,14 @@
   // ------------------------------------------------------------ 武将（一騎打ち 'duel'・総大将 'gen'・にげ武将 'nige'）
   var SIZE = { duel: 172, gen: 210, nige: 128 };
   // total = たおすまでの問題数（よろいの数）。flag = にげ武将の旗（0 なし / 1 銅 / 2 銀 / 3 金）
-  F.bossEnter = function (kind, mark, total, flag) {
+  // look = 見た目の名前（art-chars.js の BOSS_LOOK。省くと種類ごとの標準）
+  F.bossEnter = function (kind, mark, total, flag, look) {
     var old = F.boss;
     if (old && (old.dying >= 0 || old.flee >= 0)) F.leaving.push(old);       // 去っていく途中の相手は、最後まで描く
     F.boss = {
-      kind: kind, art: ZB.Art.makeBoss(kind, mark, flag | 0), x: -0.22, tx: kind === 'nige' ? Tune.nigeBossX : Tune.bossX, z: Tune.heroZ + 0.01,
+      kind: kind, art: ZB.Art.makeBoss(kind, mark, flag | 0, look), x: -0.22, tx: kind === 'nige' ? Tune.nigeBossX : Tune.bossX, z: Tune.heroZ + 0.01,
       t: 0, hits: 0, total: total, broken: 0, flinch: 0, stun: false, dying: -1, flee: -1, hop: 0, landed: 0, size: SIZE[kind] || 172,
-      charge: 0, pulse: 0, bubble: 0, flag: flag | 0, inMs: kind === 'nige' ? 0.6 : 0.95,
+      charge: 0, pulse: 0, bubble: 0, spin: 0, back: 0, flag: flag | 0, inMs: kind === 'nige' ? 0.6 : 0.95,
     };
     if (kind === 'nige') F.hush = true; else F.arena = true;
     return F.boss;
@@ -440,6 +455,15 @@
   F.bossDie = function () { var b = F.boss; if (b) { b.dying = 0; if (b.kind === 'nige') F.hush = false; } };
   // にげ武将が また逃げる（左へ走り去る）
   F.bossFlee = function () { var b = F.boss; if (b) { b.flee = 0; b.stun = false; F.hush = false; Fx.dust(b.x * F.W, F.gy(b.z), F.u, 8, 1.2); } };
+  // わざを かえる：ひと回りして、体の色と旗のしるしが変わる（よろいの割れぐあいは そのまま）
+  F.bossTurn = function (mark, look) {
+    var b = F.boss, u = F.u;
+    if (!b || b.dying >= 0 || b.flee >= 0) return;
+    b.art = ZB.Art.makeBoss(b.kind, mark, b.flag, look);
+    b.spin = 1; b.stomp = -rnd(2.4, 3.4);
+    Fx.dust(b.x * F.W, F.gy(b.z), u, 10, 1.3);
+    Fx.sparks(b.x * F.W, F.gy(b.z) - b.size * u * 0.5, u, 12, 1);
+  };
   // 考えている間の「ため」：武将が力をためる（体がふくらみ、光の輪がひろがり、旗がはためく）。気絶中は鼻ちょうちん
   F.bossCharge = function (k) {
     var b = F.boss;
@@ -460,6 +484,9 @@
     var u = F.u;
     b.t += simDt;
     if (b.pulse > 0) b.pulse = Math.max(0, b.pulse - simDt * 1.5);
+    if (b.spin > 0) b.spin = Math.max(0, b.spin - simDt * 2.6);
+    // 主人公に力がたまってくると、じりじり あとずさりする（気絶中は動かない）
+    b.back += ((b.stun ? 0 : Math.min(3, F.hero.power)) - b.back) * Math.min(1, simDt * 4);
     if (b.flee >= 0) {                             // ぴょんぴょん はねて、左へ走り去る
       b.flee += simDt;
       b.x -= simDt * (0.5 + b.flee * 1.6);
@@ -501,7 +528,8 @@
   }
 
   // ------------------------------------------------------------ 走っていく小さな相手
-  // kind: 'nige'（式を持って左の門へ逃げる覆面のモクモク）/ 'friend'（なかま。右から左へ駆け抜ける）。sign = 持っている札（スプライト。無くてもよい）
+  // kind: 'nige'（式を持って左の門へ逃げる覆面のモクモク）/ 'peek'（正解したけれど ゆっくりだった式：逃げずに 地面から顔を出して見ていて、手をふって もぐる）/
+  //       'friend'（なかま。右から左へ駆け抜ける）/ 'stand'（結果の画面：なかまになった相手が、主人公のとなりで はねている）。sign = 持っている札（スプライト。無くてもよい）
   F.runner = function (kind, x, z, sign, delay) {
     if (F.runners.length >= 14) return;
     F.runners.push({ kind: kind, x: x, z: z, t: -(delay || 0), sign: sign || null, v: kind === 'friend' ? rnd(0.75, 1.0) : 0.5, ph: rnd(0, 6) });
@@ -511,7 +539,8 @@
     for (i = F.runners.length - 1; i >= 0; i--) {
       r = F.runners[i];
       r.t += simDt;
-      if (r.t < 0) continue;
+      if (r.t < 0 || r.kind === 'stand') continue;
+      if (r.kind === 'peek') { if (r.t > 2.1) F.runners.splice(i, 1); continue; }
       r.x -= simDt * (r.kind === 'nige' ? Math.min(0.9, 0.12 + r.t * 0.55) : r.v);   // はじめは ゆっくり（式が読める）、だんだん速く
       if (Math.random() < simDt * 9) Fx.dust(r.x * F.W + 14 * u, F.gy(r.z), u, 1, 0.6);
       if (r.x < -0.12) F.runners.splice(i, 1);

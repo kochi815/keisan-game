@@ -149,6 +149,18 @@
   font-size: 1.2em;
 }
 
+/* 結論の1〜2文 */
+.pr-sec p.pr-sum {
+  margin: 4px 0 10px;
+  font-size: 17px;
+  line-height: 1.55;
+  color: #1f2350;
+}
+
+.pr-more {
+  margin: 6px 0 8px;
+}
+
 .pr-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

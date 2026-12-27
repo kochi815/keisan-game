@@ -1,6 +1,11 @@
 /*
  * ズバッと！ほしがえし — 合戦の結果（集計・保存・結果の画面に渡す中身）。docs/spec-zuba.md §7・§8・§10
- * 自己ベストはステージ（合戦）ごと。お世辞は言わない：祝うのは自己ベストのときだけ。「あと少し」は いちばん近いものを1つだけ。
+ * 自己ベストは合戦の形ごと（短い合戦どうし・5幕どうし。meta.js の M.bestOf）。お世辞は言わない：祝うのは、自己ベストと全問正解（事実だけ）。
+ * 「あと少し」は いちばん近いものを1つだけ。
+ * 秒の数字は、正直にくらべられるものだけを大きく出す：
+ *   「九九・たし算 1もん」＝ 答え2打までの即答型だけの中央値（問題のむずかしさがそろうので、合戦どうしでくらべられる）と、いままでの さいこう
+ *   「7×8　5.7 → 2.0びょう」＝ まえに つまずいた同じ式どうし（acts.js の compareMs）
+ * 全部の問題の中央値は出さない（重い問題が出るほど大きくなり、上手になっても「おそくなった」に見える）。記録（logSession の avgMs）には今までどおり残す。
  * 保存の形と、地図・レベル・解放・きょうのぶんの進め方は meta.js（ZB.Meta.apply が「知らせ」を返す）。
  * 大きいボタンの行き先（d.target）：このステージを初めて とったなら つぎの合戦へ（「つぎへ！」）、やり直しなら同じ合戦（「もう1回！」）。
  * 国を取った合戦のあとは、地図へのボタンを大きくする（地図が その子の色に塗られる所を見せる）。
@@ -8,14 +13,24 @@
 (function () {
   'use strict';
   var ZB = window.ZB, KG = window.KG;
-  var Score = ZB.Score, Meta = ZB.Meta;
+  var Tune = ZB.Tune, Score = ZB.Score, Meta = ZB.Meta;
   var G = ZB.Game, X = G.X;
   var R = (ZB.Result = {});
+
+  // この合戦で上がった わざの旗（スキルの星）：いちばん高い旗を1つ。{ name, flag, n: 上がった数 }
+  function newFlags(before) {
+    var now = before ? G.learnNow().stars : null, best = null, n = 0, id;
+    if (!now) return null;
+    for (id in now) if (now[id] > (before[id] | 0)) { n++; if (!best || now[id] > best.flag) best = { name: skillName(id), flag: now[id] }; }
+    if (best) best.n = n;
+    return best;
+  }
 
   function skillName(id) { var sk = KG.Learn.skill ? KG.Learn.skill(id) : null; return sk ? sk.short || sk.name || '' : ''; }
 
   R.show = function () {
-    var b = X.B, save = X.save, profile = X.profile, med = Score.median(b.times);
+    var b = X.B, save = X.save, profile = X.profile, med = Score.median(b.times), qms = b.quick.length >= Tune.quickMin ? Score.median(b.quick) : 0, prevQ = save.bestQuick | 0;
+    var perfect = b.n > 0 && b.ok === b.n, flags = newFlags(b.stars0);
     var prevBest = b.prevBest, first = !(prevBest > 0), isBest = !first && b.stars > prevBest, prevRush = save.bestRush || 0;
     var st3 = Score.stars3({ n: b.n, ok: b.ok, s: b.ranks.S }), now = performance.now(), wall = Date.now(), news = null;
     try { KG.Learn.endSession(X.learn, wall); } catch (e) { console.warn('endSession', e); }
@@ -23,7 +38,7 @@
       ikioi: b.maxIkioi, sec: Math.round(((b.endAt || now) - b.t0) / 1000), stage: b.stage };
     function apply(pr) {
       var s = Meta.load(pr);
-      news = Meta.apply(s, { stage: b.stage, stars: b.stars, star3: st3.count, rush: b.rush.count, maxIkioi: b.maxIkioi, pace: b.pace,
+      news = Meta.apply(s, { stage: b.stage, stars: b.stars, star3: st3.count, rush: b.rush.count, quick: qms, maxIkioi: b.maxIkioi, pace: b.pace,
         nigeWon: b.nige.won, nakama: b.nige.nakama }, wall);
       KG.Store.logSession(pr, entry);
       return s;
@@ -38,10 +53,20 @@
     } catch (e) { console.warn('保存に失敗', e); }
     if (!news) news = { first: false, took: '', all: false, lvFrom: 1, lvTo: 1, unlocks: [], daily: 0, dailyDone: false, next: Meta.next(save) };
 
+    // 同じ式どうし（まえに つまずいた式が、速く解けた）：いちばん縮んだもの1つ
+    var shrink = null;
+    b.shrink.forEach(function (x) { if (!shrink || x.a / x.b > shrink.a / shrink.b) shrink = x; });
     // のびた所（同じスキルどうしの比較だけ）：いちばん縮んだもの1つ
-    var grow = null;
-    b.grown.forEach(function (x) { if (!grow || x.a - x.b > grow.a - grow.b) grow = x; });
-    if (grow) grow.name = skillName(grow.skill);
+    // 秒数は成長ノートと同じ数（はじめ baseMs → いま ms に、その子の打つ時間 keyMs × tk を足す。0.1 秒の丸め方もそろえる）。
+    // report() の parBefore / parAfter は「しんそくの めやす」で、その子が かかった秒数ではないので、画面には出さない
+    var grow = null, sum = null, upd = {};
+    b.grown.forEach(function (x) { upd[x.skill] = 1; });
+    try { sum = KG.Learn.summary(X.learn, wall); } catch (e) { sum = null; }
+    if (sum) sum.skills.forEach(function (s) {
+      if (!upd[s.id] || !(s.baseMs > 0) || !(s.ms > 0) || s.baseMs - s.ms < 150 || (grow && s.baseMs - s.ms <= grow.d)) return;
+      var ty = sum.keyMs * (s.tk > 0 ? s.tk : 1.8);
+      grow = { skill: s.id, name: skillName(s.id), d: s.baseMs - s.ms, a: Math.round((s.baseMs + ty) / 100) * 100, b: Math.round((s.ms + ty) / 100) * 100 };
+    });
     // スキル別の秒（小5の画面用）：この合戦で多く解いたものから3つ
     var skills = Object.keys(b.bySkill).map(function (id) { return { name: skillName(id), n: b.bySkill[id].length, ms: Score.median(b.bySkill[id]) }; })
       .filter(function (s) { return s.n >= 2 && s.name; }).sort(function (x, y) { return y.n - x.n; }).slice(0, 3);
@@ -51,18 +76,21 @@
       unlock: nu ? { left: nu.left, k: nu.item.k, id: nu.item.id } : null, shiro: advance && nx.n === 3 && !Meta.cleared(save, nx.id) });
     var d = {
       stars: b.stars, best: isBest, first: first, near: near, star3: st3,
-      med: med, n: b.n, ok: b.ok, rush: b.rush.count, rushBest: !!b.rush.best, rushPrev: prevRush, grow: grow, skills: skills,
+      quick: qms, quickPrev: prevQ, quickBest: qms > 0 && prevQ > 0 && Math.round(qms / 100) < Math.round(prevQ / 100), perfect: perfect, shrink: shrink, flags: flags,
+      n: b.n, ok: b.ok, rush: b.rush.count, rushBest: !!b.rush.best, rushPrev: prevRush, grow: grow, skills: skills,
       nigeWon: b.nige.won, nigeFled: ZB.Acts.pendingFled(), nakama: b.nige.nakama.length, chase: ZB.Acts.pendingFled() > 0,
       level: Score.level(save.totalStars), stage: b.stage,
-      news: news, advance: advance, target: advance ? nx.id : b.stage, unlock: nu, lvFrac: lvFrac(save.totalStars),
+      news: news, advance: advance, target: advance ? nx.id : b.stage, unlock: nu, friends: b.nige.nakama.slice(),
     };
     G.hud.show = false;
     G.hud.stars = b.stars;
     G.lastNews = news;
     G.setScene('result');
-    KG.Platform.tapGuard(400);   // テンキーのあった場所に「もう1回」が出る。押しまちがい防止
+    // テンキーのあった場所に「もう1回」が出る。とどめのあとも指が動いている間は効かせない（main.js の G.touch → R.touch）
+    R.guard(now, isBest || perfect || news.took || news.unlocks.length || d.nakama ? Tune.resMinNews : Tune.resMin);
     X.ui.showResult(d);
-    G.log('result', { n: b.n, ok: b.ok, miss: b.miss, stars: b.stars, score: b.stars, avgMs: entry.avgMs, rush: b.rush.count, sec: entry.sec, best: isBest,
+    G.log('result', { n: b.n, ok: b.ok, miss: b.miss, stars: b.stars, score: b.stars, avgMs: entry.avgMs, quick: Math.round(qms), rush: b.rush.count, sec: entry.sec, best: isBest, perfect: perfect,
+      shrink: shrink ? [Math.round(shrink.a), Math.round(shrink.b)] : null,
       stage: b.stage, star3: st3.count, nigeWon: b.nige.won, nigeFled: d.nigeFled, nakama: d.nakama, near: near ? near.kind : '',
       lv: news.lvTo, took: news.took, unlock: news.unlocks.map(function (u) { return u.k + ':' + u.id; }).join(','), daily: news.daily, next: d.target, total: save.totalStars });
     if (news.took) G.log('kuni', { id: news.took });
@@ -71,7 +99,15 @@
     return d;
   };
 
-  // いまのレベルの中で、どこまで来たか（0〜1。結果の画面と地図のレベルの棒）
-  function lvFrac(total) { var lv = Score.level(total | 0); return lv.need > 0 ? Math.max(0, Math.min(1, lv.have / lv.need)) : 0; }
-  R.lvFrac = lvFrac;
+  // ------------------------------------------------------------ 結果のボタンを押せるようにする時刻
+  // うれしくて（いきおいで）テンキーの場所をたたき続ける子が、星の数・★・「ひらいた！」を見ないまま次の合戦へ飛ばないように：
+  // 結果が出てから min たち、さいごにさわってから resQuiet たつまで押せない（長くても resMax まで）。静かになってからの最初のタップは、そのまま通る
+  var openAt = 0, limitAt = 0, ready = true;
+  R.guard = function (now, min) { openAt = now + min; limitAt = now + Tune.resMax; ready = false; KG.Platform.tapGuard(min); X.ui.resultReady(false); };
+  R.touch = function (now) {                       // 画面にさわるたび（capture の pointerdown＝ボタンの処理より先）
+    if (ready || now >= openAt) return;
+    openAt = Math.max(openAt, Math.min(limitAt, now + Tune.resQuiet));
+    KG.Platform.tapGuard(openAt - now);
+  };
+  R.tick = function (now) { if (!ready && now >= openAt) { ready = true; X.ui.resultReady(true); } };   // 押せるようになったら、ボタンがぽんと出る
 })();

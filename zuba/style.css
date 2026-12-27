@@ -61,6 +61,38 @@
   display: block;
 }
 
+/* 見た目はそのまま、押せる所だけ四方に 12px 広げる（すみの まわりには、ほかに押すものが無い） */
+.zb-pause::before,
+.zb-back::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  top: -12px;
+  bottom: -12px;
+}
+
+/* 白い小さいボタンも同じ。となりのボタンとの すき間の半分まで（下は、ボタンの厚みの見えている所も押せるように） */
+#toMap::before,
+#again::before,
+#toFlags::before,
+#toDress::before,
+#quit::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: -6px;
+  bottom: -7px;
+}
+
+#quit::before {
+  left: -14px;
+  right: -14px;
+  top: -14px;
+  bottom: -20px;
+}
+
 .zb-pause i {
   position: absolute;
   top: 31%;
@@ -199,6 +231,32 @@
   color: #ffe9a0;
 }
 
+/* いま直すことを伝える文（「8/22 を やくぶん！」「左の すうじから！」）：目が答えの枠にあるので、大きく */
+.zb-msg.zb-msg-big + .zb-bar {
+  visibility: hidden;
+}
+
+.zb-msg.zb-msg-big {
+  bottom: 4px;
+  height: 38px;
+  font-size: max(24px, calc(var(--kg-u) * 28));
+  line-height: 38px;
+  color: #ffe45c;
+}
+
+/* 一の位から打った：打った数字を右のマスに うすく見せて、左のマスを光らせる（ui.js の order） */
+.zb-eq-in .kg-ans-ch.zb-ghost {
+  color: rgba(255, 228, 92, 0.6);
+}
+
+.zb-eq-in .kg-ans-ch.zb-here1::after {
+  left: 0;
+  right: 0;
+  height: 0.16em;
+  background: #ffffff;
+  animation-duration: 0.16s;
+}
+
 /* 正解の瞬間：式が金色に光る（118% のポップは ui.js の Web Animations） */
 .zb-panel.zb-pop {
   background: #3d48b0;
@@ -301,6 +359,30 @@
   clip-path: polygon(50% 0%, 62% 34%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 34%);
 }
 
+/* 全問正解：★の上に金の札（事実だけなので、いつも祝う）。数え終わったら ぽんと出る */
+.zb-res-perfect {
+  align-self: center;
+  margin: 0 0 calc(var(--kg-u) * 5);
+  padding: 0.04em 0.9em 0.1em;
+  border-radius: 999px;
+  font-family: var(--kg-font-impact);
+  font-size: calc(var(--kg-u) * 27);
+  line-height: 1.35;
+  color: #7a2022;
+  background: linear-gradient(180deg, #fff0a0, #ffc93c);
+  box-shadow: 0 3px 0 #0c1034;
+  opacity: 0;
+}
+
+.zb-res-perfect:empty {
+  display: none;
+}
+
+.zb-res-perfect.zb-on {
+  opacity: 1;
+  animation: zb-best 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.6) both;
+}
+
 /* 合戦の★3つ（勝ち・正答率・しんそく率）。とれた数だけ金色に、左から順に ともる */
 .zb-res-s3 {
   display: flex;
@@ -331,11 +413,12 @@
   to { transform: scale(1) rotate(0deg); background: #ffd84a; }
 }
 
+/* 高さは決めておく（数え終わったあとに字が出て、下の知らせやボタンがずれないように） */
 .zb-res-best {
-  min-height: 1.6em;
-  margin-top: calc(var(--kg-u) * 4);
+  height: calc(var(--kg-u) * 40);
+  margin-top: calc(var(--kg-u) * 2);
   font-size: calc(var(--kg-u) * 22);
-  line-height: 1.6;
+  line-height: calc(var(--kg-u) * 40);
   color: #ffffff;
   white-space: nowrap;
 }
@@ -360,8 +443,8 @@
 }
 
 .zb-res-rows {
-  margin: calc(var(--kg-u) * 10) 6px 0;
-  padding: calc(var(--kg-u) * 8) calc(var(--kg-u) * 16);
+  margin: calc(var(--kg-u) * 6) 6px 0;
+  padding: calc(var(--kg-u) * 5) calc(var(--kg-u) * 11);
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.08);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.1);
@@ -377,6 +460,10 @@
   white-space: nowrap;
 }
 
+.zb-res-rows div > span:first-child {
+  flex: none;
+}
+
 .zb-res-rows b {
   font-weight: normal;
   font-size: 1.2em;
@@ -386,7 +473,7 @@
 .zb-res-rush {
   display: inline-flex;
   align-items: baseline;
-  gap: 0.5em;
+  gap: 0.35em;
 }
 
 /* 小2の文言は長い（「りゅうせいタイム」＋「さいこう 10もん」＋「2もん」）。4:3 の画面（1024×768・1366×1024）では1行に入らず、
@@ -431,6 +518,8 @@
 }
 
 .zb-res-grow { color: #9fe8b8; }
+/* 同じ式の「まえ → いま」：いちばん正直な のび。大きめに */
+.zb-res-shrink { font-family: var(--kg-font-pop); font-size: 1.18em; }
 .zb-res-gold { color: #ffe45c; }
 .zb-res-note { color: rgba(255, 255, 255, 0.82); }
 .zb-res-skills { font-size: 0.86em; color: rgba(255, 255, 255, 0.7); overflow: hidden; text-overflow: ellipsis; }
@@ -438,11 +527,11 @@
 .zb-res-took { font-family: var(--kg-font-pop); font-size: 1.16em; }
 .zb-res-daily { color: #9fe8b8; }
 
-/* 解放・国とりの知らせ：星の数が出そろったあとに ぽんと出て、金と白で きらめく（大きさは変えない＝はみ出さない） */
+/* 解放・国とりの知らせ：ぽんと出て、金と白で きらめく（大きさは変えない＝はみ出さない）。開いたものの絵は、左の戦場に落ちてくる */
 .zb-res-open,
 .zb-res-took {
   text-shadow: 0 2px 0 #0c1034;
-  animation: zb-open 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.5) 1.1s both, zb-shine 0.9s ease-in-out 1.6s infinite alternate;
+  animation: zb-open 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.5) 0.7s both, zb-shine 0.9s ease-in-out 1.2s infinite alternate;
 }
 
 @keyframes zb-open {
@@ -477,6 +566,16 @@
   margin-top: auto;
 }
 
+/* まだ押せない間（とどめのあと、指が動いている間）：うすく、少し下に。押せるようになったら ぽんと上がる（ui.js の resultReady） */
+.zb-res-btns .kg-btn {
+  transition: opacity 0.14s ease-out, translate 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.6);
+}
+
+.zb-res-btns.zb-wait .kg-btn {
+  opacity: 0.35;
+  translate: 0 16px;
+}
+
 .zb-res-sub {
   flex: none;
   display: flex;
@@ -486,7 +585,7 @@
 .zb-res-sub .kg-btn {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 52px;
+  min-height: 60px;
   padding-left: 0.2em;
   padding-right: 0.2em;
   white-space: nowrap;
@@ -497,7 +596,7 @@
   flex: 1 1 0;
   flex-direction: column;
   gap: 0;
-  min-height: 100px;
+  min-height: 92px;
   max-height: calc(var(--kg-vh) * 0.3);
   padding-left: 0.2em;
   padding-right: 0.2em;
@@ -572,12 +671,20 @@
   animation: none;
 }
 
+/* だれの ほしがえしか：その子の色の札で大きく（きょうだいの取りちがえを防ぐ） */
 .zb-who {
-  padding: 0.15em 1em;
+  padding: 0.12em 1.1em 0.16em;
   border-radius: 999px;
-  font-size: calc(var(--kg-u) * 20);
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(20, 24, 74, 0.7);
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 31);
+  color: #ffffff;
+  background: var(--zb-me, #2f8fe6);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.75), 0 4px 0 #0c1034;
+}
+
+.zb[data-side="left"] .zb-title .zb-back {
+  left: auto;
+  right: 10px;
 }
 
 /* ------------------------------------------------------------------ ひとやすみ */

@@ -23,6 +23,9 @@
   var stepScroll = 0;            // この1フレームで世界が下へ流れた px（はなれた星の足場を流す）
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  var found = null;              // はじめて会った図鑑のなかま { id, t }（空を横切って、キャラクターのそばへ来る）
+  var sky = null;                // こくふくした星が空へのぼって、星座の線につながる { t, x, y, text }
+  var down = 0;                  // 結果の画面で、足場を下げた度合い（0〜1）。カードの行がふえても、キャラクターの顔にかからない
   function resize(w, h) {
     geo.w = w;
     geo.h = h;
@@ -208,6 +211,52 @@
     }
   }
 
+  // はじめて会ったなかま：空の外がわから飛んできて、しばらくいっしょに飛び、上へぬけていく（2.6 秒。遊びの じゃまをしない大きさ）
+  function drawFound(dt) {
+    if (!found) return;
+    found.t += dt;
+    var L0 = 2.6, t = found.t, u = geo.u, spr = Art.zoo[found.id];
+    if (t >= L0 || !spr) { found = null; return; }
+    var dir = geo.flip ? 1 : -1, a = clamp(t / 0.55, 0, 1), e = 1 - (1 - a) * (1 - a), out = clamp((t - 2.0) / 0.6, 0, 1);
+    var x = geo.cx + dir * (235 * u + (1 - e) * 420 * u), y = geo.foot - 175 * u + Math.sin(t * 5) * 9 * u - out * out * 260 * u;
+    var s = 104 * u * (t < 0.7 ? 0.7 + 0.3 * e : 1 + 0.05 * Math.sin(t * 6));
+    ctx.globalAlpha = (0.65 + 0.2 * Math.sin(t * 8)) * (1 - out);
+    ctx.drawImage(Art.spr.glowWarm, x - s, y - s, s * 2, s * 2);
+    ctx.globalAlpha = 1 - out;
+    ctx.drawImage(spr, x - s / 2, y - s / 2, s, s);
+    ctx.globalAlpha = 1;
+  }
+
+  // にがてを こくふくした：足もとの星が空へのぼり、星座の線につながる（1.5 秒。入力は止めない）
+  var CONSTEL_TO = [[-0.12, 0.05], [-0.05, -0.05], [0.05, -0.02], [0.12, -0.09], [0.2, 0.0]];
+  function drawToSky(dt) {
+    if (!sky) return;
+    sky.t += dt;
+    var t = sky.t, u = geo.u, i;
+    if (t >= 1.7) { sky = null; return; }
+    var cx = geo.left + geo.vis * (geo.flip ? 0.64 : 0.36), cy = geo.h * 0.38, up = clamp(t / 0.5, 0, 1), e = 1 - (1 - up) * (1 - up), fade = clamp((1.7 - t) / 0.35, 0, 1);
+    function pt(i) { return { x: cx + CONSTEL_TO[i][0] * geo.vis, y: cy + CONSTEL_TO[i][1] * geo.h }; }
+    // 線は、星が着いてから1本ずつのびる
+    ctx.strokeStyle = 'rgba(255,240,170,0.95)';
+    ctx.lineWidth = 3 * u;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = fade;
+    for (i = 0; i < 4; i++) {
+      var k = clamp((t - 0.5 - Math.abs(i - 1.5) * 0.1) / 0.18, 0, 1), a = pt(i < 2 ? i + 1 : i), b = pt(i < 2 ? i : i + 1);
+      if (k <= 0) continue;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k); ctx.stroke();
+    }
+    for (i = 0; i < 5; i++) {
+      var p = pt(i), on = i === 2 ? 1 : clamp((t - 0.62 - Math.abs(i - 2) * 0.1) / 0.15, 0, 1), s = (i === 2 ? 50 + 8 * Math.sin(t * 12) : 26) * u;
+      if (i === 2) { p.x = sky.x + (p.x - sky.x) * e; p.y = sky.y + (p.y - sky.y) * e; }
+      ctx.globalAlpha = fade * on * 0.7;
+      ctx.drawImage(Art.spr.glowWarm, p.x - s, p.y - s, s * 2, s * 2);
+      ctx.globalAlpha = fade * on;
+      ctx.drawImage(Art.spr.star, p.x - s / 2, p.y - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // ------------------------------------------------------------------ 1フレーム
 
   function frame(dt) {
@@ -215,6 +264,10 @@
     var u = geo.u, c = S.ch, fdt = dt * S.slow;
     E.time += dt;
     var time = E.time;
+    var wantDown = S.scene === 'result' && !(S.ending > 0) ? 1 : 0;
+    down += (wantDown - down) * (1 - Math.exp(-dt * 9));
+    if (Math.abs(wantDown - down) < 0.004) down = wantDown;
+    geo.foot = geo.h * 0.6 + down * T.RESULT_FOOT_PX * u;
     var scrollPx = (S.scrollM || 0) * geo.ppm;
     Fx.update(fdt, scrollPx);
     RC.update(dt, scrollPx);
@@ -297,7 +350,17 @@
     RC.charge(cy, true);
     ctx.restore();
     drawFx();
+    drawFound(dt);
+    drawToSky(dt);
     ctx.restore();
+    // ラストスパート：空の下のふちが金色に脈打つ（「かせぎ時」が、式を見ていても目のはしで分かる。延長フライトのあかね色と同じしくみ）
+    if (S.phase === 'spurt' && S.scene === 'play' && !(feverA > 0.3 && Sky.dayFog())) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.34 + 0.2 * Math.sin(time * 9);
+      ctx.drawImage(Art.spr.goldFog, 0, 0, 8, 128, 0, geo.h * 0.66, geo.w, geo.h * 0.34);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    }
     // 延長フライト：空のふちが あかね色に脈打つ（「まだ飛んでいる」ことが、式を見ていても目のはしで分かる）
     if (S.over && S.scene === 'play') {
       var left = S.over.total > 0 ? clamp(S.over.left / S.over.total, 0, 1) : 0;
@@ -370,7 +433,9 @@
           // くもり星をみがいた：雲がとんで、星が光る
           Fx.burst(x, y + 10 * u, { n: 10, speed: 300 * u, life: 0.6, size: 24, spr: 'puff', g: 200 * u, spread: TAU, alpha: 0.9, grow: true });
           Fx.burst(x, y, { n: 12, speed: 380 * u, life: 0.9, size: 14, spr: 'spark', g: 100 * u, spread: TAU });
-          Fx.label(x + (geo.flip ? 185 : -185) * u, clamp(y + 20 * u, geo.gearY + 150 * u, geo.h - 110 * u), o.toSky ? tx.constel : tx.polished, { size: o.toSky ? 40 : 34, color: '#fff6c2', life: 1.2, vy: -18, big: true, slot: 'rank' });
+          if (o.toSky) sky = { t: 0, x: x, y: y };
+          // こくふくした式は、名前（式）も出す。次の式がもう出ていて目は式バーにあるので、長めに残す
+          Fx.label(x + (geo.flip ? 185 : -185) * u, clamp(y + 20 * u, geo.gearY + 150 * u, geo.h - 110 * u), o.toSky ? tx.constel : tx.polished, { size: o.toSky ? 40 : 34, color: '#fff6c2', sub: o.toSky ? o.text : '', life: o.toSky ? 2 : 1.2, vy: o.toSky ? -8 : -18, big: true, slot: 'rank' });
         }
         Fx.flashSky(0.35, '255,255,255');
         Fx.burst(x, y, { n: 24, speed: 520 * u, life: 0.8, size: 15, spr: 'star', g: 600 * u, spin: 8, dir: -Math.PI / 2, spread: 2.6 });
@@ -394,14 +459,23 @@
       if (o.launch && !o.spring) Fx.ring(x, y + 4 * u, { r0: 16, r1: 90 + o.chainLen * 34, life: 0.42, w: 7, color: '255,236,150', squash: 0.36 });
       // ギアゲージへ粒が飛ぶ
       if (o.grains > 0.25) Fx.fly(x, y - 50 * u, geo.gearX, geo.gearY + 8 * u, Math.min(6, 1 + Math.round(o.grains * 2)), 'dotMe');
-      // はやい！ 1.8びょう（軽い手・ミスのあとは出さない）。しんそくが続いたら、ことばと大きさが変わる
+      // ひとこと（軽い手・ミスのあとは出さない）。しんそく（S）は速い子だと8〜9割なので、毎回は言わない：
+      // 続いた数の節目（WORD_STREAKS）・続きはじめ・自分のいちばん速い記録のときだけ ことばを出し、ほかの S は秒数だけを小さく。
+      // 4 秒以上かかった S は「いつもより はやい！」（6.7 秒の「神速」は、うそに聞こえる）
       if (o.rank && !o.item.light && !o.spring && !o.polished) {
-        var st = o.rank === 'S' ? o.streak : 0, word = st >= 3 ? tx.rankStreak(st) : tx.rank[o.rank];
-        var col = o.rank === 'S' ? (st >= 6 ? '#fff6c2' : '#ffe066') : o.rank === 'A' ? '#ffffff' : '#d6e4ff';
-        var size = o.rank === 'S' ? 38 + Math.min(10, Math.max(0, st - 2) * 2) : 30;
+        var st = o.rank === 'S' ? o.streak : 0, mile = st >= 3 && T.WORD_STREAKS.indexOf(st) >= 0, own = o.rank === 'S' && o.ms > T.OWN_FAST_MS;
+        var say = o.rank !== 'S' || mile || st <= 1 || o.pb || o.step;      // ふみきり星（じっくり考えた1問）は、いつも ことばで受けとめる
+        var word = !say ? tx.secs(o.ms) : own ? tx.rankOwn : mile ? tx.rankStreak(st) : tx.rank[o.rank === 'A' && o.ms > T.OWN_FAST_MS ? 'B' : o.rank];     // 8 秒かかった1問に「はやい！」とは言わない
+        var col = o.rank === 'S' ? (mile ? '#fff6c2' : '#ffe066') : o.rank === 'A' ? '#ffffff' : '#d6e4ff';
+        var size = !say ? 27 : mile ? 40 + Math.min(8, st / 2) : own ? (o.step ? 36 : 31) : o.rank === 'S' ? 37 : 30;
         // キャラクターのすぐ横に出す（目はキャラクターか式にある。はなれた所に出しても読まれない）。
         // 前のひとことが残っていたら、さしかえる（2つが重なって読めなくなるので）
-        Fx.label(x + (geo.flip ? 185 : -185) * u, clamp(y + 74 * u, geo.gearY + 200 * u, geo.h - 60 * u), word, { size: size, color: col, sub: tx.secs(o.ms), life: 0.95, vy: -22, big: st >= 6, slot: 'rank' });
+        Fx.label(x + (geo.flip ? 185 : -185) * u, clamp(y + 74 * u, geo.gearY + 200 * u, geo.h - 60 * u), word, { size: size, color: col, sub: say ? tx.secs(o.ms) : '', life: say ? 0.95 : 0.75, vy: -22, big: mile, slot: 'rank' });
+        // 節目の回は、星もふえる
+        if (mile) {
+          Fx.burst(x, y - 20 * u, { n: 10 + Math.min(20, st), speed: 480 * u, life: 0.9, size: 16, spr: 'star', g: 500 * u, spin: 8, spread: TAU });
+          Fx.ring(x, y - 30 * u, { r0: 20, r1: 190, life: 0.5, w: 8, color: '255,236,150', squash: 0.8 });
+        }
       }
       if (o.showAir && !o.spring) Hud.banner(tx.air, 'air', { life: 0.95 });
       if (o.over) Hud.pop('over');
@@ -411,6 +485,8 @@
 
     // くもり星が足もとに届いた（復習の問題）：なにが起きたかを、ひとこと
     cloudy: function () {
+      // 「せいざに なった！」（こくふく）を見せている間は、言わない（つぎの問題も くもり星だと、0.25 秒で「くもりぼし！」に おきかわって読めなかった）
+      if (sky) return;
       Fx.label(RC.charX() + (geo.flip ? 185 : -185) * geo.u, clamp(RC.charY() - 10 * geo.u, geo.gearY + 150 * geo.u, geo.h - 110 * geo.u), tx.cloudy, { size: 32, color: '#dfe6ff', sub: tx.cloudySub, life: 1.5, vy: -10, slot: 'rank' });
     },
     // そらランクが上がった：空いっぱいに星がふる
@@ -441,13 +517,17 @@
     banner: function (label, kind) { Hud.banner(label, kind); },
     lastJump: function (label) {
       var u = geo.u;
-      Fx.flashSky(0.5, '255,244,200');
+      // 夜の空にうすい黄色を半分重ねると、灰色ににごって見えた（スローモーションで 0.5 秒つづく）。光は短く、かわりに金色の波を下から上へ
+      Fx.flashSky(0.22, '255,226,140');
+      Fx.wave('255,236,150');
       Fx.burst(RC.charX(), RC.charY(), { n: 40, speed: 420 * u, life: 1.6, size: 16, spr: 'star', g: 260 * u, spin: 6, dir: -Math.PI / 2, spread: 3 });
       Fx.ring(RC.charX(), RC.charY(), { r0: 30, r1: 330, life: 0.9, w: 12, color: '255,236,150', squash: 0.42 });
       Hud.only(label);
     },
     // 結果から再発射：空が 0m まで一気に下りる（game.js が S.diving を立てる）。白くとばさず、うすい光だけ重ねる
-    restart: function () { Fx.flashSky(0.3, '255,255,255'); RC.reset(); },
+    restart: function () { Fx.flashSky(0.3, '255,255,255'); found = null; sky = null; RC.reset(); },
+    // はじめて会った図鑑のなかまが、空にあらわれる
+    found: function (id) { found = { id: id, t: 0 }; },
 
     // タイトルの絵（rendertitle.js）
     portrait: function (canvas, id) { if (NB.RenderTitle) NB.RenderTitle.draw(canvas, id || E.charaId); },

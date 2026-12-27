@@ -11,48 +11,87 @@
   var sec1 = V.sec1, comma = V.comma, clamp = V.clamp, X = '\u00d7';
 
   // ---------------------------------------------------------------- みてみてカード
-  // 良いことがあった日だけ、後光と星をちらす。無い日は数だけ（無理にほめない）
-  PAGES.mite = function (body, m) {
-    var k = m.kanji, card = m.mite, wrap = h('div', 'gr-fill gr-mite'), el = h('div', 'gr-card'), cv = h('canvas');
-    var q = tx('q', k), big = h('div', 'gr-card-big'), chips = h('div', 'gr-chips');
-    var head = { speed: 'mSpeed', star: 'mStar', cleared: 'mCleared', count: 'mCount', rest: 'mRest', 'new': 'mNew' }[card.kind];
-    var good = card.kind === 'speed' || card.kind === 'star' || card.kind === 'cleared';
-    add(el, cv, h('div', 'gr-card-date', V.dateText(m.dayKey, k, true) + '　' + m.name), h('div', 'gr-card-head', tx(head, k)));
+  // 良いことがあった日だけ、後光と星をちらす。無い日は数だけ（無理にほめない）。
+  // 下に、前の日のカードがならぶ（アルバム。押すと大きく出る）。きょう まだ遊んでいない日は、いちばん新しいカードから見せる
+  var HEAD = { speed: 'mSpeed', star: 'mStar', cleared: 'mCleared', record: 'mRecord', lit: 'mLit', count: 'mCount', rest: 'mRest', 'new': 'mNew' };
+  var MEDAL = { bronze: 1, silver: 2, gold: 3 };
+  function medalName(card, k) { return tx('medal', k)[MEDAL[card.medal]] || ''; }
+  function gameName(card, k) { return KG.LauncherText.t(card.game === 'nobori' ? 'gameB' : 'gameA', k ? 5 : 2); }
+  function amount(card, k) { return KG.LauncherText.t(card.game === 'nobori' ? 'bestB' : 'bestA', k ? 5 : 2, { n: comma(card.score) }); }
+
+  // カードの まん中（大きい所）
+  function cardBody(el, card, m) {
+    var k = m.kanji, q = tx('q', k), big = h('div', 'gr-card-big'), i;
+    if (card.skill) el.appendChild(h('div', 'gr-card-skill', card.skill));
+    if (card.kind === 'speed') add(big, withUnit(card.before, m.unit, 'gr-was'), arrow(), withUnit(card.after, m.unit, 'gr-is'));
+    else if (card.kind === 'star') for (i = 0; i < 3; i++) big.appendChild(star(i < card.stars));
+    else if (card.kind === 'record') { el.appendChild(h('div', 'gr-card-skill', gameName(card, k))); big.appendChild(h('span', 'gr-num gr-is', amount(card, k))); }
+    else if (card.kind === 'medal') add(big, h('i', 'gr-medal gr-' + card.medal), add(h('span', 'gr-post2'), withUnit(sec1(card.ms), m.unit)));
+    else if (card.kind === 'lit') add(big, h('span', 'gr-num gr-is', '+' + card.lit));
+    else if (card.kind === 'cleared') { big.className += ' gr-math'; mathInto(big, card.text); }
+    else if (card.kind === 'count') add(big, h('span', 'gr-pre', tx('mCountA', k)), withUnit(comma(m.today.n), q), h('span', 'gr-post', tx('mCountB', k)));
+    else if (card.kind === 'rest') add(big, h('span', 'gr-pre', tx('mRestA', k)), withUnit(comma(m.totals.n), q), h('span', 'gr-post', tx('mRestB', k)));
+    else { el.appendChild(h('div', 'gr-card-msg', tx('mNewA', k))); return; }
+    el.appendChild(big);
+    if (card.kind === 'cleared') el.appendChild(h('div', 'gr-card-msg', tx('mCleared2', k)));
+    if (card.kind === 'lit') el.appendChild(h('div', 'gr-card-msg', tx('mTotal', k, { n: card.total })));
+  }
+  function headText(card, k) { return card.kind === 'medal' ? tx('mMedal', k, { m: medalName(card, k) }) : tx(card.first ? 'mFirst' : HEAD[card.kind] || 'mCount', k); }
+  // アルバムの小さなカードの1行
+  function miniText(card, k) {
+    return card.kind === 'speed' ? card.skill + ' ' + card.after + tx('sec', k) : card.kind === 'star' ? card.skill + ' \u2605' + card.stars
+      : card.kind === 'record' ? tx((card.first ? 'chipFirst.' : 'chipRecord.') + card.game, k) : card.kind === 'medal' ? card.skill + ' ' + medalName(card, k)
+      : card.kind === 'lit' ? tx('chipLit', k) + ' +' + card.lit : card.kind === 'cleared' ? card.text : tx(card.kind === 'count' ? 'mCount' : 'mRest', k);
+  }
+
+  PAGES.mite = function (body, m, ctx) {
+    var k = m.kanji, G = KG.Growth, old = m.cards, today = m.mite, playedToday = m.today.n > 0;
+    var pick = ctx.state.card, card = null;
+    old.forEach(function (c) { if (c.d === pick) card = c; });
+    if (!card) card = pick === m.dayKey || playedToday || !old.length ? today : old[0];
+    var isToday = card === today, good = !!G.GOOD[card.kind], wrap = h('div', 'gr-fill gr-mite' + (old.length ? ' gr-has-old' : '')), el = h('div', 'gr-card'), cv = h('canvas');
+    var q = tx('q', k), chips = h('div', 'gr-chips'), news = m.news;
+    add(el, cv, h('div', 'gr-card-date', V.dateText(isToday ? m.dayKey : card.d, k, true) + '　' + m.name), h('div', 'gr-card-head', headText(card, k)));
+    cardBody(el, card, m);
     function chip(label, val, unit, cls) {
       var c = h('span', 'gr-chip' + (cls ? ' ' + cls : ''), label);
-      add(c, h('b', 'gr-num', val));
+      if (val != null) add(c, h('b', 'gr-num', val));
       if (unit) c.appendChild(doc.createTextNode(unit));
       chips.appendChild(c);
     }
-    if (card.kind === 'speed') {
-      add(el, h('div', 'gr-card-skill', card.skill));
-      add(big, withUnit(card.before, m.unit, 'gr-was'), arrow(), withUnit(card.after, m.unit, 'gr-is'));
-      el.appendChild(big);
-    } else if (card.kind === 'star') {
-      add(el, h('div', 'gr-card-skill', card.skill));
-      for (var i = 0; i < 3; i++) big.appendChild(star(i < card.stars));
-      el.appendChild(big);
-    } else if (card.kind === 'cleared') {
-      big.className += ' gr-math';
-      mathInto(big, card.text);
-      add(el, big, h('div', 'gr-card-msg', tx('mCleared2', k)));
-    } else if (card.kind === 'count') {
-      add(big, h('span', 'gr-pre', tx('mCountA', k)), withUnit(comma(m.today.n), q), h('span', 'gr-post', tx('mCountB', k)));
-      el.appendChild(big);
-    } else if (card.kind === 'rest') {
-      add(big, h('span', 'gr-pre', tx('mRestA', k)), withUnit(comma(m.totals.n), q), h('span', 'gr-post', tx('mRestB', k)));
-      el.appendChild(big);
-    } else {
-      add(el, h('div', 'gr-card-msg', tx('mNewA', k)));
-    }
-    if (m.today.n > 0) {
+    if (isToday && playedToday) {
       if (card.kind !== 'count') chip(tx('today', k), comma(m.today.n), q);
-      if (m.today.acc != null && m.today.n >= 5) chip(tx('chipAcc', k), m.today.acc, '%');
-      if (card.nobi > 0) chip(tx('chipNobi', k), '+' + comma(card.nobi), '', 'gr-chip-up');   // きょう ふえた分（ふえた日だけ）
-      if (m.clearedToday > 0 && card.kind !== 'cleared') chip(tx('chipCleared', k), m.clearedToday, tx('ko', k));
+      // 小2は「22もん・せいかい 21もん」（百分率は小5の内容。「95%」は「95てん」に見える）
+      if (m.today.acc != null && m.today.n >= 5) { if (k) chip(tx('chipAcc', k), m.today.acc, '%'); else chip(tx('chipAcc', k), comma(m.today.ok), q); }
+      // カードにしなかった、きょうの良い知らせ（多くても3つ）
+      var more = [];
+      news.records.forEach(function (r) { if (!(card.kind === 'record' && card.game === r.game)) more.push(function () { chip(tx('chipRecord.' + r.game, k), amount(r, k), '', 'gr-chip-gold'); }); });
+      news.firsts.forEach(function (r) { if (!(card.first && card.game === r.game)) more.push(function () { chip(tx('chipFirst.' + r.game, k), amount(r, k), '', 'gr-chip-gold'); }); });
+      if (news.medal && card.kind !== 'medal') more.push(function () { chip(news.medal.name, medalName(news.medal, k) + tx('chipMedal', k), '', 'gr-chip-gold'); });
+      if (news.stars > (card.kind === 'star' ? 1 : 0)) more.push(function () { chip(tx('chipStars', k), '+' + news.stars); });
+      if (news.cleared > (card.kind === 'cleared' ? 1 : 0)) more.push(function () { chip(tx('chipCleared', k), news.cleared, tx('ko', k)); });
+      if (news.lit > 0 && card.kind !== 'lit') more.push(function () { chip(tx('chipLit', k), '+' + news.lit); });
+      if (card.nobi > 0) more.push(function () { chip(tx('chipNobi', k), '+' + comma(card.nobi), '', 'gr-chip-up'); });   // きょう ふえた分（ふえた日だけ）
+      more.slice(0, 3).forEach(function (f) { f(); });
     } else if (card.kind === 'rest') chip(tx('chipDays', k), m.totals.days, tx('days', k));
     if (chips.firstChild) el.appendChild(chips);
     add(wrap, el, good ? h('div', 'gr-mite-foot', tx('mShow', k)) : null);
+
+    // アルバム：きょう ＋ 前の日のカード（新しい順に5枚まで）
+    var offs = [];
+    if (old.length) {
+      var strip = h('div', 'gr-album');
+      [today].concat(old.slice(0, 5)).forEach(function (c) {
+        var b = h('button', 'gr-mini' + (c === card ? ' gr-on' : '') + (G.GOOD[c.kind] ? '' : ' gr-plain')), p = c === today ? null : G.util.keyParts(c.d);
+        b.type = 'button';
+        b.setAttribute('data-kg-act', c === today ? 'card-today' : 'card-' + c.d);
+        add(b, h('b', '', p ? p.m + '/' + p.d : tx('today', k)), h('span', '', miniText(c, k)));
+        offs.push(V.onTap(b, function () { if (c === card) return; ctx.state.card = c === today ? m.dayKey : c.d; ctx.sound('select'); ctx.redraw(); }));
+        strip.appendChild(b);
+      });
+      add(wrap, strip);
+      ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
+    }
     body.appendChild(wrap);
     return function () {
       var p = V.prep(cv), c = p.c, w = p.w, hh = p.h, i;
@@ -65,7 +104,7 @@
       c.fillStyle = 'rgba(255,214,92,.16)';
       for (i = 0; i < 14; i++) { c.rotate(Math.PI * 2 / 14); c.beginPath(); c.moveTo(0, 0); c.lineTo(-w * 0.055, -w); c.lineTo(w * 0.055, -w); c.closePath(); c.fill(); }
       c.restore();
-      var pos = [[0.07, 0.15, 0.036, 0.2], [0.15, 0.3, 0.018, -0.3], [0.93, 0.14, 0.03, -0.25], [0.86, 0.3, 0.016, 0.4], [0.055, 0.9, 0.024, -0.2], [0.945, 0.89, 0.034, 0.25], [0.85, 0.94, 0.015, 0], [0.15, 0.95, 0.013, 0.5]];
+      var pos = [[0.07, 0.15, 0.036, 0.2], [0.09, 0.42, 0.018, -0.3], [0.93, 0.14, 0.03, -0.25], [0.905, 0.42, 0.016, 0.4], [0.055, 0.9, 0.024, -0.2], [0.945, 0.89, 0.034, 0.25], [0.85, 0.94, 0.015, 0], [0.15, 0.95, 0.013, 0.5]];
       pos.forEach(function (q2, j) { V.softStar(c, w * q2[0], hh * q2[1], w * q2[2], j % 3 === 1 ? '#ff9f43' : '#ffc93c', q2[3]); });
     };
   };
@@ -83,9 +122,11 @@
       list.forEach(function (t) { row.appendChild(t); });
       return add(g, h('span', '', title), row);
     }
+    // せいかい：小2は数（「62もん といて せいかい 54もん」）、小5は正答率
+    function right(x) { return k ? tile(tx('acc', k), x.acc, '%') : tile(tx('acc', k), x.n > 0 ? comma(x.ok) : null, tx('q', k)); }
     add(tiles,
-      group(tx('today', k), '', [tile(tx('solved', k), comma(m.today.n), tx('q', k), m.today.n > 0), tile(tx('acc', k), m.today.acc, '%')]),
-      group(tx('total', k), 'gr-w3', [tile(tx('solved', k), comma(m.totals.n), tx('q', k)), tile(tx('acc', k), m.totals.acc, '%'), tile(tx('played', k), m.totals.days, tx('days', k))]));
+      group(tx('today', k), '', [tile(tx('solved', k), comma(m.today.n), tx('q', k), m.today.n > 0), right(m.today)]),
+      group(tx('total', k), 'gr-w3', [tile(tx('solved', k), comma(m.totals.n), tx('q', k)), right(m.totals), tile(tx('played', k), m.totals.days, tx('days', k))]));
     var cal = h('div', 'gr-cal'), top = h('div', 'gr-cal-top'), grid = h('div', 'gr-cal-grid');
     add(top, h('b', '', tx('cal', k)), h('span', '', tx('calNote', k)));
     tx('wd', k).forEach(function (w) { grid.appendChild(h('div', 'gr-cal-wd', w)); });
@@ -106,37 +147,50 @@
   };
 
   // ---------------------------------------------------------------- スキル（星・秒・つぎの星までの近さ）
+  // いちばん上に「あと すこしで ほしが ふえる」計算を2つ（満点の計算の列から始めない）。そのあと、教わる順に仲間ごと。
+  // 星は「これまでの最高」。いま届いていないぶんは、わくだけの金色（黙って消さない）
+  function starRow(s) {
+    var box = h('span', 'gr-stars'), i, e;
+    for (i = 0; i < 3; i++) { e = star(i < s.stars); if (i >= s.stars && i < s.best) e.className += ' gr-kept'; box.appendChild(e); }
+    return box;
+  }
+  function skillCard(s, m) {
+    var k = m.kanji, card = h('div', 'gr-sk'), a = h('div', 'gr-sk-a'), b = h('div', 'gr-sk-b'), nx = s.next, note = h('small', nx.kind === 'max' ? 'gr-good' : ''), fill = null;
+    add(a, h('b', '', s.name), starRow(s));
+    b.appendChild(s.sec != null ? add(h('strong', 'gr-num', sec1(s.sec)), h('span', 'gr-unit', m.unit)) : h('strong', '', '-'));
+    if (k && s.n > 0 && s.acc != null) b.appendChild(h('span', 'gr-sk-acc', tx('skRate', k) + ' ' + Math.round(s.acc * 100) + '%'));
+    if (s.gain) note.appendChild(h('i', 'gr-up'));            // はじめより はやい（のびポイントに数えている計算）
+    note.appendChild(doc.createTextNode(nx.kind === 'max' ? tx('skMax', k) : nx.kind === 'acc' ? tx('skAcc', k) : nx.kind === 'more' ? tx('skMore', k, { n: nx.n })
+      : tx(nx.kind === 'to2' ? 'skTo2' : 'skTo3', k) + ' ' + sec1(nx.ms) + m.unit));
+    b.appendChild(note);
+    add(card, a, b);
+    // 棒は、下の文と同じものを指す：つぎの星までの近さ（はやさ）／あと何問（回数）。「まずは まちがえずに」のときは出さない
+    // （はやさは足りているので、いっぱいの棒なのに星 0 こ、に見える）
+    if (nx.kind === 'more') fill = clamp(s.n / (s.n + nx.n), 0.06, 1);
+    else if (nx.kind !== 'acc' && s.sec != null) fill = s.stars >= 3 ? 1 : clamp((s.stars >= 2 ? 0.7 : 1) * s.targetMs / s.ms, 0.06, 1);
+    if (fill != null) {
+      var meter = h('div', 'gr-meter' + (s.stars >= 2 ? ' gr-done' : '')), bar = h('i');
+      bar.style.width = fill * 100 + '%';
+      card.appendChild(add(meter, bar));
+    }
+    return card;
+  }
   PAGES.skill = function (body, m) {
-    var k = m.kanji;
+    var k = m.kanji, kept = false;
     if (!m.skills.length) return V.emptyBox(body, tx('skNone', k));
     var list = h('div', 'gr-list kg-scroll');
-    var lg = h('div', 'gr-legend', tx('skLegend', k) + '　');
-    add(lg, h('i', 'gr-up'), doc.createTextNode(tx('skUp', k)));
-    list.appendChild(lg);
-    m.skills.forEach(function (g) {
-      list.appendChild(h('div', 'gr-ghead', g.name));
+    function section(name, items, cls) {
       var grid = h('div', 'gr-sgrid');
-      g.items.forEach(function (s) {
-        var card = h('div', 'gr-sk'), a = h('div', 'gr-sk-a'), b = h('div', 'gr-sk-b'), stars = h('span', 'gr-stars'), i;
-        for (i = 0; i < 3; i++) stars.appendChild(star(i < s.stars));
-        add(a, h('b', '', s.name), stars);
-        b.appendChild(s.sec != null ? add(h('strong', 'gr-num', sec1(s.sec)), h('span', 'gr-unit', m.unit)) : h('strong', '', '-'));
-        var nx = s.next, note = h('small', nx.kind === 'max' ? 'gr-good' : '');
-        if (s.gain) note.appendChild(h('i', 'gr-up'));            // はじめより はやい（のびポイントに数えている計算）
-        note.appendChild(doc.createTextNode(nx.kind === 'max' ? tx('skMax', k) : nx.kind === 'acc' ? tx('skAcc', k) : nx.kind === 'more' ? tx('skMore', k, { n: nx.n })
-          : tx(nx.kind === 'to2' ? 'skTo2' : 'skTo3', k) + ' ' + sec1(nx.ms) + m.unit));
-        b.appendChild(note);
-        add(card, a, b);
-        if (s.sec != null) {
-          // つぎの星までの近さ（星1つまでは目安、星2つからは「とてもはやい」の線。右はしまで届いたら到達）
-          var meter = h('div', 'gr-meter' + (s.stars >= 2 ? ' gr-done' : '')), bar = h('i');
-          bar.style.width = (s.stars >= 3 ? 1 : clamp((s.stars >= 2 ? 0.7 : 1) * s.targetMs / s.ms, 0.06, 1)) * 100 + '%';
-          card.appendChild(add(meter, bar));
-        }
-        grid.appendChild(card);
-      });
+      items.forEach(function (s) { if (s.best > s.stars) kept = true; grid.appendChild(skillCard(s, m)); });
+      list.appendChild(h('div', 'gr-ghead' + (cls || ''), name));
       list.appendChild(grid);
-    });
+    }
+    if (m.almost.length) section(tx('skAlmost', k), m.almost, ' gr-almost');
+    m.skills.forEach(function (g) { section(g.name, g.items); });
+    var lg = h('div', 'gr-legend', tx('skLegend', k) + '　');
+    if (kept) { var ks = star(false); ks.className += ' gr-kept'; add(lg, ks, doc.createTextNode(tx('skWas', k) + '　')); }
+    add(lg, h('i', 'gr-up'), doc.createTextNode(tx('skUp', k)));
+    list.insertBefore(lg, list.firstChild);
     body.appendChild(list);
     return null;
   };
@@ -236,15 +290,17 @@
   };
 
   // ---------------------------------------------------------------- にがて → こくふく
-  // 3つの箱を左から右へ：れんしゅう中 → おぼえて きた → こくふく！（正解のたびに右へ進むのが見える）
+  // 3つの箱を左から右へ：れんしゅう中 → おぼえて きた → こくふく！（正解のたびに右へ進むのが見える）。
+  // 「こくふく」は小5の言葉。小2の画面では「できた もんだい」「できるように なった」
   PAGES.weak = function (body, m) {
     var k = m.kanji, wrap = h('div', 'gr-fill gr-weak'), cols = h('div', 'gr-wcols'), LIMIT = 40, slot = null;
-    function col(cls, title, count, items, none, each, emptyArt) {
+    function col(cls, title, count, items, none, each, sub) {
       var c = h('div', 'gr-wcol ' + cls), head = h('div', 'gr-wh', title), s = h('div', 'gr-wlist kg-scroll');
       head.appendChild(h('b', 'gr-num', String(count)));
+      if (sub) s.appendChild(h('div', 'gr-wsub', sub));             // ゲームの中での呼び名（なかま・せいざ）とつなぐ
       if (!items.length) {
         var box = h('div', 'gr-wnone');
-        if (emptyArt) { slot = h('canvas'); box.appendChild(slot); }
+        if (sub) { slot = h('canvas'); box.appendChild(slot); }
         box.appendChild(doc.createTextNode(none));
         s.appendChild(box);
       }
@@ -266,7 +322,7 @@
       col('gr-wc3', tx('wkCleared', k), m.cleared.length >= 300 ? '300+' : m.cleared.length, m.cleared, tx('wkClNone', k), function (it) {
         var r = h('div', 'gr-witem gr-cl');
         return add(r, star(true), mathInto(h('b', longCls(it.text)), it.text), h('small', '', V.dateText(it.date, k)));
-      }, true));
+      }, tx('wkSame', k)));
     add(body, add(wrap, cols, h('p', 'gr-note', tx('wkNote', k))));
     wrap.lastChild.style.margin = '0';
     return function () {

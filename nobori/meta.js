@@ -3,18 +3,18 @@
  * 保存の形（profile.games.nobori）・ゴーストの相手えらびとメダル・その子の基準高度（ref）とゾーンの境目・そらランク。
  *
  *   var save = NB.Meta.open(profile);                      // 保存を開く（古い形 v1 は読んで直す）
- *   var zones = NB.Meta.zones(save, grade);                // { ref, fixed, blend, list:[{ id, from }] }  ゾーンの境目（m）
+ *   var zones = NB.Meta.zones(save, grade);                // { ref, fixed, blend, list:[{ id, from }], sky }  ゾーンの境目（m）。sky は空の絵の境目（list ＋ 星空の後半の「天の川」）
  *   var opp = NB.Meta.opponent(save, now);                 // null | { kind:'last'|'bronze'|'silver'|'gold', alt, series, far }  この回の相手
  *   var res = NB.Meta.finish(save, grade, run, opp, now);  // run = { alt, series, t } を保存に入れる
  *      → { best（この回の前の自己ベスト）, newBest, first（1回目）, ghost: null | { kind, alt, win, diff, far },
- *          medal: null | 'bronze'|'silver'|'gold', subbed（3連敗で相手を差し替えた）, refSet（基準高度が決まった）,
+ *          medal: null | 'bronze'|'silver'|'gold'（medals ＝この回に取った全部。2 つまで）, subbed（3連敗か大きな負けで相手を差し替えた）, refSet（基準高度が決まった）,
  *          rankUp: null | { rank, ref, before }, zone（この回に届いたゾーンの番号）, nextZone: null | { id, from },
  *          collect: null | { zoo:[図鑑に増えた id…], charas:[なかまになった id…], moon }（collect.js） }
  *
  * 保存の形（v2）:
  *   plays（遊んだ回数）, flights（いまの物差しで遊んだ回数）, best（1プレイの最高高度 m）, total（累計の高さ＝つきまでの たび）,
  *   ref（基準高度。0＝まだ決まっていない。4 回目で決め、10 回目までは下げることだけある。上がるのは そらランクが上がるときだけ）, rank（そらランク）,
- *   refSamples（2〜10 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
+ *   firstAlt（1回目の高度。基準が決まるまでの空の境目にだけ使う）, refSamples（2〜10 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
  *   lastRun / bestRun / dayBest / dayMedian（ゴースト用。{ alt, series:[1秒ごとの高度], t }）, day（dayBest・dayMedian の日）,
  *   today { date, runs:[run…], rung（きょう次にいどむ段）, losses（同じ相手に続けて負けた数）, sub（差し替え中）, medals:[kind…] },
  *   medals { bronze, silver, gold }（これまでに取った数）, chara
@@ -33,9 +33,10 @@
 
   var DEFAULTS = {
     v: 2, plays: 0, flights: 0, best: 0, total: 0,
-    ref: 0, rank: 0, refSamples: [], hist: [],
+    ref: 0, rank: 0, firstAlt: 0, refSamples: [], hist: [],
     lastRun: null, bestRun: null, dayBest: null, dayMedian: null, day: '',
     today: null, medals: null, chara: '',
+    per: '',                 // 結果の秒数に出した計算（つぎの回も同じ計算をつづける。frame.js の perSkill）
     // あつめるもの（図鑑・たび・キャラクター・タイムアタックの控え）は collect.js
     zoo: null, zoneDays: null, tabiGoal: 0, charas: null, drills: null, seen: null,
   };
@@ -71,6 +72,7 @@
     g.total = Math.max(0, Math.round(num(g.total, 0)));
     g.ref = Math.max(0, Math.round(num(g.ref, 0)));
     g.rank = Math.max(0, Math.floor(num(g.rank, 0)));
+    g.firstAlt = Math.max(0, Math.round(num(g.firstAlt, 0)));
     if (!Array.isArray(g.refSamples)) g.refSamples = [];
     if (!Array.isArray(g.hist)) g.hist = [];
     g.refSamples = g.refSamples.filter(function (x) { return num(x, -1) >= 0; }).slice(0, T().REF_PLAYS);
@@ -118,9 +120,14 @@
     var s = x < 100 ? 5 : x < 300 ? 10 : x < 1200 ? 50 : 100;
     return Math.max(s, Math.round(x / s) * s);
   }
+  // 基準高度が決まるまで（1〜4 回目）の仮の基準：1回目は学年の仮の値、2回目からは それまでの回のまん中（仮の値の 半分〜1倍）
+  function provisional(save, grade) {
+    var tn = T(), p = grade >= 4 ? tn.REF_PROVISIONAL.g5 : tn.REF_PROVISIONAL.g2, a = (save.firstAlt > 0 ? [save.firstAlt] : []).concat(save.refSamples);
+    return a.length ? Math.round(Math.max(p * 0.5, Math.min(p, median(a)))) : p;
+  }
   function zones(save, grade) {
     var tn = T(), fixed = save.ref > 0;
-    var ref = fixed ? save.ref : (grade >= 4 ? tn.REF_PROVISIONAL.g5 : tn.REF_PROVISIONAL.g2);
+    var ref = fixed ? save.ref : provisional(save, grade);
     // 基準高度が決まるまでは、上の2つ（オーロラ・月）を遠くに置く（tune.js の ZONE_AT_PROVISIONAL）
     var at = fixed ? tn.ZONE_AT : (tn.ZONE_AT_PROVISIONAL || tn.ZONE_AT);
     var list = [{ id: ZONE_IDS[0], from: 0 }], i, v;
@@ -129,7 +136,10 @@
       if (v <= list[i].from) v = list[i].from + (v < 100 ? 5 : 10);
       list.push({ id: ZONE_IDS[i + 1], from: v });
     }
-    return { ref: ref, fixed: fixed, blend: Math.max(tn.ZONE_BLEND_MIN_M, ref * tn.ZONE_BLEND), list: list };
+    // 空の絵の境目：星空の中ほどに「天の川」を足したもの（sky.js の空の色・背景だけが使う）
+    var sky = list.slice(), g = Math.round(ref * tn.SKY_GALAXY_AT);
+    if (g > list[3].from && g < list[4].from) sky.splice(4, 0, { id: 'galaxy', from: g });
+    return { ref: ref, fixed: fixed, blend: Math.max(tn.ZONE_BLEND_MIN_M, ref * tn.ZONE_BLEND), list: list, sky: sky };
   }
   function zoneOf(list, alt) {
     var k = 0, i;
@@ -164,7 +174,7 @@
   function finish(save, grade, run, opp, now) {
     var tn = T(), alt = Math.round(run.alt);
     var rolled = roll(save, now), td = save.today;
-    var res = { best: save.best, newBest: false, first: save.flights === 0, ghost: null, medal: null, subbed: false, refSet: false, rankUp: null, zone: 0, nextZone: null, collect: null };
+    var res = { best: save.best, newBest: false, first: save.flights === 0, ghost: null, medal: null, medals: [], subbed: false, refSet: false, rankUp: null, zone: 0, nextZone: null, collect: null };
 
     // ---- ゴーストとの勝ち負け・メダル
     if (opp) {
@@ -174,14 +184,25 @@
         if (opp.kind === 'last') {
           if (td.sub && win) { td.sub = false; td.losses = 0; }           // さっきの じぶんに勝ったら、もとの相手にもどる
         } else if (win) {
-          td.medals.push(opp.kind);
-          save.medals[opp.kind] = (save.medals[opp.kind] || 0) + 1;
-          res.medal = opp.kind;
-          td.rung++;
+          // 勝った段のメダル。次の段の高さもこえていたら、つづけて渡す（1回に MEDALS_PER_RUN まで）。
+          // 結果に出す相手は、いちばん上の段（もう こえた「きのうの ベスト」が、次の相手として出てこない）
+          var ladder = rungs(save), k = opp.kind, top = opp.alt;
+          while (true) {
+            td.medals.push(k);
+            save.medals[k] = (save.medals[k] || 0) + 1;
+            res.medals.push(k);
+            td.rung++;
+            var up = ladder[td.rung];
+            if (!up || res.medals.length >= tn.MEDALS_PER_RUN || alt < up.run.alt) break;
+            k = up.kind; top = up.run.alt;
+          }
+          res.medal = k;
+          res.ghost.kind = k; res.ghost.alt = Math.round(top); res.ghost.diff = alt - Math.round(top);
           td.losses = 0;
         } else {
           td.losses++;
-          if (td.losses >= tn.GHOST_LOSSES) { td.sub = true; res.subbed = true; }   // 3連敗：次は「さっきの じぶん」
+          // 大きくはなされた・3連敗：次は「さっきの じぶん」（勝てる距離を保つ）。おしかった回は、同じ相手にもう一度
+          if (td.losses >= tn.GHOST_LOSSES || alt < opp.alt * (1 - tn.GHOST_FAR)) { td.sub = true; res.subbed = true; }
         }
       }
     }
@@ -189,6 +210,7 @@
     // ---- 自己ベスト・累計
     save.plays++;
     save.flights++;
+    if (save.flights === 1) save.firstAlt = alt;
     save.total = Math.round(save.total + alt);
     if (alt > save.best) {
       res.newBest = save.best > 0;

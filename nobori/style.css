@@ -64,6 +64,39 @@
   box-shadow: 8px 0 0 #ffd84a, 10px 0 34px rgba(255, 208, 70, 0.85);
 }
 
+/* ラストスパート：ふちが金色に脈打つ（高さ 1.5 倍の「かせぎ時」。延長フライトのあかね色と同じしくみ。式の上には何も重ねない）。
+   光は1まいの層にしておき、こさ（opacity）だけを動かす（影そのものを毎フレーム描き直すと重い） */
+.nb-side::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: -13px 0 0 #ffe27a, -14px 0 42px rgba(255, 214, 80, 1);
+}
+
+.nb-app[data-side="left"] .nb-side::before {
+  box-shadow: 13px 0 0 #ffe27a, 14px 0 42px rgba(255, 214, 80, 1);
+}
+
+.nb-app[data-scene="play"][data-spurt="1"] .nb-side::before {
+  will-change: opacity;
+  animation: nb-spurt 0.62s ease-in-out infinite alternate;
+}
+
+.nb-app[data-spurt="1"] .nb-bar:not([data-kind="step"]) {
+  box-shadow: inset 0 0 0 4px #ffd84a, inset 0 4px 0 rgba(255, 255, 255, 0.14), 0 6px 0 rgba(8, 11, 48, 0.55);
+}
+
+@keyframes nb-spurt {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
 /* 延長フライト：ふちが あかね色 */
 .nb-app[data-scene="play"][data-over="1"] .nb-side {
   box-shadow: -8px 0 0 #ff8a5b, -10px 0 36px rgba(255, 120, 80, 0.9);
@@ -335,14 +368,15 @@
   animation: nb-bob 1.6s ease-in-out infinite;
 }
 
+/* しっぽは、答えを打つほう（右の列）へ向ける */
 .nb-balloon::after {
   content: '';
   position: absolute;
-  right: calc(var(--kg-u) * 62);
-  bottom: -14px;
-  border-left: 12px solid transparent;
-  border-right: 12px solid transparent;
-  border-top: 16px solid #ffffff;
+  right: -15px;
+  top: calc(50% - 12px);
+  border-top: 12px solid transparent;
+  border-bottom: 12px solid transparent;
+  border-left: 17px solid #ffffff;
 }
 
 .nb-app[data-side="left"] .nb-balloon {
@@ -352,7 +386,9 @@
 
 .nb-app[data-side="left"] .nb-balloon::after {
   right: auto;
-  left: calc(var(--kg-u) * 62);
+  left: -15px;
+  border-left: 0;
+  border-right: 17px solid #ffffff;
 }
 
 .nb-app[data-scene="ready"] .nb-balloon,
@@ -360,16 +396,13 @@
   display: block;
 }
 
-/* 結果では、カードと重ならないよう足場の下に出す（しっぽは上向き） */
+/* 結果では、カードと重ならないよう足場の下に出す */
 .nb-app[data-scene="result"] .nb-balloon {
-  top: calc(var(--kg-vh) * 0.6 + var(--kg-u) * 64);
+  top: calc(var(--kg-vh) * 0.6 + var(--kg-u) * 76);
 }
 
-.nb-app[data-scene="result"] .nb-balloon::after {
-  bottom: auto;
-  top: -14px;
-  border-top: 0;
-  border-bottom: 16px solid #ffffff;
+.nb-balloon.kg-pressed {
+  background: #fff6c8;
 }
 
 @keyframes nb-bob {
@@ -378,6 +411,7 @@
 }
 
 /* ---------------------------------------------------------------- 一時停止ボタン */
+/* 見た目は 54px の丸、当たりは 88×88（画面のすみから、空の内側へ）。丸は ::before に描く */
 .nb-iconbtn {
   position: absolute;
   z-index: 6;
@@ -385,28 +419,51 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  width: 88px;
+  height: 88px;
+  box-sizing: border-box;
+  padding: 8px 26px 26px 8px;
+  border: 0;
+  background: none;
+}
+
+.nb-app[data-side="left"] .nb-iconbtn {
+  padding: 8px 8px 26px 26px;
+}
+
+.nb-iconbtn::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: -1;
   width: 54px;
   height: 54px;
-  padding: 0;
-  border: 0;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 4px 0 rgba(39, 51, 110, 0.35);
 }
 
+.nb-app[data-side="left"] .nb-iconbtn::before {
+  left: 26px;
+}
+
 .nb-iconbtn.kg-pressed {
   transform: translateY(3px);
+}
+
+.nb-iconbtn.kg-pressed::before {
   box-shadow: 0 1px 0 rgba(39, 51, 110, 0.35);
 }
 
 .nb-pausebtn {
-  left: calc(8px + var(--kg-safe-l));
-  top: calc(8px + var(--kg-safe-t));
+  left: var(--kg-safe-l);
+  top: var(--kg-safe-t);
 }
 
 .nb-app[data-side="left"] .nb-pausebtn {
   left: auto;
-  right: calc(8px + var(--kg-safe-r));
+  right: var(--kg-safe-r);
 }
 
 .nb-pausebtn i {
@@ -457,6 +514,16 @@
 
 .nb-title .kg-btn {
   margin-top: calc(var(--kg-u) * 6);
+}
+
+/* ホームへもどる（左上。スタートボタンから はなす） */
+.nb-title > .nb-title-back {
+  position: absolute;
+  left: calc(14px + var(--kg-safe-l));
+  top: calc(14px + var(--kg-safe-t));
+  min-width: 104px;
+  min-height: 64px;
+  margin: 0;
 }
 
 /* そらランクの印（上がったことのある子だけ）。ロゴの上 */
@@ -589,6 +656,21 @@
   font-family: var(--kg-font-pop);
   font-size: calc(var(--kg-u) * 46);
   color: #ffffff;
+}
+
+.nb-pause-note {
+  margin: calc(var(--kg-u) * -14) 0 calc(var(--kg-u) * -6);
+  font-size: calc(var(--kg-u) * 20);
+  color: #ffe78f;
+}
+
+.nb-pause-note:empty {
+  display: none;
+}
+
+.nb-pause .kg-btn-small {
+  min-height: 64px;
+  min-width: 120px;
 }
 
 /* タイトル・一時停止の間は、テンキーと式を隠す（上にかぶせた画面ごしに押せそうに見えない・止めている間に考えられない） */

@@ -21,14 +21,17 @@
  * 確かめてある名前：
  *   scene  title / home / flags / dress / play / pause / result
  *   act    start / battle / retry / again / map / pause / resume / quit（合戦をやめて地図へ。ここでは押さない）/
- *          back（旗ちょう・きがえ → 地図。地図では ランチャーへ戻るので、地図では押さない）/ kuni / stage / flags / dress / wear
+ *          back（旗ちょう・きがえ → 地図。地図とタイトルでは ランチャーへ戻るので、押さない）/ kuni / stage / flags / dress / wear
+ * 結果のボタンは、出てすぐは押せない（0.5秒。開いたもの・自己ベスト・全問正解がある回は 1.25秒。とどめのあとも画面をたたき続けている間は、
+ * 指が 0.42秒 止まるまで。長くても 3秒）。--look を 1300 より短くすると、押しても反応しないことがある（不具合ではない）。
  * 合戦は5幕（① 先陣 → ② 一騎打ち → ③ 流星タイム → ④ 大乱戦 → ⑤ 総大将）。草原の とりで2つ（kusa1・kusa2）だけ ④ の無い短い合戦。
  * 長さの目安：あおい役・ゆき役で 105〜135 秒（短い合戦は 75〜105 秒）、ゆっくりな子の役で 170 秒まで。
  * 1回の実行は 215 秒まで（slot.sh の決まり）なので、何合戦も続けて見るときは --profile-dir で保存を持ち越して、何回かに分ける。
  * 「次の日」は --day-offset 1（タイトルに「きのうの つづき」と「きょう もどってくる：n人」が出る）。
  * ステージを固定するなら URL に ?stage=kusa3 など（zuba/stages.js。地図を通らず、タイトル → その合戦 → 結果 → もう1回）。
- * 進み具合はゲームのイベントで分かる：battle { n, stage } / result { stage, stars, star3, lv, took, unlock, daily, next, total } /
- *   kuni { id } / unlock { n, lv } / boss / rush / melee / nige / idle / quit。stats.phase は van / duel / rush / melee / gen / fin。
+ * 進み具合はゲームのイベントで分かる：battle { n, stage } / result { stage, stars, star3, best, perfect, quick, shrink, lv, took, unlock, daily, next, total } /
+ *   kuni { id } / unlock { n, lv } / boss { state: in|turn|stun|todome|down } / rush / melee / nige / shrink { a, b }（同じ式の まえ → いま）/
+ *   idle { power }（考えている間の「ため」）/ retype（分数の打ち直し）/ quit { stars }。stats.phase は van / duel / rush / melee / gen / fin。
  * 名前が合わなくなると、同じ所で 0.3 秒おきに空回りして時間切れになる（summary.txt の「押したボタン」と「場面ごとの時間」で分かる）。
  */
 module.exports = async ({ page, bot, persona, log, session, timeLeft, args }) => {

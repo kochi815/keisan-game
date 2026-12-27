@@ -54,14 +54,17 @@
   }
 
   // 次の合戦で使う絵を、少しずつ先に作る
-  var warmed = false;
+  var warmed = false, wearLate = false;
   function prewarm(stage) {
     var s = playSize();
     R.prepare(s.w, s.h, stage.bg);
     R.later(function () { Art.label(ZB.T('battleGo'), 'banner'); Art.label(ZB.Text.stageName(stage), 'sub'); });
+    R.later(function () { Art.warmBoss('gen', ZB.Stages.lookOf(stage)); });      // つぎのステージの総大将
     if (warmed) return;                            // ここから下は1回だけ（ステージによらない絵）
     warmed = true;
-    ['duel', 'gen', 'nige'].forEach(function (k) { R.later(function () { Art.warmBoss(k); }); });
+    R.later(function () { Art.warmBoss('nige'); });
+    // 一騎打ちの武将は、計算のしるしで色がちがう（acts.js の lookOf）。その学年で出る色を先に作る
+    (profile.grade >= 4 ? ['duelR', 'duelB', 'duelY', 'duelG', 'duelP'] : ['duelR', 'duelB', 'duelY']).forEach(function (k) { R.later(function () { Art.warmBoss('duel', k); }); });
     R.later(ZB.Strike.warm);
     R.later(function () { Art.label(ZB.T('ikioi'), 'note'); Art.label(ZB.T('hudToBest'), 'note'); });
   }
@@ -85,7 +88,11 @@
     Art.build(profile.id, 2, stage0, Meta.wear(save0));
     R.init(canvas);
     R.setStage(stage0);
-    var fit = P.fitCanvas(canvas, { maxDpr: 2, onResize: function (w, h, dpr) { R.resize(w, h, dpr); } });
+    var fit = P.fitCanvas(canvas, { maxDpr: 2, onResize: function (w, h, dpr) {
+      R.resize(w, h, dpr);
+      // 一時停止中（縦向きから横へ戻したとき）は描画のループが止まっている。大きさが変わると Canvas の中身は消えるので、1回だけ描き直す
+      if (P.paused && !onMap()) requestAnimationFrame(function () { R.draw(F.rt); });
+    } });
     if (fit.w) R.resize(fit.w, fit.h, fit.dpr);
     R.mirror = (P.query('side') || (profile.settings && profile.settings.padSide)) === 'left';
 
@@ -102,6 +109,8 @@
       pause: G.pause,
       resume: G.resume,
       quit: function () { if (fixed) P.go('../index.html'); else G.quitBattle(); },                                // 合戦をやめて 地図へ
+      leave: function () { if (G.scene === 'title' && !starting) P.go('../index.html'); },                         // タイトルから ランチャーへ（ちがう子のタイトルが開いていたとき）
+      retype: G.retype,                                                                                             // 答えの枠をさわった：分数の打ちかけを消す
     });
     Home.init(profile, {
       go: function (stageId) { if (G.scene === 'home' && Meta.open(G.X.save, stageId)) begin(Sfx.go, stageId); },   // しゅつじん！
@@ -109,14 +118,28 @@
       picked: function (st) { prewarm(st); },                                                                      // えらんだ合戦の背景を先に作る
     });
     F.onStomp = function () { Sfx.stomp(); };
-    G.onBattle = function (st) { R.setStage(st); };              // 配色・敵の見た目をステージに合わせる
-    G.onHome = function (news) { Home.show(news); };
+    G.onBattle = function (st) {                                 // 配色・敵の見た目と割合をステージに合わせる
+      R.setStage(st);
+      F.mix = st.mix || F.mix;
+      if (wearLate) { wearLate = false; Art.setWear(Meta.wear(G.X.save)); }        // 開いたものが落ちてくる前に「つぎへ！」を押した
+    };
+    G.onHome = function (news, brought) { Home.show(news, brought); };
     G.onResult = function (d) {                                  // 結果の画面の間に、次のステージの絵を用意する
       lastD = d;
-      var next = ZB.Stages.get(d.target);
-      if (next && next.bg !== G.X.stage.bg) prewarm(next);
-      // 新しく開いたものは、すぐ身につく（結果の画面の主人公が変わる。きがえの画面で もどせる）
-      if (d.news && d.news.unlocks.length) R.later(function () { Art.setWear(Meta.wear(G.X.save)); });
+      var next = ZB.Stages.get(d.target), ups = (d.news && d.news.unlocks) || [];
+      if (next && next !== G.X.stage) prewarm(next);
+      // なかまになった相手が、名札つきで主人公のとなりに立つ
+      d.friends.slice(0, 2).forEach(function (f, i) { F.runner('stand', 0.56 - i * 0.24, 0.62, Art.label(f.n, 'sign'), 0.1 + i * 0.12); });
+      // 新しく開いたものは、空から落ちてきて、すぐ身につく（きがえの画面で もどせる）
+      if (ups.length) {
+        wearLate = true;
+        ZB.Strike.prize(ups.map(function (x) { return { k: x.k, id: x.id, name: ZB.Text.wearLong(x.k, x.id), spr: Art.prizeIcon(x.k, x.id, Art.color) }; }), function (it) {
+          wearLate = false;
+          Art.setWear(Meta.wear(G.X.save));
+          if (it.k === 'w') ZB.Strike.fresh = it.name;             // つぎの合戦の最初の一撃で、武器の名前をもう1回 言う
+        });
+      }
+      if (d.perfect) ZB.Strike.perfect(ups.length ? 0.4 + 2.1 * Math.min(3, ups.length) : 1);
     };
     G.init({ profile: profile, ui: UI, rng: rng, stage: fixed });
     Home.title();                                                // 2日目からは「きのうの つづき」と「きょうやること」

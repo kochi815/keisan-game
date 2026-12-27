@@ -124,11 +124,11 @@
   };
 
   // ------------------------------------------------------------ 文字
-  // kind: 'stamp'（ランク。叩きつける）/ 'num'（+18。浮き上がる）。o.plate = 下に敷く絵（筆のひとはけ）
+  // kind: 'stamp'（ランク。叩きつける）/ 'num'（+18。浮き上がる）/ 'roll'（回る数字。o.from → o.to。絵は使わない）。o.plate = 下に敷く絵（筆のひとはけ）
   Fx.text = function (kind, spr, x, y, o) {
     if (texts.length >= Tune.textMax) texts.shift();
     var t = { kind: kind, spr: spr, x: x, y: y, t: 0, d: (o && o.d) || (kind === 'stamp' ? 0.85 : 0.8), sub: (o && o.sub) || null,
-      rot: (o && o.rot) || 0, k: (o && o.k) || 1, burst: !!(o && o.burst), plate: (o && o.plate) || null };
+      rot: (o && o.rot) || 0, k: (o && o.k) || 1, burst: !!(o && o.burst), plate: (o && o.plate) || null, from: (o && o.from) || 0, to: (o && o.to) || 0 };
     if (kind === 'stamp') for (var i = texts.length - 1; i >= 0; i--) if (texts[i].kind === 'stamp') texts.splice(i, 1);   // スタンプは同時に1つ（重なると読めない）
     texts.push(t);
     return t;

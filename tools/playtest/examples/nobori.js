@@ -20,7 +20,7 @@
  *          drills（種目の一覧）/ zukan（図鑑・つきまでの たび）/ hoshi（わたしの星空）/ chara（キャラクター） … problem は null
  *          drill（「よーい」の1問が出ている → 答えた瞬間から計る。stats.drill.running）/
  *          drillend（結果。「よーい」の1問がもう出ていて、答えると もう1回。出てから 1.1 秒は打てない）
- *   act    start / pause / resume / quit / chara / drills / zukan / hoshi（下の入口。通算のプレイ回数で1つずつ出る）/
+ *   act    start / pause / resume / quit（タイトルの左上・一時停止・下の入口）/ chara / drills / zukan / hoshi（下の入口。通算のプレイ回数で1つずつ出る）/
  *          back（入口の先の画面・タイムアタックから1つもどる）/ drill-<種目の id> / chara-<キャラクターの id>
  *   1プレイは時計 60 秒＋ふみきり星で止まっている時間（合計 24 秒をこえそうなら、その回はもう出ない）＋延長フライト（最大 8 問）で、
  *   実時間は 85〜115 秒。ふみきり星は着地しない（とんでいる間に星がむかえに来る）ので、land は雲に下りたときだけ出る。
@@ -28,11 +28,13 @@
  *   （ゴースト・メダル・基準高度は 2 回目から出る。「きのうの じぶん」は --day-offset で日をまたぐと出る）。
  *   タイムアタックは 9〜36 問（小2の「九九 ぜんぶ」・小5の「九九・わり算 ぜんぶ」は 36 問で 1〜3 分かかる）。
  *   events launch{ghost,ref} / correct{rank,gain,w,…} / airjump / spring / stepjump / land / miss / reveal / gear{to,why} /
- *          fever / feverend{why,gain} / zone{id} / charm / rush{phase:'spurt'|'over'} / pass（ゴーストをぬいた）/ finisher{why} /
+ *          fever / feverend{why,gain} / zone{id} / sky{id:'galaxy'}（星空の後半。空の絵だけ）/ found{id}（図鑑のなかまに はじめて会った）/ charm /
+ *          rush{phase:'spurt'|'over'} / pass{last}（ゴーストをぬいた。大きな合図は1プレイに1回＋延長での逆転だけ）/ passmini（2回目から。印がはねるだけ）/
+ *          bounce（指のはね返りとして捨てたキー）/ poke（吹き出し・キャラクター・式を押した）/ halfrun{alt,n,total}（途中でやめた回を累計に足した）/ finisher{why} /
  *          cloudy（くもり星が来た）/ polish{toSky}（みがいた。toSky＝星座になった）/
  *          result{alt,n,overN,ghost{kind,win,diff},medal,zone,newBest,rankUp,ref,rank,sec,polished,clouded,zoo,charas,moon,total} /
  *          medal / rankup / celebrate（そらランクのお祝い）/ toast{kind}（図鑑に増えた・なかまになった・月に着いた）/
- *          drill{id,n,best} / drillstart / correct{kind:'drill',i,t,diff} / half / spurt{kind:'drill'} / pass{kind:'drill'} /
+ *          drill{id,n,best} / drillstart / correct{kind:'drill',i,t,diff} / floor（5 段ごと）/ half / spurt{kind:'drill'} / pass{kind:'drill'}（1回だけ）/
  *          drillend{id,ms,n,misses,reveals,medal,best,prevBest} / drillabort{why}
  *          （タイムアタックでは result イベントは出ない。プレイの数え方は変わらない）
  *   stats  score(=alt) / gear / timeLeft / clockStopped / overtime / chainLen / air / gear5Sec / zone / ghost / flights（通算のプレイ回数）/

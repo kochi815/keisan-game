@@ -81,10 +81,16 @@
       x = stepX(i); y = stepY(i);
       var done = i <= cur && (running || D.state === 'end' || i === 0);
       spr = done ? Art.spr.platCloud : Art.spr.platNight;
-      pw = spr.w * u * 0.56; ph = spr.h * u * 0.56;
+      // 5 段ごとの踊り場は、広い足場に小さな星がのっている
+      var floor = i > 0 && i < n && i % T.DRILL_FLOOR === 0 && i < n - 3, wide = floor ? 0.78 : 0.56;
+      pw = spr.w * u * wide; ph = spr.h * u * 0.56;
       ctx.globalAlpha = done ? 1 : 0.8;
       var dip = i === cur && v.hopT >= 1 ? Math.max(0, v.sv) * 0 : 0;
       ctx.drawImage(spr, x - pw / 2, y - ph * 0.3 + dip + Math.sin(time * 1.7 + i * 1.3) * 1.6 * u, pw, ph);
+      if (floor && !done) {
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(Art.spr.starSmall, x - 13 * u, y - 40 * u + Math.sin(time * 3 + i) * 3 * u, 26 * u, 26 * u);
+      }
       if (i === n) {
         // ゴールの星
         var gs = (70 + 6 * Math.sin(time * 4)) * u;
@@ -146,7 +152,8 @@
       ctx.font = Math.round(20 * u) + "px 'KG Round', sans-serif";
       lw = ctx.measureText(label).width;
       ctx.globalAlpha = running && ms > D.target.at ? 0.35 : 1;
-      Hud.medalDot(cx - lw / 2 - 12 * u, ty, 10 * u, D.target.kind);
+      if (D.target.kind === 'self') ctx.drawImage(Art.spr.starSmall, cx - lw / 2 - 25 * u, ty - 13 * u, 26 * u, 26 * u);
+      else Hud.medalDot(cx - lw / 2 - 12 * u, ty, 10 * u, D.target.kind);
       Hud.text(label, cx + 8 * u, ty + 1 * u, 20 * u, '#ffffff', 5 * u);
       ctx.globalAlpha = 1;
     }
@@ -201,16 +208,25 @@
       Fx.ring(c.x, c.y, { r0: 20, r1: 200, life: 0.5, w: 9, color: '255,236,150', squash: 0.4, world: false });
       document.getElementById('app').setAttribute('data-drill', 'run');
     },
+    // やめた：待機・結果の画面の吹き出しが、かくれたままにならないように印を外す
+    clear: function () { document.getElementById('app').removeAttribute('data-drill'); },
     crouch: function (n) { v.crouch = Math.min(1, n / 3); },
     note: function (text, kind) { v.note = text; v.noteKind = kind; v.noteT = 0; },
-    // 1段のぼった。diff＝ベストの回との差（ms。なければ null）
-    step: function (i, diff, clean) {
+    // 1段のぼった。diff＝ベストの回との差（ms。なければ null）。速いほど星が大きく多い。floor＝5 段ごとの踊り場（色の輪がひろがる）
+    step: function (i, diff, clean, rank, floor) {
       var u = geo.u, c = charXY();
       v.from = v.pos; v.to = i; v.hopT = 0;
       v.sy = 0.66; v.sv = 11; v.crouch = 0; v.pop = 0.6;
       v.diff = diff; v.diffT = 0;
       Fx.ring(c.x, c.y + 4 * u, { r0: 20, r1: 96, life: 0.32, w: 7, squash: 0.36, world: false });
-      Fx.burst(c.x, c.y - 10 * u, { n: clean ? 10 : 5, speed: 300 * u, life: 0.5, size: 13, spr: clean ? 'star' : 'dot', g: 600 * u, spin: 8, dir: -Math.PI / 2, spread: 2.2, world: false });
+      var q = !clean ? 0 : rank === 'S' ? 3 : rank === 'A' ? 2 : 1;
+      if (floor) {
+        var col = ['255,236,150', '160,240,255', '255,190,225', '190,255,210'][(i / T.DRILL_FLOOR) % 4 | 0];
+        Fx.ring(c.x, c.y - 20 * u, { r0: 30, r1: 300, life: 0.7, w: 12, color: col, squash: 0.5, world: false });
+        Fx.wave(col);
+        Fx.burst(c.x, c.y - 30 * u, { n: 16, speed: 420 * u, life: 0.9, size: 15, spr: 'star', g: 500 * u, spin: 8, spread: TAU, world: false });
+      }
+      Fx.burst(c.x, c.y - 10 * u, { n: [4, 6, 10, 15][q], speed: (240 + 60 * q) * u, life: 0.5, size: [11, 11, 13, 16][q], spr: clean ? 'star' : 'dot', g: 600 * u, spin: 8, dir: -Math.PI / 2, spread: 2.2, world: false });
       Fx.burst(c.x, c.y - 20 * u, { n: 8, speed: 240 * u, life: 0.45, size: 12, spr: 'dotMe', g: 500 * u, dir: Math.PI / 2, spread: 1.5, world: false });
     },
     goal: function () {

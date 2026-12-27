@@ -83,10 +83,16 @@
 
   // ------------------------------------------------------------ 地図を出す
   // news = 直前の合戦の知らせ（meta.js の apply）。国を取った直後なら、塗りかわる所を見せる
-  H.show = function (news) {
+  // brought = 合戦を途中でやめて持って帰った星（meta.js の bring）
+  H.show = function (news, brought) {
     var next = Meta.next(save()), my = ++seq, tookId = news && news.took;
     sel.kuni = next.kuni; sel.stage = next.id;
     H.refresh(tookId ? { pre: tookId } : null);
+    if (brought && brought.stars > 0) {            // 計算したぶんは むだにならない（レベルの棒も のびている）
+      lvBar('home', Meta.level(save()), Meta.nextUnlock(save()), brought.stars);
+      msg(T('brought', brought.stars), 2600, true);
+      if (brought.unlocks.length) { Art.setWear(Meta.wear(save())); setTimeout(function () { if (my === seq && G().scene === 'home') { msg(T('unlocked', ZB.Text.wearLong(brought.unlocks[0].k, brought.unlocks[0].id)), 2600, true); ZB.Sfx.unlock(); } }, 2700); }
+    }
     if (!tookId) return;
     setTimeout(function () {                       // 国とり：その子の色が ひろがって、旗が立つ
       if (my !== seq || G().scene !== 'home') return;
@@ -167,11 +173,19 @@
     $('dailyR').textContent = c.left > 0 ? T('dailyLeft', c.left) : T('dailyMore');
     $('daily').classList.toggle('zb-done', c.left === 0);
   }
-  // レベルの棒と「つぎに ひらく」。where = 'home' | 'res'
-  function lvBar(where, lv, nu, from) {
-    var bar = $(where + 'LvBar'), nx = $(where + 'LvNext'), to = Math.round(lv.have / lv.need * 100);
+  // レベルの棒と「つぎに ひらく」。where = 'home' | 'res'、gained = この合戦でふえた星（結果の画面。ふえたぶんが のびる）
+  // 棒は「前に開いたもの → つぎに開くもの」の進み：棒がいっぱいになると、下に書いてあるものが本当に開く。
+  // （レベルの進みにすると、棒は満タンに近いのに「あと1335こ」となり、いっぱいになっても何も開かないことがあった）
+  function lvPart(lv, nu, back) {
+    if (!nu) return Math.max(0, Math.min(1, (lv.have - back) / lv.need));        // ぜんぶ開いたあとは、レベルの進み
+    var at = Score.levelAt(nu.item.lv), total = at - nu.left, p0 = nu.i > 0 ? Score.levelAt(Tune.unlocks[nu.i - 1].lv) : 0;
+    if (p0 > total) p0 = 0;                        // さいしょの1つは、星がたりなくても2合戦目に開く
+    return Math.max(0, Math.min(1, (total - back - p0) / (at - p0)));
+  }
+  function lvBar(where, lv, nu, gained) {
+    var bar = $(where + 'LvBar'), nx = $(where + 'LvNext'), to = Math.round(lvPart(lv, nu, 0) * 100), from = gained > 0 ? Math.round(lvPart(lv, nu, gained) * 100) : null;
     $(where + 'LvN').textContent = T('lv', lv.lv);
-    if (from != null && bar.animate) {             // 結果の画面：ふえたぶんが のびる
+    if (from != null && bar.animate) {
       try { bar.animate([{ width: from + '%' }, { width: to + '%' }], { duration: 700, easing: 'ease-out', delay: 500, fill: 'backwards' }); } catch (e) { /* 動かなくてもよい */ }
     }
     bar.style.width = to + '%';
@@ -195,7 +209,7 @@
       row.appendChild(b);
       KG.Platform.onTap(b, function () { pickStage(st.id); }, { sound: false });
     });
-    best = s.best[sel.stage] | 0;
+    best = Meta.bestOf(s, Stages.get(sel.stage));                  // 合戦の中の「ベストまで あと◯」と同じ物差し（同じ形の合戦どうし）
     $('pickBest').textContent = best > 0 ? T('bestOf', best) : T('noBest');
     kuniEls.forEach(function (b, i) { b.classList.toggle('zb-sel', Stages.KUNI[i].id === sel.kuni); });
     if (hd && hd.picked) hd.picked(Stages.get(sel.stage));       // 絵の準備（その国の背景）
@@ -261,7 +275,7 @@
       var st = Math.max(0, Math.min(3, sk.stars | 0)), c = el('div', 'zb-chip zb-f' + st);
       c.appendChild(icon(Art.flags[st], 34));
       c.appendChild(el('span', '', sk.short || sk.name));
-      if (!ZB.Text.kid && sk.ms) c.appendChild(el('em', '', ZB.sec(sk.ms + (sum.keyMs || 300) * Math.max(0, (sk.tk || 1) - 1))));
+      if (!ZB.Text.kid && sk.ms) c.appendChild(el('em', '', ZB.sec(sk.ms + (sum.keyMs || 300) * (sk.tk > 0 ? sk.tk : 1.8))));
       grid.appendChild(c);
     });
     // にげ武将（復習待ち）：旗と、あと何回で なかまか

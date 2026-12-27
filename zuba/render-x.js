@@ -1,17 +1,27 @@
 /*
- * ズバッと！ほしがえし — 武器ごとの技の絵（render.js の drawSlashes の続き）。解放で開く「大うちわ」の たつまき。
- * 毎フレームやるのは drawImage だけ（事前に描いた輪と光のスプライトを重ねる）。
+ * ズバッと！ほしがえし — そのほかの技と演出の絵（render.js の drawSlashes の続き）。
+ *   twister … 大うちわの たつまき（解放で開く）
+ *   shoot   … 夜空を走る流れ星（考えている間の「ため」）
+ *   orb     … 主人公の頭の上にたまった星の玉が、敵へ飛んでいく（考えて打った一撃）
+ *   join    … 「なかまに なった！」：ほっかむりが飛んで、白い小雲になったモクモクが主人公のとなりで はねる
+ *   prize   … 結果の画面：開いた武器・マフラーなどが空から落ちてきて、主人公の頭の上で光る → 主人公が受け取る
+ * 毎フレームやるのは drawImage と少しの線だけ（事前に描いた輪と光のスプライトを重ねる）。
  */
 (function () {
   'use strict';
   var ZB = window.ZB;
   var Art = ZB.Art, R = ZB.Render;
+  var X = {};
 
   // o = 斬撃の1件（fx.js）、k = 進み 0〜1、e = なめらかにした進み、a = 濃さ、u = 画面の単位
-  R.slashX = function (ctx, o, k, e, a, u) {
+  R.slashX = function (ctx, o, k, e, a, u) { if (X[o.k]) X[o.k](ctx, o, k, e, a, u); };
+
+  // 戦場を左右反転しているときも、字と絵の向きは そのままに見せる（x を中心に、もう1回ひっくり返す）
+  function upright(ctx, x) { if (R.mirror) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.translate(-x, 0); } }
+
+  // たつまき：地面から上へ、だんだん広がる輪を重ねる。左へ進みながら、うねる
+  X.twister = function (ctx, o, k, e, a, u) {
     var i, f, x, y, rx, n, hgt, sw;
-    if (o.k !== 'twister') return;
-    // たつまき：地面から上へ、だんだん広がる輪を重ねる。左へ進みながら、うねる
     x = o.x0 + (o.x1 - o.x0) * e;
     hgt = o.h * u * Math.min(1, k * 5);
     n = 7;
@@ -26,6 +36,74 @@
     }
     ctx.globalAlpha = a * 0.5 * (o.a || 1);
     Art.putX(ctx, Art.glowP, x, o.y - hgt * 0.45, o.w * u / 36, hgt / 52);
+    ctx.globalAlpha = 1;
+  };
+
+  // 流れ星：空を ななめに ひとすじ
+  X.shoot = function (ctx, o, k, e, a, u) {
+    var x = o.x0 + (o.x1 - o.x0) * k, y = o.y0 + (o.y1 - o.y0) * k, dx = o.x1 - o.x0, dy = o.y1 - o.y0, L = Math.min(k, 0.34);
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = Math.min(1, (1 - k) * 2.4);
+    ctx.beginPath(); ctx.moveTo(x - dx * L, y - dy * L); ctx.lineTo(x, y); ctx.strokeStyle = 'rgba(255,226,120,0.5)'; ctx.lineWidth = 7 * u; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - dx * L * 0.7, y - dy * L * 0.7); ctx.lineTo(x, y); ctx.strokeStyle = '#fffbe0'; ctx.lineWidth = 2.6 * u; ctx.stroke();
+    Art.put(ctx, Art.glow, x, y, 1.1 * u); Art.put(ctx, Art.star, x, y, 0.5 * u);
+    ctx.globalAlpha = 1;
+  };
+
+  // 星の玉：頭の上から、大きくなりながら敵へ
+  X.orb = function (ctx, o, k, e, a, u) {
+    var i, q, x, y, s;
+    for (i = 4; i >= 0; i--) {
+      q = Math.max(0, k - i * 0.07); q = q * q;
+      x = o.x0 + (o.x1 - o.x0) * q; y = o.y0 + (o.y1 - o.y0) * q - Math.sin(q * Math.PI) * 34 * u;
+      s = o.r / 24 * (1 + 0.5 * k) * (1 - i * 0.14);
+      ctx.globalAlpha = i ? 0.34 - i * 0.06 : 1;
+      Art.put(ctx, Art.glow, x, y, s * 2.4); Art.put(ctx, Art.star, x, y, s * 1.1);
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  // なかまに なった：ぽんと出て、2回はねて、少し とどまる。下に金の字
+  X.join = function (ctx, o, k, e, a, u) {
+    var t = o.t, s = o.size * u * (t < 0.14 ? 0.3 + 5 * t : 1), hop = t < 1.5 ? Math.abs(Math.sin(t * Math.PI / 0.62)) * 64 * u * (t < 0.62 ? 1 : 0.62) : 0, y = o.y - hop, sq, out = Math.min(1, (o.d - t) / 0.3), i, an;
+    sq = hop < 7 * u && t > 0.3 && t < 1.6 ? 0.86 : 1;                       // 着地で つぶれる
+    ctx.save(); upright(ctx, o.x);
+    ctx.globalAlpha = 0.9 * out;
+    ctx.save(); ctx.translate(o.x, o.y - 26 * u); ctx.rotate(t * 0.8); ctx.drawImage(Art.rays.c, -128 * u, -128 * u, 256 * u, 256 * u); ctx.restore();
+    Art.put(ctx, Art.glow, o.x, y - 20 * u, 5.4 * u);
+    ctx.globalAlpha = out;
+    ctx.fillStyle = 'rgba(22,24,72,0.3)'; ctx.beginPath(); ctx.ellipse(o.x, o.y + 40 * u, 60 * u, 10 * u, 0, 0, 6.283); ctx.fill();
+    Art.putX(ctx, Art.friend, o.x, y + (1 - sq) * 30 * u, s * (2 - sq), s * sq);
+    if (t < 0.9) {                                 // ほっかむりが ひらひら飛んでいく
+      an = t * 7; ctx.save(); ctx.translate(o.x - 130 * u * t, o.y - 90 * u - 260 * u * t + 220 * u * t * t); ctx.rotate(-an);
+      ctx.fillStyle = '#2f7a55'; ctx.strokeStyle = ZB.Ink; ctx.lineWidth = 4 * u; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-38 * u, 10 * u); ctx.quadraticCurveTo(0, -34 * u, 38 * u, 10 * u); ctx.lineTo(18 * u, 4 * u); ctx.lineTo(0, 16 * u); ctx.lineTo(-18 * u, 4 * u); ctx.closePath(); ctx.stroke(); ctx.fill();
+      ctx.restore();
+    }
+    for (i = 0; i < 8; i++) { an = i * 0.785 + t * 1.4; ctx.globalAlpha = out * (0.5 + 0.5 * Math.sin(t * 9 + i)); Art.put(ctx, i % 2 ? Art.star : Art.spark, o.x + Math.cos(an) * 96 * u, o.y - 24 * u + Math.sin(an) * 66 * u, (i % 2 ? 0.45 : 0.9) * u); }
+    ctx.globalAlpha = out;
+    if (o.label) Art.put(ctx, o.label, o.x, o.y + 72 * u, Math.min(1, t / 0.12) * u * Math.min(0.82, 250 / o.label.w));
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  };
+
+  // 開いたもの：空から回りながら落ちてきて（0.45秒）、頭の上で光り、主人公に吸いこまれる
+  X.prize = function (ctx, o, k, e, a, u) {
+    var t = o.t, f = Math.min(1, t / 0.45), g = f * f, y = o.y0 + (o.y1 - o.y0) * g, out = t > o.d - 0.35 ? Math.max(0, (o.d - t) / 0.35) : 1, s = o.size * (f < 1 ? 1 : 1 + 0.22 * Math.max(0, 1 - (t - 0.45) / 0.18)), i, an;
+    if (f >= 1) y += Math.sin((t - 0.45) * 3) * 5 * u + (1 - out) * 90 * u;
+    ctx.save(); upright(ctx, o.x);
+    if (f >= 1) {
+      ctx.globalAlpha = 0.34 * out; ctx.fillStyle = '#1b2050';            // 朝の明るい空でも うかんで見えるように、うしろを少し暗く
+      ctx.beginPath(); ctx.arc(o.x, y, 128 * u, 0, 6.283); ctx.fill();
+      ctx.globalAlpha = 0.95 * out;
+      ctx.save(); ctx.translate(o.x, y); ctx.rotate(t * 0.6); ctx.drawImage(Art.rays.c, -190 * u, -190 * u, 380 * u, 380 * u); ctx.restore();
+      Art.put(ctx, Art.glow, o.x, y, 7.4 * u);
+      for (i = 0; i < 10; i++) { an = i * 0.628 + t * 0.9; ctx.globalAlpha = out * (0.4 + 0.6 * Math.abs(Math.sin(t * 5 + i))); Art.put(ctx, i % 2 ? Art.star : Art.spark, o.x + Math.cos(an) * 150 * u, y + Math.sin(an) * 96 * u, (i % 2 ? 0.55 : 1.1) * u); }
+    }
+    ctx.globalAlpha = Math.min(1, out * 1.5);
+    ctx.translate(o.x, y); ctx.rotate(f < 1 ? (1 - f) * -7 : Math.sin(t * 2.4) * 0.06 + (o.tilt || 0));
+    ctx.drawImage(o.spr.c, -o.spr.w / 2 * s * out, -o.spr.h / 2 * s * out, o.spr.w * s * out, o.spr.h * s * out);
+    ctx.restore();
     ctx.globalAlpha = 1;
   };
 })();

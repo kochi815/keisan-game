@@ -244,7 +244,19 @@
   }
 
   // ti = 時間帯（0 夕やけ / 1 夜 / 2 夜明け）、kind = 国の しるし（配色の名前）
-  function landLayer(W, landH, top, u, dpr, p, kind, shiro, ti) {
+  // かがり火（草原の城）：三本足の台と ほのお。ti 2（夜明け）は消えている
+  function kagari(g, x, y, s, ink, on) {
+    g.strokeStyle = ink; g.lineWidth = 4 * s; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x - 15 * s, y); g.lineTo(x + 5 * s, y - 44 * s); g.moveTo(x + 15 * s, y); g.lineTo(x - 5 * s, y - 44 * s); g.moveTo(x, y + 3 * s); g.lineTo(x, y - 44 * s); g.stroke();
+    if (on) {
+      g.globalAlpha = 0.24; T.disc(g, x, y - 66 * s, 58 * s, '#ffb03a'); g.globalAlpha = 0.3; T.disc(g, x, y - 64 * s, 36 * s, '#ffd86a'); g.globalAlpha = 1;
+      g.beginPath(); g.moveTo(x - 17 * s, y - 50 * s); g.bezierCurveTo(x - 24 * s, y - 74 * s, x - 6 * s, y - 80 * s, x - 6 * s, y - 100 * s); g.bezierCurveTo(x + 8 * s, y - 88 * s, x + 6 * s, y - 80 * s, x + 10 * s, y - 78 * s); g.bezierCurveTo(x + 24 * s, y - 66 * s, x + 18 * s, y - 56 * s, x + 16 * s, y - 50 * s); g.closePath(); g.fillStyle = '#ff6a2c'; g.fill();
+      g.beginPath(); g.moveTo(x - 9 * s, y - 50 * s); g.bezierCurveTo(x - 12 * s, y - 64 * s, x, y - 68 * s, x - 1 * s, y - 80 * s); g.bezierCurveTo(x + 10 * s, y - 68 * s, x + 10 * s, y - 58 * s, x + 8 * s, y - 50 * s); g.closePath(); g.fillStyle = '#ffe07a'; g.fill();
+    }
+    g.fillStyle = ink; g.beginPath(); g.moveTo(x - 20 * s, y - 54 * s); g.lineTo(x + 20 * s, y - 54 * s); g.lineTo(x + 13 * s, y - 38 * s); g.lineTo(x - 13 * s, y - 38 * s); g.closePath(); g.fill();
+  }
+
+  function landLayer(W, landH, top, u, dpr, p, kind, shiro, ti, P) {
     var c = T.canvas(W * dpr, landH * dpr), g = c.getContext('2d');
     g.scale(dpr, dpr);
     g.lineJoin = 'round';
@@ -328,6 +340,7 @@
       susuki(g, W * 0.965, landH + 4 * u, 1.3 * u, -0.34, stem, plume);
       susuki(g, W * 0.87, landH + 16 * u, 0.95 * u, -0.16, stem, plume);
     }
+    if (P && P.torch) [[0.24, 0.035, 0.62], [0.47, 0.02, 0.56], [0.7, 0.02, 0.56], [0.9, 0.05, 0.66]].forEach(function (q) { kagari(g, W * q[0], hz + G * q[1] + 4 * u, q[2] * u, p.gate, ti !== 2); });
     // ---- 夜明けの ごほうび：花が咲く（草原・竹林・城下町）
     if (ti === 2 && (kind === 'kusa' || kind === 'take' || kind === 'machi')) {
       r = T.rng(123);
@@ -341,6 +354,18 @@
       g.globalAlpha = 0.16; T.disc(g, R, R, R, halo);
       g.globalAlpha = 0.3; T.disc(g, R, R, R * 0.8, halo);
       g.globalAlpha = 1; T.disc(g, R, R, R * 0.6, core);
+    }, 1);
+  }
+
+  // 月（二のとりで）：うすい光の輪と、うさぎの もようの代わりの クレーター
+  function moonSprite(R, core) {
+    return T.sprite(R * 2, R * 2, R, R, function (g) {
+      g.globalAlpha = 0.12; T.disc(g, R, R, R, core);
+      g.globalAlpha = 0.2; T.disc(g, R, R, R * 0.74, core);
+      g.globalAlpha = 1; T.disc(g, R, R, R * 0.52, core);
+      g.globalAlpha = 0.5;
+      T.disc(g, R - 26, R - 18, 17, '#e4dcae'); T.disc(g, R + 26, R + 16, 22, '#e4dcae'); T.disc(g, R - 12, R + 40, 11, '#e4dcae'); T.disc(g, R + 24, R - 40, 9, '#e4dcae');
+      g.globalAlpha = 1;
     }, 1);
   }
 
@@ -367,6 +392,7 @@
     var P = ZB.Stages.palOf(pal), shiro = /#c$/.test(String(pal));      // pal = 背景の鍵（'kusa' / 'kusa#c'＝城）
     var kind = String(pal || 'kusa').replace('#c', '');
     if (!ZB.Stages.PAL[kind]) kind = 'kusa';
+    if (P.kind) kind = P.kind;                     // 同じ国の、時間帯ちがいの配色（草原の月夜・まっかな夕やけ）
     ss = Math.min(Math.max(ss || 1, 1), 2);
     // 地平線より上に出る絵の高さ（国ごと。高い絵のある国だけ大きく取る：竹・雪の峰・火山・水晶の塔。絵が大きいほど、空の色が変わるときの重ね描きが重い）
     var mount = Math.ceil(Math.max(MOUNT[kind] || 76, shiro ? 116 : 0) * u);      // 城（天守と旗）は 110u ほどの高さ
@@ -374,11 +400,12 @@
     var bg = { W: W, H: H, hz: hz, ss: ss, pal: pal, landY: hz - mount, landH: landH, sky: null, land: [], sun: null, sunDawn: null, clouds: null };
     var steps = [function () {
       bg.sky = P.sky.map(skyStrip);
-      bg.sun = sunSprite(170, P.sun || '#fff1b8', '#fff6d2');
+      bg.sun = P.moon ? moonSprite(170, P.sun) : sunSprite(170, P.sun || '#fff1b8', '#fff6d2');
+      bg.moon = !!P.moon;
       bg.sunDawn = sunSprite(170, '#ffffff', '#fff8d8');
       bg.clouds = P.cloud.map(function (cols) { return [cloudSprite(3, cols[0], cols[1]), cloudSprite(9, cols[1], null)]; });
     }];
-    P.land.forEach(function (lp, i) { steps.push(function () { bg.land[i] = landLayer(W, landH, mount, u, ss, lp, kind, shiro, i); }); });
+    P.land.forEach(function (lp, i) { steps.push(function () { bg.land[i] = landLayer(W, landH, mount, u, ss, lp, kind, shiro, i, P); }); });
     steps.push(function () { if (done) done(bg); else Art.bg = bg; });
     return steps;
   };

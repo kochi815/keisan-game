@@ -93,7 +93,7 @@
 .nb-todo-res {
   position: absolute;
   left: calc(var(--kg-u) * 58);
-  bottom: calc(10px + var(--kg-safe-b) + var(--kg-u) * 62);
+  bottom: calc(10px + var(--kg-safe-b) + 74px);
   z-index: 2;
   max-width: calc(100% - var(--nb-side-w) - var(--kg-u) * 76);
 }
@@ -166,8 +166,8 @@
   display: none;
   align-items: center;
   justify-content: center;
-  min-width: 56px;
-  min-height: 52px;
+  min-width: 88px;
+  min-height: 64px;
   padding: 0 calc(var(--kg-u) * 13);
   border: 0;
   border-radius: calc(var(--kg-u) * 16);
@@ -183,6 +183,19 @@
 
 .nb-dockbtn.nb-on {
   display: inline-flex;
+}
+
+/* 「おわる」だけは ほかの入口と見分けやすくして、少しはなす（「キャラ」とまちがえてゲームから出てしまわないように） */
+.nb-dockbtn[data-kg-act="quit"] {
+  margin-right: calc(var(--kg-u) * 12);
+  color: #ffffff;
+  background: rgba(39, 51, 110, 0.72);
+  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.4), inset 0 0 0 2.5px rgba(255, 255, 255, 0.4);
+}
+
+.nb-app[data-side="left"] .nb-dockbtn[data-kg-act="quit"] {
+  margin-right: 0;
+  margin-left: calc(var(--kg-u) * 12);
 }
 
 .nb-dockbtn.kg-pressed {
@@ -214,14 +227,15 @@
   align-items: center;
   gap: calc(var(--kg-u) * 8);
   width: max-content;
-  max-width: 100%;
+  max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 284);      /* キャラクターの足場の手前まで（空の幅 − 左のあき − キャラクターの列） */
+  box-sizing: border-box;
   margin-top: calc(var(--kg-u) * 8);
   padding: calc(var(--kg-u) * 2) calc(var(--kg-u) * 14) calc(var(--kg-u) * 2) calc(var(--kg-u) * 8);
-  border-radius: 999px;
+  border-radius: calc(var(--kg-u) * 24);
   font-size: calc(var(--kg-u) * 19);
   line-height: 1.25;
-  /* 長い知らせ（「ずかんに「ひこうきぐも」が ふえた！」）は、空白の所で2行にする（キャラクターの上にのびない） */
-  white-space: normal;
+  /* 長い知らせは2行にする（文言の改行のとおり。キャラクターの上にのびない） */
+  white-space: pre-line;
   word-break: keep-all;
   color: var(--nb-ink);
   background: #ffffff;
@@ -237,14 +251,30 @@
   height: calc(var(--kg-u) * 42) !important;
 }
 
+/* いくつも増えた回：増えたものの絵を小さく横にならべる */
+.nb-toast-pics {
+  display: flex;
+  flex: none;
+}
+
+.nb-toast .nb-toast-pics.nb-many .nb-ico {
+  width: calc(var(--kg-u) * 34) !important;
+  height: calc(var(--kg-u) * 34) !important;
+  margin-right: calc(var(--kg-u) * -9);
+}
+
+/* さいごの絵は、となりの文字にかけない */
+.nb-toast .nb-toast-pics.nb-many .nb-ico:last-child {
+  margin-right: 0;
+}
+
 /* 結果のカードのすぐ下：みがいた星・新しいくもり星（カードは高くしない。キャラクターの頭にかかるので） */
 .nb-res-stars {
   display: none;
-  align-items: center;
-  flex-wrap: wrap;               /* 2つの知らせが横に入らない画面では、知らせごとに行をかえる */
-  gap: 0 1.2em;
+  flex-direction: column;        /* 2つの知らせは、たてにならべる（横にのばすと、キャラクターにかかる） */
+  align-items: flex-start;
   width: max-content;
-  max-width: 100%;
+  max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 236);
   box-sizing: border-box;
   margin-top: calc(var(--kg-u) * 13);
   padding: calc(var(--kg-u) * 3) calc(var(--kg-u) * 14) calc(var(--kg-u) * 3) calc(var(--kg-u) * 10);
@@ -273,7 +303,7 @@
 }
 
 .nb-res-stars em {
-  margin-left: 0;                /* 知らせの間は、親の gap であける（行をかえたとき、字下げにならない） */
+  margin-left: 0;
   font-style: normal;
   color: rgba(255, 255, 255, 0.75);
 }

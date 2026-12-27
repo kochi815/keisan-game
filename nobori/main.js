@@ -66,6 +66,7 @@
   P.onTap($('btnResume'), function () { G.resume(); }, { on: 'up' });
   P.onTap($('btnQuit'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnQuit2'), function () { G.quit(); }, { on: 'up' });
+  P.onTap($('btnTitleBack'), function () { G.quit(); }, { on: 'up' });
   // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる
   ['chara', 'drills', 'zukan', 'hoshi'].forEach(function (name) {
     P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });

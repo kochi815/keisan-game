@@ -3,10 +3,13 @@
  * 国とり地図：8つの国 × 3合戦（一のとりで・二のとりで・城）＝ 24 ステージ。地図の道順は KUNI の並び順。
  *   ステージ id ＝ 国の id ＋ 1〜3（kusa1 / kusa2 / kusa3 / take1 …）。3 が城。
  *   1つのステージ ＝ { id, kuni（国の id）, ki（国の番号 0〜7）, n（1〜3）, kind: 'toride'|'shiro', pal（配色）, bg（背景の鍵。城は門が城になる）,
- *                     mobs（敵の見た目）, melee（④大乱戦を入れるか）, gen（総大将のくせ）}
+ *                     mobs（敵の見た目）, mix（敵4種の割合）, melee（④大乱戦を入れるか）, gen（総大将のくせ）, look（総大将の見た目。art-chars.js の BOSS_LOOK）,
+ *                     half（曲を後半から始めるか）}
  *   gen = { combo: 連撃の問題数（省くと tune.genCombo）, comboAdd: 学年の標準に足す数, tier: 連撃の層（省くと tune.genTier。'review' なら にげ武将を先に）,
  *           tiers: 層を順にくり返す（ふたご）, quick: 即答型だけにするか, kuse: くせの名前（text.js の genSub_<kuse>）}
- *   総大将のくせが付くのは城だけ。とりでは標準の形。国1のとりで2つだけ ④ のない短い合戦（はじめの2合戦）。
+ *   総大将のくせが付くのは城だけ（例外：草原の二のとりで＝早打ち）。とりでは標準の形。国1のとりで2つだけ ④ のない短い合戦（はじめの2合戦）。
+ *   同じ国の3合戦が同じ絵に見えないように、合戦ごとに少しずつ変える（下の VARY と MIX）：敵の割合・総大将の見た目・曲の始まる所。
+ *   はじめの日に続けて遊ぶ草原の3つは、時間帯（夕やけ → 月夜 → まっかな夕やけと かがり火）と敵の色も変える。
  * 配色は「夕やけ・夜・夜明け」の3つの時間帯ぶん（art-bg.js がこのとおりに背景を作る）。国1〜3は かざり（草・竹・雪）まで作り込み、
  * 4〜8 は配色と くせの差し替え（かざりは山の形を少し変えるだけ）。
  * DOM に触らない（tools/sim-zuba.js が Node で読む）。
@@ -30,6 +33,38 @@
       ],
       cloud: [['#ffc2a0', '#ff9f8c'], ['#2a3484', '#222a70']],
       sun: '#fff1b8', decor: '',
+    },
+    // 草原の二のとりで：月夜の草原（あい色の空と大きな月、青みどりの地面）。流星タイムで、空がむらさきに光る
+    kusa2: {
+      kind: 'kusa', moon: true,
+      sky: [
+        [[0, '#0a1440'], [0.38, '#16306e'], [0.68, '#2c6496'], [0.88, '#6fb4bc'], [1, '#c4ead0']],
+        [[0, '#0c0830'], [0.45, '#2a1a68'], [0.8, '#5a349c'], [1, '#8a58bc']],
+        [[0, '#3a6cc0'], [0.45, '#8db0e8'], [0.76, '#ffd6a0'], [1, '#fff0b8']],
+      ],
+      land: [
+        { far: '#2a5a8c', near: '#1e4472', gate: '#122a50', g: ['#5aa4a0', '#468c92', '#377682', '#2c6272', '#235062'], tuft: '#1a3e52', edge: 'rgba(210,255,240,0.45)' },
+        { far: '#3a2a80', near: '#2c2068', gate: '#1a1248', g: ['#5c58b0', '#504ca2', '#444292', '#3a3882', '#302f70'], tuft: '#262560', edge: 'rgba(200,180,255,0.4)' },
+        { far: '#9cb3e6', near: '#7a94d2', gate: '#6a7dbe', g: ['#f9e79a', '#e8dc82', '#c9d274', '#a8c46a', '#8ab262'], tuft: '#6c9a50', edge: 'rgba(255,255,255,0.6)' },
+      ],
+      cloud: [['#6f9cc4', '#4f7cac'], ['#4a3a90', '#3a2c78']],
+      sun: '#fdf6cf', decor: '',
+    },
+    // 草原の城：まっかな夕やけに、黒い雲と かがり火（最後の決戦）
+    kusa3: {
+      kind: 'kusa', torch: true,
+      sky: [
+        [[0, '#1e0f38'], [0.3, '#5a1c48'], [0.58, '#b8303c'], [0.82, '#f2602e'], [1, '#ffb43c']],
+        [[0, '#0a0620'], [0.5, '#221040'], [0.85, '#4a1c58'], [1, '#7a2e60']],
+        [[0, '#3a6cc0'], [0.45, '#8db0e8'], [0.76, '#ffd6a0'], [1, '#fff0b8']],
+      ],
+      land: [
+        { far: '#6a2248', near: '#48183a', gate: '#260c26', g: ['#c8583a', '#a84436', '#8a3634', '#6e2b32', '#56222c'], tuft: '#3c1824', edge: 'rgba(255,200,120,0.5)' },
+        { far: '#2c1248', near: '#200c38', gate: '#140624', g: ['#5c2c62', '#4e2456', '#421e4a', '#361840', '#2c1436'], tuft: '#22102c', edge: 'rgba(255,170,160,0.35)' },
+        { far: '#9cb3e6', near: '#7a94d2', gate: '#6a7dbe', g: ['#f9e79a', '#e8dc82', '#c9d274', '#a8c46a', '#8ab262'], tuft: '#6c9a50', edge: 'rgba(255,255,255,0.6)' },
+      ],
+      cloud: [['#7a2a4c', '#5a1e40'], ['#3a1650', '#2c1040']],
+      sun: '#ffe08a', decor: '',
     },
     take: {      // 竹林（深い緑と金）
       sky: [
@@ -136,6 +171,8 @@
   function mob(body, hi, lo, helm, kind) { return { body: body, hi: hi, lo: lo, helm: helm.helm, helmLo: helm.helmLo, kind: kind }; }
   var MOBS = {
     kusa: [mob('#8e96d2', '#b5bcec', '#6b73b2', RED, 0), mob('#e59aa9', '#f8c5ce', '#c7768a', NAVY, 1), mob('#b6a2e2', '#d8caf6', '#9280c6', RED, 2), mob('#7fa6d8', '#a9c9ee', '#5f84ba', GOLD, 0)],
+    kusa2: [mob('#6f8fd8', '#a0bbf4', '#4d6bb4', { helm: '#2f9a8c', helmLo: '#1f6e66' }, 0), mob('#8ad0d8', '#c0eef2', '#5ca6b2', NAVY, 1), mob('#a89ae6', '#d2c8fa', '#8070c4', { helm: '#2f9a8c', helmLo: '#1f6e66' }, 2), mob('#d8c8f0', '#f4ecff', '#ae9cd0', GOLD, 1)],
+    kusa3: [mob('#7a6a9c', '#a898c8', '#58497a', { helm: '#2a2038', helmLo: '#181024' }, 0), mob('#d86a5a', '#f49a86', '#a84a42', { helm: '#2a2038', helmLo: '#181024' }, 1), mob('#e8a24c', '#ffcf86', '#bc7a30', RED, 2), mob('#9c4a6e', '#c87498', '#74324f', GOLD, 2)],
     take: [mob('#86c2a0', '#b4e2c4', '#5f9c7c', RED, 0), mob('#d8c878', '#f0e4a8', '#b0a052', { helm: '#2f6a5a', helmLo: '#1f4a40' }, 1), mob('#a2b6e2', '#cad8f6', '#7e92c6', RED, 2), mob('#6fb0b8', '#a0d4da', '#4e8e98', GOLD, 0)],
     yuki: [mob('#c4d0f0', '#eef2ff', '#96a6d6', RED, 0), mob('#f0b8cc', '#ffdce6', '#cc90a8', NAVY, 1), mob('#a8a0e0', '#d0caf6', '#8078c0', RED, 2), mob('#9cc8e8', '#c8e4f8', '#70a2c8', GOLD, 0)],
     umi: [mob('#6fb6d8', '#a6dcf0', '#4a8eb4', RED, 0), mob('#f0c090', '#ffe0bc', '#cc9868', NAVY, 1), mob('#8f9ce0', '#bcc6f6', '#6a76bc', GOLD, 2), mob('#7fd0c8', '#b0ece4', '#56a8a0', RED, 0)],
@@ -157,6 +194,14 @@
     { id: 'hoshi', gen: { combo: 5, tiers: ['sure', 'core', 'easy', 'core', 'easy'], kuse: 'zenbu' } },   // ぜんぶのせ
   ];
 
+  // 敵4種（MOBS の並び）の割合。二のとりで＝たて持ちが多い（一撃で たてが割れる）／城＝はた持ちが多い
+  var MIX = [[0.62, 0.17, 0.13, 0.08], [0.32, 0.5, 0.08, 0.1], [0.42, 0.18, 0.32, 0.08]];
+  // 合戦ごとの差しかえ
+  var VARY = {
+    kusa2: { pal: 'kusa2', bg: 'kusa2', mobs: 'kusa2', gen: { tier: 'easy', quick: true, kuse: 'hayauchi' } },
+    kusa3: { pal: 'kusa3', bg: 'kusa3#c', mobs: 'kusa3' },
+  };
+
   var LIST = [], byId = {}, kuniById = {};
   KUNI.forEach(function (k, ki) {
     k.i = ki; k.pal = k.id; k.mobs = k.id; k.stages = [];
@@ -165,8 +210,9 @@
       var st = {
         id: k.id + n, kuni: k.id, ki: ki, n: n, kind: n === 3 ? 'shiro' : 'toride', pal: k.id, bg: k.id + (n === 3 ? '#c' : ''), mobs: k.id,
         melee: !(ki === 0 && n < 3),                // 国1のとりで2つは ④ のない短い合戦（はじめの2合戦）
-        gen: n === 3 ? k.gen : {}, i: LIST.length,
-      };
+        gen: n === 3 ? k.gen : {}, i: LIST.length, mix: MIX[n - 1], half: n === 2, look: n === 3 ? 'lord_' + k.id : n === 2 ? 'gen2' : 'gen',
+      }, v = VARY[st.id], key;
+      for (key in v) st[key] = v[key];
       LIST.push(st); byId[st.id] = st; k.stages.push(st);
     }
   });
@@ -175,6 +221,8 @@
     PAL: PAL, MOBS: MOBS, KUNI: KUNI, list: LIST,
     get: function (id) { return byId[id] || null; },
     kuni: function (id) { return kuniById[id] || null; },
+    // 総大将の見た目の名前（art-chars.js の BOSS_LOOK）
+    lookOf: function (st) { return (st && st.look) || 'gen'; },
     // 背景の鍵（'kusa' / 'kusa#c'）→ 配色。'#c' は城（門のかわりに城が立つ）
     palOf: function (bg) { return PAL[String(bg || '').replace('#c', '')] || PAL.kusa; },
     // 次の合戦のステージ。want（地図や URL の ?stage= で選んだ id）が無ければ、地図の「つぎに行く所」

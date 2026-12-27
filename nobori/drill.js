@@ -28,6 +28,8 @@
     t0: 0, penalty: 0, misses: 0, reveals: 0, splits: [],
     ghost: null, bestMs: null, target: null,
     guardUntil: 0, result: null, runs: 0, lastDiff: null,
+    passed: false,               // 「ベストを ぬいた！」を出した（1回だけ）
+    clean: 0,                    // 初回で正解した数
   };
 
   function ev(type, extra) { I.ev(type, extra); }
@@ -59,13 +61,14 @@
     D.state = state;
     D.i = 0;
     D.splits = [];
-    D.penalty = 0; D.misses = 0; D.reveals = 0;
+    D.penalty = 0; D.misses = 0; D.reveals = 0; D.clean = 0;
     D.lastDiff = null;
+    D.passed = false;
     var sm = null;
     try { sm = L.summary(learn(), Date.now()).drills.filter(function (x) { return x.id === D.id; })[0]; } catch (e) { sm = null; }
     D.bestMs = sm && sm.best ? sm.best : null;
     D.ghost = C.drillGhost(S.save, D.id, D.n, D.bestMs);
-    D.target = C.nextMedal(D.def, D.bestMs);
+    D.target = C.nextGoal(D.def, D.bestMs);
     present(D.warm, 'swap', now);
   }
 
@@ -91,10 +94,12 @@
     D.item = null;
     D.judge = null;
     UI.clearProblem();
+    V.clear();
+    I.padOn(true);
   }
 
   function accepting(now) {
-    return D.state !== 'off' && !!D.item && !!D.judge && !P.paused && now >= D.guardUntil && now >= D.judge.ignoreUntil && !D.judge.done;
+    return D.state !== 'off' && !!D.item && !!D.judge && !P.paused && !S.padOff && now >= D.guardUntil && now >= D.judge.ignoreUntil && !D.judge.done;
   }
 
   // ------------------------------------------------------------------ 正解
@@ -116,23 +121,33 @@
       return;
     }
     var ms = now - D.shownAt;
+    var clean = j.misses === 0 && !D.revealed;
+    // まちがえずに遅かっただけの式は、時間を記録に使わない（よそ見1回の「10−1」が、あしたの くもり星にならないように。
+    // タイムそのものは変えない。まちがえた・答えを見た・助けが出た式は、今までどおり復習に入る。
+    // ただし 10までの計算・×1 は、助けや答えが出るまで手が止まっても よそ見とみなす。本編の game.js と同じ決まり）
+    var idle = j.misses === 0 && (D.assisted || D.revealed) && !!S.flow && S.flow.trivial(p);
+    var slow = idle || clean && !D.assisted && ms > D.item.par.std * T.SLOW_STD;
     var rep = L.report(learn(), p, {
       ms: ms, firstKeyMs: D.firstKeyAt != null ? D.firstKeyAt - D.shownAt : ms,
-      misses: j.misses, revealed: D.revealed, assisted: D.assisted, quickFix: j.quickFix, wrong: j.wrong, now: Date.now(),
+      misses: j.misses, revealed: D.revealed && !idle, assisted: D.assisted && !idle, quickFix: j.quickFix, noTime: slow, wrong: j.wrong, now: Date.now(),
     }) || {};
+    if (clean) D.clean++;
     if (D.revealed) { D.penalty += T.DRILL_REVEAL_MS; D.reveals++; }
     var t = now - D.t0 + D.penalty;
     D.splits.push(t);
     D.i++;
     var diff = D.ghost ? t - D.ghost[D.i - 1] : null;
-    var clean = j.misses === 0 && !D.revealed;
     ev('correct', { key: p.key, rank: rep.rank || null, ms: Math.round(ms), misses: j.misses, kind: 'drill', i: D.i, t: Math.round(t), diff: diff == null ? null : Math.round(diff) });
+    // 5 段ごとの踊り場（さいごの3段は、ゴールの前なので出さない）
+    var floor = D.i % T.DRILL_FLOOR === 0 && D.i < D.n - 3;
     Sfx.drillStep(D.i, D.n, clean);
-    V.step(D.i, diff, clean, key);
-    // のぼる間の出来事：ベストの じぶんを ぬいた／はんぶん／あと3問
-    if (diff != null && D.lastDiff != null && D.lastDiff > 0 && diff <= 0 && D.i < D.n) { V.note(tx.drPass, 'pass'); Sfx.passed(); ev('pass', { kind: 'drill', i: D.i }); }
+    V.step(D.i, diff, clean, rep.rank || null, floor);
+    if (floor) Sfx.drillFloor(D.i / T.DRILL_FLOOR);
+    // のぼる間の出来事：ベストの じぶんを ぬいた（1回だけ）／はんぶん／あと3問／踊り場
+    if (!D.passed && diff != null && D.lastDiff != null && D.lastDiff > 0 && diff <= 0 && D.i < D.n) { D.passed = true; V.note(tx.drPass, 'pass'); Sfx.passed(); ev('pass', { kind: 'drill', i: D.i }); }
     else if (D.n >= 9 && D.i === D.n - 3) { V.note(tx.drLeft(3), 'left'); ev('spurt', { kind: 'drill', left: 3 }); }
     else if (D.n >= 12 && D.i === Math.ceil(D.n / 2)) { V.note(tx.drHalf, 'half'); Sfx.charm(); ev('half', { kind: 'drill', i: D.i }); }
+    else if (floor) { V.note(tx.drFloor(D.i), 'floor'); ev('floor', { kind: 'drill', i: D.i }); }
     D.lastDiff = diff;
     if (D.i >= D.n) finish(now, t);
     else present(D.list[D.i], 'swap', now);
@@ -141,24 +156,21 @@
   // ------------------------------------------------------------------ ゴール
 
   function finish(now, total) {
-    var prof = S.profile, wall = Date.now(), rep, info, hist = [];
+    var wall = Date.now(), rep, info, hist = [];
     var run = { ms: total, splits: D.splits.slice(), t: wall };
-    function apply(pr) {
-      var r = L.reportDrill(pr.learn, D.id, { ms: total, misses: D.misses, now: wall });
-      var g = NB.Meta.open(pr);
-      info = C.drillDone(g, D.id, run, r);
-      S.save = g;
-      return r;
-    }
+    // 遊んだ記録（おうちの人ページの時間と問題数に入る。高度ではないので score は入れない。mode で見分ける）
+    var entry = { t: wall, game: 'nobori', mode: 'drill', drill: D.id, n: D.n, ok: D.clean, avgMs: Math.round(total / D.n), sec: Math.round((now - D.t0) / 1000) };
     try {
-      rep = apply(prof);
-      L.endSession(prof.learn, wall);
+      L.endSession(learn(), wall);
       S.sessionOpen = false;
-      if (KG.Store.save(prof) === false && KG.Store.lastError && KG.Store.lastError.message === 'stale') {
-        // ほかのタブが同じ人のデータを書きかえていた：読み直して、この回の記録だけ足す
-        var fresh = KG.Store.load(prof.id, { fresh: true });
-        if (fresh) { S.profile = fresh; rep = apply(fresh); KG.Store.save(fresh); if (NB.onProfile) NB.onProfile(fresh); }
-      }
+      rep = I.commit(function (pr) {
+        var r = L.reportDrill(pr.learn, D.id, { ms: total, misses: D.misses, now: wall });
+        var g = NB.Meta.open(pr);
+        info = C.drillDone(g, D.id, run, r);
+        KG.Store.logSession(pr, entry);
+        S.save = g;
+        return r;
+      });
       hist = L.summary(S.profile.learn, wall).drills.filter(function (x) { return x.id === D.id; })[0].history.slice(-T.DRILL_HISTORY);
     } catch (e) { console.warn('ほしのぼり: タイムアタックの保存に失敗', e); }
     rep = rep || { best: false, prevBest: null, medal: null };
@@ -168,9 +180,10 @@
       medal: rep.medal, best: !!rep.best, first: rep.prevBest == null, prevBest: rep.prevBest,
       prevLast: info && info.prevLast ? info.prevLast.ms : null,
       bestMedal: bestNow <= D.def.medal.gold ? 'gold' : bestNow <= D.def.medal.silver ? 'silver' : bestNow <= D.def.medal.bronze ? 'bronze' : null,
-      next: C.nextMedal(D.def, bestNow), history: hist, def: D.def,
+      next: C.nextGoal(D.def, bestNow), history: hist, def: D.def,
     };
     D.guardUntil = now + T.DRILL_GUARD_MS;
+    I.padOn(false);                  // ゴールの直後の受け付けない間は、キーも沈まない（update でもどす）
     Sfx.drillGoal(rep.medal, !!rep.best && rep.prevBest != null);
     V.goal(D.result);
     I.setScene('drillend');          // 結果のカードは、ゴールの瞬間を見せてから drillview.js が出す
@@ -206,6 +219,7 @@
 
   function onKey(key) {
     var now = performance.now(), open = accepting(now);
+    if (open && I.bounced(key, now, D.judge, D.item.p)) { ev('key', { key: key, accepted: false }); ev('bounce', { key: key }); return; }
     ev('key', { key: key, accepted: open });
     if (!open) return;
     D.inputGt = D.gt;
@@ -217,7 +231,7 @@
         D.nudged = false;
         UI.typed(j, key);
         UI.hint(D.revealed && !r.done ? j.assist(now) : null);
-        if (r.done) { UI.streak(key); correct(now, key); }
+        if (r.done) { S.doneKey = key; S.doneAt = now; UI.streak(key); correct(now, key); }
         else { Sfx.key(r.index); V.crouch(j.count); }
         break;
       case 'miss':
@@ -260,6 +274,7 @@
   function update(dt, now) {
     if (D.state === 'off') return;
     D.gt += dt * 1000;
+    if (S.padOff && now >= D.guardUntil && !P.paused) I.padOn(true);
     if (!D.item || !D.judge) return;
     var j = D.judge, idle = D.gt - D.idleFrom, par = D.item.par;
     if (!D.nudged && !D.revealed) {
@@ -293,6 +308,8 @@
     },
     open: open, close: close, onKey: onKey, update: update, accepting: accepting, interrupted: interrupted, elapsed: elapsed,
     active: function () { return D.state !== 'off'; },
+    // 「よーい」の1問が出ていて、答えるのを待っている（吹き出しを押した子への案内を出してよい）
+    waiting: function (now) { return (D.state === 'ready' || D.state === 'end') && accepting(now); },
     // テスト用フック（game.js の hook から）
     hook: function (now) {
       var it = D.item;

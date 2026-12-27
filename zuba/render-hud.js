@@ -47,12 +47,18 @@
       g.fillStyle = hud.rushOn ? '#ffffff' : k >= 1 ? '#ffe45c' : '#ffb03a'; g.fill();
     }
 
-    // ---- 自己ベストまで あと何こ（このステージの記録がある合戦だけ）。こえたら金色の1行に変わる
+    // ---- 自己ベストまで あと何こ（同じ形の合戦の記録があるとき）。こえたら金色の1行に変わる。
+    // 星カウンターの右どなり（下に置くと、まん中の武将の名前と重なる）
     if (hud.prevBest > 0 && !hud.rushOn) {
-      var tb = hud.toBest > 0 ? Art.label(ZB.T('hudToBest'), 'note') : Art.label(ZB.T('hudBest'), 'noteGold');
-      y = y0 + 77 * u;
-      Art.put(g, tb, x0 + 6 * u + tb.w * 0.36 * u, y, 0.72 * u);
-      if (hud.toBest > 0) { g.textAlign = 'left'; outlined(g, String(hud.toBest), x0 + 12 * u + tb.w * 0.72 * u, y + 1 * u, 19 * u, '#ffe45c', 5 * u); }
+      x = x0 + 150 * u;
+      plate(g, x - 2 * u, y0, 112 * u, 46 * u, 12 * u, u);
+      if (hud.toBest > 0) {
+        var tb = Art.label(ZB.T('hudToBest'), 'note');
+        Art.put(g, tb, x + 54 * u, y0 + 12 * u, Math.min(0.64, 106 / tb.w) * u);
+        g.textAlign = 'center'; outlined(g, String(hud.toBest), x + 54 * u, y0 + 33 * u, 22 * u, '#ffe45c', 5 * u); g.textAlign = 'left';
+      } else {
+        ZB.T('hudBest').split(' ').forEach(function (s, i) { var l = Art.label(s, 'noteGold'); Art.put(g, l, x + 54 * u, y0 + (13 + 20 * i) * u, Math.min(0.74, 106 / l.w) * u); });
+      }
     }
 
     // ---- いきおい（4つの火）と おまもり

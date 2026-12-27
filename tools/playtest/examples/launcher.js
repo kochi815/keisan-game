@@ -1,10 +1,15 @@
 'use strict';
 /*
- * ランチャー「ほしぞら けいさん」用の進め方：プレイヤーを選ぶ →（初めての人は）ゆびならしを打つ → ホーム。
+ * ランチャー「ほしぞら けいさん」用の進め方：プレイヤーを選ぶ →（初めての人は）ゆびならしを打つ → ホーム → 寄り道。
  *   node tools/playtest/run.js --url http://127.0.0.1:8080/ --persona aoi --player aoi --seconds 60 \
- *        --script tools/playtest/examples/launcher.js [--tour 1] [--then zuba|nobori] [--look 1500]
+ *        --script tools/playtest/examples/launcher.js [--tour 1] [--then zuba|nobori] [--legs zuba:1,note,nobori:1] [--look 1500]
  *
- *   --tour 1       ホームのあと「せいちょうノート」を開き、全部のタブを順に見て（撮って）もどる
+ *   --legs a,b,c   子どもの1日の流れ。左から順に行い、そのつどホームへ もどる（子どもが使う道で：地図の「もどる」・「おわる」）。
+ *                    zuba:N / nobori:N  そのゲームを N プレイ（結果を眺めて「もう1回」）
+ *                    drill:<種目>       ほしのぼりのタイムアタックを1種目（例 drill:kuku_5）
+ *                    note               せいちょうノートを開いて、全部のタブを見る（撮る）
+ *                  ホームに着くたびに、書いてあること（札・つぎの めあて）を記録に残す
+ *   --tour 1       ホームのあと「せいちょうノート」を開き、全部のタブを順に見て もどる（--legs note と同じ）
  *   --then zuba    そのあとゲームA（game-zuba）へ入り、残り時間は既定の進め方で遊ぶ（nobori ならゲームB）
  *   --look 1500    各画面を眺める時間（ms）
  *   何も付けなければ、ホームに着いたところで少し眺めて終わる（起動 → ホームの速さ・ゆびならしの確認用）。
@@ -14,10 +19,11 @@
  *   - 起動から「ホームに着くまで」の時間とタップ数を記録に残す（log と session.shot）
  *   - ホームで勝手にゲームへ進まない（既定のボットは、4 秒進まないと見えているボタンを試す）
  *
- * 前提にしているのは docs/spec-launcher.md 4章と launcher/launcher.js の名前：
+ * 前提にしているのは docs/spec-launcher.md 4章と launcher/launcher.js・2本のゲームの index.html の名前：
  *   scene  who / warmup（problem 非 null）/ home / growth / parent
  *   act    player-aoi / player-yuki / player-guest / guest-grade-2 / guest-grade-5 / skip / game-zuba / game-nobori /
  *          growth / switch / back / tab-mite / tab-log / tab-speed / tab-skill / tab-table / tab-drill（記録があるときだけ）/ tab-weak
+ *   ゲーム start / battle / retry / map / back（ズバッと）、drills / drill-<種目> / back / quit（ほしのぼり）
  * 「おうちの人へ」（parent）は 1.5 秒の長押しで開く。子どもの役のボットは開かない。
  */
 module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefault, args }) => {
@@ -27,8 +33,14 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   const player = str(args.player, bot.playerOf(personaName));
   const look = args.look != null ? Number(args.look) : 1500;
   const then = str(args.then, null);
+  const legs = (str(args.legs, null) || (args.tour ? 'note' : '')).split(',').filter(Boolean);
   const t0 = Date.now();
-  let taps = 0;
+  const at = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
+  const text = (sel) => page.evaluate((q) => { const e = document.querySelector(q); return e ? e.innerText.replace(/\s*\n\s*/g, ' | ') : ''; }, sel).catch(() => '');
+  const gameOf = () => page.evaluate(() => (window.__KG ? window.__KG.game : null)).catch(() => null);
+  let taps = 0, shots = 3;
+  const tap = async (name, o) => { const ok = await bot.tapAct(page, name, o); if (ok) taps++; else log(`${name} のボタンが無い @${at()}`); return ok; };
+  const shot = (name) => session.shot(String(++shots).padStart(2, '0') + '-' + name);
 
   // ---- だれが あそぶ？
   await bot.waitScene(page, ['who', 'home', 'warmup'], 8000);
@@ -44,9 +56,10 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 
   // ---- ゆびならし（初めての人だけ）：出た数字をそのまま打つ
   if (st && st.scene === 'warmup') {
+    const w0 = Date.now();
     await session.shot('02-warmup');
     const r = await bot.playProblems(page, persona, { until: { ms: Math.min(60000, timeLeft()), scene: 'home' } });
-    log(`ゆびならし: ${r.reason}（${r.solved} つ）`);
+    log(`ゆびならし: ${r.reason}（${r.solved} つ・${((Date.now() - w0) / 1000).toFixed(1)} 秒）`);
     if (r.reason !== 'scene') {
       // 打ち切れなかった（放置する子など）：とばす
       await bot.tapAct(page, 'skip');
@@ -57,23 +70,94 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   log(`ホームまで ${Date.now() - t0}ms・メニューのタップ ${taps} 回`);
   await bot.sleep(Math.min(600, timeLeft()));
   await session.shot('03-home');
+  log(`ホーム :: ${await text('#home')}`);
   await bot.sleep(Math.min(look, timeLeft()));
 
   // ---- せいちょうノートを見て回る
-  if (args.tour && timeLeft() > 4000) {
-    if (await bot.tapAct(page, 'growth')) {
-      await bot.waitScene(page, 'growth', 4000);
-      for (const tab of ['mite', 'log', 'speed', 'skill', 'table', 'drill', 'weak']) {
-        if (timeLeft() < 1500) break;
-        // 「うでだめし」のタブは、記録が1つも無いあいだは出ない（KG.Growth）
-        if (!(await bot.tapAct(page, 'tab-' + tab, { wait: tab === 'drill' ? 300 : 2000 }))) continue;
-        await bot.sleep(Math.min(Math.max(500, look), timeLeft()));
-        await session.shot('10-note-' + tab);
-      }
-      await bot.tapAct(page, 'back');
-      await bot.waitScene(page, 'home', 4000);
-      await bot.sleep(Math.min(500, timeLeft()));
+  async function note() {
+    if (!(await tap('growth'))) return;
+    await bot.waitScene(page, 'growth', 4000);
+    for (const tab of ['mite', 'log', 'speed', 'skill', 'table', 'drill', 'weak']) {
+      if (timeLeft() < 1500) break;
+      // 「うでだめし」のタブは、記録が1つも無いあいだは出ない（KG.Growth）
+      if (!(await bot.tapAct(page, 'tab-' + tab, { wait: tab === 'drill' ? 300 : 2000 }))) continue;
+      await bot.sleep(Math.min(Math.max(500, look), timeLeft()));
+      await shot('note-' + tab);
+      log(`ノート[${tab}] ${(await text('.gr-body')).slice(0, 400)}`);
     }
+    await tap('back');
+    await bot.waitScene(page, 'home', 4000);
+    await bot.sleep(Math.min(500, timeLeft()));
+  }
+
+  // ---- ゲームを N プレイ
+  async function plays(game, n, g0) {
+    let done = 0, first = true;
+    while (timeLeft() > 6000 && done < n) {
+      const s = await bot.state(page);
+      if (!s) { await bot.sleep(100); continue; }
+      if (s.problem && s.accepting) {
+        if (first) { log(`${game}: 最初の問題まで ${((Date.now() - g0) / 1000).toFixed(1)} 秒（ホームでのタップから）`); first = false; }
+        let left = false;                                      // ほしのぼりは結果の画面に次の1問目が出ている：答えて始まったあとの結果まで
+        const r = await bot.playProblems(page, persona, { until: { ms: timeLeft() - 5000, fn: (x) => { if (x && x.scene !== 'result') left = true; return left && !!x && x.scene === 'result'; } } });
+        const e = await bot.state(page);
+        if (e && e.scene === 'result') {
+          done++;
+          await bot.sleep(Math.max(2500, look));
+          await shot(game + '-result');
+          log(`${game} ${done} プレイめ: ${r.solved} 問 @${at()} :: ${(await text('#result')).slice(0, 300)}`);
+          if (done < n && game === 'zuba') await tap('retry');
+        } else if (r.reason === 'stalled') await bot.tapAct(page, r.acts[0]);
+        continue;
+      }
+      if (s.scene === 'result' || s.problem) { await bot.sleep(100); continue; }
+      await bot.sleep(persona.menuDelay());
+      if (!(await bot.tapAct(page, 'start')) && !(await bot.tapAct(page, 'resume')) && !(await bot.tapAct(page, 'battle'))) await bot.sleep(200);
+    }
+  }
+  // ---- タイムアタックを1種目
+  async function drill(id) {
+    for (let i = 0; i < 20 && timeLeft() > 9000; i++) {
+      const s = await bot.state(page);
+      if (s && (s.scene === 'ready' || s.scene === 'result')) break;
+      await bot.sleep(persona.menuDelay());
+      await bot.tapAct(page, 'start');
+    }
+    await bot.sleep(800);
+    if (!(await tap('drills'))) return;
+    await bot.sleep(1200);
+    if (await tap('drill-' + id)) {
+      let ran = false;
+      const r = await bot.playProblems(page, persona, { until: { ms: timeLeft() - 6000, fn: (x) => { if (x && x.stats && x.stats.drill && x.stats.drill.running) ran = true; return ran && !!x && x.scene !== 'drill'; } } });
+      log(`タイムアタック ${id}: ${r.reason} ${r.solved} 問 @${at()}`);
+      await bot.sleep(2500);
+      await shot('drillend');
+      await tap('back');
+      await bot.sleep(600);
+    }
+    await tap('back');
+    await bot.sleep(600);
+  }
+
+  for (const leg of legs) {
+    if (timeLeft() < 4000) { log('時間切れ: ' + leg + ' は していない'); break; }
+    const [kind, arg] = leg.split(':');
+    await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
+    if (kind === 'note') { await note(); continue; }
+    const game = kind === 'drill' ? 'nobori' : kind, g0 = Date.now();
+    if (!(await tap('game-' + game))) continue;
+    for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== game;) await bot.sleep(60);
+    await bot.sleep(900);
+    if (kind === 'drill') await drill(arg); else await plays(game, Number(arg || 1), g0);
+    // ホームへ、子どもが使う道で もどる
+    const n0 = taps;
+    if (game === 'zuba') { await tap('map', { wait: 3000 }); await bot.waitScene(page, 'home', 6000); await bot.sleep(1500); await tap('back'); } else await tap('quit', { wait: 3000 });
+    for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== 'launcher';) await bot.sleep(80);
+    await bot.sleep(700);
+    await shot('home-after-' + kind);
+    const s2 = await bot.state(page);
+    log(`ホームへ もどる: ${taps - n0} タップ・scene=${s2 && s2.scene} @${at()} :: ${await text('#home')}`);
+    await bot.sleep(Math.min(look, timeLeft()));
   }
 
   // ---- ゲームへ

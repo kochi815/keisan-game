@@ -38,6 +38,11 @@
   padding-bottom: 8px;
 }
 
+.nb-sheet-head .kg-btn {
+  min-width: 112px;
+  min-height: 64px;
+}
+
 .nb-sheet-title {
   margin: 0;
   font-family: var(--kg-font-pop);
@@ -115,6 +120,30 @@
 .nb-drcard.nb-rec {
   background: linear-gradient(180deg, #fffbe0 0%, #ffe38a 100%);
   box-shadow: 0 7px 0 rgba(8, 11, 48, 0.5), 0 0 0 4px #ffd23e, 0 0 26px 6px rgba(255, 220, 110, 0.75);
+}
+
+/* まだ開いていない種目：影のカード（押せない） */
+.nb-drcard.nb-lock {
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(14, 19, 78, 0.66);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.2);
+}
+
+.nb-drcard.nb-lock .nb-dr-n {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.nb-drcard.nb-lock .nb-dr-best {
+  font-size: calc(var(--kg-u) * 17);
+  color: #ffe78f;
+}
+
+.nb-dr-next .nb-ico {
+  display: inline-block;
+  width: 1.2em !important;
+  height: 1.2em !important;
+  margin-right: 0.3em;
+  vertical-align: -0.22em;
 }
 
 .nb-dr-rec {
@@ -400,13 +429,13 @@
 
 /* ---------------------------------------------------------------- タイムアタック */
 .nb-backbtn {
-  left: calc(8px + var(--kg-safe-l));
-  top: calc(8px + var(--kg-safe-t));
+  left: var(--kg-safe-l);
+  top: var(--kg-safe-t);
 }
 
 .nb-app[data-side="left"] .nb-backbtn {
   left: auto;
-  right: calc(8px + var(--kg-safe-r));
+  right: var(--kg-safe-r);
 }
 
 /* 「もどる」の印（左向きの矢じり。文字や絵文字は使わない） */
@@ -441,25 +470,12 @@
   left: calc(var(--nb-side-w) + (100% - var(--nb-side-w)) * 0.5 - 6.1em);
 }
 
-.nb-app[data-scene="drill"] .nb-balloon::after,
-.nb-app[data-side="left"][data-scene="drill"] .nb-balloon::after {
-  right: auto;
-  left: calc(50% - 12px);
-}
-
 .nb-app[data-scene="drillend"] .nb-balloon {
   top: calc(var(--kg-vh) * 0.64 + var(--kg-u) * 46);
 }
 
-.nb-app[data-scene="drillend"] .nb-balloon::after {
-  bottom: auto;
-  top: -14px;
-  border-top: 0;
-  border-bottom: 16px solid #ffffff;
-}
-
-/* 計っている間は、吹き出しを出さない */
-.nb-app[data-drill="run"] .nb-balloon {
+/* 計っている間は、吹き出しを出さない（タイムアタックの場面だけ。待機・結果の吹き出しは「もう1回」のただ1つの案内なので、かくさない） */
+.nb-app[data-scene="drill"][data-drill="run"] .nb-balloon {
   display: none !important;
 }
 
@@ -477,6 +493,14 @@
 
 .nb-de-next {
   color: #ffffff;
+}
+
+.nb-de-next .nb-ico {
+  display: inline-block;
+  width: 1.2em !important;
+  height: 1.2em !important;
+  margin-right: 0.3em;
+  vertical-align: -0.22em;
 }
 
 .nb-de-hist {

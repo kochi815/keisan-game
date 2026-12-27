@@ -63,7 +63,8 @@
       </div>
       <div class="nb-res-alt"><b id="resAlt">0</b><span>m</span></div>
       <div class="nb-res-ghost" id="resGhost"></div>
-      <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><em id="resN"></em></div>
+      <div class="nb-res-clear" id="resClear"></div>
+      <div class="nb-res-row"><span id="resPerLabel"></span><b id="resPer"></b><em class="nb-res-was" id="resWas"></em><em id="resN"></em></div>
       <div class="nb-res-grew" id="resGrew"><i id="resGrewTag"></i><span id="resGrewText"></span></div>
       <div class="nb-res-rank" id="resRank"></div>
       <div class="nb-res-near" id="resNear"></div>
@@ -122,12 +123,15 @@
     <!-- 2日目から：きのうの続きと、きょうやること -->
     <div class="nb-todo nb-todo-title" id="titleTodo"></div>
     <button class="kg-btn kg-btn-big" data-kg-act="start" id="btnStart"></button>
+    <!-- ゲームをまちがえて選んだ子のための、ホームへもどるボタン（スタートから はなれた左上） -->
+    <button class="kg-btn kg-btn-small kg-btn-sub nb-title-back" data-kg-act="quit" id="btnTitleBack"></button>
   </section>
 
   <!-- 一時停止 -->
   <section class="nb-pause" id="pause">
     <div class="nb-pause-card">
       <div class="nb-pause-title" id="pauseTitle"></div>
+      <div class="nb-pause-note" id="pauseNote"></div>
       <button class="kg-btn kg-btn-big" data-kg-act="resume" id="btnResume"></button>
       <button class="kg-btn kg-btn-small kg-btn-sub" data-kg-act="quit" id="btnQuit2"></button>
     </div>
