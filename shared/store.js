@@ -35,6 +35,18 @@
  *   - getCurrentId() は保存先に無ければ URL の ?player= を見る。次のページへは KG.Platform.go() が
  *     volatileCurrent()（保存先に残せていない id）を ?player= に付けて引き継ぐ。
  *   - canSave() は「いま実際に書けるか」を試して返す（おうちの人メニューや注意書き用）。
+ *
+ * 1日の控え（第8版。docs/spec-final2.md 2.9。友だちや妹が、まちがえて姉の名前で遊んだとき用）:
+ *   - snapDay(profile, now)  その日はじめて問題を解く前に呼ぶ（KG.Learn.begin のすぐ前）。保存先にある内容を、別のキー
+ *     （kg1:p:<id>:day）に1つだけ控える。その日の2回目からは何もしない（どのゲーム・ページから呼んでもよい）。→ 控えがあれば true。
+ *     1日の境目は KG.Learn と同じ、朝の3時。控えられなくても（容量・書けない設定）本体の保存には何も起きない。
+ *   - canUndo(id, now)       きょうの分を戻せるなら { at（控えた時刻）, day }、戻せないなら null（控えが無い・きのうの控え・控えてから何も変わっていない）。
+ *   - undoDay(id, now)       きょうの分を なかったことにして、戻した profile を返す（戻せないとき・書けないときは null。そのときは何も変わらない）。
+ *     学習・ゲームの進み・履歴が控えた時のものになる。設定（音・テンキーの並び・先取り など settings）は、いまのまま残す。
+ *     戻す直前の内容は :bak に残る。控えは消える（つぎに問題を解く前に、また控える）。
+ *     ほかのタブ・ページが持っている古い内容は「古い」と見なされ、以後 書かれない（上の 2）。戻したページは、返ってきた profile を使うか、読み込み直す。
+ *   - 容量が足りないときは、履歴を削るより先に、この控えを消す（自分以外 → 自分）。
+ *   - main も :bak も壊れていたときは、この控えからも復旧する（from: 'day'）。
  */
 (function () {
   'use strict';
@@ -47,6 +59,7 @@
   var MAX_CHARS = 300 * 1024;        // 1人分の JSON の上限（文字数。localStorage は UTF-16 なので実サイズは約2倍）
   var SAVE_DELAY = 1000;
   var BAK_INTERVAL = 10 * 60 * 1000;
+  var DAY_FROM = 3 * 3600000;        // 1日の境目は朝の3時（KG.Learn と同じ）
 
   var PLAYERS = [
     { id: 'aoi', name: 'あおい', grade: 2 },
@@ -65,7 +78,7 @@
   Store.VERSION = VERSION;
   Store.MAX_SESSIONS = MAX_SESSIONS;
   Store.lastError = null;
-  Store.lastRecovery = null;         // { id, from:'bak'|'salvage'|'new', at } 復旧が起きたときだけ入る
+  Store.lastRecovery = null;         // { id, from:'bak'|'day'|'salvage'|'new', at } 復旧が起きたときだけ入る
 
   // ---------------------------------------------------------------- 保存先
 
@@ -342,7 +355,9 @@
     } else if (mainRaw != null || bakRaw != null) {
       var bak = parse(bakRaw);
       var from;
+      var snap = isValid(bak, id) ? null : readSnap(id);
       if (isValid(bak, id)) { p = bak; from = 'bak'; }
+      else if (snap) { p = snap.profile; from = 'day'; }          // 1日の控え（きょう・さいごに遊んだ日の、はじめの内容）
       // どちらも正しい形でないが JSON としては読める → 残っている部分だけでも使う
       else if (isObj(main) && (main.id === id || main.id === undefined)) { p = main; from = 'salvage'; }
       else if (isObj(bak) && (bak.id === id || bak.id === undefined)) { p = bak; from = 'salvage'; }
@@ -422,6 +437,8 @@
     var others = PLAYERS.filter(function (pl) { return pl.id !== p.id; });
     var steps = [
       null,
+      function () { return dropSnaps(others); },              // 1日の控えは、履歴より先に あきらめる
+      function () { return dropSnaps([{ id: p.id }]); },
       function () { return trimSessions(p, 100); },
       function () { return trimSessions(p, 50); },
       function () { return trimSessions(p, 20); },
@@ -431,6 +448,7 @@
       function () {
         if (p.id === 'guest') return false;
         rawDel(keyOf('guest'));
+        rawDel(dayKeyOf('guest'));
         delete cache.guest;
         delete pending.guest;
         delete lastRaw.guest;
@@ -539,6 +557,7 @@
       delete learnEnsured[pl.id];
       delete lastRaw[pl.id];                // わざと置きかえるので、書きかえの確認はしない
       delete stale[pl.id];
+      rawDel(dayKeyOf(pl.id));              // 取りこんだあとで、取りこむ前の「きょう」には戻さない
       if (writeNow(p)) imported.push(pl.id); else failed.push(pl.id);
     });
     if (!imported.length) {
@@ -558,10 +577,98 @@
     if (cache[id] && retired) retired.add(cache[id]);
     delete lastRaw[id];                 // わざと置きかえるので、書きかえの確認はしない
     delete stale[id];
+    rawDel(dayKeyOf(id));               // まっさらにしたあとで、「きょうの分を戻す」で生き返らせない
     var p = newProfile(id, opts && opts.grade);
     cache[id] = p;
     ensureLearn(p);
     writeNow(p);
+    return p;
+  };
+
+  // ---------------------------------------------------------------- 1日の控え（くわしくは冒頭）
+  // 中身は「日|控えた時刻|main の文字列そのまま」。JSON の中に JSON を入れると、記号のぶん大きくなるため
+
+  function dayKeyOf(id) { return keyOf(id) + ':day'; }
+
+  function dayOf(now) {
+    var d = new Date((typeof now === 'number' ? now : Date.now()) - DAY_FROM), m = d.getMonth() + 1, x = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (x < 10 ? '0' : '') + x;
+  }
+
+  // 控えを読む → { day, at, raw, profile } か null（無い・壊れている）
+  function readSnap(id, headOnly) {
+    var s = rawGet(dayKeyOf(id));
+    var m = typeof s === 'string' ? /^(\d{4}-\d\d-\d\d)\|(\d+)\|/.exec(s) : null;
+    if (!m) return null;
+    var out = { day: m[1], at: Number(m[2]), raw: s.slice(m[0].length), profile: null };
+    if (headOnly) return out;
+    out.profile = parse(out.raw);
+    return isValid(out.profile, id) ? out : null;
+  }
+
+  // 控えを消して場所を空ける（1つでも消したら true）
+  function dropSnaps(list) {
+    var any = false;
+    list.forEach(function (pl) {
+      if (rawGet(dayKeyOf(pl.id)) != null) { rawDel(dayKeyOf(pl.id)); any = true; }
+    });
+    return any;
+  }
+
+  Store.snapDay = function (profile, now) {
+    var id = isObj(profile) ? profile.id : profile;
+    if (!playerOf(id)) return false;
+    var t = typeof now === 'number' ? now : Date.now(), day = dayOf(t), old = readSnap(id, true);
+    if (old && old.day === day) return true;             // きょうは もう控えてある（どのページから呼ばれても1日1回）
+    var raw = rawGet(keyOf(id));                          // 手元の profile でなく、保存先の内容（ゲームが もう書きかえ始めていても、その前のもの）
+    if (!isValid(parse(raw), id)) return false;
+    try {
+      rawSet(dayKeyOf(id), day + '|' + t + '|' + raw);
+      return true;
+    } catch (e) {
+      // 入らない：きのうの控えを消して、もう一度だけ。それでも入らなければ あきらめる（本体の保存には触らない）
+      rawDel(dayKeyOf(id));
+      try { rawSet(dayKeyOf(id), day + '|' + t + '|' + raw); return true; } catch (e2) { rawDel(dayKeyOf(id)); return false; }
+    }
+  };
+
+  Store.canUndo = function (id, now) {
+    if (!playerOf(id)) return null;
+    var s = readSnap(id);
+    if (!s || s.day !== dayOf(now)) return null;
+    if (pending[id]) writeNow(pending[id]);               // 書き残しがあれば、くらべる前に書く
+    return rawGet(keyOf(id)) === s.raw ? null : { at: s.at, day: s.day };
+  };
+
+  Store.undoDay = function (id, now) {
+    if (!Store.canUndo(id, now)) return null;
+    var s = readSnap(id), key = keyOf(id), cur = rawGet(key), was = parse(cur), p = s.profile, json, bak = rawGet(key + ':bak');
+    if (isValid(was, id) && isObj(was.settings)) p.settings = was.settings;      // 設定は、いまのまま
+    // 控えた時とまったく同じ文字列にはしない：その時のままの内容を持っている ほかのタブにも、「書きかわった」と分かるように
+    p.undone = typeof now === 'number' ? now : Date.now();
+    normalize(p, id);
+    json = JSON.stringify(p);
+    if (isValid(was, id)) { try { rawSet(key + ':bak', cur); } catch (e) { /* 控えられなくても続ける */ } }
+    try { rawSet(key, json); } catch (e) {
+      // 入らない：控えの場所を空けて、もう一度だけ。だめなら元のまま
+      rawDel(dayKeyOf(id));
+      try { rawSet(key, json); } catch (e2) {
+        if (cur != null && rawGet(key) !== cur) { try { rawSet(key, cur); } catch (e3) { /* これ以上できることが無い */ } }
+        if (bak != null) { try { rawSet(key + ':bak', bak); } catch (e4) { /* 同上 */ } }
+        Store.lastError = e2;
+        return null;
+      }
+    }
+    rawDel(dayKeyOf(id));
+    delete pending[id];
+    if (cache[id] && retired) retired.add(cache[id]);     // 戻す前のオブジェクトは、以後 save されても書かない
+    delete cache[id];
+    delete learnEnsured[id];
+    delete stale[id];
+    bakAt[id] = Date.now();                               // :bak（戻す直前の内容）を、すぐには上書きしない
+    lastRaw[id] = json;
+    cache[id] = p;
+    ensureLearn(p);
     return p;
   };
 

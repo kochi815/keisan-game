@@ -172,9 +172,12 @@ function recheckHint(p) {
 // 途中の1手（step）：ある・1行・短い・式の計算が正しい・答えの数字を書いていない。why は答えといっしょに見せる考え方（hint と同じ）
 // 例外の決まり（答えと同じ数が出てよいとき）：問題の式に見えている数だけ。それも「＝」のすぐ右には書かない
 function recheckStep(p) {
-  const errs = [], st = p.step;
-  if (!st || !st.text) return ['途中の1手（step）が無い'];
-  const h = st.text, nums = (p.text.match(/\d+(?:\.\d+)?/g) || []), seen = nums.concat(nums.map((x) => x.replace('.', '')));
+  if (!p.step || !p.step.text) return ['途中の1手（step）が無い'];
+  if (!Array.isArray(p.steps) || !p.steps.length || p.steps.length > 3 || p.steps[0] !== p.step) return ['steps（1〜3行。step ＝ steps[0]）が無い'];
+  return [].concat(...p.steps.map((st) => recheckLine(p, st)));
+}
+function recheckLine(p, st) {
+  const errs = [], h = st.text, nums = (p.text.match(/\d+(?:\.\d+)?/g) || []), seen = nums.concat(nums.map((x) => x.replace('.', '')));
   if (p.why !== p.hint || !p.why) errs.push('why が hint とちがう');
   if (/\n/.test(h) || h.length > 32) errs.push(`step が長い（${h.length}字）「${h}」`);
   if (/undefined|NaN|null|Infinity/.test(h)) errs.push('step に undefined / NaN');
@@ -775,9 +778,10 @@ function auditFinal() {
   it('小5：基礎は 15% まで（ゆっくりな子 35%）・分数は1回3問以上・受験の型が半分以上', () => {
     const e = []; for (const [n, o, cap] of [['ゆき', R[5], 0.15], ['ゆっくり', slow[5], 0.35]]) for (const pat of ['A', 'B']) { const b = share(o, 'base', pat), x = share(o, 'frac', pat) + share(o, 'kufu', pat), low = o.plays.filter((q) => q.pat === pat && q.out.filter((y) => S.frac[y.p.skill]).length < 3).length; if (b > cap || x < 0.5 || low > 1) e.push(`${n}${pat} 基礎${pct(b)} 受験の型${pct(x)} 分数3問未満 ${low}回`); } return e.length ? e.join('、') : true;
   });
-  it('小2：10 をまたぐ計算が3問に1問・無い2けたは2割まで・筆算級のひき算は1回1問まで・一騎打ち／とどめ／流星に出ない', () => {
+  it('小2：10 をまたぐ計算が3問に1問・無い2けたは2割まで・筆算級のひき算は1回1問（それが弱点の子は2問）まで・一騎打ち／とどめ／流星に出ない', () => {
     const e = []; for (const [n, o] of [['あおい', R[2]], ['ゆっくり', slow[2]]]) for (const pat of ['A', 'B']) { if (share(o, 'cross', pat) < 0.29 || share(o, 'nc', pat) > 0.21) e.push(`${n}${pat} またぐ${pct(share(o, 'cross', pat))} なし${pct(share(o, 'nc', pat))}`); }
-    for (const q of slow[2].plays) if (q.out.filter((y) => S.hard2[y.p.skill]).length > 1) e.push('筆算級が1回に2問'); for (const o of [R[2], slow[2]]) for (const x of all(o)) if (S.hard2[x.p.skill] && ['first', 'rush', 'duel', 'finish'].includes(x.p.role)) e.push('筆算級が ' + x.p.role + ' に出た'); return e.length ? e.join('、') : true;
+    for (const q of slow[2].plays) { const h = q.out.filter((y) => S.hard2[y.p.skill]); if (h.length > (h.some((y) => y.p.weak === y.p.skill) ? 2 : 1)) e.push(`筆算級が1回に${h.length}問`); }      // 第8版：弱点の上3つに入っている子は、弱点枠のぶん 2問まで（problem.weak の印が付く）
+    for (const o of [R[2], slow[2]]) for (const x of all(o)) if (S.hard2[x.p.skill] && ['first', 'rush', 'duel', 'finish'].includes(x.p.role)) e.push('筆算級が ' + x.p.role + ' に出た'); return e.length ? e.join('、') : true;
   });
   it('同じ回での出し直しは、あいだに8問以上。同じ式は1日2回まで（まちがえた覚える型は3回）', () => {
     let near = 0, over = 0, n = 0; for (const o of [R[2], R[5], slow[2], slow[5]]) { let day = -1, c = {}, m = {}; for (const q of o.plays) { if (q.d !== day) { day = q.d; c = {}; m = {}; } const at = {}; q.out.forEach((x, i) => { const p = x.p, src = p.kin || p.key; if (at[src] !== undefined && (p.review || p.key === src)) { n++; if (i - at[src] - 1 < 8) near++; delete at[src]; } if (!(p.chain && (p.chain.light || p.chain.bridge))) { c[p.key] = (c[p.key] || 0) + 1; if (c[p.key] > (m[p.key] && p.recall ? 3 : 2)) over++; } if (!x.rep.firstTry) { at[src] = i; m[p.key] = 1; } }); } }
@@ -787,9 +791,9 @@ function auditFinal() {
     for (const o of [R[2], R[5]]) for (const x of all(o)) if (x.p.review && !x.p.recall && !x.p.kin) return `${x.p.text} が同じ式のまま`; else if (x.p.kin && (x.p.kin === x.p.key || (x.p.review && !x.p.review.of))) return `${x.p.text} の kin / of がおかしい`;
     for (const g of [2, 5]) { const st = clone(R[g].st), p = L.problemFromKey(g === 2 ? 'sub_10' : 'mul_mix_5', g === 2 ? `6${M}5` : `7${X}8`); st.srs = []; L.startSession(st, R[g].now); for (let i = 0; i < 5; i++) L.report(st, p, { ms: 14000, firstKeyMs: 13500, misses: 0, help: 0, now: R[g].now + i * 20000 }); L.report(st, p, { ms: 2500, firstKeyMs: 1200, misses: 1, quickFix: true, help: 0, now: R[g].now + 200000 }); if (st.srs.length) return `小${g} ${p.text} が復習に入った`; } return true;
   });
-  it('ほめ言葉：9つの言葉だけ・秒を出すのは best と swift だけ・6×3 に 2.6秒／5+1 は神速にならない', () => {
+  it('ほめ言葉：10 の言葉だけ・秒を出すのは best と swift だけ・6×3 に 2.6秒／5+1 は神速にならない', () => {
     const c = {}; for (const o of [R[2], R[5], slow[2], slow[5]]) for (const x of all(o)) { c[x.rep.word] = (c[x.rep.word] || 0) + 1; if (x.rep.showSec !== (x.rep.word === 'best' || x.rep.word === 'swift')) return 'showSec がちがう'; if (x.rep.word === 'swift' && S.light[x.p.skill]) return `${x.p.text} が神速`; }
-    if (Object.keys(c).some((w) => !['best', 'swift', 'fast', 'again', 'fixed', 'hint', 'deep', 'ok', 'copy'].includes(w))) return JSON.stringify(c); const w = L.report(clone(R[5].st), L.problemFromKey('mul_mix_5', `6${X}3`), { ms: 2600, firstKeyMs: 2200, misses: 0, help: 0, now: R[5].now }).word; if (w === 'swift') return '6×3 に 2.6秒が神速'; console.log('      ' + JSON.stringify(c)); return true;
+    if (Object.keys(c).some((w) => !['best', 'swift', 'fast', 'again', 'kin', 'fixed', 'hint', 'deep', 'ok', 'copy'].includes(w))) return JSON.stringify(c); const w = L.report(clone(R[5].st), L.problemFromKey('mul_mix_5', `6${X}3`), { ms: 2600, firstKeyMs: 2200, misses: 0, help: 0, now: R[5].now }).word; if (w === 'swift') return '6×3 に 2.6秒が神速'; console.log('      ' + JSON.stringify(c)); return true;
   });
   it('★は正確さだけ・弱点の一覧は ノートと同じ数・空なら全部が 90% 以上', () => {
     for (const o of [R[2], R[5], slow[2], slow[5]]) { const sm = L.summary(o.st, o.now); for (const s of sm.skills) { const rv = o.st.skills[s.id].rv || '', k = rv.split('1').length - 1, w = sm.weakSkills.find((x) => x.id === s.id); if (s.recent.n !== rv.length || s.recent.ok !== k) return `${s.id} の recent がちがう`; if (!!w !== (rv.length > 0 && k / rv.length < 0.9)) return `${s.id}（${k}/${rv.length}）と弱点の一覧が食いちがう`; if (w && (w.n !== rv.length || w.ok !== k || w.miss !== rv.length - k)) return `${s.id} の弱点の数がちがう`; if (rv.length >= 8 && k / rv.length >= 0.9 && !s.stars) return `${s.id} ${k}/${rv.length} なのに★なし`; if (s.bolt && !s.stars) return `${s.id} ★なしに ⚡`; if (s.polish !== (s.stars > 0 && rv.length >= 8 && k / rv.length < 0.9)) return `${s.id} みがき直し`; } } return true;

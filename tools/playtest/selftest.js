@@ -14,6 +14,7 @@
  *   node tools/playtest/selftest.js --only audio    音の観測だけ（report にも入っている。解除待ちで予約した音を「鳴っていない」と数えないか）
  *   node tools/playtest/selftest.js --only form     分数の打ち方のまちがい（分子から・「分の」ぬけ）を、本物の判定が form で受け、ボットが「数えないミス」に数えるか
  *   node tools/playtest/selftest.js --only help     助けの段（KG.Help）となおし（KG.Naoshi）：手が止まるとヒントを押す・わくを たたいて消す・なおしを解く・要約の数（約 1 分）
+ *   node tools/playtest/selftest.js --only v8       第8版：答えを写す子（copy）・うっかりの子（careless）・「本番」（blind）・分かれ道（fork）・考え方の行（約 1 分半）
  *   node tools/playtest/selftest.js --only nav      終わり方：--plays・プレイごとの表・ページをまたぐ実行の時間切れ・返事の来ない撮影・戻らない進め方
  *   --seconds 60   live の1回の長さ      --out <dir>  出力先（既定は一時フォルダ。--keep で残す）
  *   --port 8113    サーバのポート（既定は空きポート）
@@ -514,12 +515,13 @@ async function trust(base, outRoot) {
   const ev = count(/\.evaluate(Handle)?\(/g);
   // 進め方の見本（examples/）は、画面の要素を見るだけなら evaluate してよい（ボタンの場所が入れかわる画面など）。ゲームの中身（KG・ZB・NB）には触らない
   const evLib = ev.filter((x) => !/^examples\//.test(x));
-  const evBad = Object.keys(src).filter((f) => /^examples\//.test(f)).filter((f) => src[f].split('\n').some((l) => /\.evaluate/.test(l) && /\b(__)?KG\b|\bZB\b|\bNB\b|localStorage|\.click\(|dispatch|=(?![=>])[^=]*;\s*\}\)/.test(l.replace(/const el = /g, ''))));
+  // 1つだけ例外：nobori.js の --poke（キャラクターを1回つつく）。canvas の中にいて要素が無いので、場所だけを NB.Render.charPoint() で読み、本物のタッチを1回出す（計算の答えには関係しない）
+  const evBad = Object.keys(src).filter((f) => /^examples\//.test(f)).filter((f) => src[f].split('\n').some((l) => /\.evaluate/.test(l) && !/NB\.Render\.charPoint\(\)/.test(l) && /\b(__)?KG\b|\bZB\b|\bNB\b|localStorage|\.click\(|dispatch|=(?![=>])[^=]*;\s*\}\)/.test(l.replace(/const el = /g, ''))));
   check('trust', 'page.evaluate は session.js の 2 か所だけ（状態の読み取りと、ゲームを開く前の録画の合図）。examples/ は画面の要素を見るだけ', evLib.join() === 'lib/session.js×2' && evBad.length === 0, ev.join(' ') + ' ' + evBad.join(' '));
   const forbid = count(/\.click\(|\.dblclick\(|\.tap\(\s*['"`]|\.fill\(\s*['"`]|\.press\(\s*['"`]|\.type\(\s*['"`]|\bkeyboard\b|\.mouse\b|dispatchEvent\(|exposeFunction|exposeBinding|addScriptTag|setContent\(|\$eval|\blocator\(/g);
   check('trust', 'クリック・キーボード・マウス・合成イベント・スクリプト注入の API を使っていない', forbid.length === 0, forbid.join(' '));
   const touch = count(/touchscreen\.tap\(|Input\.dispatchTouchEvent/g);
-  check('trust', 'タッチを出すのは session.js の Touch だけ（page.touchscreen.tap と CDP の Input.dispatchTouchEvent）', touch.join() === 'lib/session.js×2', touch.join(' '));
+  check('trust', 'タッチを出すのは session.js の Touch だけ（page.touchscreen.tap と CDP の Input.dispatchTouchEvent。examples/nobori.js の --poke の1回をのぞく）', touch.filter((x) => x !== 'examples/nobori.js×1').join() === 'lib/session.js×2', touch.join(' '));
   const init = count(/addInitScript\(/g);
   check('trust', 'ページに入れるスクリプトは inpage.js だけ', init.join() === 'lib/session.js×1', init.join(' '));
   // ページの中の観測スクリプトが __KG から読むのは game / state / events / perf だけ
@@ -1090,6 +1092,71 @@ async function helpChecks(base, outRoot) {
 }
 const sec1 = (ms) => (ms / 1000).toFixed(1) + '秒';
 
+// ---------------------------------------------------------------- 第8版：写す子・うっかりの子・本番・分かれ道・考え方の行
+async function v8Checks(base, outRoot) {
+  console.log('\n# 第8版：答えを写す子（copy）・うっかりの子（careless）・本番（blind）・分かれ道（fork）：lib/helppage.js のページで');
+  {
+    const N = 20000, p = makePersona('careless', { seed: 7 }), y = makePersona('yuki', { seed: 7 });
+    let bad = 0, fix = 0, ms = 0, msY = 0;
+    for (let i = 0; i < N; i++) {
+      const info = { key: 'c' + i, keys: ['5', '6'], tier: ['sure', 'easy', 'core', 'hard'][i % 4], targetMs: 4000 }, a = p.startProblem(info);
+      ms += a.thinkMs; msY += y.startProblem(info).thinkMs;
+      if (a.attempt.wrongAt >= 0 && a.attempt.kind !== 'order') { bad++; if (p.afterMiss({ kind: 'wrong', misses: 1, revealed: false, keys: info.keys }).attempt.wrongAt < 0) fix++; }
+    }
+    check('v8', 'careless：ゆきより速いのに、4回に1回まちがえる。まちがえたら 96% は つぎの1回で自分で直す', near(bad / N, 0.245, 0.02) && near(fix / bad, 0.96, 0.02) && ms < msY * 0.95, `まちがい ${f(bad / N * 100, 1)}%  直す ${f(fix / bad * 100, 1)}%  考える時間 ゆきの ${f(ms / msY)} 倍`);
+    const c = makePersona('copy', { seed: 7 });
+    let max = 0, tries = [0, 0, 0, 0];
+    for (let i = 0; i < 4000; i++) { max = Math.max(max, c.startProblem({ key: 'm' + i, keys: ['5'], tier: 'hard', targetMs: 20000 }).thinkMs); tries[c.mashTries()]++; }
+    check('v8', 'copy：どんなに重い問題でも 1.2 秒までに押しはじめ、でたらめに押すのは 2〜3 回', max <= 1200 && tries[0] === 0 && tries[1] === 0 && tries[2] > 1700 && tries[3] > 1700 && y.mashTries() === 0, `最長 ${f(max)}ms  2回 ${tries[2]}  3回 ${tries[3]}`);
+    let h = 0;
+    for (let i = 0; i < 4000; i++) if (y.planFork('mix').kind === 'hard') h++;
+    check('v8', '分かれ道の選び方：mix は半々、hard / easy / 0.2 は そのとおり', near(h / 4000, 0.5, 0.03) && y.planFork('hard').kind === 'hard' && y.planFork('easy').kind === 'easy' && near(Array.from({ length: 4000 }, () => (y.planFork(0.2).kind === 'hard' ? 1 : 0)).reduce((a, b) => a + b, 0) / 4000, 0.2, 0.03), `むずかしい ${f(h / 40, 1)}%`);
+  }
+  const helppage = require('./lib/helppage');
+  const setup = (s) => helppage.install(s.page, base);
+  const page = '__help.html', calm = { distract: { p: 0, ms: [0, 0] } };
+  const anom = (r) => Object.keys(r.A.anomalies).map((k) => `${k}×${r.A.anomalies[k]}`).join(' ') || 'なし';
+  const badOf = (r) => BAD.concat(['no-confirm', 'stuck', 'fork-dead', 'fork-no-place', 'blind-mismatch']).filter((k) => r.A.anomalies[k]);
+  const quick = { sure: 0.35, easy: 0.35, core: 0.35, hard: 0.35 };
+  const [a, a5, b, c, d] = await Promise.all([
+    play(base, { page, setup, persona: 'copy', seed: 51, seconds: 55, out: path.join(outRoot, 'copy'), query: 'grade=2&set=kid&n=8&usual=3000', bursts: false }),
+    play(base, { page, setup, persona: 'copy', seed: 52, seconds: 55, out: path.join(outRoot, 'copy5'), query: 'grade=5&set=steps&n=5&usual=4000', bursts: false }),
+    play(base, { page, setup, persona: 'careless', seed: 53, seconds: 55, out: path.join(outRoot, 'careless'), query: 'grade=5&set=add,sub,twin,kuku,kuku1&n=30&usual=3000', bursts: false, overrides: Object.assign({}, calm, { coef: quick }) }),
+    play(base, { page, setup, persona: 'careless', seed: 54, seconds: 55, out: path.join(outRoot, 'blind'), query: 'grade=5&set=honban&n=10&blind=1', bursts: false, overrides: Object.assign({}, calm, { coef: quick, err: { sure: 0.45, easy: 0.45, core: 0.45, hard: 0.45 }, review: { ms: [250, 500], notice: 0.5 } }) }),
+    play(base, { page, setup, persona: 'yuki', seed: 55, seconds: 45, out: path.join(outRoot, 'fork'), query: 'grade=5&set=add,sub,kuku&n=12&fork=2&usual=3000', bursts: false, overrides: Object.assign({}, calm, { coef: quick }) }),
+  ]);
+  const files = (n) => ['summary.txt', 'problems.txt', 'timeline.txt'].map((x) => fs.readFileSync(path.join(outRoot, n, x), 'utf8'));
+  {
+    const cor = a.run.events.filter((e) => e.type === 'correct'), copied = cor.filter((e) => e.help >= 3).length;
+    check('v8', 'copy（小2）：でたらめに押して、出た答えを写す。ほとんどの問題が「答えまで」見た記録になる。進めない問題・取りこぼしは 0',
+      a.A.solved >= 7 && a.A.solved === cor.length && copied >= cor.length * 0.7 && a.A.firstTry <= cor.length * 0.3 && a.A.misses === (a.run.totals.miss || 0) && badOf(a).length === 0,
+      `解いた ${a.A.solved}/${cor.length}  写した ${copied}  はじめから正解 ${a.A.firstTry}  ミス ${a.A.misses}/${a.run.totals.miss || 0}  異常 ${anom(a)}`);
+    const cor5 = a5.run.events.filter((e) => e.type === 'correct'), H = a5.A.help, [, p5, t5] = files('copy5');
+    check('v8', 'copy（小5・考え方が2〜3行）：2〜3回まちがえても答えが出ないので、ヒントのボタンで答えまで進める',
+      a5.A.solved >= 4 && a5.A.solved === cor5.length && H.press >= 3 && cor5.filter((e) => e.help >= 3).length >= cor5.length * 0.6 && badOf(a5).length === 0, `解いた ${a5.A.solved}  写した ${cor5.filter((e) => e.help >= 3).length}  ボタン ${H.press} 回  異常 ${anom(a5)}`);
+    check('v8', '考え方の何行目かが、記録に出る（timeline「考え方 2/3行目」）', /考え方 1\/3行目/.test(t5) && /考え方 2\/3行目/.test(t5) && /助け3答え/.test(p5), (t5.split('\n').find((l) => /3行目/.test(l)) || '').trim());
+  }
+  {
+    const cor = b.run.events.filter((e) => e.type === 'correct'), missed = cor.filter((e) => e.misses > 0), own = missed.filter((e) => e.help < 3).length;
+    check('v8', 'careless：速いのに 4回に1回くらいまちがえ、ほとんど自分で直す（答えを写さない）', b.A.solved >= 12 && b.A.solved === cor.length && missed.length >= 2 && own >= missed.length * 0.75 && b.A.misses === (b.run.totals.miss || 0) && badOf(b).length === 0,
+      `解いた ${b.A.solved}  まちがえた ${missed.length}  自分で直した ${own}  1問 ${f(b.A.time.mean)}ms  異常 ${anom(b)}`);
+  }
+  {
+    const cm = c.run.events.filter((e) => e.type === 'commit'), ok = cm.filter((e) => e.ok).length, B = c.A.blind, [s] = files('blind');
+    check('v8', '本番：全部打ってから「決定」。一発で合った数・見直した数が、ゲームの記録（commit）と合う。まちがえても止まらず、つぎへ進む',
+      cm.length >= 10 && B.n === cm.length && B.ok === ok && ok < cm.length && B.edited === cm.filter((e) => e.edits > 0).length && B.edited >= 1 && (c.run.eventCounts.miss || 0) === 0 && badOf(c).length === 0,
+      `決定 ${cm.length}/${B.n}  合った ${ok}/${B.ok}  見直した ${B.edited}/${cm.filter((e) => e.edits > 0).length}  異常 ${anom(c)}`);
+    check('v8', '本番：要約に1行出る', /本番（最後に「決定」で判定）: \d+ 問  一発で合った \d+/.test(s), (s.split('\n').find((l) => /本番/.test(l)) || '').slice(0, 100));
+  }
+  {
+    const fk = d.run.events.filter((e) => e.type === 'fork'), F = d.A.forks, [s] = files('fork');
+    check('v8', '分かれ道：雲が出たら、迷ってから指で押して選ぶ。選んだ回数がゲームの記録と合い、そのまま問題にもどる', fk.length >= 3 && F.n === fk.length && F.hard === fk.filter((e) => e.kind === 'hard').length && F.dead === 0 && d.A.solved >= 8 && badOf(d).length === 0 && /分かれ道: \d+ 回/.test(s),
+      `選んだ ${F.n}/${fk.length}（むずかしい ${F.hard}）  選ぶまで ${sec1(F.waitMs)}  解いた ${d.A.solved}  異常 ${anom(d)}`);
+  }
+  check('v8', 'どの実行もコンソールエラー・フックの指摘なし', [a, a5, b, c, d].every((r) => r.run.errors.length === 0 && Object.keys(r.run.hook).length === 0),
+    [a, a5, b, c, d].map((r) => r.run.errors.map((e) => e.kind + ':' + e.text.slice(0, 80)).join(' / ') + (Object.keys(r.run.hook).length ? JSON.stringify(r.run.hook) : '')).join(' ').slice(0, 300));
+}
+
 // ---------------------------------------------------------------- 終わり方（--plays・ページをまたぐ・返事の来ない問い合わせ）
 // run.js を子プロセスで動かす。timeoutMs たっても終わらなければ止めて、exited=false を返す
 function runCli(argv, timeoutMs) {
@@ -1242,6 +1309,7 @@ async function main() {
       if (!ONLY || ONLY === 'report' || ONLY === 'audio') await audioProbeChecks(srv.url, path.join(outRoot, 'report'));
       if (!ONLY || ONLY === 'form') await formChecks(srv.url, path.join(outRoot, 'form'));
       if (!ONLY || ONLY === 'help') await helpChecks(srv.url, path.join(outRoot, 'help'));
+      if (!ONLY || ONLY === 'v8') await v8Checks(srv.url, path.join(outRoot, 'v8'));
       if (!ONLY || ONLY === 'nav') await navChecks(srv.url, path.join(outRoot, 'nav'));
     } finally {
       await srv.close();

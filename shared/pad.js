@@ -122,7 +122,31 @@
  *         「now >= judge.ignoreUntil」にしておくと、ボットがこの間に打って空振りしない）。
  *   reset() は入力だけを戻す（misses などは残す）。
  *
+ * - 第8版「本番」（最後まで打ってから判定。spec-final2 2.8）: create(problem, { blind: true })
+ *     press(key, now) → { status:'typed' }        字が入った（合っているかは言わない）。'back'・'enter' のキーも、そのまま渡してよい（back()・commit() と同じ）
+ *                     → { status:'ignored', reason } 'full' 字が多い／'shape' その並びはありえない（小数点が2つ、いきなり「分の」など）／'bounce' 指のはね返り（下）／'done' 判定ずみ
+ *     back(now)   さいごの1字を消す。→ 'typed'（消すものが無ければ 'ignored' の 'empty'）
+ *     commit(now) → { status:'commit', committed:true, ok, reason:'unreduced'|null, typed:[打ったキー], text:'3/4', equal, edits, saved, was }
+ *                   判定した。ok＝正解。reason 'unreduced'＝値は合っているのに約分していない（ok は false）。equal＝値は合っている（形がちがうだけ）
+ *                   edits＝決定の前に、消して打ち直した回数。saved＝見直して直して正解になった（消す前は、正解にならない字だった）。was＝消す前に打ってあった答え
+ *                 → { status:'ignored', committed:false, reason }  判定しない。もう一度 押せる
+ *                   'empty' まだ何も打っていない／'half' とちゅう（「3分の」・「5.」・あまりの欄が空）／'bounce'／'done' 判定ずみ（2度押し）
+ *     早打ち・同時押し：同じ数字が BOUNCE_MS（60ms）以内にもう一度・字の COMMIT_GUARD（80ms）以内の「決定」・判定のあと AFTER_COMMIT（120ms）以内に
+ *       つぎの問題へ来た字は、受け取らない（指のはね返り・となりの指）。
+ *     keys＝押すキーの並び（あまりのある わり算は、商と あまりの間に 'r' が入る。ボットとテスト用）。misses は、判定して まちがいなら 1。
+ *     正しいとみなす形：整数・小数は同じ値なら（0.50 と 0.5）。分数は約分ずみのもの（帯分数でも仮分数でも）。分数と小数は、note（分数で・小数で・約分して）が
+ *       無ければ、どちらでもよい。あまりは、商と あまりの両方。
+ *     assist・nudge・stuck は何も返さない。KG.Help に渡しても、助けは出ない。
+ *
+ * - 第8版の Pad：mount(el, { blind: true })／setBlind(true, { symbols })。4列になり、右の列に「けす」（'back'）と「決定」（'enter'）が出る。
+ *     symbols に 'r'（「あまり」）・'w'（帯分数の「と」）も入れられる。1回分の問題から決めるなら KG.Pad.symbolsOf(problems, もとの symbols)。
+ *     とちゅうの問題で出し入れしない（キーの場所が変わると、打ちまちがえる）。labels: { back, enter } で字を変えられる。
+ *
  * ProblemView
+ * - 第8版「本番」：show(problem, { blind: true })。打った字だけを出す（けた数の線・○×・薄い答えは無い。わくの大きさは、答えの長さと関係ない）。
+ *   「分の」を打つと、わくの中が上下の分数になる。setTyped(judge.typed) は同じ。sent() … 決定した合図（わくが白く光る。合っているかは言わない）。
+ *   half() … まだとちゅうの合図（つぎに打つ所がはずむ）。
+ *   終わってからの見くらべ：KG.ProblemView.typed(typed)（打った答えの要素）・equation(problem, { typed: r.typed })（本人の答えを入れた式）。
  * - 答えの形は answer.keys と answer.split から決める（'/' があれば分数、split があれば「□ あまり □」）。
  * - □ が無く、parts の最後が「=」でなければ「=」を補ってから答えの枠を置く。
  *   answer.unit は □ が無いときだけ答えの枠の後ろに出す（□ があるときは parts に書かれたとおりに描く）。
@@ -221,6 +245,7 @@
     //   keep: true   まちがえた1字だけを捨て、それまで正しく打てていた字は残す
     //   tail: ms     まちがえた答えの続き（「6×9 は 63」と思って 6・3 と打つ子の 3）を、この時間だけ受け流す（'ignored'、reason:'tail'）
     create: function (problem, opts) {
+      if (opts && opts.blind) return createBlind(problem);
       var keepMode = !!(opts && opts.keep);
       var tailMs = opts && opts.tail > 0 ? opts.tail : 0;
       var ans = (problem && problem.answer) || {};
@@ -685,6 +710,170 @@
     },
   };
 
+  // ------------------------------------------------------------------ 「本番」の判定（blind）
+
+  var BOUNCE_MS = 60;          // 同じ数字が この間にもう一度来たら、指のはね返り
+  var COMMIT_GUARD = 80;       // 字を打った この間の「決定」は、となりの指が当たったもの
+  var AFTER_COMMIT = 120;      // 判定のあと この間に来た字は、前の問題の指
+  var BLIND_MAX = 6;           // 1つの欄（分母・分子・整数の部分・商・あまり）に打てる字の数
+  Judge.BOUNCE_MS = BOUNCE_MS;
+  Judge.COMMIT_GUARD = COMMIT_GUARD;
+  Judge.AFTER_COMMIT = AFTER_COMMIT;
+  Judge.BLIND_MAX = BLIND_MAX;
+  var committedAt = -Infinity;
+
+  function gcdOf(a, b) { while (b) { var r = a % b; a = b; b = r; } return a; }
+
+  // 打った並びを読む。→ { kind:'num'|'frac'|'rem', half（とちゅう）, w, d, n, dec（小数か）, q, r, seg（いま打っている欄の字）}
+  function readTyped(list) {
+    var str = list.join(''), out = { kind: 'num', half: !str, seg: str }, i = str.indexOf('r'), x;
+    if (i >= 0) {
+      out.kind = 'rem'; out.q = str.slice(0, i); out.r = str.slice(i + 1); out.seg = out.r;
+      out.half = !out.q || !out.r;
+      return out;
+    }
+    i = str.indexOf('w');
+    if (i >= 0) { out.kind = 'frac'; out.w = str.slice(0, i); str = str.slice(i + 1); out.seg = str; out.d = str; out.n = ''; out.half = true; }
+    x = str.indexOf('/');
+    if (x >= 0) { out.kind = 'frac'; out.d = str.slice(0, x); out.n = str.slice(x + 1); out.seg = out.n; out.bar = true; out.half = !out.d || !out.n; }
+    if (out.kind === 'num') { out.v = str; out.dec = str.indexOf('.') >= 0; out.half = !str || /\.$/.test(str); }
+    return out;
+  }
+
+  // 値を分数 [分子, 分母] で。読めなければ null
+  function valueOf(t) {
+    if (t.half || t.kind === 'rem') return null;
+    if (t.kind === 'num') {
+      var m = /^(\d+)(?:\.(\d+))?$/.exec(t.v);
+      return m ? [parseInt(m[1] + (m[2] || ''), 10), Math.pow(10, (m[2] || '').length)] : null;
+    }
+    var d = parseInt(t.d, 10), n = parseInt(t.n, 10);
+    return d > 0 ? [(t.w ? parseInt(t.w, 10) * d : 0) + n, d] : null;
+  }
+
+  function createBlind(problem) {
+    var ans = (problem && problem.answer) || {};
+    var keys = (ans.keys || []).map(String);
+    var split = typeof ans.split === 'number' && ans.split > 0 && ans.split < keys.length ? ans.split : 0;
+    var frac = fractionOf(keys);
+    var note = String((problem && problem.note) || '');
+    var right = readTyped(split ? keys.slice(0, split).concat('r', keys.slice(split)) : keys);
+    var typed = [], lastKey = null, lastAt = -Infinity;
+    var redo = null;           // 消しはじめる前に打ってあった字（つぎの字を打ったら「1回 直した」）
+    var fixes = [];            // 直した回ごとの、消す前の字
+
+    function res(status, extra) {
+      var r = extra || {};
+      r.status = status;
+      r.ok = !!r.ok;
+      r.done = j.done;
+      r.count = typed.length;
+      r.typed = typed.slice();
+      return r;
+    }
+    function put(list) { typed = list; j.typed = typed; j.count = typed.length; }
+    function near(t, at, ms) { return t - at >= 0 && t - at < ms; }
+
+    // その字を足せるか。足せるなら足す字の並び、足せなければ null
+    function next(key) {
+      var t = readTyped(typed), empty = !typed.length;
+      if (isDigit(key)) return t.seg.replace('.', '').length < BLIND_MAX ? [key] : null;
+      if (key === '.') return t.kind !== 'num' || t.dec ? null : empty ? ['0', '.'] : [key];       // いきなり小数点は「0.」（電卓と同じ）
+      if (key === '/') return t.bar || t.kind === 'rem' || t.dec || !/[1-9]/.test(t.seg) ? null : [key];
+      if (key === 'w' || key === 'r') return t.kind !== 'num' || t.dec || empty ? null : [key];
+      return null;
+    }
+
+    // とちゅうか：「3分の」・「5.」・あまりの欄が空（あまりの問題で、商だけ打ったときも）
+    function unfinished() { var t = readTyped(typed); return t.half || (right.kind === 'rem' && t.kind === 'num'); }
+
+    function check() {
+      var t = readTyped(typed), a, b, out = { ok: false, reason: null, equal: false };
+      if (right.kind === 'rem' || t.kind === 'rem') {
+        out.ok = out.equal = right.kind === t.kind && +t.q === +right.q && +t.r === +right.r;
+        return out;
+      }
+      a = valueOf(t); b = valueOf(right);
+      if (!a || !b || a[0] * b[1] !== b[0] * a[1]) return out;
+      out.equal = true;
+      if (t.kind === 'num') { out.ok = right.kind === 'num' || !note; return out; }       // 小数で答えた：「分数で」「約分して」と言われていなければ、よい
+      var n = parseInt(t.n, 10), d = parseInt(t.d, 10);
+      if (gcdOf(n, d) !== 1 || (d === 1 && !frac)) { out.reason = 'unreduced'; return out; }
+      if (t.w && (n >= d || n === 0)) return out;              // 1と2分の3：帯分数の形になっていない
+      out.ok = right.kind === 'frac' || !note;                  // 分数で答えた：「小数で」と言われていなければ、よい
+      return out;
+    }
+
+    var j = {
+      blind: true,
+      keys: split ? keys.slice(0, split).concat('r', keys.slice(split)) : keys,
+      count: 0, typed: typed, misses: 0, wrong: [], quickFix: false, unreduced: 0, order: 0, form: 0,
+      done: false, strict: false, ignoreUntil: 0, partial: null, expected: null,
+      ok: null, reason: null, edits: 0,
+
+      press: function (key, nowMs) {
+        key = String(key);
+        var t = typeof nowMs === 'number' ? nowMs : now();
+        if (key === 'back') return j.back(t);
+        if (key === 'enter') return j.commit(t);
+        if (j.done) return res('ignored', { reason: 'done' });
+        if (near(t, committedAt, AFTER_COMMIT) || (key === lastKey && near(t, lastAt, BOUNCE_MS))) return res('ignored', { reason: 'bounce' });
+        var add = next(key);
+        if (!add) return res('ignored', { reason: isDigit(key) ? 'full' : 'shape' });
+        if (redo) { fixes.push(redo); redo = null; j.edits = fixes.length; }
+        put(typed.concat(add));
+        lastKey = key; lastAt = t;
+        return res('typed', { key: key });
+      },
+
+      back: function (nowMs) {
+        if (j.done) return res('ignored', { reason: 'done' });
+        if (!typed.length) return res('ignored', { reason: 'empty' });
+        if (!redo) redo = typed.slice();
+        put(typed.slice(0, -1));
+        lastKey = null; lastAt = typeof nowMs === 'number' ? nowMs : now();
+        return res('typed', { key: 'back', back: true });
+      },
+
+      commit: function (nowMs) {
+        var t = typeof nowMs === 'number' ? nowMs : now();
+        var why = j.done ? 'done' : near(t, committedAt, AFTER_COMMIT) || (typed.length && near(t, lastAt, COMMIT_GUARD)) ? 'bounce' : !typed.length ? 'empty' : unfinished() ? 'half' : null;
+        if (why) return res('ignored', { committed: false, reason: why });
+        var c = check(), str = typed.join(''), was = null, i;
+        for (i = 0; i < fixes.length; i++) if (str.indexOf(fixes[i].join('')) !== 0) was = fixes[i];       // 消す前の字が、いまの答えの頭と同じなら、直したことにならない
+        j.done = true;
+        j.ok = c.ok; j.reason = c.reason;
+        j.misses = c.ok ? 0 : 1;
+        if (c.reason === 'unreduced') j.unreduced = 1;
+        committedAt = t;
+        return res('commit', { committed: true, ok: c.ok, reason: c.reason, equal: c.equal, text: typedText(typed), edits: fixes.length, saved: c.ok && !!was, was: was });
+      },
+
+      // 助けの部品・ゲームが まちがえて呼んでも、何も教えない・何も起きない
+      erase: function (to) {
+        var n = Math.max(0, Math.min(typed.length, to | 0)), gone = typed.length - n;
+        if (j.done || !gone) return { cleared: 0, count: typed.length };
+        if (!redo) redo = typed.slice();
+        put(typed.slice(0, n));
+        return { cleared: gone, count: typed.length };
+      },
+      stuck: function () { return false; },
+      nudge: function () { return null; },
+      assist: function () { return { key: null, cleared: false }; },
+      reset: function () { put([]); redo = null; fixes = []; j.edits = 0; j.done = false; j.ok = j.reason = null; j.misses = 0; lastKey = null; lastAt = -Infinity; },
+    };
+    if (judgeOf && problem && typeof problem === 'object') judgeOf.set(problem, j);
+    return j;
+  }
+
+  // 打った並び → 文字（記録・一覧用）。3/4、2と1/3、7あまり3
+  function typedText(list) {
+    var t = readTyped((list || []).map(String));
+    if (t.kind === 'rem') return t.q + 'あまり' + t.r;
+    if (t.kind === 'frac') return (t.w != null ? t.w + 'と' : '') + t.n + '/' + t.d;
+    return t.v;
+  }
+
   // ================================================================== Pad
 
   var DIGITS = {
@@ -692,14 +881,30 @@
     calc: ['7', '8', '9', '4', '5', '6', '1', '2', '3'],
   };
   var SYMBOLS = ['.', '/'];    // '.' は左下、'/' は右下
-  var SYM_LABEL = { '.': '．', '/': '分の' };
-  var SYM_ARIA = { '.': '小数点', '/': '分の' };
+  var EXTRA = ['r', 'w'];      // 「本番」だけの記号。右の列の、「けす」と「決定」の間
+  var EDIT = ['back', 'enter'];
+  var SYM_LABEL = { '.': '．', '/': '分の', r: 'あまり', w: 'と', back: 'けす', enter: '決定' };
+  var SYM_ARIA = { '.': '小数点', '/': '分の', r: 'あまり', w: '帯分数の と', back: '1字 けす', enter: '決定' };
+  var KEYBOARD = { Backspace: 'back', Enter: 'enter' };
   var MIN_KEY = 72;
   var MIN_PRESS = 80;          // 一瞬のタップでも押した見た目が見える最短時間（ms）
   var EDGE_REACH = 14;         // テンキーの外側、ここまでの空振りは近いキーとして拾う（px）
 
   function cleanSymbols(list) {
     return SYMBOLS.filter(function (k) { return !!list && list.indexOf(k) >= 0; });
+  }
+
+  // 1回分の問題に要る記号（「本番」のテンキーを、始める前に1度だけ決める）。base ＝ いつも出しておく記号
+  function symbolsOf(problems, base) {
+    var set = cleanSymbols(base);
+    function add(k) { if (set.indexOf(k) < 0) set.push(k); }
+    (problems || []).forEach(function (p) {
+      var a = (p && p.answer) || {}, ks = (a.keys || []).map(String), f = fractionOf(ks);
+      SYMBOLS.forEach(function (k) { if (ks.indexOf(k) >= 0) add(k); });
+      if (f && f.num > f.den) add('w');
+      if (typeof a.split === 'number' && a.split > 0 && a.split < ks.length) add('r');
+    });
+    return set;
   }
 
   function symbolsFor(profile) {
@@ -721,6 +926,7 @@
     opts = opts || {};
     var layout = DIGITS[opts.layout] ? opts.layout : 'phone';
     var enabled = true;
+    var blind = false;                  // 「本番」：右の列に「けす」「決定」
     var listeners = [];
     var keyEls = Object.create(null);   // key -> button（いま出ているキーだけ）
     var symEls = {};                    // '.' と '/' のボタン（出ていないときも持っておく）
@@ -755,20 +961,65 @@
       b._label.textContent = digit;
       keyEls[digit] = b;
     }
-    SYMBOLS.forEach(function (k) {
-      var s = makeKey('kg-key-sym kg-key-off');
+    function makeSym(k, cls) {
+      var s = makeKey(cls + ' kg-key-off');
       if (k === '.') s._label.appendChild(el('span', 'kg-key-dot'));
-      else s._label.textContent = SYM_LABEL[k];
+      else s._label.textContent = (opts.labels && opts.labels[k]) || SYM_LABEL[k];
       s.setAttribute('aria-label', SYM_ARIA[k]);
       symEls[k] = s;
-    });
+    }
+    SYMBOLS.forEach(function (k) { makeSym(k, 'kg-key-sym'); });
 
     function arrange() {
-      DIGITS[layout].forEach(function (k) { root.appendChild(keyEls[k]); });
+      DIGITS[layout].forEach(function (k, i) {
+        root.appendChild(keyEls[k]);
+        keyEls[k].style.gridArea = blind ? (Math.floor(i / 3) + 1) + ' / ' + (i % 3 + 1) : '';
+      });
       root.appendChild(symEls['.']);
       root.appendChild(keyEls['0']);
       root.appendChild(symEls['/']);
+      if (blind) {
+        // 右の列：けす → （あまり・と）→ 決定。間に入るものが少ないほど、「けす」「決定」が大きくなる
+        var mid = EXTRA.filter(function (k) { return !!keyEls[k]; }), n = mid.length, row = 1;
+        ['back'].concat(mid, 'enter').forEach(function (k) {
+          var span = n === 0 ? 2 : n === 1 && k === 'enter' ? 2 : 1;
+          root.appendChild(symEls[k]);
+          symEls[k].style.gridArea = row + ' / 4 / span ' + span;
+          row += span;
+        });
+      }
       root.setAttribute('data-kg-layout', layout);
+    }
+
+    function show1(k, on) {
+      var s = symEls[k];
+      if (!s || on === !!keyEls[k]) return;
+      if (on) {
+        s.setAttribute('data-kg-key', k);
+        s.classList.remove('kg-key-off');
+        keyEls[k] = s;
+      } else {
+        if (s === hinted) hint(null);
+        s.removeAttribute('data-kg-key');
+        s.classList.add('kg-key-off');
+        delete keyEls[k];
+      }
+    }
+
+    // 「本番」の形にする・もどす。o.symbols を渡せば、記号キーも入れかえる
+    function setBlind(on, o) {
+      on = !!on;
+      if (on && !symEls.back) {
+        EXTRA.forEach(function (k) { makeSym(k, 'kg-key-mid'); });
+        makeSym('back', 'kg-key-back');
+        makeSym('enter', 'kg-key-enter');
+      }
+      blind = on;
+      root.classList.toggle('kg-blind', on);
+      EDIT.forEach(function (k) { show1(k, on); });
+      if (!on) EXTRA.forEach(function (k) { show1(k, false); });
+      if (o && o.symbols) setSymbols(o.symbols); else arrange();
+      fit();
     }
 
     function setLayout(name) {
@@ -779,21 +1030,11 @@
 
     function setSymbols(list) {
       var want = cleanSymbols(list);
-      SYMBOLS.forEach(function (k) {
-        var s = symEls[k];
-        var on = want.indexOf(k) >= 0;
-        if (on === !!keyEls[k]) return;
-        if (on) {
-          s.setAttribute('data-kg-key', k);
-          s.classList.remove('kg-key-off');
-          keyEls[k] = s;
-        } else {
-          if (s === hinted) hint(null);
-          s.removeAttribute('data-kg-key');
-          s.classList.add('kg-key-off');
-          delete keyEls[k];
-        }
-      });
+      SYMBOLS.forEach(function (k) { show1(k, want.indexOf(k) >= 0); });
+      if (blind) {
+        EXTRA.forEach(function (k) { show1(k, !!list && list.indexOf(k) >= 0); });
+        arrange();
+      }
       // 「0」は記号キーの無い側へ広がる（CSS が data-kg-sym を見て列を決める）
       root.setAttribute('data-kg-sym', keyEls['.'] ? (keyEls['/'] ? 'both' : 'left') : (keyEls['/'] ? 'right' : 'none'));
     }
@@ -804,7 +1045,7 @@
       var h = root.clientHeight;
       if (!(w > 0 && h > 0)) return;      // 非表示の間は触らない
       var max = parseFloat(getComputedStyle(root).getPropertyValue('--kg-key-max')) || 140;
-      var kw = Math.max(MIN_KEY, Math.min(max, Math.floor(w / 3)));
+      var kw = Math.max(MIN_KEY, Math.min(max, Math.floor(w / (blind ? 4 : 3))));
       var kh = Math.max(MIN_KEY, Math.min(max, Math.floor(h / 4)));
       kw = Math.min(kw, Math.round(kh * 1.4));
       kh = Math.min(kh, Math.round(kw * 1.25));
@@ -881,14 +1122,15 @@
       if (!enabled || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       // 文字入力欄で打った数字を横取りしない（おうちの人メニューなど）
       if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
-      var btn = keyEls[e.key];
+      var k = KEYBOARD[e.key] || e.key;
+      var btn = keyEls[k];
       if (!btn || !root.getClientRects().length) return;      // 出ていないキー・表示されていないテンキー
       e.preventDefault();
       btn._n++;
       btn._at = now();
       btn.classList.add('kg-pressed');
       setTimeout(function () { unpress(btn); }, MIN_PRESS);
-      emit(e.key, e);
+      emit(k, e);
     }
 
     root.addEventListener('pointerdown', onDown);
@@ -934,6 +1176,7 @@
 
     arrange();
     setSymbols(opts.symbols || []);
+    if (opts.blind) setBlind(true, { symbols: opts.symbols || [] });
     container.appendChild(root);
     fit();
     if (typeof ResizeObserver === 'function') {
@@ -957,6 +1200,8 @@
       },
       setLayout: setLayout,
       setSymbols: setSymbols,
+      /** 「本番」の形（右の列に「けす」「決定」）にする・もどす。setBlind(true, { symbols: KG.Pad.symbolsOf(問題の並び, ['.', '/']) }) */
+      setBlind: setBlind,
       flash: flash,
       hint: hint,
       rectOf: rectOf,
@@ -1069,11 +1314,25 @@
     return out;
   }
 
-  // 式と答えの1行（結果の「なおし」など）。o.answer === false なら、答えの所を空の枠にする
+  // 「本番」で打った答えの小さな要素（分数は上下）。何も打っていなければ、空の枠
+  function typedInline(list) {
+    var t = readTyped((list || []).map(String));
+    var out = el('span', 'kg-eq-ans kg-eq-typed');
+    if (!list || !list.length) return el('span', 'kg-eq-box');
+    if (t.kind === 'rem') {
+      out.appendChild(el('span', 'kg-p-n', t.q));
+      out.appendChild(el('span', 'kg-eq-t', 'あまり'));
+      out.appendChild(el('span', 'kg-p-n', t.r));
+    } else if (t.kind === 'frac') out.appendChild(fracNode(t.n, t.d, t.w));
+    else out.appendChild(el('span', 'kg-p-n', t.v));
+    return out;
+  }
+
+  // 式と答えの1行（結果の「なおし」など）。o.answer === false なら、答えの所を空の枠にする。o.typed なら、本人が打った答えを入れる
   function equationInline(problem, o) {
     var parts = (problem && problem.parts) || [];
     var blank = !!(o && o.answer === false);
-    var fill = blank ? el('span', 'kg-eq-box') : answerInline(problem);
+    var fill = blank ? el('span', 'kg-eq-box') : o && o.typed ? typedInline(o.typed) : answerInline(problem);
     var hasBox = parts.some(function (t) { return t && t.t === 'b'; });
     var wrap = inlineParts(parts, hasBox ? fill : null);
     if (!hasBox) {
@@ -1121,6 +1380,8 @@
     var wrongTimer = 0;
     var wantX = 0;
     var erasedAt = -Infinity;
+    var blindOn = false;         // 「本番」：打った字だけを出す
+    var blindSig = '';
 
     // 式を置ける大きさ（KG.Help の行を root の中に置いているときは、その高さを除く）
     function innerH() {
@@ -1143,9 +1404,52 @@
       return b;
     }
 
+    // 「本番」の答えのわく：大きさは答えの長さと関係ない。あまりのある わり算だけ「□ あまり □」（問題に そう書いてあるのと同じ）
+    function blindNode() {
+      var split = problem.answer ? problem.answer.split : null;
+      var a = el('span', 'kg-ans kg-ans-blind');
+      boxes = [el('span', 'kg-ans-box kg-blind-box')];
+      a.appendChild(boxes[0]);
+      if (typeof split === 'number' && split > 0 && split < keys.length) {
+        boxes.push(el('span', 'kg-ans-box kg-blind-box'));
+        a.classList.add('kg-ans-rem');
+        a.appendChild(el('span', 'kg-ans-word', 'あまり'));
+        a.appendChild(boxes[1]);
+      }
+      return a;
+    }
+
+    function drawBlind(list) {
+      var t = readTyped(list), full = [], at = 0, i, shape = t.kind + (t.bar ? '/' : '') + (t.w != null ? 'w' : '');
+      function digits(str, on) {
+        var c = el('span', 'kg-blind-n');
+        if (str) c.appendChild(el('span', 'kg-p-n', str));
+        if (on) c.appendChild(el('i', 'kg-blind-caret'));
+        return c;
+      }
+      for (i = 0; i < boxes.length; i++) boxes[i].textContent = '';
+      if (t.kind === 'rem' && boxes.length > 1) { full = [digits(t.q), digits(t.r, true)]; at = 1; }
+      else if (t.kind === 'rem') full = [el('span', 'kg-blind-n')], full[0].appendChild(el('span', 'kg-p-n', t.q)), full[0].appendChild(el('span', 'kg-ans-word', 'あまり')), full[0].appendChild(digits(t.r, true));
+      else if (t.kind === 'frac') {
+        var wrap = el('span', 'kg-p-f'), f = el('span', 'kg-frac');
+        if (t.w != null) { var w = el('span', 'kg-p-fw'); w.appendChild(el('span', 'kg-p-n', t.w)); wrap.appendChild(w); }
+        // 「2と」のあとは、分母を打っている間も分数の形にする（「2と2」が 22 に見えないように）
+        var bar = el('span', 'kg-frac-bar' + (t.bar ? '' : ' kg-blind-wait'));
+        f.appendChild(digits(t.n, !!t.bar));
+        f.appendChild(bar);
+        f.appendChild(digits(t.d, !t.bar));
+        wrap.appendChild(f);
+        full = [wrap];
+      } else full = [digits(t.v, true)];
+      for (i = 0; i < full.length && i < boxes.length; i++) boxes[i].appendChild(full[i]);
+      for (i = 0; i < boxes.length; i++) boxes[i].classList.toggle('kg-active', i === at);
+      if (shape !== blindSig || row.offsetWidth > root.clientWidth || (heightFixed && row.offsetHeight > innerH() + 1)) { blindSig = shape; fit(); }
+    }
+
     function answerNode() {
       var a;
       var split = problem.answer ? problem.answer.split : null;
+      if (blindOn) return blindNode();
       if (frac) {
         // 分数：keys は「分母 / 分子」の順。見た目は上が分子、下が分母
         a = el('span', 'kg-ans kg-ans-frac');
@@ -1187,6 +1491,7 @@
 
     // list = 実際に打ったキーの並び（正解の並びの先頭と同じなら null でよい）。最後に打った文字の要素を返す
     function mark(list) {
+      if (blindOn) { drawBlind(list || []); return null; }
       var free = !!(frac && list && !isPrefix(list, keys));
       clearFree();
       if (ansEl) ansEl.classList.toggle('kg-free', free);
@@ -1360,7 +1665,11 @@
       clearTimeout(missTimer);
       clearTimeout(okTimer);
       clearTimeout(formTimer);
-      root.classList.remove('kg-revealed', 'kg-miss', 'kg-ok', 'kg-form');
+      root.classList.remove('kg-revealed', 'kg-miss', 'kg-ok', 'kg-form', 'kg-sent');
+      blindOn = !!(p && o && o.blind);
+      blindSig = 'num';
+      root.classList.toggle('kg-blind', blindOn);
+      view.blind = blindOn;
       row.textContent = '';
       row.style.fontSize = '';
       row.classList.remove('kg-has-hint', 'kg-two');
@@ -1385,7 +1694,7 @@
       if (viewOf && typeof p === 'object') viewOf.set(p, view);
 
       keys = ((p.answer && p.answer.keys) || []).map(String);
-      frac = fractionOf(keys);
+      frac = blindOn ? null : fractionOf(keys);        // 本番では、正解の形を手がかりにした道は どれも通らない
       var unit = p.answer && p.answer.unit ? String(p.answer.unit) : '';
       var parts = p.parts || [];
       var frag = document.createDocumentFragment();
@@ -1417,7 +1726,7 @@
       // 約分は小5の問題だけなので、画面では漢字で（problem.note・key・text は、保存や一覧との互換のため ひらがなのまま）
       if (p.note) frag.appendChild(el('span', 'kg-p-note', p.note === 'やくぶんして' ? '約分して' : String(p.note)));
       // 考え方の1行。reveal() するまでは見えない
-      if (p.hint && !helped) {
+      if (p.hint && !helped && !blindOn) {
         hintEl = el('span', 'kg-problem-hint', String(p.hint));
         frag.appendChild(hintEl);
       }
@@ -1446,19 +1755,36 @@
         var j = judgeOf ? judgeOf.get(problem) : null;
         if (j && n > 0 && j.count === n) list = j.typed.slice();
       }
-      var max = list && frac && !isPrefix(list, keys) ? list.length : cells.length;
+      var max = blindOn ? (list || []).length : list && frac && !isPrefix(list, keys) ? list.length : cells.length;
       n = Math.max(0, Math.min(max, n));
       var grew = n > typed;
       typed = n;
       view.typed = n;
       var last = mark(list);
+      if (blindOn) return;
       if (!typed) showX(false);
       if (grew && last) anim(last, [{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 150, easing: 'ease-out' });
+    }
+
+    // 「決定」した：わくが白く光って、ぽんと はずむ（合っているかは、まだ言わない）
+    function sent() {
+      if (!problem || !ansEl) return;
+      root.classList.add('kg-sent');
+      anim(ansEl, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
+    }
+
+    // まだ打ちかけなのに「決定」を押した：つぎに打つ所が はずむ
+    function half() {
+      if (!problem || !blindOn) return;
+      var c = ansEl.querySelector('.kg-ans-box.kg-active'), k = ansEl.querySelector('.kg-blind-caret');
+      anim(c, [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'ease-out' });
+      anim(k, [{ transform: 'scale(1)' }, { transform: 'scale(2.2, 1.3)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'ease-out' });
     }
 
     // key を渡すと、打ったその字を、入るはずだったマスに赤く見せて すぐ消す。枠ぜんぶは赤くしない
     // （合っている前の字まで「ちがう」に見えないように）。渡さなければ、今までどおり枠が赤くなる
     function miss(key) {
+      if (blindOn) return;
       clearTimeout(missTimer);
       var cell = key != null && /^[0-9.]$/.test(String(key)) && ansEl ? ansEl.querySelector('.kg-ans-ch.kg-next') : null;
       wrongOff();
@@ -1483,7 +1809,7 @@
 
     // 答えのわくの かどの小さな ✕（「ここを たたくと消せる」）。on = 1 出す、2 出して わくも ゆっくり点滅させる、0 / false 消す
     function showX(on) {
-      on = on ? (on === 2 ? 2 : 1) : 0;
+      on = on && !blindOn ? (on === 2 ? 2 : 1) : 0;
       if (!ansEl || on === wantX) return;
       wantX = on;
       if (on && !xEl) {
@@ -1515,7 +1841,7 @@
 
     // 答えのわくを たたいた所（まわりも少し拾う。72px 以上）。その欄に打った字があればそこから、無ければはじめから消す
     function onErase(e) {
-      if (!eraseFn || !problem || !ansEl || !typed || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (blindOn || !eraseFn || !problem || !ansEl || !typed || (e.pointerType === 'mouse' && e.button !== 0)) return;
       var btn = e.target && e.target.closest ? e.target.closest('button') : null;
       if (btn && root.contains(btn)) return;
       var r = ansEl.getBoundingClientRect();
@@ -1540,7 +1866,7 @@
     // 打ち方のまちがい（judge の 'form'）。計算のまちがいとは限らないので赤くしない：
     // 答えの枠を軽くゆらし、次に打つ所（分母の枠、または「分の」にあたる横棒）をはずませる
     function form() {
-      if (!problem || !ansEl) return;
+      if (!problem || !ansEl || blindOn) return;
       var j = judgeOf ? judgeOf.get(problem) : null;
       if (j && !j.done) setTyped(j.count);      // 消された入力・捨てられた数字を画面からも消す
       var t = now();
@@ -1564,6 +1890,7 @@
     }
 
     function ok() {
+      if (blindOn) return;
       clearTimeout(okTimer);
       root.classList.add('kg-ok');
       okTimer = setTimeout(function () { root.classList.remove('kg-ok'); }, 420);
@@ -1585,7 +1912,10 @@
       el: root,
       problem: null,
       typed: 0,
+      blind: false,
       show: show,
+      sent: sent,
+      half: half,
       setTyped: setTyped,
       miss: miss,
       form: form,
@@ -1601,7 +1931,7 @@
         fit();
       },
       reveal: function () {
-        if (!problem) return;
+        if (!problem || blindOn) return;
         wrongOff();
         var j = judgeOf ? judgeOf.get(problem) : null;
         if (ansEl && ansEl.classList.contains('kg-free')) {
@@ -1631,8 +1961,8 @@
   }
 
   KG.Judge = Judge;
-  KG.Pad = { mount: mountPad, symbolsFor: symbolsFor, SYMBOLS: SYMBOLS };
-  KG.ProblemView = { mount: mountView, inline: inlineParts, textParts: textParts, equation: equationInline, answer: answerInline };
+  KG.Pad = { mount: mountPad, symbolsFor: symbolsFor, symbolsOf: symbolsOf, SYMBOLS: SYMBOLS };
+  KG.ProblemView = { mount: mountView, inline: inlineParts, textParts: textParts, equation: equationInline, answer: answerInline, typed: typedInline };
 
   if (typeof module !== 'undefined') module.exports = { Pad: KG.Pad, Judge: KG.Judge, ProblemView: KG.ProblemView };
 })();

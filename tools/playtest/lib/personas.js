@@ -29,6 +29,12 @@
  * - erase（最終版。どの解く役も）：分数の打ちまちがい（受理されたまま進む ちがう数字）に気づいたら、答えのわくを たたいて消す。
  *     notice … 打った直後に自分で気づく確率 / wait … 気づいてから たたくまで。行き止まりで案内（✕）が出たときは、必ず たたく
  *   どちらも乱数は別の流れから引く（ほかの判断の乱数の並びを変えない）
+ * - copycat（第8版。copy）：「答えを写すだけの子」。問題を見ずに でたらめな数字を押し、答えが出たら写す。1問で でたらめに押すのは tries 回まで
+ *     （それまでに答えが出なければ）、そのあとは見えているヒントボタンを押して、答えが出るまで進める。ボタンが無ければ、また でたらめに押す。
+ *     game … 正答率・★・記録が「自分で解けた」ように見えないか、写しても得をしないかを見る用
+ * - careless（第8版）：「うっかりの子」。ゆきと同じくらい速いが、どの段でも 4回に1回まちがえる。まちがえたら、すぐ自分で気づいて直す（retryOk 0.96）
+ * - review（第8版。「本番」＝最後に「決定」で判定する問題だけ）：決定の前に見直す時間 ms と、打ちまちがいに気づいて直す確率 notice
+ * - fork（第8版。分かれ道）：選ぶまでの時間 ms。どちらを選ぶかは run.js の --fork
  * - player：そのペルソナが既定で使うプレイヤー（--player を省いたとき。aoi_slow は aoi、yuki_slow は yuki）
  */
 
@@ -130,6 +136,36 @@ const DEFS = {
     swipe: 0.03,    // 画面をなぞる（スクロール・跳ね返りの確認）
     menuMs: [200, 500],
   },
+  copy: {
+    label: '答えを写すだけの子（でたらめに押して、出た答えを写す）', kind: 'solver', grade: 2, player: 'aoi',
+    keyMs: [260, 480], holdMs: [50, 110],
+    coef: { sure: 0.2, easy: 0.2, core: 0.2, hard: 0.2 },      // 考えていないので、問題の重さに関係なく すぐ押す（thinkMs で頭打ち）
+    err: { sure: 1, easy: 1, core: 1, hard: 1 },
+    sigma: 0.3, minThinkMs: 500, maxThinkMs: 1200,
+    rethinkMs: [500, 1000], retryOk: 0,
+    distract: { p: 0, ms: [0, 0] },
+    slip: 0, onesFirst: 0,
+    copyMs: [700, 1300], reactMs: [150, 350], menuMs: [900, 1800],
+    learn: { speed: 0, acc: 0, maxSpeed: 0, maxAcc: 0 },
+    gradeGap: { slow: 0, err: 0 },
+    fracForm: { numFirst: 0, noSlash: 0 },
+    copycat: { tries: [2, 3], press: [500, 1100] },
+  },
+  careless: {
+    label: 'うっかりの子（速いが、4回に1回まちがえる。自分ですぐ直す）', kind: 'solver', grade: 5, player: 'yuki',
+    keyMs: [180, 320], holdMs: [50, 100],
+    coef: { sure: 0.5, easy: 0.6, core: 0.9, hard: 1.3 },
+    err: { sure: 0.24, easy: 0.24, core: 0.24, hard: 0.26 },
+    sigma: 0.3, minThinkMs: 350,
+    rethinkMs: [500, 1100], retryOk: 0.96,
+    distract: { p: 0.01, ms: [2000, 4000] },
+    slip: 0.005, onesFirst: 0.01,
+    copyMs: [600, 1000], reactMs: [120, 280], menuMs: [600, 1200],
+    learn: { speed: 0.04, acc: 0, maxSpeed: 0.15, maxAcc: 0 },
+    gradeGap: { slow: 0.2, err: 0 },
+    fracForm: { numFirst: 0.04, noSlash: 0.04 },
+    review: { ms: [250, 700], notice: 0.3 },
+  },
   idle: {
     label: '何もしない子（メニューは進めるが、問題は解かない）', kind: 'idle', grade: 2,
     menuMs: [900, 1800],
@@ -142,7 +178,11 @@ function slower(base, label, coef) {
   return Object.assign({}, base, { label, coef, keyMs: base.keyMs.map((v) => Math.round(v * 1.3)), err: mul(base.err) });
 }
 const ERASE = { notice: 0.4, wait: [700, 1600] };
-for (const k of ['aoi', 'yuki', 'fast', 'slow']) DEFS[k].erase = ERASE;
+for (const k of ['aoi', 'yuki', 'fast', 'slow', 'careless']) DEFS[k].erase = ERASE;
+for (const k of ['aoi', 'yuki', 'slow']) DEFS[k].review = { ms: [400, 1400], notice: 0.5 };
+DEFS.fast.review = { ms: [120, 260], notice: 0.9 };
+DEFS.copy.review = { ms: [150, 400], notice: 0 };
+for (const k of Object.keys(DEFS)) if (DEFS[k].kind === 'solver') DEFS[k].fork = { ms: DEFS[k].grade > 3 ? [900, 2200] : [1200, 3200] };
 DEFS.aoi_slow = slower(DEFS.aoi, 'あおい（小2）・目安より遅い子', { sure: 1.25, easy: 1.5, core: 2.0, hard: 2.8 });
 DEFS.yuki_slow = slower(DEFS.yuki, 'ゆき（小5）・目安より遅い子', { sure: 1.15, easy: 1.4, core: 1.9, hard: 2.6 });
 DEFS.aoi_slow.hint = { press: 0.35, after: [4000, 8000], read: [1500, 3000], speed: 0.6, err: 0.5, more: 0.2 };
@@ -175,7 +215,7 @@ function estimateTargetMs(nKeys, tier) {
 
 /**
  * ペルソナを作る。
- * @param {string|object} name 'aoi' | 'yuki' | 'aoi_slow' | 'yuki_slow' | 'fast' | 'slow' | 'mash' | 'idle'、または DEFS と同じ形の定義
+ * @param {string|object} name 'aoi' | 'yuki' | 'aoi_slow' | 'yuki_slow' | 'fast' | 'slow' | 'copy' | 'careless' | 'mash' | 'idle'、または DEFS と同じ形の定義
  * @param {{seed?:number, memory?:object, overrides?:object}} [opts]
  */
 function persona(name, opts) {
@@ -214,7 +254,7 @@ function persona(name, opts) {
         return { thinkMs: rng.range(def.copyMs[0], def.copyMs[1]), distractMs: 0, pErr: 0.02, attempt: P.makeAttempt(keys, 0.02), seen, gap, target, copy: true };
       }
       const noise = rng.lognormal(def.sigma);
-      const thinkMs = Math.max(def.minThinkMs, target * def.coef[tier] * noise * speedF * (1 + def.gradeGap.slow * gap));
+      const thinkMs = Math.min(def.maxThinkMs || Infinity, Math.max(def.minThinkMs, target * def.coef[tier] * noise * speedF * (1 + def.gradeGap.slow * gap)));
       const distractMs = rng.chance(def.distract.p) ? rng.range(def.distract.ms[0], def.distract.ms[1]) : 0;
       const pErr = Math.min(0.9, def.err[tier] * accF + def.gradeGap.err * gap);
       let attempt = P.makeAttempt(keys, pErr);
@@ -260,6 +300,7 @@ function persona(name, opts) {
         // 答えは分かっている。押し直すだけ
         return { waitMs: rng.range(500, 1000), attempt: { wrongAt: -1, wrongKey: null }, copy: false };
       }
+      if (def.copycat) return { waitMs: P.copyGap(), attempt: { wrongAt: -1, wrongKey: null }, copy: false };
       if (ctx.kind === 'form') {
         // 答えは分かっている。打つ順の案内を読んでから、正しい順で打つ
         return { waitMs: rng.range(800, 1500), attempt: { wrongAt: -1, wrongKey: null }, copy: false };
@@ -267,6 +308,20 @@ function persona(name, opts) {
       // 2回目以降のやり直しは、だんだん当たりやすくする（終わらない問題を作らない）
       const pOk = 1 - (1 - def.retryOk) * Math.pow(0.5, Math.max(0, ctx.misses - 1));
       return { waitMs: rng.range(def.rethinkMs[0], def.rethinkMs[1]), attempt: P.makeAttempt(ctx.keys, 1 - pOk), copy: false };
+    },
+
+    /** 答えを写すだけの子：1問で でたらめに押す回数（写す役でなければ 0）。押す数字は randomKey() */
+    mashTries() { const c = def.copycat; return c ? hrng.int(c.tries[0], c.tries[1]) : 0; },
+    randomKey() { return String(hrng.int(0, 9)); },
+    /** 写す子が、つぎに でたらめな数字か ヒントボタンを押すまで */
+    copyGap() { const c = def.copycat; return hrng.range(c.press[0], c.press[1]); },
+    /** 「本番」：全部打ってから「決定」まで。wrong ＝ 打ちまちがいが残っている → { waitMs, fix（気づいて直すか）} */
+    planReview(wrong) { const r = def.review || { ms: [400, 1200], notice: 0.4 }; return { waitMs: hrng.range(r.ms[0], r.ms[1]), fix: !!wrong && hrng.chance(r.notice) }; },
+    /** 分かれ道：どちらにするか（mode ＝ 'hard' | 'easy' | 'mix' | むずかしいほうの割合 0〜1）と、選ぶまでの時間 */
+    planFork(mode) {
+      const p = mode === 'hard' ? 1 : mode === 'easy' ? 0 : typeof mode === 'number' && mode >= 0 && mode <= 1 ? mode : 0.5;
+      const ms = (def.fork || { ms: [900, 2200] }).ms;
+      return { kind: hrng.next() < p ? 'hard' : 'easy', waitMs: hrng.range(ms[0], ms[1]) };
     },
 
     /** この問題で、手が止まったらヒントボタンに手を伸ばすか。→ 問題が出てからの時刻 ms、押さないなら null */

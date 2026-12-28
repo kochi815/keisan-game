@@ -231,7 +231,7 @@ class Session {
     this.op = null;             // いま返事を待っているページへの問い合わせ（時間切れのとき、どこで止まったかを残す）
     this.stalls = {};           // 返事が来なかった回数（種類ごと）
     this.rec = {
-      events: [], eventCounts: {}, evLost: 0,
+      events: [], eventCounts: {}, evLost: 0, forks: [],
       taps: [], problems: [], observed: [], scenes: [], inputs: [], samples: [],
       errors: [], anomalies: [], acts: [], shots: [], bursts: [], timing: [], late: [],
       hook: {}, audits: {}, combo: { max: 0, streaks: [], series: [] }, log: [], tapLat: [],
@@ -510,7 +510,7 @@ class Session {
         if (shown == null) this.hookIssue('problem.shownAt が無い、または時計が分からない（ボットが最初に見た時刻で代用）');
         O.cur = {
           key: pr.key, text: pr.text, tier: pr.tier, skill: pr.skill, review: !!pr.review,
-          nKeys: Array.isArray(pr.keys) ? pr.keys.length : 0, timed: pr.timed === true,
+          nKeys: Array.isArray(pr.keys) ? pr.keys.length : 0, timed: pr.timed === true, kin: pr.kin || null, weak: pr.weak || null, blind: pr.blind === true,
           shownT: Math.round(shown == null ? T : shown), seenT: Math.round(T), goneT: null, scene,
         };
         if (this.rec.observed.length < 20000) this.rec.observed.push(O.cur);
@@ -559,7 +559,8 @@ class Session {
     if (p) {
       if (typeof p.key !== 'string') this.hookIssue('problem.key が文字列でない');
       if (!Array.isArray(p.keys) || !p.keys.length || p.keys.some((k) => typeof k !== 'string' || k.length !== 1)) this.hookIssue('problem.keys が「1文字ずつの配列」でない');
-      else if (p.keys.some((k) => '0123456789./'.indexOf(k) < 0)) this.hookIssue(`problem.keys に テンキーに無い文字がある: ${p.keys.join('')}`);
+      else if (p.keys.some((k) => (p.blind ? '0123456789./rw' : '0123456789./').indexOf(k) < 0)) this.hookIssue(`problem.keys に テンキーに無い文字がある: ${p.keys.join('')}`);
+      if (st.fork != null && !Array.isArray(st.fork)) this.hookIssue('state().fork が配列でない（[{ id, kind, x, y }]）');
       if (['sure', 'easy', 'core', 'hard', 'review'].indexOf(p.tier) < 0) this.hookIssue(`problem.tier が想定外: ${p.tier}`);
       if (typeof p.skill !== 'string') this.hookIssue('problem.skill が文字列でない');
       if (p.timed != null && typeof p.timed !== 'boolean') this.hookIssue('problem.timed が boolean でない');

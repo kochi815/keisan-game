@@ -171,6 +171,8 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 | `yuki_slow`（小5・目安より遅い子） | 260〜442ms | 1.15 / 1.4 / 1.9 / 2.6 | 1.95% / 3.9% / 11.7% / 28.6% | ほかは `yuki` と同じ（分数の打ち方のまちがいも）。`--player` を省くと `yuki` |
 | `fast` | 110〜160ms | 0.3 / 0.35 / 0.45 / 0.6 | 0 / 0 / 0.5% / 1% | 上限の確認用 |
 | `slow` | 500〜900ms | 1.4 / 1.8 / 2.8 / 4.0 | 8% / 12% / 30% / 50% | 下限の確認用。よそ見 8%。一の位から 5% |
+| `copy`（既定のプレイヤー aoi） | 260〜480ms | – | – | **答えを写すだけの子**。0.5〜1.2 秒で でたらめな数字を 2〜3 回押し、答えが出たら写す。それでも出なければ、見えているヒントのボタンを答えまで押す。写しても得をしないか・記録に「写した」と出るかを見る |
+| `careless`（既定のプレイヤー yuki） | 180〜320ms | 0.5 / 0.6 / 0.9 / 1.3 | 24% / 24% / 24% / 26% | **うっかりの子**。ゆきより速いが、どの段でも 4 回に 1 回まちがえる。すぐ気づいて（0.5〜1.1 秒）96% は自分で直す。直したことが得になるか・まちがいの多い回の結果がどう見えるかを見る |
 | `mash` | 90〜220ms ごと | – | – | 問題を見ずに連打。2本指・キー以外・すばやい2度押し・なぞりも混ぜる |
 | `idle` | – | – | – | メニューは進めるが、問題には触らない |
 
@@ -195,6 +197,14 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   `aoi` / `yuki` は sure・easy を目安より速く解く（係数 0.55〜0.9）ので、しんそくラインの下限に当たって S が続く。
   遅い子は どの tier も目安より遅い（係数 1.15〜2.8）。**調整はいつも、速い子と遅い子の両方で確かめる。**
   キー間隔と誤答率は もとの子の 1.3 倍。それ以外（ミス後の考え直し・よそ見・打ち間違い・一の位から・分数の打ち方）は同じ。
+  考え方が 2〜3 行に分かれているとき（`problem.steps`）は、行が出るたびに読む（`problem.line`）。
+  ※ 第8版の前は、読み取りの漏れ（`problem.help` を拾っていなかった）で、押したあとの「読む・速くなる」が働いていなかった。前の記録とくらべるときは、
+  `aoi_slow` / `yuki_slow` のヒントを押した問題だけ、いまのほうが少し速く・正確になる。
+- **「本番」**（`problem.blind`。最後に「決定」で判定。どの解く役も）：計画した答え（まちがいも）を最後まで打つ → 見直す（役の `review`。まちがいに気づく割合は
+  ふつう 50%・`careless` 30%・`fast` 90%・`copy` 0%）→ 気づいたら「けす」で まちがえた所まで消して打ち直す →「決定」。
+  分数を分子から打つ くせ（`fracForm.numFirst`）は、そのまま上下が逆の答えになる。要約に「本番…一発で合った・見直して直した・約分わすれ」が出る。
+- **分かれ道**（`state().fork`。どの解く役も）：0.9〜3.2 秒 迷ってから、選んだほうの場所を押す。どちらを選ぶかは `--fork hard|easy|mix`（既定 `mix` ＝ 半々。`0.3` のような数なら、むずかしいほうの割合）。
+  要約に「分かれ道 n 回（むずかしい a / やさしい b）」。押しても消えなければ `fork-dead` として気づきに出る。
 - 本物のゲームで「なおし」（`KG.Naoshi`）が開いている間は、`state().scene` が `naoshi` になり、同じように解く。結果の「なおす」ボタンは `data-kg-act="naoshi"`
   （既定では押さない。`--prefer naoshi` か、進め方スクリプトで押す）、とちゅうで やめるボタンは `naoshi-quit`。
 - ミスの直後は最低 0.42 秒待ってから次を押す（契約：ミス直後 350ms の入力はゲームが無視する）。
@@ -224,6 +234,34 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   受理されたまま何も起きない行き止まりは、ゲームの助け（`judge.assist()`）が入力を消すのを最長 25 秒待ち、`dead-end` として気づきに出す。
 - ボットは飽きない・疲れない・読まない。結果の画面や演出の「長さの感じ方」は分からない。分かるのは長さそのもの（「テンポ・待たされ感」）。
 
+## ゲームが state に出すもの（ボットが読むもの）
+
+ボットは `window.__KG.state()` と `window.__KG.events` だけを読む（ARCHITECTURE.md 7 章）。第8版までに足したものを、ここにまとめる。
+**名前と形はこのとおりにする**（無くても動くが、あるとボットが本物の子どもに近い動きをし、記録に残る）。
+
+```js
+state() → {
+  scene, player, typed, accepting, stats: { n, ok, miss, … },
+  problem: {                       // 答えられる問題が無いときは null
+    key, text, keys, tier, review, skill, revealed, shownAt, timed,      // これまでどおり
+    help: help.level,              // 助けの段 0〜3
+    line: help.line, lines: help.lines,       // 考え方の何行目まで出したか／全部で何行か（KG.Help が持っている）
+    weak: p.weak || null,          // 弱点枠（KG.Learn の role 'weak'）で出た問題なら、スキルの id
+    kin: p.kin || null,            // 前にまちがえた式の類題なら、もとの式
+    blind: true,                   // 「本番」（最後に「決定」で判定）。このとき keys は judge.keys（あまりのある わり算は 'r' が入る）
+  },
+  // 分かれ道（指で雲を押して選ぶ）。出ていないときは null か、書かない。問題は出さない（problem: null か accepting: false）
+  fork: [ { id: 'left', kind: 'hard', x: 210, y: 300 }, { id: 'right', kind: 'easy', x: 520, y: 300 } ],
+}
+```
+
+- `fork` の `x`・`y` は、**押す所のまん中の、画面の上の位置（CSS px。`getBoundingClientRect` と同じ）**。canvas に描いた雲なら、描いた場所から計算して出す。
+  `kind` は `'hard'`（むずかしい みち）か `'easy'`（やさしい みち）。`id` は何でもよい（記録に残る）。選ばれたら `fork` を null にもどす。
+- 積むと役に立つイベント（`events.push({ t: performance.now(), type, … })`）：
+  `fork`（選んだ。`{ kind }`）／`commit`（本番の判定。`{ key, ok, reason, text, edits, saved }`。**`ok` が無いと、ボットは `stats.miss` で決める**）／
+  `help`・`erase`・`tell`・`ask`（`KG.Help` が自分で積む。`help` には `level, by, line, lines`）／`naoshi`（`KG.Naoshi` が自分で積む）。
+- 本番のテンキーの「けす」「決定」は `data-kg-key="back"`・`"enter"`（`KG.Pad` の `blind`）。
+
 ## 要約の読み方
 
 - **まず見る所**：しきい値（`lib/report.js` の `HINTS`）で機械的に拾った気づき。合否ではなく、見に行く場所の案内。
@@ -234,6 +272,8 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   「見た問題（割合）・ヒントボタンを押した回数・きっかけ・そのうち自分で解けた割合・答えを写した割合・わくを たたいて消した回数」。
   `problems.txt` のメモに `助け1考え方(ボタン)`、`timeline.txt` に `助け 1：考え方（まちがい。42−7）` の形で1つずつ出る。
   「答えを写した割合」が高い・きっかけが「保険」ばかりなら、考え方の文か、ボタンの見つけやすさを見直す。
+  考え方が何行かあるときは、`problems.txt` のメモは同じ形のまま、`timeline.txt` に `考え方 2/3行目` と出る。
+- **本番・分かれ道・弱点枠・類題**：それぞれ、あった回だけ 1 行ずつ出る（上の「ゲームが state に出すもの」の `blind`・`fork`・`weak`・`kin`）。
 - **問題が出た場面**：場面の名前はゲームごとに自由なので、「問題が出たことのある場面」を遊んでいる場面として集計する。
   1分あたりの問題数・入力できない時間・fps はその場面の時間が分母。待機や結果の画面にも問題を出すゲーム（B）は「場面ごと」の行で分けて見る。
 - **手ごたえ・単調さ**
@@ -406,6 +446,7 @@ node tools/playtest/selftest.js --only live     # aoi / yuki / mash / idle を s
 node tools/playtest/selftest.js --only faults   # わざと壊した stub を検出できるか
 node tools/playtest/selftest.js --only form     # 分数の打ち方のまちがい（分子から・「分の」ぬけ）を、本物の判定で（約 1 分）
 node tools/playtest/selftest.js --only help     # 助けの段（ヒントを押す・わくを たたいて消す）と なおし。相手は lib/helppage.js の1ページ（約 1 分）
+node tools/playtest/selftest.js --only v8       # 写す子（copy）・うっかりの子（careless）・「本番」・分かれ道・考え方の行。相手は同じ1ページ（約 1 分）
 node tools/playtest/selftest.js --only nav      # 終わり方：--plays・プレイごとの表・ページをまたぐ実行・返事の来ない問い合わせ（約 3 分）
 
 node tools/playtest/verify.js persona  --problems 300   # ペルソナの実走の統計（約 35 分）

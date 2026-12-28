@@ -37,7 +37,8 @@
  *   ゆき型は通分・逆算・3.14 が弱い）。up の子は解くたびに少しずつ速く正確になる。steady の子は速さを固定する。
  * - 助けの順番は仕上げの形（docs/spec-final.md 2章）：まちがえたら考え方の1行（help 1）→ 2回目で 1けた光る（2）か、覚える型は答え（3）。小2は手が止まると考え方が出る。
  *   頼み方も役つき（first / duel / rush / calm / finish。連鎖は wide）。★（正確さ）と ⚡（速さ）は、エンジンが 1問ずつの記録から決めたもの。
- * - 1回＝ゲーム1プレイ（ゲームAとゲームBを交互に）。プレイごとに startSession / endSession と sessions への記録を行う。
+ * - 1回＝ゲーム1プレイ（ゲームAとゲームBを交互に）。プレイごとに KG.Learn.begin / end（第8版）と sessions への記録を行う。弱点枠（role weak）も頼むので、
+ *   弱点・本気度（learn.ht）・1日の記録（learn.days の 一発／直した／考え方を見た／写した）が、本物のゲームで遊んだ保存と同じ形で入る。
  *   形は、いまのゲーム本体の保存に合わせてある（zuba/game.js・result.js、nobori/meta.js・frame.js）：
  *     ゲームA … sessions { t, game:'zuba', n, ok, avgMs（中央値）, score（＝かえした星）, rush, ikioi（0〜4）, sec, stage }
  *               games.zuba は本物の zuba/meta.js（load → next → apply）に作らせる（v:3。国とり地図の進み・きょうのぶん・
@@ -232,9 +233,11 @@ function planner(mode, st, rng, per) {
     const duel = st.grade >= 5 ? 4 : 3;
     return function (i, now, ctx) {
       if (i === 0) return { role: 'first' };
-      if (i <= 7) return { tier: 'easy' };
+      if (i <= 6) return { tier: 'easy' };
+      if (i === 7) return { role: 'weak' };                                   // 弱点枠（第8版）：1回に2問、名指しで。のこりは エンジンが自分で足す
       if (i <= 7 + duel) return { role: 'duel' };
       if (i <= 13 + duel) return { role: 'rush', maxKeys: st.grade >= 5 ? 5 : 3 };
+      if (i === per - 6) return { role: 'weak' };
       if (i < per - 5) {
         if (ctx.reviewsLeft > 0 && L.peekDue(st, now) > 0 && rng() < 0.3) { ctx.reviewsLeft--; return { tier: 'review', fallback: 'core' }; }
         return { tier: rng() < 0.7 ? 'easy' : 'core' };
@@ -247,7 +250,7 @@ function planner(mode, st, rng, per) {
   let left = 0, kind = 'launch', from = null;
   return function (i, now) {
     if (i === 0) { kind = 'launch'; left = 4; from = null; return { role: 'first' }; }
-    if (L.morning(st, now) > 0 && (i === 3 || i === 5 || i === 8)) { left = 0; return { tier: 'review', fallback: 'easy' }; }      // 朝の「きのうの問題」
+    if (i === 11 || i === 23 || i === 35) return { role: 'weak', chain: true, getFrom: () => from, setFrom: (v) => { from = v; }, cut: () => { left = 0; } };      // 分かれ道の「むずかしい みち」＝ 弱点枠
     if (left <= 0) {
       if (kind !== 'step') { kind = 'step'; left = rng() < 0.4 ? 2 : 1; }
       else if (rng() < 0.6) { kind = 'chain'; left = 4 + Math.floor(rng() * 3); from = null; }
@@ -304,14 +307,14 @@ function simulate(id, opts) {
     const news = { skills: {}, fast: {}, ups: [], asks: {}, cleared: 0, clearedText: '', polished: 0, miss: 0, grew: null };      // ほしのぼりの1回の数字（nobori/news.js に わたす）
     const ms0 = {};                                 // はじめる前の、計算ごとの考える時間
     if (game === 'zuba') L.summary(st, now).skills.forEach((k) => { ms0[k.id] = k.ms || 0; });
-    L.startSession(st, now);
+    L.begin(st, { game, mode: 'play', now });      // 1回のはじめ（第8版。startSession も中で呼ぶ）
     const plan = planner(game, st, rng, per), ctx = { reviewsLeft: 3 };
     for (let i = 0; i < per && (game === 'zuba' || short || now - t0 < limit); i++) {
       const ask = plan(i, now, ctx);
       let prob = null;
       if (ask.chain) {
-        prob = L.nextChain(st, { from: ask.getFrom(), wide: true, tier: ask.tier, rng, now, maxKeys: ask.maxKeys });
-        if (!prob) { ask.cut(); prob = L.next(st, { tier: 'easy', rng, now }); ask.setFrom(null); } else ask.setFrom(prob.answer.text);
+        prob = L.nextChain(st, { from: ask.getFrom(), wide: true, tier: ask.tier, role: ask.role, rng, now, maxKeys: ask.maxKeys });
+        if (!prob) { ask.cut(); prob = L.next(st, ask.role ? { role: ask.role, rng, now } : { tier: 'easy', rng, now }); ask.setFrom(ask.role ? prob.answer.text : null); } else ask.setFrom(prob.answer.text);
       } else {
         prob = L.next(st, { tier: ask.tier, role: ask.role, rng, now, maxKeys: ask.maxKeys });
         if (!prob) prob = L.next(st, { tier: ask.fallback || 'core', rng, now });
@@ -353,7 +356,7 @@ function simulate(id, opts) {
       now += r.res.ms + (game === 'zuba' ? 900 : 200);
       marks.push([now - t0, score]);
     }
-    L.endSession(st, now);
+    L.end(st, { now });                            // 1回の終わり（本気度 st.ht と、1日の記録 st.days が ここで決まる）
     // ゲームA：流星タイム（きれいな正解がたまると入る。1発 30〜45）
     const rush = game === 'zuba' && !short && ok >= 12 ? fit.rush[0] + Math.floor(rng() * (fit.rush[1] - fit.rush[0] + 1)) : 0;
     score = Math.round((score + rush * SCORE.zubaRush) * fit[game]);
@@ -410,7 +413,7 @@ function simulate(id, opts) {
     const probs = L.drill(st, did, rng);
     if (!probs.length) return t0;
     let now = t0, total = 0, misses = 0, clean = 0;
-    L.startSession(st, now);
+    L.begin(st, { game: 'nobori', mode: 'ta', now });
     probs.forEach((prob, i) => {
       const r = solveOne(prob, now, false);
       total += r.res.ms; misses += r.res.misses;
@@ -418,7 +421,7 @@ function simulate(id, opts) {
       now += r.res.ms + 150;
     });
     L.reportDrill(st, did, { ms: total, misses, now });
-    L.endSession(st, now);
+    L.end(st, { now });
     p.sessions.push({ t: now, game: 'nobori', mode: 'drill', drill: did, n: probs.length, ok: clean, avgMs: Math.round(total / probs.length), sec: Math.round((now - t0) / 1000) });
     return now + 20000;
   }

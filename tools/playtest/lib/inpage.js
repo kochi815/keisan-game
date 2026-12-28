@@ -342,7 +342,9 @@ module.exports = function inpage(cfg) {
               problem: p ? {
                 key: p.key, text: p.text, keys: Array.isArray(p.keys) ? p.keys.slice() : p.keys,
                 tier: p.tier, review: p.review, skill: p.skill, revealed: p.revealed, shownAt: p.shownAt, timed: p.timed, light: p.light, std: p.std,
+                help: p.help, line: p.line, lines: p.lines, kin: p.kin, weak: p.weak, blind: p.blind,
               } : null,
+              fork: jsonSafe(s.fork) || null,
               stats: jsonSafe(s.stats),
             };
           } else {

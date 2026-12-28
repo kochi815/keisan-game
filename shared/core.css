@@ -384,6 +384,11 @@ button {
   display: none;
 }
 
+/* 「本番」の形（setBlind）：4列。右の列に「けす」・（あまり・と）・「決定」。位置は JS が grid-area で決める */
+.kg-pad.kg-blind {
+  grid-template-columns: repeat(4, var(--kg-key-w));
+}
+
 /* キーの面。まわりに溝の半分、下に --kg-key-depth ぶんの「側面」が見える */
 .kg-key-face {
   position: absolute;
@@ -448,6 +453,43 @@ button {
     0 0 0 3px var(--kg-key-ring),
     0 0 calc(var(--kg-key-s) * 0.34) calc(var(--kg-key-s) * 0.06) var(--kg-key-glow),
     inset 0 2px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* 「本番」の右の列：けす（静かな色）・あまり／と（記号）・決定（いちばん目立つ。押したら判定されるので、数字と見まちがえない色に） */
+.kg-key-mid .kg-key-face {
+  background: linear-gradient(180deg, var(--kg-symkey-top) 0%, var(--kg-symkey-bg) 46%, var(--kg-symkey-lo) 100%);
+  box-shadow:
+    0 var(--kg-key-depth) 0 var(--kg-symkey-edge),
+    0 calc(var(--kg-key-depth) + 3px) 7px var(--kg-key-shadow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.85);
+  color: var(--kg-symkey-ink);
+  font-size: calc(var(--kg-key-s) * 0.25);
+}
+
+.kg-key-back .kg-key-face {
+  background: linear-gradient(180deg, var(--kg-backkey-top, #dfe5fb) 0%, var(--kg-backkey-lo, #b9c3ec) 100%);
+  color: var(--kg-key-ink);
+  font-size: calc(var(--kg-key-s) * 0.29);
+}
+
+.kg-key-enter .kg-key-face {
+  background: linear-gradient(180deg, var(--kg-enterkey-top, #7ff0ae) 0%, var(--kg-enterkey-bg, #35dc86) 45%, var(--kg-enterkey-lo, #1fb96a) 100%);
+  box-shadow:
+    0 var(--kg-key-depth) 0 var(--kg-enterkey-edge, #0f7f45),
+    0 calc(var(--kg-key-depth) + 3px) 7px var(--kg-key-shadow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.7);
+  color: var(--kg-enterkey-ink, #06391f);
+  font-size: calc(var(--kg-key-s) * 0.31);
+}
+
+.kg-key-mid.kg-pressed .kg-key-face,
+.kg-key-back.kg-pressed .kg-key-face,
+.kg-key-enter.kg-pressed .kg-key-face {
+  background: linear-gradient(180deg, #ffffff 0%, var(--kg-key-pressed) 100%);
+  box-shadow:
+    0 1px 0 var(--kg-key-edge),
+    0 2px 3px var(--kg-key-shadow),
+    0 0 0 3px var(--kg-key-ring);
 }
 
 /* 小数点は字ではなく丸で描く（全角ピリオドは字面の左下に寄っていて中央に置けない） */
@@ -716,6 +758,82 @@ button {
   display: none;
 }
 
+/* 「本番」の答えのわく：打った字だけが並ぶ。わくの幅は、答えの長さと関係ない（けた数が分からない） */
+.kg-ans-blind .kg-blind-box {
+  min-width: 2.5em;
+  height: auto;
+  min-height: 1.32em;
+  padding: 0.04em 0.2em;
+}
+
+.kg-ans-blind.kg-ans-rem .kg-blind-box {
+  min-width: 1.5em;
+}
+
+.kg-blind-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1em;
+}
+
+.kg-ans-blind .kg-frac {
+  top: 0;
+  margin: 0.06em 0;
+}
+
+.kg-ans-blind .kg-frac-bar {
+  min-width: 1.3em;
+  margin: 0.05em 0 0.07em;
+}
+
+.kg-ans-blind .kg-blind-wait {
+  opacity: 0.35;
+}
+
+/* 助けの行は使わないので、その高さも式に使う */
+.kg-problem.kg-blind.kg-helped {
+  padding-bottom: 0;
+}
+
+.kg-ans-blind .kg-p-fw {
+  margin-right: 0.12em;
+}
+
+/* いま打つ所：字の うしろで点滅する 短い下線。まだ何も打っていない所は、点線の小さいわく
+   （たての線にすると、分子や整数の所で「1」に見える） */
+.kg-blind-caret {
+  display: inline-block;
+  align-self: flex-end;
+  width: 0.42em;
+  height: 0.08em;
+  margin: 0 0 0.06em 0.08em;
+  border-radius: 0.04em;
+  background: var(--kg-caret);
+  animation: kg-pulse 0.55s ease-in-out infinite alternate;
+}
+
+.kg-blind-caret:first-child {
+  box-sizing: border-box;
+  align-self: center;
+  width: 0.62em;
+  height: 0.84em;
+  margin: 0;
+  border: max(0.05em, 2px) dashed var(--kg-caret);
+  border-radius: 0.14em;
+  background: none;
+}
+
+/* sent()：決定した。白く光るだけ（合っているかは言わない） */
+.kg-problem.kg-sent .kg-ans-box {
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 0 0 0.06em #ffffff;
+}
+
+.kg-problem.kg-sent .kg-blind-caret {
+  visibility: hidden;
+}
+
 /* 答え方の指定（「小数で」「分数で」など）の札 */
 .kg-p-note {
   align-self: center;
@@ -919,14 +1037,16 @@ button {
   margin: 0 0.1em;
 }
 
-.kg-eq .kg-frac {
+.kg-eq .kg-frac,
+.kg-eq-ans .kg-frac {
   top: 0;
   margin: 0 0.12em;
   font-size: 0.86em;
   line-height: 1.05;
 }
 
-.kg-eq .kg-frac-bar {
+.kg-eq .kg-frac-bar,
+.kg-eq-ans .kg-frac-bar {
   height: 2px;
   margin: 1px 0;
 }
@@ -934,6 +1054,8 @@ button {
 .kg-eq-ans {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;      /* 式の外に、答えだけを文と並べて置くときも、行のまん中に */
+  line-height: 1.1;
   color: var(--kg-eq-ans-ink, var(--kg-accent));
 }
 
@@ -949,6 +1071,11 @@ button {
   border: 2px solid currentColor;
   border-radius: 0.2em;
   opacity: 0.6;
+}
+
+/* 本人が打った答え（「本番」の見くらべ用） */
+.kg-eq-ans.kg-eq-typed {
+  color: var(--kg-eq-typed-ink, inherit);
 }
 
 /* ------------------------------------------------------------------ 助けの行（KG.Help）：考え方の1行と「ヒント」ボタン */
@@ -980,6 +1107,7 @@ button {
 .kg-help-text {
   display: flex;
   flex: 1 1 0;
+  flex-direction: column;      /* 考え方が2〜3行に分かれているとき：前に出た行（kg-help-prev）の下に、今の行 */
   align-items: center;
   justify-content: center;
   min-width: 0;
@@ -993,6 +1121,32 @@ button {
 .kg-help-line {
   flex: none;
   max-width: 100%;
+}
+
+/* 折り方（JS が data-wrap を決める）：0 折らない／1 「、。：」の切れ目でだけ折る／2 どこでも折る */
+.kg-help-text[data-wrap="0"] > * {
+  width: max-content;
+  max-width: none;
+  white-space: nowrap;
+}
+
+.kg-help-text[data-wrap="0"] .kg-eq-t,
+.kg-help-text[data-wrap="1"] .kg-eq-t {
+  white-space: pre;
+}
+
+.kg-help-text[data-wrap="0"] .kg-eq-c,
+.kg-help-text[data-wrap="1"] .kg-eq-c {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+/* 前に出た行：残しておくが、今の行の じゃまをしない（小さい字の大きさは JS が決める） */
+.kg-help-prev {
+  flex: none;
+  max-width: 100%;
+  line-height: 1.2;
+  opacity: var(--kg-help-prev, 0.66);
 }
 
 .kg-help-line.kg-help-big {
@@ -1042,6 +1196,49 @@ button {
   flex: none;
   width: 20px;
   height: 20px;
+}
+
+.kg-help-pill small {
+  display: none;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* 字が2段になるとき：「ヒント」の下に「時計 ストップ」（はじめの3回だけ）／「いっしょに やる？」（とっくんで 1分 止まったとき） */
+.kg-help-two .kg-help-pill {
+  width: calc(100% - 2px);
+  flex-wrap: wrap;
+  align-content: center;
+  height: 58px;
+  gap: 4px 5px;
+  border-radius: 20px;
+}
+
+.kg-help-two .kg-help-pill small {
+  display: block;
+  flex: 1 0 100%;
+  text-align: center;
+  color: var(--kg-help-stop-ink, #a9f0ff);
+}
+
+.kg-help-two.kg-warm .kg-help-pill small {
+  color: var(--kg-help-hot-ink, var(--kg-accent-ink));
+}
+
+.kg-help-asks .kg-help-pill svg {
+  display: none;
+}
+
+.kg-help-asks .kg-help-pill > span {
+  width: 5.2em;
+  font-size: 18px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.kg-help-asks .kg-help-pill small {
+  display: none;
 }
 
 /* 出るとき：ゆっくり（0.5 秒）。すぐ解けた子の画面に、ちらっと出て消えるのが見えないように、はじめの 0.12 秒は出さない。消えるときは すぐ */
@@ -1120,11 +1317,12 @@ button {
   min-width: 104px;
 }
 
+/* 行の高さは --kg-naoshi-row で変えられる（押すと答えが見えるので、場所があれば 2.6em くらいに） */
 .kg-naoshi-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 1.9em;
+  min-height: var(--kg-naoshi-row, 1.9em);
   gap: 0.6em;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 1.12em;
@@ -1150,6 +1348,30 @@ button {
 
 .kg-naoshi-row.kg-fixed .kg-naoshi-eq {
   opacity: 0.72;
+}
+
+/* 「見る」：押すと、その行の答えだけが見える */
+.kg-naoshi-look {
+  padding: 0.12em 0.7em 0.16em;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-size: max(13px, 0.86em);
+  font-style: normal;
+  line-height: 1.2;
+  color: var(--kg-naoshi-look, var(--kg-naoshi-ink, #ffffff));
+  opacity: 0.55;
+}
+
+.kg-naoshi-row.kg-peek .kg-naoshi-look {
+  opacity: 0.2;
+}
+
+/* のこりの行き先 */
+.kg-naoshi-rest {
+  margin-top: 0.35em;
+  font-size: max(14px, 0.78em);
+  line-height: 1.3;
+  opacity: 0.85;
 }
 
 /* 解き直す画面。host いっぱい。左（テンキーと反対の側）に札、テンキーの側に式とテンキー */
@@ -1259,6 +1481,7 @@ button {
 .kg-nao-word {
   flex: 1 1 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: calc(var(--kg-u) * 62);
@@ -1266,6 +1489,8 @@ button {
   font-family: var(--kg-font-pop);
   font-size: calc(var(--kg-u) * 44);
   line-height: 1.2;
+  word-break: keep-all;        /* 「ぜんぶ なお／した！」と、言葉の途中で折らない（空白と「、」で折る） */
+  overflow-wrap: break-word;
 }
 
 .kg-nao-word.kg-gold {
@@ -1274,6 +1499,76 @@ button {
 
 .kg-nao-word.kg-huge {
   font-size: calc(var(--kg-u) * 60);
+}
+
+/* 「のこり4もんは、つぎの 回に 出てくるよ」：大きな字の下に小さく */
+.kg-nao-rest {
+  display: block;
+  margin-top: 0.5em;
+  font-family: var(--kg-font);
+  font-size: max(16px, calc(var(--kg-u) * 21));
+  line-height: 1.35;
+  color: var(--kg-nao-ink, #ffffff);
+}
+
+/* 全部直した：札は消えて、星が集まった所に大きな絵 */
+.kg-nao.kg-all .kg-nao-cards,
+.kg-nao.kg-all .kg-nao-title {
+  opacity: 0;
+  transition: opacity 0.22s ease-out 0.16s;
+}
+
+.kg-nao.kg-all .kg-nao-star {
+  visibility: hidden;
+}
+
+.kg-nao-fly,
+.kg-nao-emblem {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  color: var(--kg-nao-gold, var(--kg-accent));
+}
+
+.kg-nao-fly svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kg-nao-emblem svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.kg-nao-rays {
+  color: var(--kg-nao-rays, #ffe07a);
+  animation: kg-nao-rays 14s linear infinite;
+}
+
+@keyframes kg-nao-rays {
+  from { transform: scale(1.12) rotate(0deg); }
+  to { transform: scale(1.12) rotate(360deg); }
+}
+
+.kg-nao-hana .kg-edge { stroke: #ffffff; }
+.kg-nao-hana .kg-ink { stroke: var(--kg-nao-hana, #ff3f6e); }
+.kg-nao-big .kg-edge { fill: #ffffff; stroke: #ffffff; }
+.kg-nao-big .kg-ink { fill: var(--kg-nao-gold, var(--kg-accent)); }
+.kg-nao-big .kg-lite { fill: #fff3b8; }
+
+.kg-nao-paper {
+  position: absolute;
+  z-index: 5;
+  width: calc(var(--kg-u) * 13);
+  height: calc(var(--kg-u) * 9);
+  margin: calc(var(--kg-u) * -5) 0 0 calc(var(--kg-u) * -6);
+  border-radius: 2px;
+  pointer-events: none;
 }
 
 .kg-nao-word.kg-soft {

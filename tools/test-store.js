@@ -2,7 +2,8 @@
 /*
  * KG.Store のテスト（Node）。 使い方: node tools/test-store.js
  * 保存・読込・バックアップ復旧・容量超過時の縮退・export/import、
- * 2つのページが同じ人のデータを持ったときに古い内容で上書きしないこと、保存できない環境での動きを確かめる。
+ * 2つのページが同じ人のデータを持ったときに古い内容で上書きしないこと、保存できない環境での動き、
+ * 1日の控え（snapDay / canUndo / undoDay。「きょうの分を なかったことに する」）を確かめる。
  * 失敗が1つでもあれば終了コード 1。
  */
 'use strict';
@@ -821,6 +822,229 @@ test('保存できない環境: 保存先に今のプレイヤーが無ければ
   } finally {
     if (had) globalThis.location = before; else delete globalThis.location;
   }
+});
+
+// ------------------------------------------------------------------ 1日の控え（snapDay / canUndo / undoDay）
+
+const DAY = 'kg1:p:aoi:day';
+const T0 = new Date(2026, 11, 28, 10, 0, 0).getTime();       // ある日の朝10時
+const H = 3600000;
+// 1回遊んだことにする（学習・ゲーム・履歴が進む）
+function playOnce(S, p, n) {
+  S.game(p, 'zuba', { stars: 0 }).stars += n;
+  p.learn.n = (p.learn.n || 0) + n;
+  S.logSession(p, { game: 'zuba', n, ok: n, t: T0 });
+  return S.flush();
+}
+
+test('1日の控え: その日はじめて問題を解く前の内容を、別のキーに1つだけ。戻すと、きょうの分だけが消える', () => {
+  const S = freshStore();
+  const st = fakeStorage();
+  S._useStorage(st);
+  const p = S.load('aoi');
+  playOnce(S, p, 5);                                        // きのうまでの分
+  const before = st.getItem('kg1:p:aoi');
+  assert.strictEqual(S.canUndo('aoi', T0), null, '控えが無ければ戻せない');
+  assert.strictEqual(S.undoDay('aoi', T0), null);
+  assert.strictEqual(S.snapDay(p, T0), true);
+  assert.strictEqual(st.getItem('kg1:p:aoi'), before, '本体は書きかえない');
+  assert.strictEqual(S.canUndo('aoi', T0), null, 'まだ何も変わっていなければ、戻すものが無い');
+  playOnce(S, p, 7);
+  assert.strictEqual(S.snapDay(p, T0 + H), true);           // 2回目から
+  playOnce(S, p, 3);
+  assert.strictEqual(S.snapDay('aoi', T0 + 2 * H), true, 'id で呼んでもよい');
+  assert.ok(st.getItem(DAY).endsWith(before), '控えは、1回目の前のまま');
+  assert.deepStrictEqual(S.canUndo('aoi', T0 + 3 * H), { at: T0, day: '2026-12-28' });
+  p.settings.bgm = 0.3;                                     // きょう おうちの人が音を変えた
+  p.settings.ahead = 'off';
+  S.save(p);
+  const back = S.undoDay('aoi', T0 + 3 * H);
+  assert.strictEqual(back.games.zuba.stars, 5);
+  assert.strictEqual(back.learn.n, 5);
+  assert.strictEqual(back.sessions.length, 1);
+  assert.strictEqual(back.settings.bgm, 0.3, '設定は、いまのまま');
+  assert.strictEqual(back.settings.ahead, 'off');
+  assert.strictEqual(S.load('aoi'), back, 'このページの load も、戻した内容になる');
+  assert.strictEqual(JSON.parse(st.getItem('kg1:p:aoi')).games.zuba.stars, 5);
+  assert.strictEqual(JSON.parse(st.getItem('kg1:p:aoi:bak')).games.zuba.stars, 15, '戻す直前の内容は :bak に残る');
+  assert.strictEqual(st.getItem(DAY), null);
+  assert.strictEqual(S.canUndo('aoi', T0 + 3 * H), null, '続けて2回は戻さない');
+  assert.strictEqual(S.save(p), false, '戻す前のオブジェクトは、もう書けない');
+  // 戻したあとも、ふつうに続けられる。もう一度まちがえても、また戻せる
+  assert.strictEqual(S.snapDay(back, T0 + 4 * H), true);
+  playOnce(S, back, 2);
+  assert.strictEqual(S.undoDay('aoi', T0 + 5 * H).games.zuba.stars, 5);
+});
+
+test('1日の控え: 1日の境目は朝の3時。きのうの控えでは戻せず、つぎの日に取り直す。人ごとに別', () => {
+  const S = freshStore();
+  const st = fakeStorage();
+  S._useStorage(st);
+  const p = S.load('aoi');
+  const night = new Date(2026, 11, 28, 23, 50).getTime(), late = new Date(2026, 11, 29, 2, 30).getTime(), next = new Date(2026, 11, 29, 3, 30).getTime();
+  S.snapDay(p, night);
+  playOnce(S, p, 4);
+  assert.strictEqual(S.snapDay(p, late), true);
+  assert.ok(S.canUndo('aoi', late), '夜中の2時半は、まだ「きょう」');
+  assert.strictEqual(S.canUndo('aoi', next), null, '朝の3時をすぎたら、きのうの分は戻せない');
+  assert.strictEqual(S.undoDay('aoi', next), null);
+  assert.strictEqual(S.load('aoi').games.zuba.stars, 4);
+  S.snapDay(p, next);                                       // つぎの日のはじめ
+  playOnce(S, p, 1);
+  assert.strictEqual(S.undoDay('aoi', next + H).games.zuba.stars, 4, 'きのうの分は残る');
+  const y = S.load('yuki');
+  S.snapDay(y, next);
+  playOnce(S, y, 9);
+  S.snapDay(S.load('aoi'), next);
+  playOnce(S, S.load('aoi'), 9);
+  S.undoDay('aoi', next);
+  assert.strictEqual(S.load('yuki').games.zuba.stars, 9, 'ほかの人には関係ない');
+  assert.strictEqual(S.canUndo('nobody', next), null);
+  assert.strictEqual(S.snapDay({ id: 'nobody' }, next), false);
+});
+
+test('1日の控え: ランチャー・2つのゲームのどこから始めても1日1回。戻したあと、ほかのページの古い内容で上書きされない', async () => {
+  const st = fakeStorage();
+  const [A, B] = twoPages(st);                              // A＝ランチャー（おうちの人ページ）、B＝ゲーム
+  const C = freshStore();
+  C._useStorage(st);                                        // C＝朝から開いたままの、もう1つのタブ
+  const a0 = A.load('aoi');
+  playOnce(A, a0, 5);
+  const c = C.load('aoi');
+  const morning = st.getItem('kg1:p:aoi');
+  const b = B.load('aoi');
+  assert.strictEqual(B.snapDay(b, T0), true);
+  playOnce(B, b, 6);
+  const a = A.load('aoi', { fresh: true });
+  assert.strictEqual(A.snapDay(a, T0 + H), true);           // もう1つのゲームから。控え直さない
+  assert.ok(st.getItem(DAY).endsWith(morning));
+  playOnce(A, a, 7);
+  assert.strictEqual(quiet(() => B.isStale('aoi')), true);
+  const b2 = B.load('aoi', { fresh: true });
+  b2.games.zuba.stars += 100;
+  assert.strictEqual(B.saveSoon(b2), true);                 // ゲームが、まだ書いていない書き残しを持っている
+  const back = A.undoDay('aoi', T0 + 2 * H);
+  assert.strictEqual(back.games.zuba.stars, 5);
+  await sleep(1100);                                        // 書き残しの時刻をすぎても
+  quiet(() => B.flush());
+  assert.strictEqual(JSON.parse(st.getItem('kg1:p:aoi')).games.zuba.stars, 5, 'ゲームの書き残しで もどらない');
+  assert.strictEqual(quiet(() => B.save(b2)), false);
+  // 朝の内容をそのまま持っているタブも、「書きかわった」と気づく
+  c.games.zuba.stars = 777;
+  assert.strictEqual(quiet(() => C.save(c)), false);
+  assert.strictEqual(JSON.parse(st.getItem('kg1:p:aoi')).games.zuba.stars, 5);
+  assert.strictEqual(C.load('aoi', { fresh: true }).games.zuba.stars, 5);
+});
+
+test('1日の控え: 書き残し（saveSoon）があっても、戻せるかどうか・戻す中身を まちがえない', () => {
+  const S = freshStore();
+  const st = fakeStorage();
+  S._useStorage(st);
+  const p = S.load('aoi');
+  S.snapDay(p, T0);
+  S.game(p, 'zuba', { stars: 0 }).stars = 8;
+  S.saveSoon(p);
+  assert.ok(S.canUndo('aoi', T0), 'まだ書いていない分も「変わった」に入れる');
+  const back = S.undoDay('aoi', T0);
+  assert.strictEqual(back.games.zuba, undefined);
+  S.flush();
+  assert.strictEqual(JSON.parse(st.getItem('kg1:p:aoi')).games.zuba, undefined);
+});
+
+test('1日の控え: 容量が足りないときは、本体の保存が先。控えは黙って あきらめる', () => {
+  const S = freshStore();
+  const st = fakeStorage();
+  S._useStorage(st);
+  const p = S.load('aoi');
+  p.games.g = { filler: 'f'.repeat(4000) };
+  p.sessions = bigSessions(200);
+  S.save(p);
+  const main = st.getItem('kg1:p:aoi');
+  st.capacity = st.used() + 1000;
+  assert.strictEqual(S.snapDay(p, T0), false, '入らない');
+  assert.strictEqual(st.getItem(DAY), null, '半端なものを残さない');
+  assert.strictEqual(st.getItem('kg1:p:aoi'), main);
+  assert.strictEqual(S.canUndo('aoi', T0), null);
+  assert.strictEqual(S.save(p), true);
+  // 控えが入ったあとで いっぱいになったら、履歴を削るより先に、控えを消す（ほかの人の分から）
+  st.capacity = Infinity;
+  const y = S.load('yuki');
+  assert.strictEqual(S.snapDay(y, T0), true);
+  assert.strictEqual(S.snapDay(p, T0), true);
+  const day2 = 'kg1:p:yuki:day';
+  st.capacity = st.used() + 10;
+  p.games.g.filler = 'f'.repeat(4000 + 200);
+  assert.strictEqual(quiet(() => S.save(p)), true);
+  assert.strictEqual(st.getItem(day2), null);
+  assert.ok(st.getItem(DAY), '自分の控えは、まだある');
+  st.capacity = st.used() + 10;
+  p.games.g.filler = 'f'.repeat(4000 + 2000);
+  assert.strictEqual(quiet(() => S.save(p)), true);
+  assert.strictEqual(st.getItem(DAY), null);
+  assert.strictEqual(JSON.parse(st.getItem('kg1:p:aoi')).sessions.length, 200, '履歴は削られていない');
+});
+
+test('1日の控え: 戻すときに書けなければ、何も変えない。いつも書けない・メモリだけの環境でも落ちない', () => {
+  const S = freshStore();
+  const st = fakeStorage();
+  S._useStorage(st);
+  const p = S.load('aoi');
+  playOnce(S, p, 5);
+  S.snapDay(p, T0);
+  playOnce(S, p, 6);
+  const cur = st.getItem('kg1:p:aoi'), set = st.setItem;
+  st.setItem = function () { const e = new Error('The quota has been exceeded.'); e.name = 'QuotaExceededError'; throw e; };
+  assert.strictEqual(quiet(() => S.undoDay('aoi', T0)), null);
+  assert.strictEqual(st.getItem('kg1:p:aoi'), cur, '前のまま');
+  assert.strictEqual(S.load('aoi').games.zuba.stars, 11);
+  st.setItem = set;
+  p.games.zuba.stars = 12;
+  assert.strictEqual(S.save(p), true, 'そのあとも ふつうに保存できる');
+
+  const X = freshStore();
+  X._useStorage({ getItem() { return null; }, setItem() { throw new Error('SecurityError'); }, removeItem() {} });
+  const q = quiet(() => X.load('aoi'));
+  assert.strictEqual(X.snapDay(q, T0), false);
+  assert.strictEqual(X.canUndo('aoi', T0), null);
+  assert.strictEqual(X.undoDay('aoi', T0), null);
+  const M = freshStore();                                   // localStorage が無い（メモリだけ）
+  const m = M.load('aoi');
+  assert.strictEqual(M.snapDay(m, T0), true);
+  playOnce(M, m, 3);
+  assert.strictEqual(M.undoDay('aoi', T0).games.zuba, undefined);
+});
+
+test('1日の控え: 壊れた控えは使わない。reset・取りこみのあとは、前の「きょう」に戻さない。main も :bak も壊れたら控えから復旧', () => {
+  const S = freshStore();
+  const st = fakeStorage();
+  S._useStorage(st);
+  const p = S.load('aoi');
+  playOnce(S, p, 5);
+  S.snapDay(p, T0);
+  playOnce(S, p, 6);
+  const good = st.getItem(DAY);
+  st.raw.set(DAY, good.slice(0, good.length - 40));
+  assert.strictEqual(S.canUndo('aoi', T0), null);
+  assert.strictEqual(S.undoDay('aoi', T0), null);
+  st.raw.set(DAY, 'xx');
+  assert.strictEqual(S.snapDay(p, T0), true, '読めない控えは、取り直す');
+  S.reset('aoi');
+  assert.strictEqual(st.getItem(DAY), null);
+  const q = S.load('aoi');
+  S.snapDay(q, T0);
+  playOnce(S, q, 2);
+  const json = S.exportAll();
+  assert.ok(json.indexOf(':day') < 0);
+  S.importAll(json);
+  assert.strictEqual(S.canUndo('aoi', T0), null);
+  // 復旧
+  const r = S.load('aoi');
+  S.snapDay(r, T0);
+  st.raw.set('kg1:p:aoi', '{"id":"aoi","lea');
+  st.raw.set('kg1:p:aoi:bak', 'broken');
+  quiet(() => S.load('aoi', { fresh: true }));
+  assert.strictEqual(S.lastRecovery.from, 'day');
+  assert.strictEqual(S.load('aoi').games.zuba.stars, 2);
 });
 
 // ------------------------------------------------------------------ 実行

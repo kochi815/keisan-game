@@ -36,6 +36,13 @@
  *   考え方が出たら（自分で押した・まちがいのあと・時間で出た、のどれでも）読む時間のあと、残りを少し速く・正確に解く。
  *   分数で ちがう数字が受理されたまま進んだら、気づいたとき（か、わくに ✕ が出て行き止まりのとき）答えのわくを たたいて消す（erase）。
  *   どちらも、ボタン・✕ の無いゲームでは何もしない
+ *   考え方が何行かに分かれているとき（problem.line / lines）は、次の行が出るたびに読む。
+ * - 「本番」（problem.blind。最後に「決定」で判定。KG.Judge の blind）：打っている間は何も言われないので、計画した答え（まちがいも）を最後まで打つ →
+ *   見直す（persona の review。気づいたら「けす」で、まちがえた所まで消して打ち直す）→「決定」（data-kg-key="enter"）。
+ *   正解・まちがいは、ゲームの commit イベント（ok）か stats で決める。problem.keys は judge.keys（あまりの前に 'r'）。
+ * - 分かれ道（state().fork = [{ id, kind:'hard'|'easy', x, y }]）：問題が出ていなくても、選ぶまで待って、その場所を押す。
+ *   どちらにするかは --fork hard|easy|mix（既定 mix ＝ 半々。0〜1 の数で、むずかしいほうの割合）。
+ * - 答えを写すだけの子（persona の copycat）：でたらめな数字を 2〜3 回 → 見えているヒントボタンを、答えが出るまで → 出た答えを写す。
  * - 押すべきキーが見えない・覆われているときは、出てくるのを 5 秒まで待つ（key-late）。出てこなければその問題はあきらめ（key-missing）、
  *   同じ問題で 2 回あきらめたら playProblems は 'stuck' で戻る
  */
@@ -77,6 +84,27 @@ function statNum(st, k) {
 }
 
 const answerable = (st) => !!(st && st.problem && st.accepting);
+const forkOf = (st) => (st && Array.isArray(st.fork) && st.fork.length ? st.fork : null);
+
+// 分かれ道：選ぶまでの間を置いて、選んだほうの場所を押す（座標は画面の CSS px）。→ 押したら true
+async function takeFork(S, persona, fork) {
+  if (!persona.planFork || persona.kind !== 'solver') return false;
+  const mode = S.opts.fork == null ? 'mix' : S.opts.fork;
+  const plan = persona.planFork(mode);
+  const T0 = S.T();
+  while (S.T() - T0 < plan.waitMs && S.T() < S.stopAt) { await sleep(60); const q = await S.poll(); if (!forkOf(q.st)) return false; fork = forkOf(q.st); }
+  const to = fork.find((f) => f.kind === plan.kind) || fork[0];
+  const id = to.id == null ? to.kind : to.id;
+  if (typeof to.x !== 'number' || typeof to.y !== 'number') { S.anomaly('fork-no-place', { fork: id }); await sleep(300); return false; }
+  const call = await S.touch.press(to.x + persona.rng.range(-12, 12), to.y + persona.rng.range(-10, 10), 0);
+  const rec = { T: Math.round(call.callT), kind: to.kind, id, waitMs: Math.round(call.callT - T0), of: fork.map((f) => f.kind), took: false };
+  S.rec.forks.push(rec);
+  S.rec.acts.push({ T: rec.T, name: `fork-${to.kind}`, scene: S.obs.scene, text: String(id) });
+  // 選べたか（分かれ道が消えたか）を見届ける。消えなければ、押せていない（もう一度 押す）
+  for (const end = S.T() + 900; S.T() < end;) { const q = await S.poll(); if (!forkOf(q.st)) { rec.took = true; break; } await sleep(40); }
+  if (!rec.took) S.anomaly('fork-dead', { fork: id, x: Math.round(to.x), y: Math.round(to.y) });
+  return true;
+}
 
 // ゲームが「正解した」と知らせてきたか：correct イベント、または stats.n / stats.ok が増えた
 // タイムアタックの「よーい」の1問に答えて、計りはじめた合図（drillstart）が来たか。解いた数には入れない（ゲームも正解に数えない）
@@ -154,7 +182,7 @@ async function playProblems(page, persona, opts) {
     if (S.playsReached) await lookOn(S);
     const p = await S.poll();
     if (S.T() >= S.stopAt) return done({ reason: 'time' }, p);
-    if (answerable(p.st)) break;
+    if (answerable(p.st) || forkOf(p.st)) break;
     if (S.closed || S.pageClosed) return done({ reason: 'closed' }, p);
     if (U.scene != null && p.st && p.st.scene === U.scene) return done({ reason: 'scene' }, p);
     if (S.T() - startT > waitPlay || (U.ms != null && S.T() - startT >= U.ms)) return done({ reason: p.st ? 'no-problem' : 'no-hook' }, p);
@@ -245,6 +273,7 @@ async function solveLoop(S, persona, ctl, check, done) {
       skillGrade: info.skillGrade, gradeGap: plan.gap, seenBefore: plan.seen,
       planThinkMs: Math.round(plan.thinkMs), distractMs: Math.round(plan.distractMs),
       thinkMs: null, totalMs: null, misses: 0, softMisses: 0, missKinds: [], revealed: !!pr.revealed, blockedMs: 0,
+      kin: pr.kin || null, weak: pr.weak || null, blind: pr.blind === true, edits: 0,
       help: 0, helpBy: [], hintPress: 0, erases: 0,
       drops: 0, outcome: null, taps: 0, staleTaps: 0, blockedTaps: 0, ignoredTaps: 0, keyWaitMs: 0, missT: [],
     };
@@ -263,6 +292,9 @@ async function solveLoop(S, persona, ctl, check, done) {
       lastTyped: 0,
       hintAt: null,           // ヒントボタンに手を伸ばす時刻
       helpSeen: typeof pr.help === 'number' ? pr.help : 0,
+      lineSeen: typeof pr.line === 'number' ? pr.line : 0,
+      seq: null,              // 「本番」：打つ つもりの並び（まちがいも入っている）
+      mash: persona.mashTries ? persona.mashTries() : 0,      // 写す子：でたらめに押す残りの回数
       eraseAt: null,          // 答えのわくを たたく時刻
     };
     const ha = persona.planHint(plan);
@@ -299,7 +331,7 @@ async function solveLoop(S, persona, ctl, check, done) {
     // 見せた段と、そのきっかけ（KG.Help が積む 'help' イベント）
     for (let i = c.evFrom; i < S.rec.events.length; i++) {
       const e = S.rec.events[i];
-      if (e.type === 'help' && e.key === c.rec.key && c.rec.helpBy.length < 6) { c.rec.help = Math.max(c.rec.help, e.level || 0); c.rec.helpBy.push(`${e.level}:${e.by}`); }
+      if (e.type === 'help' && e.key === c.rec.key && c.rec.helpBy.length < 6) { c.rec.help = Math.max(c.rec.help, e.level || 0); c.rec.helpBy.push(`${e.level}${e.level === 1 && e.lines > 1 ? '.' + e.line : ''}:${e.by}`); }
     }
     if (c.firstTapT != null) c.rec.thinkMs = Math.round(c.firstTapT - c.shownT);
     if (outcome === 'solved' && c.lastTapT != null) c.rec.totalMs = Math.round(c.lastTapT - c.shownT);
@@ -312,6 +344,105 @@ async function solveLoop(S, persona, ctl, check, done) {
     ctl.solved++;
     persona.learn(c.rec.key);
     doneId = c.id; doneT = tapT;
+  }
+
+  // 見えているキーを、決めた時刻に1つ押す。→ 押せたら届いた時刻、押せなければ null
+  async function pressKey(c, key) {
+    const q = await S.poll({ key });
+    if (!q.st || q.pid !== c.id || !q.st.accepting) return null;
+    if (!q.key || !q.key.visible || q.key.covered) {
+      if (c.missingFrom == null) c.missingFrom = q.T;
+      if (q.T - c.missingFrom > KEY_WAIT_MAX) { S.anomaly('key-missing', { key, problem: c.rec.key }); c.missingFrom = null; giveUp(c, q.T, 'key-missing'); }
+      await sleep(60);
+      return null;
+    }
+    c.missingFrom = null;
+    const pt = aim(q.key, rng, vp);
+    await S.sleepUntil(c.nextAt - S.tapLat);
+    const call = await S.touch.press(pt.x, pt.y, ctl.holdRatio > 0 && rng.chance(ctl.holdRatio) ? persona.hold() : 0);
+    c.rec.taps++;
+    let tap = null;
+    for (const end = S.T() + OBSERVE_MS; S.T() < end;) { await S.poll(); tap = S.findTap(call); if (tap) break; await sleep(8); }
+    const T = tap ? tap.T : call.callT + S.tapLat;
+    if (tap) learnLat(S, tap.T - call.callT);
+    if (c.firstTapT == null) c.firstTapT = T;
+    c.lastTapT = T;
+    return T;
+  }
+
+  // 「本番」を1手すすめる（1周に1打）。→ 決定して、つぎの問題へ行ったら true
+  async function blindStep(c, p, st) {
+    if (!c.seq) {
+      const a = c.attempt;
+      c.seq = c.keys.slice();
+      if (a.form === 'numFirst') { const f = fractionKeys(c.keys); if (f) c.seq = f.num.concat('/', f.den); }        // 上下を逆に打つ（本番では、だれも教えてくれない）
+      else if (a.wrongAt >= 0 && a.kind !== 'order' && c.keys[a.wrongAt] !== 'r') c.seq[a.wrongAt] = a.wrongKey;
+    }
+    if (c.nextAt - S.T() > 120) { await sleep(Math.min(c.nextAt - S.T() - 60, 100)); return false; }
+    if (!st.accepting) { await sleep(POLL_FAST); return false; }
+    const typed = st.typed || 0, wrong = c.seq.join() !== c.keys.join();
+    if (c.back > 0) {                                                  // まちがえた所まで消す
+      const T = await pressKey(c, 'back');
+      if (T == null) return false;
+      if (--c.back === 0) { c.seq = c.keys.slice(); c.rec.edits++; }
+      c.nextAt = T + persona.keyGap(null, null);
+      return false;
+    }
+    if (typed < c.seq.length) {
+      const T = await pressKey(c, c.seq[typed]);
+      if (T != null) c.nextAt = T + persona.keyGap(c.seq[typed], c.seq[typed + 1]);
+      return false;
+    }
+    if (!c.reviewed) {
+      c.reviewed = true;
+      const r = persona.planReview(wrong);
+      c.nextAt = (c.lastTapT || S.T()) + Math.max(110, r.waitMs);
+      if (r.fix) { let i = 0; while (i < c.seq.length && c.seq[i] === c.keys[i]) i++; c.back = typed - i; }
+      return false;
+    }
+    const from = S.rec.events.length, miss0 = statNum(st, 'miss'), T = await pressKey(c, 'enter');
+    if (T == null) return false;
+    for (const end = S.T() + 700; S.T() < end;) {
+      const q = await S.poll();
+      let ev = null;
+      for (let i = from; i < S.rec.events.length; i++) if (S.rec.events[i].type === 'commit') ev = S.rec.events[i];
+      if (ev || q.pid !== c.id) {
+        const m = q.st ? statNum(q.st, 'miss') : null;
+        const ok = ev && typeof ev.ok === 'boolean' ? ev.ok : m != null && miss0 != null ? m <= miss0 : !wrong;
+        c.rec.commitOk = ok;
+        c.rec.misses = ok ? 0 : 1;
+        if (!ok) c.rec.missKinds.push(ev && ev.reason === 'unreduced' ? 'unreduced' : 'wrong');
+        if (ok === wrong && !c.rec.edits) S.anomaly('blind-mismatch', { problem: c.rec.key, typed: c.seq.join(''), ok });
+        solvedNow(c, T);
+        return true;
+      }
+      await sleep(20);
+    }
+    S.anomaly('no-confirm', { problem: c.rec.key, keys: c.seq.join(''), typed });
+    if (giveUp(c, S.T(), 'no-confirm')) return false;
+    c.nextAt = S.T() + 600;
+    return false;
+  }
+
+  // 答えを写すだけの子を1手すすめる：でたらめな数字 → （それでも答えが出なければ）ヒントボタン
+  async function copyStep(c, p, st) {
+    if (typeof st.problem.help === 'number') { c.helpSeen = st.problem.help; c.rec.help = Math.max(c.rec.help, st.problem.help); }
+    if (c.nextAt - S.T() > 120) { await sleep(Math.min(c.nextAt - S.T() - 60, 100)); return; }
+    if (!st.accepting) { await sleep(POLL_FAST); return; }
+    if (c.mash <= 0 && await tapVisible('hint')) { c.rec.hintPress++; c.nextAt = S.T() + persona.copyGap() + 300; return; }
+    const miss0 = statNum(st, 'miss'), ev0 = S.rec.events.length, typed0 = st.typed || 0, full = typed0 >= c.keys.length;
+    const key = full && c.isFrac && c.keys.indexOf('/') >= 0 && rng.chance(0.5) ? '/' : persona.randomKey();
+    const T = await pressKey(c, key);
+    if (T == null) return;
+    await sleep(60);
+    const q = await S.poll();
+    const evs = S.rec.events.slice(ev0), gone = q.pid !== c.id;
+    const missed = evs.some((e) => e.type === 'miss') || (miss0 != null && q.st && statNum(q.st, 'miss') > miss0);
+    if (missed) { c.mash--; c.rec.misses++; c.rec.missKinds.push('wrong'); c.rec.missT.push(Math.round(T)); }
+    else if (evs.some((e) => e.type === 'form' || e.type === 'order' || e.type === 'unreduced')) { c.rec.softMisses++; c.rec.missKinds.push('soft'); }
+    if (gone && confirmed(S, q.st || st, { evFrom: ev0, stats0: { n: statNum(st, 'n'), ok: statNum(st, 'ok'), miss: miss0 } })) solvedNow(c, T);      // まぐれ当たり
+    c.nextAt = T + Math.max(missed ? AFTER_MISS_MIN : 200, persona.copyGap());
+    c.typedLocal = q.st ? q.st.typed || 0 : 0;
   }
 
   // その問題をあきらめる。→ 同じ問題で 2 回目なら true（呼び出し側は 'stuck' で戻る）
@@ -332,6 +463,7 @@ async function solveLoop(S, persona, ctl, check, done) {
     if (!st) { await sleep(50); continue; }
     const pr = st.problem;
     const id = pr ? p.pid : null;
+    if (forkOf(st) && !st.accepting) { if (!(await takeFork(S, persona, forkOf(st)))) await sleep(60); continue; }
 
     // 全部打って、ゲームの「正解」の合図を待っている問題：合図が来たら解けた
     if (cur && cur.pending && confirmed(S, st, cur.pending)) {
@@ -363,6 +495,9 @@ async function solveLoop(S, persona, ctl, check, done) {
       continue;
     }
 
+    if (pr.blind) { if (await blindStep(cur, p, st)) { close(cur, 'solved', S.T()); cur = null; } continue; }
+    if (persona.def.copycat && !cur.copying && !pr.revealed) { await copyStep(cur, p, st); continue; }
+
     // 途中で答えが表示された（ゲーム側の判断）→ 写すモードへ
     if (pr.revealed && !cur.copying) {
       cur.copying = true;
@@ -374,8 +509,9 @@ async function solveLoop(S, persona, ctl, check, done) {
     }
 
     // 助けの段が上がったのを見た：考え方を読む役は、読んでから、残りを少し速く・正確に
-    if (typeof pr.help === 'number' && pr.help > cur.helpSeen) {
+    if (typeof pr.help === 'number' && (pr.help > cur.helpSeen || (pr.help === cur.helpSeen && pr.line > cur.lineSeen))) {
       cur.helpSeen = pr.help;
+      cur.lineSeen = pr.line || 0;
       cur.rec.help = Math.max(cur.rec.help, pr.help);
       const T1 = S.T();
       const h = cur.copying ? null : persona.afterHint({ level: pr.help, remainMs: cur.nextAt - T1, attempt: cur.attempt });
@@ -391,8 +527,11 @@ async function solveLoop(S, persona, ctl, check, done) {
     if (cur.hintAt != null && S.T() >= cur.hintAt) {
       if (cur.copying || cur.nextAt - S.T() < 500) cur.hintAt = null;
       else if (st.accepting) {
-        const r = await tapVisible('hint');
-        if (r) { cur.rec.hintPress++; cur.hintAt = null; } else cur.hintAt = S.T() + 400;
+        // 出たばかりのボタンは、気づいてから押す（出て 0.2 秒以内に当たった指は、ゲームが受け取らない）
+        const seen = ((await S.poll({ acts: true })).acts || []).some((x) => x.name === 'hint' && x.visible && !x.covered);
+        if (!seen) { cur.hintAt = S.T() + 400; cur.hintSeen = false; }
+        else if (!cur.hintSeen) { cur.hintSeen = true; cur.hintAt = S.T() + 250 + persona.react(); }
+        else if (await tapVisible('hint')) { cur.rec.hintPress++; cur.hintAt = null; cur.hintSeen = false; } else cur.hintAt = S.T() + 400;
         continue;
       }
     }
@@ -928,7 +1067,7 @@ async function playDefault(page, persona, opts) {
     if (S.playsReached) { await lookOn(S); break; }
     const p = await S.poll();
     const st = p.st;
-    if (answerable(st)) {
+    if (answerable(st) || forkOf(st)) {
       const r = await playProblems(page, persona, { until: { ms: left() }, hold: o.hold, rollover: o.rollover, waitPlayMs: 0, stallActs: priority });
       idleSince = S.T();
       lastAct = null; sameCount = 0;

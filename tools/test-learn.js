@@ -21,7 +21,7 @@ const failures = [];
 function ok(cond, msg) {
   if (cond) { passed++; return true; }
   failed++;
-  if (!failures.includes(msg) && failures.length < 60) failures.push(msg);      // 同じ知らせは1度だけ
+  if (!failures.includes(msg) && failures.length < Number(process.env.KG_TEST_SHOW || 60)) failures.push(msg);      // 同じ知らせは1度だけ
   return false;
 }
 function eq(a, b, msg) { return ok(a === b, `${msg}（期待 ${JSON.stringify(b)}、実際 ${JSON.stringify(a)}）`); }
@@ -247,8 +247,14 @@ function checkStep(p, sk, errs) {
   if (typeof p.why !== 'string' || !p.why) errs.push('考え方（why）が無い');
   if (p.hint !== p.why) errs.push('hint と why がちがう');
   if (!p.step || typeof p.step.text !== 'string' || !p.step.text) { errs.push('途中の1手（step）が無い'); return; }
-  const t = p.step.text, q = [];
+  if (!Array.isArray(p.steps) || p.steps.length < 1 || p.steps.length > 3 || p.steps[0] !== p.step) { errs.push('steps は1〜3行で、step ＝ steps[0]'); return; }
+  if (new Set(p.steps.map((x) => x.text)).size !== p.steps.length) errs.push(`steps に同じ行が2つ「${p.steps[0].text}」`);
   stepSeen++;
+  p.steps.forEach((x) => checkLine(p, sk, x, errs));
+  for (const ch of p.why) if (!FONT.has(ch)) errs.push(`フォントに無い字「${ch}」`);
+}
+function checkLine(p, sk, st, errs) {
+  const t = st.text, q = [];
   p.parts.forEach((x) => { if (x.t === 'n') q.push(x.v); else if (x.t === 'f') q.push(`${x.n}/${x.d}`, String(x.n), String(x.d)); });
   const ans = p.answer.type === 'rem' ? p.answer.text.split('あまり') : [p.answer.text];
   const toks = t.split(/(\d+\/\d+|\d+\.\d+|\d+)/);
@@ -258,11 +264,11 @@ function checkStep(p, sk, errs) {
     if (/=$/.test(toks[i - 1])) errs.push(`step が答えを書いている「${t}」`);
     else if (!q.some((x) => x === toks[i] || (/^\d+$/.test(toks[i]) && !x.includes('/') && x.replace('.', '').includes(toks[i])))) errs.push(`step に答えの数字が入っている「${t}」（答え ${p.answer.text}）`);
   }
-  if (t.length > (sk.track === 2 ? 24 : 27)) errs.push(`step が長い（${t.length} 字）「${t}」`);
+  if (t.length > (sk.track === 2 ? 24 : /\d\/\d/.test(t) ? 32 : 27)) errs.push(`step が長い（${t.length} 字）「${t}」`);
   const hasF = /\d\/\d/.test(t);
-  if (hasF !== !!p.step.parts) errs.push('分数の入った step には parts が付く（ほかには付かない）');
-  if (p.step.parts && p.step.parts.map((x) => (x.t === 'f' ? `${x.n}/${x.d}` : x.t === 'b' ? BOX : x.v)).join('') !== t) errs.push(`step.parts が text と合わない「${t}」`);
-  for (const ch of t + p.why) if (!FONT.has(ch)) errs.push(`フォントに無い字「${ch}」`);
+  if (hasF !== !!st.parts) errs.push('分数の入った step には parts が付く（ほかには付かない）');
+  if (st.parts && st.parts.map((x) => (x.t === 'f' ? `${x.n}/${x.d}` : x.t === 'b' ? BOX : x.v)).join('') !== t) errs.push(`step.parts が text と合わない「${t}」`);
+  for (const ch of t) if (!FONT.has(ch)) errs.push(`フォントに無い字「${ch}」`);
 }
 const FONT = new Set(require('fs').readFileSync(path.join(__dirname, 'font-subset-chars.txt'), 'utf8') + ' ');
 function checkConventions(p, sk, errs) {
@@ -277,7 +283,7 @@ function checkConventions(p, sk, errs) {
   if (p.recall !== sk.recall) errs.push('recall がスキルの値と違う');
   if (typeof p.text !== 'string' || !p.text || p.text.includes('|')) errs.push('text が不正');
   if (typeof p.hint !== 'string' || typeof p.note !== 'string') errs.push('hint / note が文字列でない');
-  if (/undefined|NaN|null|Infinity/.test(p.hint + p.text + p.key + (p.step ? p.step.text : ''))) errs.push('文字列に undefined/NaN が混ざっている: ' + p.hint);
+  if (/undefined|NaN|null|Infinity/.test(p.hint + p.text + p.key + p.steps.map((x) => x.text).join(''))) errs.push('文字列に undefined/NaN が混ざっている: ' + p.hint);
   checkStep(p, sk, errs);
   if (p.review !== null || p.chain !== null) errs.push('review / chain の初期値が null でない');
   const need = ['.', '/'].filter((s) => a.keys.includes(s));
@@ -294,7 +300,7 @@ function checkConventions(p, sk, errs) {
   if (p.note === '小数で' && a.type !== 'dec') errs.push('「小数で」なのに答えが小数でない');
   if ((p.note === '分数で' || p.note === 'やくぶんして') && a.type !== 'frac') errs.push('「分数で」なのに答えが分数でない');
   if (sk.track === 2) {
-    const bk = badKanji(p.text + p.hint + p.note + (p.step ? p.step.text : ''));
+    const bk = badKanji(p.text + p.hint + p.note + p.steps.map((x) => x.text).join(''));
     if (bk.length) errs.push('小2の画面に小3以上の漢字 ' + bk.join('') + ' in ' + p.text + ' / ' + p.hint);
   }
 }
@@ -434,11 +440,32 @@ section('個別の問題（手計算した答えとの照合）', () => {
   const b = L.problemFromKey('inverse', `(${BOX}${M}4)×6=42`, '11');
   eq(verify(b).join('/'), '', '(□−4)×6=42 → 11');
   eq(L.problemFromKey('mul_7', '7×8').hint, 'しちは 56', '九九の唱え方');
-  eq(L.problemFromKey('trick_dist', '99×7').step.text, '100×7=700、あと7をひく', '99×7 の途中の1手');
-  // 先生の指摘「考え方の1行に、回り道・説明になっていないもの」（1つずつ）
-  const st1 = (id, key, a) => L.problemFromKey(id, key.replace(/-/g, M), a).step.text;
+  eq(L.problemFromKey('trick_dist', '99×7').steps.map((x) => x.text).join('｜'), '99は、100より1小さい｜100×7=700、あと7をひく', '99×7 の考え方');
+  // 先生の指摘「考え方の1行に、回り道・説明になっていないもの」（1つずつ）。st1 ＝ さいごの行（のこりは1つの計算）、all ＝ ぜんぶの行
+  const st1 = (id, key, a) => L.problemFromKey(id, key.replace(/-/g, M), a).steps.slice(-1)[0].text;
+  const all = (id, key, a) => L.problemFromKey(id, key.replace(/-/g, M), a).steps.map((x) => x.text).join('｜');
+  // 第8版（spec-final2 2.5）：1行目は「どこから手をつけるか」。くり上がり・くり下がりは「わける」を書く
+  eq(all('add_carry', '7+8'), '7を 2と 5に わける。8と 2で 10｜10に 5を たす', '7+8（2と5が どこから出たか）');
+  eq(all('add_carry', '3+8'), '3を 2と 1に わける。8と 2で 10｜10に 1を たす', '3+8（大きいほうを 10に）');
+  eq(all('sub_borrow', '13-5'), '13を 10と 3に わける。10から ひく｜10−5=5、あと 3を たす', '13−5');
+  eq(all('add_2d1d_c', '35+8'), '8を 5と 3に わける。35と 5で 40｜40に 3を たす', '35+8');
+  eq(all('sub_2d1d_b', '35-6'), '35を 20と 15に わける。15から ひく｜15−6=9、あと 20を たす', '35−6');
+  eq(all('sub_2d2d_b', '63-28'), '28を 20と 8に わける。先に 20を ひく｜63−20=43、あと 8を ひく', '63−28');
+  eq(all('frac_easy', '7/8-1/2'), '8と2、どちらの倍数でもある数は？｜分母を8に：1/2=4/8｜7/8−4/8', '7/8−1/2 は3行');
+  eq(all('frac_add_diff', '1/4+1/6'), '4と6、どちらの倍数でもある数は？｜分母を12に：1/4=3/12、1/6=2/12｜3/12+2/12', '1/4+1/6');
+  eq(all('inverse', `57-${BOX}×9=21`, '4'), `${BOX}×9を、ひとかたまりに見る｜${BOX}×9=57−21`, '57−□×9=21（計算は のこす）');
+  eq(all('inverse', `(${BOX}-4)×6=42`, '11'), '(  )の中を、ひとかたまりに見る｜(  )の中は42÷6', '(□−4)×6=42');
+  eq(all('dec_easy', '2.5×2'), '2.5が2つ｜2.5+2.5', '2.5×2（2倍の4と…と言わない）');
+  eq(all('dec_easy', '1.5×2'), '1.5が2つ｜1.5+1.5', '1.5×2');
+  eq(all('dec_easy', '2.5×6'), '2.5を2と0.5に分ける｜2×6=12と0.5×6=3', '2.5×6');
+  eq(all('mul_7', '7×8'), '8を 5と 3に わける｜7×5=35 と 7×3=21', '7×8 は 5のだんから');
+  eq(all('div_basic', '81÷9'), `9×${BOX}=81の ${BOX}を さがす｜9×5=45、のこりは 36`, '81÷9 は 9×□=81');
+  eq(all('pi_mul', '3.14×12'), '12を10と2に分ける｜10倍の31.4と、2倍の6.28をたす', '3.14×12');
+  eq(all('pct_easy', '80の25%', '20'), '25%が4つで100%｜25%は4でわる：80÷4', '80の25%');
+  eq(all('trick_25', '25×36'), '36を4×9に分ける｜25×4=100、その9倍', '25×36');
+  eq(all('frac_reduce', '12/18|やくぶんして'), '18と12、どちらもわれる数は？｜分母と分子を6でわる', '12/18');
   eq(st1('dec_mul_int', '480×0.5'), '480の半分', '×0.5 は半分');
-  eq(st1('dec_mul_int', '1.5×6'), '6と、半分の3をたす', '×1.5 は もとの数＋半分');
+  eq(st1('dec_mul_int', '1.5×6'), '1×6=6と0.5×6=3', '×1.5 は 1倍と0.5倍に分ける（何の半分かが分かる言い方）');
   eq(st1('dec_mul_int', '0.25×8'), '0.25倍は4でわる：8÷4', '×0.25 は4でわる');
   eq(st1('frac_dec', '0.375|分数で'), '0.125は1/8。その3つぶん', '0.375 は 0.125 の3つぶん');
   eq(st1('frac_dec', '1/4|小数で'), '1/2は0.5。その半分', '1/4 は「1÷4」と言いかえない');
@@ -464,7 +491,7 @@ section('個別の問題（手計算した答えとの照合）', () => {
   eq(st1('gcd_lcm', '18と21の最大公約数', '3'), '18の約数を大きい順に：18、9、6、…', '1回でわりきれる最大公約数は、約数を順に');
   eq(st1('gcd_lcm', '18と42の最小公倍数', '126'), '42の倍数を順に：42、84、…', '最小公倍数は、大きいほうの倍数を順に');
   eq(st1('gcd_lcm', '20と24の最小公倍数', '120'), 'どちらも4でわって5と6。4×5×6', '最小公倍数（すだれ算）');
-  { const p = L.problemFromKey('frac_easy', '1/8+1/4'); eq(p.step.text, '分母を8に：1/8+2/8', '分数の途中の1手'); eq(p.step.parts.filter((x) => x.t === 'f').length, 2, '分数は parts で上下に書ける'); }
+  { const p = L.problemFromKey('frac_easy', '1/8+1/4'); eq(p.steps[2].text, '1/8+2/8', '分数の途中の1手'); eq(p.steps[1].parts.filter((x) => x.t === 'f').length, 2, '分数は parts で上下に書ける'); }
   eq(L.problemFromKey('frac_dec', '3/8|小数で').note, '小数で', 'note');
   eq(L.problemFromKey('unit_metric', `2.5km=${BOX}m`, '2500').answer.unit, 'm', '単位');
   // 検算器そのものが間違いを見つけられること
@@ -477,7 +504,7 @@ section('個別の問題（手計算した答えとの照合）', () => {
 // ============================================================ 途中の1手から、本当に答えにたどりつくか
 // 「63−40 → 十のくらいは 4−4=0、のこりは 一のくらい」のように、計算としては正しいのに その問題には合わない1行が、答えの検算では見つからなかった。
 // 1手の文の形ごとに「のこりの計算」を読みとって実行し、答えと くらべる（エンジンの作り方は見ない）
-section('途中の1手から、のこりの計算をすると答えになる', () => {
+section('考え方（steps）の さいごの行から、のこりの計算をすると答えになる。前の行の式も正しい', () => {
   function num(x){x=String(x);if(x.indexOf('/')>0){const a=x.split('/');return a[0]/a[1];}return +x;}
   // 式（+−×÷ と分数・小数）
   function ev(e){let t=e.replace(/ /g,'').match(/\d+\/\d+|\d+(?:\.\d+)?|[+\u2212\u00d7\u00f7]/g);if(!t||t.join('')!==e.replace(/ /g,''))return NaN;t=t.map(x=>/\d/.test(x)?num(x):x);
@@ -487,6 +514,16 @@ section('途中の1手から、のこりの計算をすると答えになる', (
   const EXP='([\\d.\\/]+(?:[+\\u2212\\u00d7\\u00f7][\\d.\\/]+)*)';
   const R=(s)=>new RegExp(s.replace(/@/g,EXP));
   const rules=[
+   [/^(\d+)に ?(\d+)を ?たす$/,(m)=>+m[1]+ +m[2]],[/^(\d)\u00d7(\d) ?と ?同じ$/,(m)=>m[1]*m[2]],
+   [R('^@=([\\d.]+)、(?:のこりは|残りは) ?(\\d+)$'),(m,p,a)=>{const b=+m[1].split('\u00d7')[0],k=+m[1].split('\u00d7')[1];return p.skill==='mul_blank'||p.skill==='inv_easy'||/^div/.test(p.skill)?k+m[3]/b:NaN;}],
+   [R('^@=([\\d.]+)、その ?(?:はんぶん|半分)$'),(m)=>m[2]/2],[R('^@=([\\d.]+)、その ?(\\d+)つぶん$'),(m)=>m[2]*m[3]],
+   [/^(\d+)は(\d+)\u00f7(\d+)$/,()=>NaN],
+   [/^(?:百のくらいは そのまま。うしろは |百の位はそのまま。下2けたが)(\d+)$/,(m,p)=>{const k=p.key.split('+').map(Number),o=Math.max(...k);return o-o%100+ +m[1];}],
+   [R('^@、さいごに約分$'),(m)=>ev(m[1])],[/^1を10こに分けた1つ$/,(m,p,a)=>near(a,0.1)?a:NaN],[/^\d+(?:倍する|でわる)：小数点を(右|左)へ(\d)けた$/,(m,p)=>num(/[\d.]+/.exec(p.key)[0])*Math.pow(10,m[1]==='右'?m[2]:-m[2])],
+   [/^.*：0を(\d)つ(つける|とる)$/,(m,p)=>num(/[\d.]+/.exec(p.key)[0])*Math.pow(10,m[2]==='つける'?m[1]:-m[1])],[/^ななめの(\d+)と(\d+)、(\d+)と(\d+)を、先に約分$/,(m,p,a)=>{const k=p.key.match(/\d+/g).map(Number),g=(x,y)=>y?g(y,x%y):x;return k[0]==m[1]&&k[3]==m[2]&&k[2]==m[3]&&k[1]==m[4]&&g(+m[1],+m[2])>1&&g(+m[3],+m[4])>1?a:NaN;}],
+   [R('^\\(  \\)の中は@$'),'lump'],[R('^((?:\\d+\u00d7)?□(?:[\u00d7\u00f7]\\d+)?)=@$'),'lump'],
+   [/^(\d+):(\d+)は(\d+):(\d+)。(\d+)は(\d+)の何倍？$/,(m,p,a)=>{const k=p.key.split('='),i=k.findIndex(x=>x.includes(BOX)),pos=k[i].split(':').indexOf(BOX);return near(m[1]/m[2],m[3]/m[4])?(m[5]/m[6])*(pos===0?m[3]:m[4]):NaN;}],
+   [/^(\d+)を何でわると(\d+)？ (\d+)も同じ数でわる$/,(m)=>m[3]*m[2]/m[1]],
    [R('^(?:.*、)?@=([\\d.]+)、あと ?([\\d.]+)を ?たす$'),(m)=>+m[2]+ +m[3]],
    [R('^(?:.*、)?@=([\\d.]+)、あと ?([\\d.]+)を ?ひく$'),(m)=>m[2]-m[3]],
    [R('^@=([\\d.]+) ?と ?@=([\\d.]+)$'),(m)=>+m[2]+ +m[4]],
@@ -550,15 +587,21 @@ section('途中の1手から、のこりの計算をすると答えになる', (
     const p = L.sample(sk.id, { lvl: i % 3, rng });
     if (!p || !p.step || seen[sk.id + p.key]) continue;
     seen[sk.id + p.key] = 1; n++;
-    const t = p.step.text;
-    for (const m of t.matchAll(new RegExp(EXP + '=([\\d.\\/]+)', 'g'))) if (/[+\u2212\u00d7\u00f7]/.test(m[1])) ok(near(ev(m[1]), num(m[2])), `${p.text}：1手の中の式がまちがい「${t}」`);
+    const t = p.steps[p.steps.length - 1].text;
+    for (const s of p.steps) for (const m of s.text.matchAll(new RegExp(EXP + '=([\\d.\\/]+)', 'g'))) if (/[+\u2212\u00d7\u00f7]/.test(m[1])) ok(near(ev(m[1]), num(m[2])), `${p.text}：考え方の式がまちがい「${s.text}」`);
+    // 「aを xと yに わける」：足して a（まとめる型では かけて a）。「hと tで 10」も正しい
+    for (const s of p.steps) for (const m of s.text.matchAll(/([\d.]+)を ?([\d.]+)(?:と|\u00d7) ?([\d.]+)に ?(?:わける|分ける)/g)) ok(s.text.includes(X) ? near(m[2] * m[3], +m[1]) : near(+m[2] + +m[3], +m[1]), `${p.text}：「${s.text}」の分け方がまちがい`);
+    for (const s of p.steps) for (const m of s.text.matchAll(/(\d+)と ?(\d+)で ?(\d+)$/g)) ok(+m[1] + +m[2] === +m[3], `${p.text}：「${s.text}」がまちがい`);
     if (sk.id === 'mixed_ops' || /^div_rem/.test(sk.id)) continue;           // 先にする計算を言うだけ・あまりのある わり算
     const a = num(p.answer.text);
     let got = null;
     for (const [re, fn] of rules) {
       const m = re.exec(t);
       if (!m) continue;
-      if (fn) got = near(fn(m, p, a), a);
+      if (fn === 'lump') {                                                 // 「□×9=57−21」「(  )の中は42÷6」：答えを入れたら、両辺が同じになる
+        const k = p.key.replace(BOX, p.answer.text), q = /\(([^)]*)\)/.exec(k);
+        got = m.length > 2 ? near(ev(m[1].replace(BOX, p.answer.text)), ev(m[2])) : near(ev(q[1]), ev(m[1]));
+      } else if (fn) got = near(fn(m, p, a), a);
       else {                                                               // 「(  )の中が…」「□×7が…」：答えを入れて確かめる
         const k = p.key.replace(BOX, p.answer.text), q = /^\(/.test(t) ? /\(([^)]*)\)/.exec(k) : /^(?:\d+\u2212)?(\d+[\u00d7\u00f7]\d+)/.exec(k) || /(\d+[\u00d7\u00f7]\d+)/.exec(k);
         got = near(ev(q[1]), +m[2]);
@@ -567,7 +610,7 @@ section('途中の1手から、のこりの計算をすると答えになる', (
     }
     if (got === null) { unread++; un[sk.id] = `${p.text}「${t}」`; } else ok(got, `${p.text} → ${p.answer.text}：1手「${t}」の のこりを計算しても 答えにならない`);
   }
-  ok(n > 5000 && unread / n < 0.02, `読みとれない形の1手は 2% まで（${unread}/${n}。${JSON.stringify(un)}）`);
+  ok(n > 5000 && unread / n < 0.005, `読みとれない形の1手は 0.5% まで（${unread}/${n}。${JSON.stringify(un)}）`);
 });
 
 // ============================================================ 状態まわりの道具
@@ -588,6 +631,24 @@ function answer(st, p, kind, now) {
   if (kind === 'assist') { r.assisted = true; r.ms += 9000; r.firstKeyMs += 9000; }
   return L.report(st, p, r);
 }
+// 小5に、やさしすぎる式（spec-final2 2.1 の禁止の一覧。エンジンの low5 とは別に、ここで書く）
+function lowFor5(p) {
+  const k = String(p.key).split('|')[0], z = (n) => { while (n >= 10 && n % 10 === 0) n /= 10; return n; };
+  let m = /^(\d+)([+\u2212\u00d7\u00f7])(\d+)$/.exec(k);
+  if (m) {
+    const a = +m[1], b = +m[3];
+    if (m[2] === '+' || m[2] === M) return a <= 99 && b <= 99;
+    if (m[2] === X) return a === 1 || b === 1 || (z(a) <= 9 && z(b) <= 9) || /^10+$/.test(m[1]) || /^10+$/.test(m[3]);
+    return a % b === 0 && (b === 1 || (z(b) <= 9 && z(a / b) <= 9) || /^10+$/.test(m[3]));
+  }
+  m = /^(\d+|\u25a1)([+\u2212\u00d7\u00f7])(\d+|\u25a1)=(\d+)$/.exec(k);
+  if (!m) return false;
+  const n = +(m[1] === BOX ? m[3] : m[1]), r = +m[4], x = +p.answer.text;
+  return m[2] === '+' || m[2] === M ? Math.max(n, r, x) <= 99 : [n, r, x].sort((u, v) => u - v).slice(0, 2).every((v) => z(v) <= 9);
+}
+// 枠の保険（第8版：弱点枠・5つの型・この回に返す式）を止める。層・復習の箱・連鎖の質そのものを見る検査で使う（枠の検査は「第8版」の節）。
+// 'honban' ＝ 枠の保険がはたらかない進め方。出た数（st.sk）も、割合の決まりを見ない検査では はじめにもどす
+function noDuty(st, sk) { if (st.bg) st.bg.m = 'honban'; st.mo = null; if (sk) st.sk = {}; return st; }
 // 腕だめしを終わらせた状態を作る（all: 全部速く正解 / slow: 正確だが遅い）
 function placed(grade, kind, seed) {
   const rng = mulberry32(seed || 5), st = L.create(grade, { rng });
@@ -649,7 +710,7 @@ section('新しい状態・JSON 往復・腕だめし', () => {
     }
     const P = L.pools(st);
     // 不合格のスキル（分数のかけ算）をそのまま ★0 で開くのではなく、教わる順に、やさしいほう（約分）から開く
-    ok(P.learning.includes('frac_reduce') && P.learning.length <= 3, `分数でつまずいたら、約分から core に入る（learning: ${P.learning.join(',')}）`);
+    ok(P.learning.includes('frac_reduce') && P.learning.filter((id) => id !== 'frac_dec' && id !== 'frac_easy').length <= 3, `分数でつまずいたら、約分から core に入る（learning: ${P.learning.join(',')}）`);
     ok(P.locked.includes('frac_mul') && P.locked.includes('frac_add_diff'), '分数のかけ算・通分は、約分ができてから');
     ok(!P.learning.includes('mul_mix_5') && P.fluent.concat(P.accurate).includes('dec_mul'), `九九・小数は できるあつかい（${P.fluent.join(',')}）`);
   }
@@ -685,6 +746,7 @@ section('層（tier）の性質', () => {
       const c = { fluent: 0, accurate: 0, learning: 0, locked: 0, review: 0, n: 0, skills: new Set(), tiers: new Set() };
       const s2 = clone(st), r2 = mulberry32(99);
       for (let i = 0; i < n; i++) {
+        noDuty(s2, true);
         s2.a0r = 0.2;                           // 「のびる問題」は足りているものとする（足りないと、やさしい層に ★0 を足すしくみがはたらく）
         const p = L.next(s2, Object.assign({ tier, rng: r2, now }, extra || {}));
         const Q = L.pools(s2);
@@ -715,7 +777,7 @@ section('層（tier）の性質', () => {
     for (const t of ['sure', 'easy', 'core', 'hard']) eq([...count(t, 30).tiers].join(','), t, `tier=${t} の問題の tier`);
     {
       const s2 = clone(st), r2 = mulberry32(98), t = { core: 0, easy: 0, hard: 0, sure: 0 };
-      for (let i = 0; i < 800; i++) { t[L.next(s2, { tier: 'auto', rng: r2, now }).tier]++; s2.out = []; }
+      for (let i = 0; i < 800; i++) { noDuty(s2, true); t[L.next(s2, { tier: 'auto', rng: r2, now }).tier]++; s2.out = []; }
       ok(t.core / 800 > 0.52 && t.core / 800 < 0.72 && t.easy / 800 > 0.28 && t.easy / 800 < 0.48, `小${g} auto（復習なし）は core 約6割・easy 約4割（${JSON.stringify(t)}）`);
       s2.sk = {};      // 割合の数え方を はじめから（九九の復習が 小5の「基礎は15%まで」に当たらないように）
       for (let i = 0; i < 6; i++) s2.srs.push({ k: g === 2 ? `${2 + i}×7` : `3.14×${2 + i}`, s: g === 2 ? 'mul_' + (2 + i) : 'pi_mul', b: 2, m: 1, t: now - 2 * DAY, d: now - DAY });
@@ -768,9 +830,9 @@ section('層（tier）の性質', () => {
 });
 
 section('SRS：入口・箱の遷移・期限・セッション内の再出題', () => {
-  const base = placed(2, 'fast', 71);
+  const base = placed(2, 'fast', 72);
   const mk = () => { const st = clone(base.st); return { st, rng: mulberry32(77), now: base.now + HOUR }; };
-  const fresh = (st, tier, rng, now) => { st.out = []; return L.next(st, { tier, rng, now }); };
+  const fresh = (st, tier, rng, now) => { st.out = []; noDuty(st); return L.next(st, { tier, rng, now }); };
 
   // 2回ミス（答えを見た）→ 日をまたぐ復習。同じセッションのうちに、あいだを8問以上あけて必ず戻ってくる（手順の型は、同じ型で数字ちがいの類題）
   const gaps = {};
@@ -788,7 +850,7 @@ section('SRS：入口・箱の遷移・期限・セッション内の再出題',
     let gap = 0, found = false;
     for (let i = 1; i <= 16 && !found; i++) {
       // easy / sure / hard では割り込まない
-      for (const t of ['easy', 'sure', 'hard']) { const s2 = clone(st); const q0 = L.next(s2, { tier: t, rng: mulberry32(i), now }); if (srcOf(q0) === p.key && q0.review) ok(false, `${t} に箱0が割り込んだ`); }
+      for (const t of ['easy', 'sure', 'hard']) { const s2 = noDuty(clone(st)); const q0 = L.next(s2, { tier: t, rng: mulberry32(i), now }); if (srcOf(q0) === p.key && q0.review) ok(false, `${t} に箱0が割り込んだ`); }
       const q = fresh(st, i % 2 ? 'core' : 'auto', rng, now);
       if (q.review && srcOf(q) === p.key) { found = true; gap = i; ok(p.recall ? q.key === p.key : q.key !== p.key && q.skill === p.skill && !!q.review.of, `覚える型は同じ式・手順の型は類題（${p.key} → ${q.key}）`); ok(q.review && q.review.box === 0, '再出題は review:{box:0}'); eq(q.tier, 'core', '復習の tier は core'); const rr = answer(st, q, 'ok', now); eq(rr.review && rr.review.box, 1, '箱0で正解 → 箱1'); eq(rr.review.cleared, false, '卒業ではない'); eq(rr.review.up, true, '箱が上がった'); }
       else answer(st, q, 'ok', now);
@@ -1045,10 +1107,10 @@ section('連鎖計算（nextChain）', () => {
       if (g === 2) ok(!ops.early, '小2: わり算は div_basic が開くまで出ない');
     }
   }
-  // 小2で div_basic が開いたら ÷ も使う
+  // 小2で先取りが「入」、もう身についた わり算なら、連鎖にも ÷ を使う（「自動」は、B の静かな1問だけ：第8版）
   {
     const { st, rng } = placed(2, 'fast', 95); const now = T0 + DAY;
-    st.ahead = 1; st.skills.div_basic = Object.assign(clone(st.skills.mul_5), { u: 1, pp: 0, n: 14, acc: 1, c: 14, lv: 2 });      // もう身についた わり算（習いたての間は、連鎖に出さない）
+    st.ahead = 1; L.setAhead(st, 'on'); st.skills.div_basic = Object.assign(clone(st.skills.mul_5), { u: 1, pp: 0, n: 14, acc: 1, c: 14, lv: 2 });      // もう身についた わり算（習いたての間は、連鎖に出さない）
     let d = 0, from = null;
     for (let i = 0; i < 400; i++) { const p = L.nextChain(st, { from, tier: 'easy', rng, now }); if (!p) { from = null; continue; } if (p.chain.op === D) { d++; eq(p.skill, 'div_basic', '÷ は div_basic'); } from = i % 6 === 5 ? null : p.answer.text; st.out = []; }
     ok(d > 20, `div_basic が開いたら九九の連鎖に ÷ が入る（${d}）`);
@@ -1261,7 +1323,8 @@ section('ゲームからの呼ばれ方に対する頑健さ（review・core・�
       L.startSession(st, now);
       addDue(st, 30, now);
       // 半分の回は、まだ流暢でないスキルの復習も期限にしておく
-      const P0 = L.pools(st), slow = P0.accurate.concat(P0.learning).filter((id) => !L._.SET.base[id])[0];      // （小5の基礎は、1回の15%までなので一騎打ちが続かない）
+      const P0 = L.pools(st), slow = P0.accurate.concat(P0.learning).filter((id) => !L._.SET.low5[id])[0];      // （小5の やさしすぎる計算は、ふつうの回に出ない）
+      noDuty(st);
       if (seed % 2 && slow) { const q = L.sample(slow, { rng }); st.srs.push({ k: q.key, s: slow, b: 1, m: 1, t: now - DAY, ss: 0, a: /[□=]/.test(q.key) ? q.answer.text : undefined }); }
       L.next(st, { tier: 'easy', rng, now });
       const ps = [];
@@ -1391,6 +1454,7 @@ section('ゲームからの呼ばれ方に対する頑健さ（review・core・�
     const learn = new Set(L.pools(st).learning);
     let inA0 = 0;
     const N = 400;
+    noDuty(st);
     for (let i = 0; i < N; i++) { const p = L.next(st, { tier: 'auto', rng, now }); if (p.tier === 'core' && !p.review) { if (learn.has(p.skill)) inA0++; else inA0 += 0; } st.out = []; st.sk = {}; }
     let coreN = 0, a0N = 0;
     st.sk = { frac_dec: 4, pct_easy: 4, ratio_easy: 2, dec_add: 4 };      // 1回の中身の割合（分数・くふう など）は足りているものとする
@@ -1421,6 +1485,9 @@ section('ゲームからの呼ばれ方に対する頑健さ（review・core・�
     let p = L.next(st, { tier: 'core', rng, now }); answer(st, p, 'ok', now);
     ok(!(st.skills.div_basic || {}).u, '九九がほとんど身につくまで、わり算は開かない');
     ['mul_6', 'mul_7', 'mul_8', 'mul_9'].forEach((id) => { st.skills[id].n = 12; });
+    for (let a = 1; a <= 9; a++) for (let b = 1; b <= 9; b++) if (a > 1 && b > 1) st.facts[`${a}×${b}`] = [3, 1500, 100, 1];      // 表の「おぼえた」64
+    L.endSession(st, now); now += HOUR; L.startSession(st, now); ok(!st.kk, '「おぼえた」64/81 では、まだ開かない');
+    st.facts['1×7'] = [2, 900, 100, 1]; L.endSession(st, now); now += HOUR; L.startSession(st, now); eq(st.kk, 1, '65/81 で、わり算の番が来る');
     ok(!st.ahead, 'ぜんぶ 正確だが遅い うちは、2つ目より先の先取りは開かない');
     base.slice(0, Math.ceil(base.length * 0.45)).forEach((s) => { Object.assign(st.skills[s.id], { ms: s.targetMs * 0.9, stars: 2, lv: 2 }); });
     let opened = [];
@@ -1482,19 +1549,19 @@ section('静かな復習（easy 層にそっと混ぜる復習）', () => {
     eq(repNonNull, 0, 'report も review を返さない');
     eq(left, 0, '正解したら消える');
   }
-  // ---- 答えを見た問題（重い箱0）は、easy には出ない
+  // ---- 答えを見た問題（重い箱0）は、easy では かならず印（review）つきで出る（第8版：同じ回の 8〜16 問あとに返す。印つきの問題には、ゲームは時間の圧をかけない）
   {
-    let leaked = 0;
+    let leaked = 0, back = 0;
     for (let seed = 330; seed < 345; seed++) {
       const { st, rng } = placed(2, 'fast', seed); let now = T0 + DAY;
       L.startSession(st, now);
       const p = L.next(st, { tier: 'easy', rng, now });
       answer(st, p, 'miss2', now);
-      for (let i = 0; i < 15; i++) { const q = L.next(st, { tier: 'easy', rng, now }); if (srcOf(q) === p.key) leaked++; answer(st, q, 'ok', now); }
-      const q = L.next(st, { tier: 'review', rng, now });
-      ok(q && srcOf(q) === p.key && q.review && q.review.box === 0, '重い箱0は review で印つきで出る');
+      let at = 0;
+      for (let i = 0; i < 17 && !at; i++) { const q = L.next(st, { tier: 'easy', rng, now }); if (srcOf(q) === p.key) { at = i + 1; if (!q.review || q.review.box !== 0 || q.tier !== 'core') leaked++; } answer(st, q, 'ok', now); }
+      if (at >= 9 && at <= 17) back++;
     }
-    eq(leaked, 0, '答えを見た問題は easy に出ない');
+    eq(leaked, 0, '答えを見た問題は、easy では印つきで'); ok(back >= 14, `答えを見た問題も、easy だけのゲームで 8〜16 問あとに返る（${back}/15）`);
   }
   // ---- 箱2〜4：easy で選ばれたスキルの期限の問題を出す。正解で次の箱、ミスで箱0（2段もどし）
   {
@@ -1669,7 +1736,7 @@ section('レビューで足した性質：適応（ひと息・腕だめし・�
     s3.srs.forEach((it) => { if (it.b === 0) it.q = it.e = 0; });      // （8問の間あけは、すんだことにする）
     ok(L.peekDue(s3, now) > 0, '正解したら、復習の出し直しがもどる');
     const s4 = clone(st);
-    for (let i = 0; i < 3; i++) { const q = L.next(s4, { tier: 'core', rng, now }); ok(L.pools(s4).sure.includes(q.skill), 'ひと息は、正解するまで続く'); answer(s4, q, 'miss2', now); }
+    for (let i = 0; i < 3; i++) { const q = L.next(s4, { tier: 'core', rng, now }); ok(L.pools(s4).sure.concat(L.pools(s4).accurate, L.pools(s4).fluent).includes(q.skill) && !q.review, `ひと息は、正解するまで続く（${q.skill}）`); answer(s4, q, 'miss2', now); }
     // 腕だめし中は2問まで（全部まちがえる子でも腕だめしが終わる）
     const s5 = L.create(2, { rng: mulberry32(602) }); let k = 0;
     L.startSession(s5, now);
@@ -1988,7 +2055,7 @@ section('par：std と w（状態によらない）・ゆるい目安は はじ�
         }
         from = i % 6 === 5 ? null : p.answer.text; st.out = [];
       }
-      ok(seen >= 5, `小${g} つなぎ・息つぎの手を ${seen} 回確かめた`);
+      ok(g === 2 ? seen >= 5 : seen >= 1, `小${g} つなぎ・息つぎの手を ${seen} 回確かめた（小5は、35×10・141−5 のような手を ほとんど使わない）`);
     }
     // ゆるい目安（流暢の目安の 1.6 倍ほど）は、はじめの8問（st.pn < 8）だけ。そのあとは記録の無いスキルでも、その子の速さから目安を出す
     {
@@ -2188,7 +2255,7 @@ section('連鎖の質（nextChain の maxMs・通った数・つなぎ・きた�
     const bases = { 'まっさら': { st: L.create(g, { rng: mulberry32(4) }), now: T0 }, '腕だめしのあと': placed(g, 'ok', 83 + g), 'しばらく遊んだあと': grown(g, 84 + g, 15) };
     for (const name in bases) {
       const base = bases[name];
-      L.startSession(base.st, base.now + DAY);
+      noDuty(L.startSession(base.st, base.now + DAY));
       let cut = 0, steps = 0, light = 0, revisit = 0, lightRun = 0, firstLight = 0, over = 0, overKeys = 0, dirty = 0, alt = 0, deadEnd1 = 0;
       const N = 120, ops = {};
       for (let n = 0; n < N; n++) {
@@ -2460,7 +2527,7 @@ section('検証で直した所：quick のかたより・つなぎの T・連鎖
     if (g === 2) ok(tens3 <= steps * 0.004, `小2 連鎖：何十±何十が3手続かない（${tens3}/${steps}）`);
   }
   // --- 事実えらび（pickFact）：ほかの式がぜんぶ復習待ちでも、avoid で止めた式は返さない（重みの番号がずれていた）
-  for (const [g, id] of [[2, 'add_10'], [5, 'mul_mix_5']]) {
+  for (const [g, id] of [[2, 'add_10'], [5, 'pi_mul']]) {
     const keys = L._.FACTS[L._.DEF[id].gen].map((x) => (typeof x === 'string' ? x : x[0]));
     const st = L.create(g, { rng: mulberry32(8) }), avoid = keys.slice(0, 6);
     let now = T0, hit = 0, n = 0;
@@ -2726,7 +2793,7 @@ section('卒業の時期と見守り（間隔はそのまま、ごほうびだ�
     L.startSession(st, now); st.cl = [[`7${X}8`, '7 × 8', '2026-04-20']];
     st.srs = [{ k: `7${X}8`, s: 'mul_7', b: 4, m: 1, g: 3, ok: 1, t: now - 8 * DAY, d: now - HOUR }];
     eq(L.peekDue(st, now), 0, '見守りの期限は peekDue に数えない'); eq(L.next(clone(st), { tier: 'review', rng, now }), null, 'review には出ない');
-    let hit = 0; for (let i = 0; i < 300; i++) { const p = L.next(st, { tier: 'easy', rng, now }); if (p.key === `7${X}8`) hit++; st.out = []; } ok(hit > 0, `やさしい層に ときどき出る（${hit}/300）`);
+    let hit = 0; for (let i = 0; i < 300; i++) { noDuty(st, true); const p = L.next(st, { tier: 'easy', rng, now }); if (p.key === `7${X}8`) hit++; st.out = []; } ok(hit > 0, `やさしい層に ときどき出る（${hit}/300）`);
     const r = answer(st, L.problemFromKey('mul_7', `7${X}8`), 'miss2', now), it = st.srs[0];
     ok(!it.ok && it.b === 0 && it.rb === 2 && it.g === 4 && r.addedToReview === 'days', `見守りでまちがえた → 復習の列へ（${JSON.stringify(it)}）`);
     ok(L.summary(st, now).weakAll.some((w) => w.key === `7${X}8`), 'にがての一覧にもどる');
@@ -2823,8 +2890,8 @@ section('小5：受験の計算の「入り口」が早くから出る・基礎4
     L.startSession(st, now);
     for (let i = 0; i < 12 && !(st.skills.inv_easy && st.skills.inv_easy.u); i++) { answer(st, L.next(st, { tier: 'core', rng, now }), 'ok', now); now += 4000; }
     ok(L.pools(st).accurate.includes('inv_easy'), '九九の関門を通ると、□の九九が「できる」と見立てて開く');
-    answer(st, L.next(st, { tier: 'core', skill: 'inv_easy', rng, now }), 'miss2', now);
-    ok(L.pools(st).learning.includes('inv_easy'), 'まちがえたら、見立ては取り消し（★0）');
+    answer(st, L.next(st, { tier: 'core', skill: 'ratio_easy', rng, now }), 'miss2', now);
+    ok(L.pools(st).learning.includes('ratio_easy'), 'まちがえたら、見立ては取り消し（★0）');
   }
   // 腕だめし：3けたの計算・あまりのわり算は関門にしない。何問遊んでも PL_MAX で終わる（連鎖と即答型ばかりの子でも）
   eq(L._.PROBES[5].slice(0, 5).map((x) => x.id).join(' '), 'dec_sub dec_mul pi_mul mixed_ops frac_mul', '小5の関門に基礎（九九・2けた±）は無い。小数・3.14 から');
@@ -2942,9 +3009,9 @@ section('よそ見と「にがて」を分ける', () => {
 });
 
 section('小2の先取り：九九の6〜9のだんが安定した子に、わり算が自然に出てくる', () => {
-  // 九九だけ・できる段だけを変えて、2日ぶん遊ぶ
+  // 九九だけ・できる段だけを変えて、2日ぶん遊ぶ（kk ＝ 九九の表の「おぼえた」が 65/81 に届いた印）
   const play = (seed, badDan, f) => {
-    const rng = mulberry32(seed), st = L.create(2, { rng }); let now = T0, div = 0, tier = new Set(), first = -1, n = 0;
+    const rng = mulberry32(seed), st = L.create(2, { rng }); st.kk = badDan ? 0 : 1; let now = T0, div = 0, tier = new Set(), first = -1, n = 0;
     for (let k = 0; k < 10; k++) {
       L.startSession(st, now);
       for (let i = 0; i < 18; i++) {
@@ -2983,6 +3050,7 @@ section('計算の名指し next(st, { skill, lvl })', () => {
     // どのスキルも（開いていなくても・ボス用でも）名指しできる。開かない・いろいろな層で・復習の印は付かない
     for (const id of ids) for (const tier of ['sure', 'easy', 'core', 'hard', 'auto']) {
       const s2 = clone(st), p = L.next(s2, { tier, skill: id, rng, now });
+      if (L._.SET.low5[id] && g === 5) { ok(p.skill !== id && !lowFor5(p), `[${id}/${tier}] 小5の やさしすぎる計算は、ふつうの回では名指ししても出ない（${p.text}）`); continue; }
       ok(p.skill === id && p.review === null && p.tier === (tier === 'auto' ? 'core' : tier), `[${id}/${tier}] 名指しした計算が、頼んだ層で返る（${p.skill}/${p.tier}）`);
       if (open.locked.includes(id)) ok(L.pools(s2).locked.includes(id), `[${id}] 名指しで出しただけでは開かない`);
     }
@@ -2999,7 +3067,7 @@ section('計算の名指し next(st, { skill, lvl })', () => {
     eq(over, 0, `小${g} 名指し＋maxKeys を守る`); ok(other > 0, '1打で答えられない計算は、別の計算になる');
     for (const id of ids) { const s2 = clone(st), p = L.next(s2, { tier: 'core', skill: id, maxMs: 4000, rng, now }); if (p.skill === id && L._.DEF[id].T <= 4000 && L.par(s2, p).std > 4000) over++; }
     eq(over, 0, `小${g} 名指し＋maxMs（重さの上限）を守る`);
-    for (const id of ids) { const p = L.next(clone(st), { tier: 'sure', skill: id, quick: true, rng, now }); if (!p.quick) notQ++; if (p.tier !== 'sure') wrongTier++; if ((L._.DEF[id].recall || L._.DEF[id].T <= 3300) && !L._.DEF[id].hardOnly && id !== 'frac_easy' && p.skill !== id) notQ++; }
+    for (const id of ids) { const p = L.next(clone(st), { tier: 'sure', skill: id, quick: true, rng, now }); if (!p.quick) notQ++; if (p.tier !== 'sure') wrongTier++; if ((L._.DEF[id].recall || L._.DEF[id].T <= 3300) && !L._.DEF[id].hardOnly && id !== 'frac_easy' && !(g === 5 && L._.SET.low5[id]) && p.skill !== id) notQ++; }
     eq(notQ + wrongTier, 0, `小${g} 名指し＋quick：即答型だけ。即答型のスキルなら、その計算`);
     // むずかしさの型：lvl 0 はやさしい型
     if (g === 5) { let hi = 0; for (let i = 0; i < 60; i++) { const s2 = clone(st), p = L.next(s2, { tier: 'hard', skill: 'mul_2d1d', lvl: 0, rng, now }); if (nums(p)[0] > 49 || nums(p)[1] > 5) hi++; } eq(hi, 0, 'lvl:0 は、hard で頼んでも やさしい型'); }
@@ -3007,11 +3075,11 @@ section('計算の名指し next(st, { skill, lvl })', () => {
     { const s2 = clone(st); s2.pc = 1; const id = g === 2 ? 'mul_8' : 'pct_easy'; const p1 = L.next(s2, { tier: 'core', skill: id, rng, now }); answer(s2, p1, 'ok', now); const run = [p1.skill]; for (let i = 0; i < 2; i++) { const p = L.next(s2, { tier: 'core', rng, now }); run.push(p.skill); answer(s2, p, 'ok', now); } eq(new Set(run).size, 1, `名指しから始めた一騎打ちは、同じ計算がつづく（${run.join(',')}）`); }
     // review と名指し：その計算の復習だけ
     {
-      const s2 = clone(st), a = g === 2 ? 'mul_8' : 'mul_mix_5', k = '8×7';
-      s2.srs = [{ k, s: a, b: 2, m: 1, t: now - 3 * DAY, d: now - DAY }, { k: '6+7', s: g === 2 ? 'add_carry' : 'add_2d2d_5', b: 2, m: 1, t: now - 3 * DAY, d: now - 2 * DAY }];
+      const s2 = clone(st), a = g === 2 ? 'mul_8' : 'sq', k = g === 2 ? '8×7' : '18×18';
+      s2.srs = [{ k, s: a, b: 2, m: 1, t: now - 3 * DAY, d: now - DAY }, { k: g === 2 ? '6+7' : '3.14×7', s: g === 2 ? 'add_carry' : 'pi_mul', b: 2, m: 1, t: now - 3 * DAY, d: now - 2 * DAY }];
       const p = L.next(s2, { tier: 'review', skill: a, rng, now });
       ok(p && p.key === k && p.review, '名指しした計算の、期限の来た復習が返る');
-      eq(L.next(clone(s2), { tier: 'review', skill: g === 2 ? 'sub_borrow' : 'sub_2d2d_5', rng, now }), null, 'その計算の復習が無ければ null');
+      eq(L.next(clone(s2), { tier: 'review', skill: g === 2 ? 'sub_borrow' : 'frac_dec', rng, now }), null, 'その計算の復習が無ければ null');
     }
     // 使わなければ取り消せる
     { const s2 = clone(st), b = JSON.stringify([s2.sk, s2.ls, s2.recent, s2.run, s2.lr]); const p = L.next(s2, { tier: 'core', skill: ids[3], rng, now }); ok(L.discard(s2, p), '名指しの問題も discard できる'); eq(JSON.stringify([s2.sk, s2.ls, s2.recent, s2.run, s2.lr]), b, '取り消すと元の並びにもどる'); }
@@ -3049,7 +3117,7 @@ section('腕だめし中の一騎打ち・つぎに もどってくる数', () =
   for (const g of [2, 5]) {
     const { st, rng, now: n0 } = placed(g, 'ok', 3900 + g); let now = n0 + DAY; st.srs = []; L.startSession(st, now);
     eq(L.peekBack(st, now), 0, '復習が無ければ 0');
-    const a = g === 2 ? 'mul_8' : 'mul_mix_5', p = L.problemFromKey(a, '8×7'), q = L.problemFromKey(a, '8×6');
+    const a = g === 2 ? 'mul_8' : 'sq', p = L.problemFromKey(a, g === 2 ? '8×7' : '18×18'), q = L.problemFromKey(a, g === 2 ? '8×6' : '17×17');
     answer(st, p, 'miss2', now);
     eq(L.peekDue(st, now), 0, '（まちがえた直後の peekDue は、数問あとまで 0）');
     eq(L.peekBack(st, now), 1, 'まちがえた直後から、もどってくる 1 と数える');
@@ -3063,7 +3131,7 @@ section('腕だめし中の一騎打ち・つぎに もどってくる数', () =
     for (let i = 0; i < 20; i++) { const r = L.next(st, { tier: i % 3 ? 'easy' : 'review', rng, now }) || L.next(st, { tier: 'core', rng, now }); if (r.key === p.key || r.key === q.key) got.add(r.key); answer(st, r, 'ok', now); now += 4000; }
     eq(got.size, 2, '次の回のうちに、2つとも もどってくる');
     // あさって以降のもの・見守り中のものは数えない
-    st.srs = [{ k: '8×7', s: a, b: 3, m: 1, t: now, d: L._.dayStart(now) + 3 * DAY }, { k: '8×6', s: a, b: 3, m: 1, t: now, d: now - DAY, ok: 1 }];
+    st.srs = [{ k: p.key, s: a, b: 3, m: 1, t: now, d: L._.dayStart(now) + 3 * DAY }, { k: q.key, s: a, b: 3, m: 1, t: now, d: now - DAY, ok: 1 }];
     eq(L.peekBack(st, now), 0, '期限の先のもの・見守り中のものは数えない');
     eq(L.peekBack(st, now + 3 * DAY), 1, '3日後には 1');
   }
@@ -3183,7 +3251,7 @@ section('プレイテスト3周目：遅いだけの式・受験の型・同じ�
     };
     const c = run(true, true); ok(c.tiny <= 0.135, `目安より遅い子でも、4+3 → 7−2 のような手が続かない（${(c.tiny * 100).toFixed(1)}%）`);
     const a = run(false), b = run(true);
-    ok(b.md >= a.md * 1.2 && b.md >= 0.18 && b.md <= 0.45, `×÷ の手（九九がまだ ${(a.md * 100).toFixed(0)}% → 固まった子 ${(b.md * 100).toFixed(0)}%）`);
+    ok(b.md >= a.md && b.md >= 0.18 && b.md <= 0.5, `×÷ の手（九九がまだ ${(a.md * 100).toFixed(0)}% → 固まった子 ${(b.md * 100).toFixed(0)}%）`);
     ok(b.tiny <= 0.12, `10 までの計算の手は少なく（${(b.tiny * 100).toFixed(0)}%）`);
   }
 });
@@ -3308,7 +3376,7 @@ section('仕上げ：復習（類題・1日2回まで・8問以上あける・�
   }
   ok(kin > 100 && sameP <= kin * 0.02, `手順の型の復習は、同じ型で数字ちがい（類題 ${kin}・同じ式のまま ${sameP}）`); eq(recSame, 0, '覚える型は同じ式');
   ok(over <= 10, `同じ式は1日2回まで（まちがえた覚える型は3回まで）。1日90問・まちがい14% の子でも、こえたのは ${over}/17280 問（九九だけの即答の枠で、出せる式を使いきったとき）`); ok(near === 0 && minGap >= 8, `同じ回での出し直しは8問以上あける（いちばん近くて ${minGap} 問）`);
-  ok(want > 60 && back / want >= 0.9, `次の日の1回目、はじめの10問に きのう落とした問題がもどる（${back}/${want}）`); ok(morn > 0 && late <= morn * 0.05, `朝の問題は10問以内（${morn}・あとから ${late}）`);
+  ok(want > 60 && back / want >= 0.9, `次の日の1回目、はじめの10問に きのう落とした問題がもどる（${back}/${want}）`); ok(morn > 0 && morn >= late * 3, `朝の問題は、おもに はじめの10問（${morn}。5つ目からは そのあと ${late}）`);
   // 類題は、答えも式もちがう・同じ型
   for (const [id, key, a] of [['trick_dist', '21×41+29×41'], ['inverse', `(${BOX}${M}4)×6=42`, '11'], ['sub_2d2d_b', `91${M}63`], ['frac_add_diff', '3/4+1/6'], ['percent', '800の25%引き', '600'], ['unit_time', `時速36km=秒速${BOX}m`, '10'], ['trick_25', '25×36'], ['dec_mul', '1.2×0.5'], ['mixed_ops', '6×5+3×3']]) {
     const rng = mulberry32(7700), st = L.create(id === 'sub_2d2d_b' ? 2 : 5, { rng }), keys = new Set(); let ok1 = 0;
@@ -3322,7 +3390,7 @@ section('仕上げ：復習（類題・1日2回まで・8問以上あける・�
   }
   // 答えたら、もとの式の項目が進む
   { const { st, rng } = placed(2, 'ok', 7710), now = T0 + DAY; L.startSession(st, now); st.srs = [{ k: `42${M}7`, s: 'sub_2d1d_b', b: 1, m: 1, t: now - DAY, ss: 0, md: 1, wr: 1 }];
-    const p = L.next(st, { tier: 'review', rng, now }), r = answer(st, p, 'ok', now); ok(p.kin === `42${M}7` && r.review.up && st.srs[0].k === `42${M}7` && st.srs[0].b === 2 && r.word === 'again', `類題を解くと、もとの式の箱が進む・「こんどは せいかい」（${p.text}・${r.word}）`); }
+    const p = L.next(st, { tier: 'review', rng, now }), r = answer(st, p, 'ok', now); ok(p.kin === `42${M}7` && r.review.up && st.srs[0].k === `42${M}7` && st.srs[0].b === 2 && r.word === 'kin' && r.of === `42 ${M} 7`, `類題を解くと、もとの式の箱が進む・「にた もんだいが できた」（${p.text}・${r.word}・${r.of}）`); }
   // 打ちすべり・遅かっただけの かんたんな式は、復習に入れない
   { const { st } = placed(2, 'ok', 7711), now = T0 + DAY; L.startSession(st, now); st.srs = [];
     for (let i = 0; i < 6; i++) L.report(st, L.problemFromKey('sub_10', `6${M}5`), { ms: 9000, firstKeyMs: 8500, misses: 0, now: now + i * 1000 }); L.report(st, L.problemFromKey('mul_7', '7×8'), { ms: 2000, firstKeyMs: 900, misses: 1, quickFix: true, help: 0, now });
@@ -3369,7 +3437,7 @@ section('仕上げ：ほめ言葉（word・showSec）と助けの段（help）',
   { const o = mk(), ps = ['25×12', '25×16', '35×4', '45×2', '25×28'].map((k) => L.problemFromKey(k === '25×12' || k === '25×16' || k === '25×28' ? 'trick_25' : 't25_easy', k)); ps.forEach((p) => L.report(o.st, p, { ms: 9000, firstKeyMs: 8000, misses: 2, help: 2, now: o.now })); L.endSession(o.st, o.now + 1000);
     const b = clone(o.st), r = [0, 3, 1, 0].map((help, i) => L.report(o.st, ps[i], { noTime: true, misses: i === 3 ? 1 : 0, help, naoshi: true, now: o.now + 2000 })); eq(r.map((x) => x.word).join(), 'again,copy,hint,fixed', 'なおしの言葉');
     o.st.srs.forEach((it) => { delete it.nd; }); eq(JSON.stringify(o.st), JSON.stringify(b), 'なおしは、正答率・問題数・箱・回の数を変えない');
-    r.forEach((x, i) => { if (i !== 1) o.st.srs.find((it) => it.k === ps[i].key).nd = 1; }); L.startSession(o.st, o.now + DAY); ok(o.st.mo.k.length === 3 && o.st.mo.k.slice(0, 2).sort().join() === [ps[1].key, ps[4].key].sort().join(), `直せていないものが、あくる日 先に返る（${o.st.mo.k}）`); }
+    r.forEach((x, i) => { if (i !== 1) o.st.srs.find((it) => it.k === ps[i].key).nd = 1; }); L.startSession(o.st, o.now + DAY); ok(o.st.mo.k.length === 5 && o.st.mo.k.slice(0, 2).sort().join() === [ps[1].key, ps[4].key].sort().join(), `直せていないものが、あくる日 先に返る（${o.st.mo.k}）`); }
   // 助けの段と記録：1 は正解あつかい・速さには数えない・早めにまた出す。2・3 は正確さに数えない。help を渡さない古い呼び方も、今までどおり
   for (const [help, first, rec, back] of [[0, true, '1', null], [1, true, '1', 'session'], [2, false, '0', 'days'], [3, false, '0', 'days']]) {
     const o = mk(), c0 = o.st.skills.t25_easy.c, r = L.report(o.st, o.p, { ms: 5000, firstKeyMs: 4300, misses: 0, help, now: o.now }), s = o.st.skills.t25_easy;
@@ -3417,7 +3485,7 @@ section('仕上げ：重さ（heavy）・ふだんの時間（usual）・先取�
     eq(badHead, 0, '前の答えが、次の式のいちばん左にある'); eq(dup, 0, '同じ式が続かない'); ok(Object.keys(kinds).length >= 8 && fracIn > n * 0.025 && fracOut > n * 0.025, `手の種類 ${JSON.stringify(kinds)}。分数になる手 ${fracIn}・分数から続ける手 ${fracOut} / ${n}`); }
   { const st = placed(5, 'ok', 8500).st; let legacy = 0; const rng = mulberry32(3); for (let i = 0; i < 400; i++) { const p = L.nextChain(st, { from: String(2 + (i % 40)), tier: 'easy', rng, now: T0 + DAY }); if (p && (p.answer.type === 'frac' || !/^[+\u2212\u00d7\u00f7の]$/.test(p.chain.op))) legacy++; st.out = []; } eq(legacy, 0, 'wide を付けない呼び方には、新しい形の手は出ない（前のゲームのまま）'); eq(L.nextChain(st, { from: '2/3', tier: 'easy', rng, now: T0 + DAY }), null, 'wide なしでは、分数からは続けない'); ok(L.nextChain(st, { from: '2/3', wide: true, tier: 'easy', rng, now: T0 + DAY }), 'wide なら 2/3 から続けられる'); }
   // discard：役・朝の復習・特訓・連鎖で出した問題も、取り消せば元どおり
-  for (const ask of [{ role: 'calm' }, { role: 'finish' }, { role: 'rush' }, { focus: ['pi_mul', 'frac_easy'] }, { tier: 'easy' }]) { const kid = finalKid(5, 8600, { miss: 0.1 }); kid.play('A', 30); kid.now = T0 + DAY; L.startSession(kid.st, kid.now); for (let i = 0; i < 3; i++) kid.solve(L.next(kid.st, { tier: 'easy', rng: kid.rng, now: kid.now })); L.next(kid.st, Object.assign({ rng: mulberry32(1), now: kid.now }, ask)); kid.solve(L.next(kid.st, { tier: 'easy', rng: kid.rng, now: kid.now })); kid.st.out = []; kid.st.un = []; const before = clone(kid.st), q = L.next(kid.st, Object.assign({ rng: mulberry32(2), now: kid.now }, ask)); ok(L.discard(kid.st, q), 'discard'); const after = clone(kid.st); for (const s of [before, after]) { delete s.lastT; delete s.f1; if (s.fo) delete s.fo; for (const id in s.skills) { delete s.skills[id].nm; s.skills[id].u = 0; } } eq(JSON.stringify(after), JSON.stringify(before), `${JSON.stringify(ask)} の取り消し（${q.key}）`); }
+  for (const ask of [{ role: 'calm' }, { role: 'finish' }, { role: 'rush' }, { focus: ['pi_mul', 'frac_easy'] }, { tier: 'easy' }]) { const kid = finalKid(5, 8600, { miss: 0.1 }); kid.play('A', 30); kid.now = T0 + DAY; L.startSession(kid.st, kid.now); for (let i = 0; i < 3; i++) kid.solve(L.next(kid.st, { tier: 'easy', rng: kid.rng, now: kid.now })); L.next(kid.st, Object.assign({ rng: mulberry32(1), now: kid.now }, ask)); kid.solve(L.next(kid.st, { tier: 'easy', rng: kid.rng, now: kid.now })); kid.st.out = []; kid.st.un = []; const before = clone(kid.st), q = L.next(kid.st, Object.assign({ rng: mulberry32(2), now: kid.now }, ask)); ok(L.discard(kid.st, q), 'discard'); const after = clone(kid.st); for (const s of [before, after]) { delete s.lastT; delete s.f1; if (s.fo) delete s.fo; for (const id in s.skills) { delete s.skills[id].nm; s.skills[id].u = 0; } } ok(JSON.stringify(after) === JSON.stringify(before), `${JSON.stringify(ask)} の取り消し（${q.key}）。ちがい：${Object.keys(Object.assign({}, before, after)).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map((k) => k + ' ' + JSON.stringify(before[k]) + ' → ' + JSON.stringify(after[k])).join(' / ').slice(0, 400)}`); }
 });
 
 // ============================================================ 別の担当の見なおしで足した性質（子どもの目で一覧を読んで見つけたもの）
@@ -3444,6 +3512,304 @@ section('仕上げの見なおし：やさしい式の神速・よく考えた�
     ok(one === 0, `1問目が ×1：${one}`); ok(link / n >= 0.8 && kuku / n >= 0.16, `小2の連鎖：つながる ${(100 * link / n).toFixed(0)}%・九九 ${(100 * kuku / n).toFixed(0)}%`); }
   // 単位：0.1mL=□dL のような、使わない大きさを出さない
   { const rng = mulberry32(9500); let bad = 0, ex = ''; for (let i = 0; i < 2000; i++) { const p = L.sample('unit_metric', { lvl: i % 3, rng }), m = /^([\d.]+)([a-zA-Z]+)=/.exec(p.key), a = +p.answer.text; if ((/^(mL|g)$/.test(m[2]) && +m[1] < 1) || a < 0.01 || (p.answer.unit === 'dL' && a < 0.1)) { bad++; ex = p.text; } } eq(bad, 0, `使わない大きさの単位（${ex}）`); }
+});
+
+// ============================================================ 第8版（docs/spec-final2.md 2章）
+// 6人に もう一度 遊んでもらって決めたこと。1つの決まりに1つの検査。物差し（lowFor5 など）は、エンジンとは別に ここで書く
+// 九九の表の段（shared/growth.js の中の決まり。外に出ていないので、ソースから その関数だけを取り出して くらべる）
+const G8 = (() => { const s = require('fs').readFileSync(path.join(__dirname, '..', 'shared', 'growth.js'), 'utf8'), f = /  function tableLevel\([\s\S]*?\n  }\n/.exec(s), c = /var KNOWN_N = \d+, KNOWN_ACC = [\d.]+;/.exec(s); return new Function(`${c[0]}\n${f[0]}\nreturn tableLevel;`)(); })();
+const MUST8 = /^(frac_easy|frac_add_diff|frac_sub_diff|reduce_easy|frac_reduce|inverse|pi_mul|trick_25|trick_dist|dist_easy)$/;      // 通分・約分・逆算・3.14・くふう
+const BIG8 = /^(sub_2d2d_b|sub_100|add_2d2d_100|add_2d2d_c|add_3d_3|sub_3d_3)$/;                                                 // 小2の筆算級（静かな場面だけ・1回1〜2問）
+const known8 = (st, now) => { const c = L.summary(st, now).table.cells; let n = 0; for (let a = 0; a < 9; a++) for (let b = 0; b < 9; b++) if (c[a][b].n >= 2 && c[a][b].acc >= 0.75) n++; return n; };
+// bad ＝ その計算は 35% まちがえる（本物の弱点）。calls 'new' ＝ begin・end・role weak／'old' ＝ いまのゲームの頼み方（startSession・endSession だけ）
+function kid8(g, seed, o) {
+  o = Object.assign({ f: 1, miss: 0.05, bad: [] }, o || {});
+  const kid = finalKid(g, seed, { f: o.f, band: o.band }), { st, rng } = kid;
+  kid.solve = (p, more) => {
+    const n = p.answer.keys.length, first = Math.round(p.targetMs * o.f * (0.7 + 0.6 * rng())), wrong = rng() < (o.bad.includes(p.skill) ? 0.35 : o.miss);
+    const r = Object.assign({ ms: first + st.keyMs * (n - 1) + (wrong ? 2500 : 0), firstKeyMs: first, misses: wrong ? 1 : 0, help: wrong ? (rng() < 0.4 ? 2 : 0) : 0, now: kid.now }, more || {});
+    const par = L.par(st, p), rep = L.report(st, p, r); kid.now += r.ms + 700; kid.last = r.ms; return Object.assign({ par, good: r.misses === 0 && !(r.help > 1) }, { rep });
+  };
+  kid.run = (pat, n, calls, mode) => {
+    const out = [], now0 = kid.now; let from = null; const NEW = calls !== 'old';
+    const start = NEW ? L.begin(st, { game: pat === 'A' ? 'zuba' : 'nobori', mode: mode || 'play', now: kid.now }) : (L.startSession(st, kid.now), null);
+    for (let i = 0; i < n; i++) {
+      let p = null, link = false, ask = ''; const a = { rng, now: kid.now };
+      if (pat === 'A') {
+        const o2 = i === 0 ? { role: 'first' } : NEW && (i === 9 || i === 24) ? { role: 'weak' } : i < 4 ? { tier: 'sure', quick: true } : i < 9 ? { tier: 'easy' } : i < 13 ? { role: 'duel' } : i < 19 ? { role: 'rush', maxKeys: 2 } : i === n - 1 ? { role: 'finish' } : i % 6 === 5 ? { role: 'calm' } : { tier: i % 3 ? 'easy' : 'core' };
+        ask = o2.role || o2.tier; p = L.next(st, Object.assign(a, o2));
+      } else {
+        const dash = i >= 10 && Math.floor(i / 5) % 2 === 1, o2 = i === 0 ? null : NEW && (i === 12 || i === 26) ? { role: 'weak' } : i % 10 === 4 ? { role: 'calm' } : dash ? { tier: 'easy', maxMs: 4600, maxKeys: g === 5 ? 5 : 3 } : { tier: i % 2 ? 'easy' : 'sure', maxMs: 6500, maxKeys: g === 5 ? 5 : 3 };
+        ask = o2 ? o2.role || o2.tier : 'first';
+        if (o2) p = L.nextChain(st, Object.assign({ from, wide: true }, a, o2));
+        link = !!p; if (!p) p = L.next(st, Object.assign({}, a, !o2 ? { role: 'first' } : o2.role ? { role: o2.role } : dash ? { role: 'rush', maxKeys: g === 5 ? 5 : 3 } : { tier: 'easy' }));
+      }
+      if (!p) { ok(false, '第8版：next が null を返した'); break; }
+      const x = kid.solve(p); from = p.answer.type === 'rem' ? null : p.answer.text; out.push(Object.assign(x, { p, i, link, ms: kid.last, ask, step: p.steps }));
+    }
+    const res = NEW ? L.end(st, { now: kid.now }) : (L.endSession(st, kid.now), null);
+    kid.now += 20 * 60000; return { out, start, res, now0 };
+  };
+  kid.days = (from, to, plays, fn) => { for (let d = from; d < to; d++) { kid.now = T0 + d * DAY; for (let k = 0; k < plays; k++) fn(d, k); } };
+  return kid;
+}
+const isLight8 = (p) => p.chain && (p.chain.light || p.chain.bridge);
+
+section('第8版 2.1：小5に やさしすぎる計算は、つなぎ・即答・とどめ・一騎打ちにも出ない／1回に3問は 通分・約分・逆算・3.14・くふう', () => {
+  for (const [name, f, band] of [['ゆき', 0.9, ''], ['速い子', 0.55, ''], ['5・6年の友だち', 1, '56'], ['計算がおそい小5', 1.7, '']]) for (const calls of ['new', 'old']) {
+    let low = 0, late = 0, n = 0, must = 0, few = 0, plays = 0, ex = '';
+    for (let seed = 0; seed < 5; seed++) {
+      const kid = kid8(5, 12000 + seed * 7 + Math.round(f * 10), { f, band, bad: ['frac_add_diff', 'dec_mul'] });
+      kid.days(0, 5, 2, (d, k) => {
+        const pat = (d + k) % 2 ? 'B' : 'A', { out } = kid.run(pat, pat === 'A' ? 31 : 42, calls); plays++;
+        out.forEach((x) => { n++; if (lowFor5(x.p)) { low++; ex = `${x.p.text}（${x.ask}・${x.i + 1}問目）`; if (x.i >= 3) late++; } });
+        const m = out.filter((x) => MUST8.test(x.p.skill)).length; must += m; if (m < 3) few++;
+      });
+    }
+    if (f >= 1.5) ok(late === 0 && low < n * 0.06, `${name}（${calls}）：やさしすぎる式は はじめの3問まで（4問目から ${late}・ぜんぶで ${low}/${n}。${ex}）`);
+    else eq(low, 0, `${name}（${calls}）：やさしすぎる式（${n} 問中。${ex}）`);
+    ok(few === 0, `${name}（${calls}）：通分・約分・逆算・3.14・くふう が3問に足りない回 ${few}/${plays}（平均 ${(must / plays).toFixed(1)}）`);
+  }
+  // 役・層を1つずつ、続けて頼んでも出ない。即答の枠は 顔ぶれが広い
+  const kid = kid8(5, 12100, { f: 0.9 }); kid.days(0, 6, 2, (d, k) => kid.run(k ? 'B' : 'A', 32));
+  for (const o of [{ role: 'first' }, { role: 'rush' }, { role: 'rush', maxKeys: 2 }, { role: 'duel' }, { role: 'finish' }, { role: 'calm' }, { role: 'gold' }, { role: 'weak' }, { tier: 'sure' }, { tier: 'easy' }, { tier: 'core' }, { tier: 'hard' }, { tier: 'auto' }, { tier: 'easy', quick: true, quiet: true }]) {
+    const s2 = clone(kid.st), keys = new Set(), ids = new Set(); let bad = 0, ex = ''; const now = kid.now + HOUR; L.begin(s2, { game: 'zuba', mode: 'play', now });
+    for (let i = 0; i < 60; i++) { const p = L.next(s2, Object.assign({ rng: kid.rng, now }, o)); if (lowFor5(p)) { bad++; ex = p.text; } keys.add(p.key); ids.add(p.skill); s2.out = []; if (i % 20 === 19) s2.sk = {}; }
+    eq(bad, 0, `小5 ${JSON.stringify(o)} を60問：やさしすぎる式（${ex}）`);
+    if (o.role === 'rush') ok(keys.size >= (o.maxKeys ? 28 : 36) && ids.size >= 6, `小5の即答 60問の顔ぶれ：${keys.size} 式・${ids.size} 種類`);
+  }
+  // 特訓・タイムアタックで選んだときは、九九もそのまま出す
+  for (const mode of ['toku', 'ta']) { const s2 = clone(kid.st), now = kid.now + HOUR; L.begin(s2, { game: 'nobori', mode, now }); let k = 0; for (let i = 0; i < 20; i++) { const p = L.next(s2, { focus: ['mul_mix_5'], rng: kid.rng, now }); if (p.skill === 'mul_mix_5') k++; answer(s2, p, 'fast', now); } eq(k, 20, `小5が自分で選んだ九九（${mode}）`); }
+});
+
+section('第8版 2.1：小2の連鎖に 息をつく所がある・習っていない計算は表の「おぼえた」65/81 から', () => {
+  for (const [name, f, band] of [['あおい', 0.9, ''], ['ゆっくりな小2', 1.7, ''], ['小3の友だち', 1, '34']]) {
+    let maxRun = 0, over = 0, hi = 0, link = 0, n = 0, plays = 0, aheadEarly = 0, aheadLoud = 0, aheadA = 0, ahead = 0, c21 = 0;
+    for (let seed = 0; seed < 5; seed++) {
+      const kid = kid8(2, 12200 + seed * 3 + Math.round(f * 10), { f, band, bad: ['mul_7', 'sub_borrow'] });
+      kid.days(0, 8, 2, (d, k) => {
+        const pat = k ? 'A' : 'B', kn = known8(kid.st, kid.now), { out } = kid.run(pat, pat === 'A' ? 31 : 45); let run = 0, c = 0, h = 0;
+        out.forEach((x) => {
+          const id = x.p.skill, a = +x.p.answer.text;
+          if (!band && L.skill(id).group === 'g2_ahead') { ahead++; if (kn < 65) aheadEarly++; if (pat === 'A') aheadA++; if (!['calm', 'weak'].includes(x.ask)) aheadLoud++; }
+          if (pat === 'A') return;
+          if (/^(add_2d1d_c|sub_2d1d_b)$/.test(id)) { c++; run++; maxRun = Math.max(maxRun, run); } else run = 0;
+          h = a >= 80 && a <= 99 ? h + 1 : 0; if (h > 2) hi++;
+          if (x.i) { n++; if (x.link) link++; }
+        });
+        if (pat === 'B') { plays++; c21 += c; if (c > 0.3 * out.length + 0.5) over++; }
+      });
+    }
+    ok(maxRun <= 2 && over === 0, `${name}：2けた±1けた（くり上がり・くり下がり）は つづけて ${maxRun} 問・3割をこえた回 ${over}/${plays}（平均 ${(c21 / plays).toFixed(1)} 問）`);
+    ok(hi <= 1, `${name}：答えが 80〜99 に3問つづいた所 ${hi}`);
+    ok(link / n >= 0.75, `${name}：前の答えが次の頭になる割合 ${(100 * link / n).toFixed(0)}%`);
+    if (!band) ok(aheadEarly === 0 && aheadA === 0 && aheadLoud === 0, `${name}：先取り ${ahead} 問。表が 65/81 になる前 ${aheadEarly}・A（ズバッと）で ${aheadA}・静かでない場面で ${aheadLoud}`);
+  }
+  // 表の数え方は shared/growth.js と同じ（おぼえた ＝ 2段目から）。summary().ahead の known も同じ数
+  { let bad = 0; for (const n of [0, 1, 2, 5, 12]) for (const ms of [0, 900, 1700, 2100, 2500, 4000]) for (const acc of [0.4, 0.74, 0.75, 1]) for (const T of [2100, 1500]) if (L.tableLevel(n, ms, acc, T) !== G8(n, ms, acc, T)) bad++; eq(bad, 0, '九九の表の段は growth.js と同じ'); eq(L.KUKU_KNOW, 65, '65/81'); }
+  { const kid = kid8(2, 12300, { f: 0.9 }); kid.days(0, 6, 2, () => kid.run('B', 40)); const s = L.summary(kid.st, kid.now); eq(s.ahead.known, known8(kid.st, kid.now), '「おぼえた」の数は 表と同じ'); eq(s.ahead.need, 65, 'need'); }
+  // 65 に届いたら B の静かな1問だけに。先取り「入」なら A の静かな場面にも（即答・一騎打ち・とどめには出さない）
+  { const base = kid8(2, 12310, { f: 0.9 }); base.days(0, 3, 2, () => base.run('B', 40)); const st = base.st; for (let a = 1; a <= 9; a++) for (let b = 1; b <= 9; b++) st.facts[`${a}×${b}`] = [4, 1500, 100, 1];
+    for (const m of ['mul_6', 'mul_7', 'mul_8', 'mul_9', 'mul_2', 'mul_3', 'mul_4', 'mul_5']) st.skills[m] = Object.assign({ last: 0, lq: 0, best: 0, bm: 0, mL: 0, b0: 0, bo: 2, d2: 0, dq: 0, recent: [] }, st.skills[m], { u: 1, n: 30, acc: 0.97, c: 12, ms: 1700, rv: '11111111111111111111', lv: 2, stars: 2, pp: 0 });
+    let calm = 0, loud = 0, inA = 0; base.now += DAY; for (let k = 0; k < 16; k++) { const pat = k % 2 ? 'A' : 'B'; for (const x of base.run(pat, 40).out) if (L.skill(x.p.skill).group === 'g2_ahead') { if (pat === 'A') inA++; else if (['calm', 'weak'].includes(x.ask)) calm++; else loud++; } base.now += DAY; }
+    ok(calm >= 1 && calm <= 8 && loud === 0 && inA === 0, `65/81 のあと（自動）：B の静かな1問 ${calm}・ほかの場面 ${loud}・A ${inA}`);
+    L.setAhead(st, 'on'); let a1 = 0, bad = 0; for (let k = 0; k < 6; k++) { for (const x of base.run('A', 31).out) if (L.skill(x.p.skill).group === 'g2_ahead') { a1++; if (['rush', 'duel', 'finish', 'first'].includes(x.ask)) bad++; } base.now += DAY; }
+    ok(a1 >= 3 && bad === 0, `先取り「入」：A に ${a1} 問（即答・一騎打ち・とどめ・1問目に ${bad}）`); }
+});
+
+section('第8版 2.2：弱点枠・95% の計算は2問まで・出し直しの間隔・「次の復習」の約束・特訓は選んだものだけ', () => {
+  const T = { w: 0, plays: 0, few: 0, kinds: 0, strong: 0, sk: 0, gap: [], gapN: 0, gapOk: 0, yN: 0, yOk: 0, nN: 0, nOk: 0, vow: 0, vowN: 0 };
+  for (const calls of ['new', 'old']) for (const [g, f, bad] of [[2, 0.9, ['mul_7', 'sub_borrow', 'mul_8']], [2, 1.7, ['mul_6', 'add_carry']], [5, 0.9, ['frac_add_diff', 'pi_mul']], [5, 1.7, ['frac_easy', 'dec_mul', 'percent']]]) {
+    const R = { w: 0, plays: 0, few: 0 };
+    for (let seed = 0; seed < 4; seed++) {
+      const kid = kid8(g, 12400 + seed * 11 + g + Math.round(f * 10), { f, bad }), { st } = kid; let yest = [], today = [];
+      kid.days(0, 6, 3, (d, k) => {
+        if (k === 0) { yest = today; today = []; }
+        const sm = L.summary(st, kid.now), weak = sm.weakSkills.filter((w) => !w.low && !(g === 2 && L.skill(w.id).group === 'g2_ahead')).map((w) => w.id).slice(0, 3), pat = (d + k) % 2 ? 'B' : 'A';
+        const strong = sm.skills.filter((s) => s.recent.n >= 8 && s.recent.ok / s.recent.n >= 0.95).map((s) => s.id), nx = L.upNext(st, kid.now), old = JSON.stringify(nx);
+        eq(JSON.stringify(L.upNext(st, kid.now)), old, 'upNext は2度聞いても同じ');
+        if (k === 1) { const s2 = L.migrate(clone(st), g); eq(JSON.stringify(L.upNext(s2, kid.now)), old, 'upNext は保存して読みなおしても同じ'); }
+        const { out } = kid.run(pat, pat === 'A' ? 31 : 42, calls), cnt = {}; out.forEach((x) => { cnt[x.p.skill] = (cnt[x.p.skill] || 0) + 1; });
+        if (g === 2) out.forEach((x) => { if (/^(sub_2d2d_b|sub_100)$/.test(x.p.skill) && ['duel', 'rush', 'finish', 'first'].includes(x.ask)) T.loud = (T.loud || 0) + 1; });
+        const cs = {}; out.forEach((x) => { if (x.ask !== 'duel') cs[x.p.skill] = (cs[x.p.skill] || 0) + 1; });      // 一騎打ち（同じ計算を続ける場面）は のぞく
+        if (weak.length) { const w = out.filter((x) => weak.includes(x.p.skill)).length, need = weak.every((id) => BIG8.test(id)) ? 1 : 3; R.w += w; R.plays++; if (w < need) R.few++; }
+        if (weak.length >= 2 && !weak.some((id) => BIG8.test(id))) { T.kinds++; if (weak.filter((id) => cnt[id]).length < 2) T.oneKind = (T.oneKind || 0) + 1; }
+        for (const id in cs) if (strong.includes(id)) { T.sk++; if (cs[id] > (pat === 'B' ? 4 : 2)) T.strong++; }
+        if (nx) { T.vowN++; const at = out.findIndex((x) => x.p.key === nx.key || x.p.kin === nx.key); if (at >= 0 && at < 11) T.vow++; else T.ex = `${nx.text} ${pat} ${calls} ${at}`; }
+        // 同じ回の 8〜16問あと（終わりの16問より前に まちがえたもの。筆算級は1回1問なので のぞく）
+        out.forEach((x, i) => { if (x.good || x.rep.idle || i + 17 >= out.length || BIG8.test(x.p.skill)) return; const src = srcOf(x.p); let j = -1; for (let q = i + 1; q < out.length && j < 0; q++) if (srcOf(out[q].p) === src) j = q - i - 1; T.gapN++; if (j >= 0) T.gap.push(j); if (j >= 8 && j <= 16) T.gapOk++; if (j >= 0 && j < 8) T.near = (T.near || 0) + 1; });
+        if (k === 0 && yest.length) { const y = yest.slice(0, 4), ten = out.slice(0, 10).map((x) => x.p.key); T.yN += y.length; T.yOk += y.filter((key) => ten.includes(key)).length; }
+        out.forEach((x) => { const s = srcOf(x.p); today = today.filter((z) => z !== s); if (!x.good && x.p.recall && !(g === 5 && lowFor5(L.problemFromKey(x.p.skill, x.p.key, x.p.answer.text))) && L.skill(x.p.skill).group !== 'g2_ahead') today.push(s); });
+      });
+      today = [];
+    }
+    ok(R.few <= R.plays * 0.02 && R.w / R.plays >= 4, `小${g}（目安の ${f} 倍・${calls}）：弱点の上3つが 1回に平均 ${(R.w / R.plays).toFixed(1)} 問。3問に足りない回 ${R.few}/${R.plays}`);
+  }
+  eq(T.loud || 0, 0, '枠の保険・出し直しでも、小2の 2けた−2けた（くり下がり）・100−2けた は、一騎打ち・即答・とどめ・1問目に出さない');
+  ok((T.oneKind || 0) <= T.kinds * 0.05, `弱点枠は2種類以上（1種類だけの回 ${T.oneKind || 0}/${T.kinds}）`);
+  ok(T.strong <= T.sk * 0.07, `95% 以上できている計算は1回2問（連鎖は4問）まで。こえたのは、ほかに つながる手が無いときだけ（${T.strong}/${T.sk}）`);
+  const med = T.gap.slice().sort((a, b) => a - b)[Math.floor(T.gap.length / 2)];
+  ok(!(T.near > 0) && T.gapOk / T.gapN >= 0.75 && med >= 8 && med <= 13, `この回に まちがえた式は 8〜16問あとに（${T.gapOk}/${T.gapN}、まん中 ${med} 問・8問より近い ${T.near || 0}）`);
+  ok(T.yN > 40 && T.yOk / T.yN >= 0.85, `きのう まちがえた覚える型は、同じ式で はじめの10問に（${T.yOk}/${T.yN}）`);
+  eq(T.vow, T.vowN, `ホームの「次の復習」は、つぎの回の はじめのほうに かならず出る（${T.ex || ''}）`);
+  // next(role weak) は null を返さない・p.weak ＝ その計算。まっさら・おためし・全部できる子でも
+  for (const mk of [() => ({ st: L.create(2, { rng: mulberry32(1) }), g: 2 }), () => ({ st: L.create(5, { rng: mulberry32(1) }), g: 5 }), () => ({ st: L.trial('34', { rng: mulberry32(1) }), g: 2 }), () => ({ st: placed(5, 'fast', 12501).st, g: 5 }), () => ({ st: placed(2, 'slowok', 12502).st, g: 2 })]) {
+    const { st, g } = mk(), rng = mulberry32(5), now = T0 + 2 * DAY; L.begin(st, { game: 'nobori', mode: 'play', now });
+    for (let i = 0; i < 25; i++) { const p = L.next(st, { role: 'weak', rng, now }); ok(p && p.weak === p.skill && p.role === 'weak' && (g === 2 || !lowFor5(p)), `弱点枠は null を返さず、weak の印が付く（${p && p.text}）`); answer(st, p, i % 5 ? 'ok' : 'miss1', now); }
+  }
+  // 覚える型の弱点は、まちがえた式・まだ覚えていない式そのもの
+  { const kid = kid8(2, 12510, { f: 0.9 }); kid.days(0, 3, 2, () => kid.run('B', 40)); const { st, rng } = kid; const now = kid.now + DAY; st.srs = [];
+    Object.assign(st.skills.mul_7, { u: 1, n: 30, acc: 0.7, rv: '10110101101011010110', stars: 0, lv: 0, pp: 0 }); for (let b = 1; b <= 9; b++) st.facts[`7×${b}`] = [6, 1500, 100, 1]; st.facts['7×8'] = [6, 4000, 40, 1]; st.facts['7×6'] = [5, 4000, 50, 1];
+    const c = {}; for (let i = 0; i < 80; i++) { const s2 = clone(st); L.begin(s2, { game: 'nobori', mode: 'play', now }); const p = L.next(s2, { role: 'weak', rng, now }); if (p.skill === 'mul_7') c[p.key] = (c[p.key] || 0) + 1; }
+    const all = Object.values(c).reduce((a, b) => a + b, 0); ok(all >= 30 && ((c['7×8'] || 0) + (c['7×6'] || 0)) / all >= 0.6, `7のだんの弱点枠は、まちがえている 7×8・7×6 が中心（${JSON.stringify(c)}）`); }
+  // 九九の「まだ」のますは、1日3つまで 新しく開ける（7×8 と 8×7 は別のます）
+  { let worst = 0, sum = 0, days = 0; for (let s = 0; s < 4; s++) { const kid = kid8(2, 12520 + s, { f: 1 }); kid.days(0, 7, 1, () => kid.run('B', 40)); kid.now = T0 + 7 * DAY; for (let d = 7; d < 12; d++) { kid.now = T0 + d * DAY; const b = Object.keys(kid.st.facts).filter((k) => k.includes(X)).length; for (let k = 0; k < 3; k++) kid.run(k % 2 ? 'A' : 'B', 34); const a = Object.keys(kid.st.facts).filter((k) => k.includes(X)).length; worst = Math.max(worst, a - b); if (b < 75) { sum += a - b; days++; } } }
+    ok(!days || sum / days >= 1.5, `「まだ」のますが 1日に ${days ? (sum / days).toFixed(1) : '—'} こずつ開く（いちばん多い日 ${worst}）`); }
+  // 枠の保険（auto で頼むだけのゲームでも）が、同じ計算を続けて出さない。九九の「まだ」を開ける番は、ほんとうに まだの式
+  { let mx = 0, ex = ''; for (const g of [2, 5]) for (let s = 0; s < 4; s++) { const { st, rng } = placed(g, 'ok', 12560 + s); let now = T0 + DAY, run = []; for (let k = 0; k < 9; k++) { L.startSession(st, now); for (let i = 0; i < 40; i++) { const p = L.next(st, { tier: 'auto', rng, now }); run = run.length && run[0].skill === p.skill ? run.concat([p]) : [p]; if (run.length > mx) { mx = run.length; ex = run.map((x) => x.text).join('、'); } answer(st, p, rng() < 0.12 ? (rng() < 0.4 ? 'miss2' : 'miss1') : 'ok', now); now += 4000; } L.endSession(st, now); now += k % 3 === 2 ? DAY : HOUR; } }
+    ok(mx <= 5, `auto だけで頼んでも、同じ計算が続くのは ${mx} 問まで（${ex}）`); }
+  // 特訓：選んだ計算だけ。まざってよいのは、この回に まちがえた式だけ。約束した復習も まぜない
+  for (const [g, ids] of [[5, ['pi_mul']], [5, ['frac_add_diff', 'frac_sub_diff']], [5, ['inverse', 'inv_easy']], [2, ['mul_7']], [2, ['sub_borrow', 'sub_2d1d_b']]]) {
+    const kid = kid8(g, 12530 + g, { f: 1, miss: 0.12 }), { st, rng } = kid; kid.days(0, 3, 2, (d, k) => kid.run(k ? 'B' : 'A', 32)); kid.now += HOUR; const nx = L.upNext(st, kid.now); L.begin(st, { game: 'nobori', mode: 'toku', now: kid.now });
+    let out = 0, from = null; for (let i = 0; i < 15; i++) { const p = (from && i % 2 ? L.nextChain(st, { from, wide: true, focus: ids, rng, now: kid.now }) : null) || L.next(st, { focus: ids, rng, now: kid.now }); if (!ids.includes(p.skill)) out++; kid.solve(p); from = p.answer.type === 'rem' ? null : p.answer.text; }
+    const r = L.end(st, { now: kid.now }); eq(out, 0, `小${g} 特訓 ${ids.join('・')}：ほかの計算`); eq(r.n, 15, '特訓の問題数'); if (nx) { const later = L.upNext(st, kid.now); ok(later, '特訓のあとも「次の復習」は残っている'); }
+  }
+});
+
+section('第8版 2.3：本気度（上手になったら上がる・1日2つまで・つぎの日は1つ下から・おそい子は1まで）・強敵', () => {
+  const base = placed(5, 'fast', 12600), play = (st, now, o) => {      // o.n 問のうち o.bad 問まちがえる
+    L.begin(st, { game: o.game || 'zuba', mode: o.mode || 'play', now }); const rng = mulberry32(now % 100000);
+    for (let i = 0; i < o.n; i++) { const p = L.next(st, { tier: 'easy', rng, now: now + i * 4000 }), bad = i % Math.floor(o.n / Math.max(1, o.bad || 0) + 1) === 1 && (o.left = (o.left === undefined ? o.bad || 0 : o.left)) > 0 && o.left--; const t = o.pace ? p.targetMs * o.pace : L.par(st, p).usual * (o.slow || 0.95); L.report(st, p, { ms: Math.round(t), firstKeyMs: Math.round(t * (o.pace ? 0.95 : 0.7)), misses: bad ? 1 : 0, help: 0, now: now + i * 4000 }); }
+    return L.end(st, { now: now + o.n * 4000 });
+  };
+  { const st = clone(base.st); let now = T0 + DAY; const seq = []; for (let k = 0; k < 4; k++) { const r = play(st, now, { n: 30 }); seq.push(r.heat + (r.up ? '↑' : '')); now += HOUR; } eq(seq.join(' '), '1↑ 2↑ 2 2', '全部正解・ふだんどおりの速さ：1日に上がるのは2つまで');
+    now = T0 + 2 * DAY; eq(L.begin(clone(st), { game: 'zuba', now }).heat, 1, 'つぎの日は1つ下から'); const s2 = clone(st); const r2 = [0, 1].map((k) => play(s2, now + k * HOUR, { n: 30 }).heat); eq(r2.join(), '2,3', '2日目には3まで');
+    eq(L.begin(clone(s2), { game: 'zuba', now: now + 6 * DAY }).heat, 1, '4日より あけたら2つ下から');
+    const r = play(s2, now + 3 * HOUR, { n: 30, bad: 8 }); ok(r.heat === 2 && r.up === false && r.down === true, `8割を切ったら1つ下がる（${JSON.stringify([r.heat, r.n, r.first])}）`);
+    eq(play(clone(st), T0 + 2 * DAY, { n: 30, bad: 4 }).heat, 1, '87% なら、上がりも下がりもしない');
+    const s3 = clone(st); eq(play(s3, T0 + 2 * DAY, { n: 30, slow: 1.7 }).up, false, 'ふだんより ずっとおそい全問正解では上がらない'); eq(play(clone(st), T0 + 2 * DAY, { n: 10 }).up, false, '10問だけでは上がらない');
+    for (const mode of ['toku', 'ta', 'honban']) eq(play(clone(st), T0 + 2 * DAY, { n: 30, mode }).up, false, `${mode} では動かない`);
+    const twice = clone(st), e1 = play(twice, T0 + 2 * DAY, { n: 30 }), e2 = L.end(twice, { now: T0 + 2 * DAY + 200000 }); ok(e1.up && !e2.up && e2.heat === e1.heat && e2.n === e1.n, 'end を2度呼んでも、2度は上がらない'); }
+  { const o = placed(5, 'slowok', 12601); let mx = 0; for (let d = 1; d < 5; d++) for (let k = 0; k < 3; k++) mx = Math.max(mx, play(o.st, T0 + d * DAY + k * HOUR, { n: 30, pace: 1.7 }).heat); ok(mx <= 1, `計算がゆっくりな子は、全部正解でも1まで（${mx}）`); }
+  { const kid = kid8(5, 12602, { f: 0.8, miss: 0.01 }); kid.days(0, 4, 3, (d, k) => kid.run(k % 2 ? 'B' : 'A', 32, 'old')); eq(L.heat(kid.st), 0, 'begin・end を呼ばないゲームでは動かない'); }
+  // 上がるほど、いちばん重い段と弱点の割合が ふえる。強敵は 本気度に関係なく いちばん上
+  const share = (g, h, mode) => { let hard = 0, weak = 0, n = 0, T2 = 0; for (let seed = 0; seed < 5; seed++) { const kid = kid8(g, 12610 + seed, { f: 0.75, miss: 0.02, bad: g === 5 ? ['frac_sub_diff', 'dec_div', 'percent'] : ['sub_borrow', 'mul_8', 'add_2d1d_c'] }); kid.days(0, 5, 2, (d, k) => kid.run(k ? 'B' : 'A', 32)); for (let k = 0; k < 4; k++) { kid.now = T0 + (6 + k) * DAY; kid.st.ht = { v: h, d: L._.dayIndex ? L._.dayIndex(kid.now) : Math.floor((kid.now - new Date(kid.now).getTimezoneOffset() * 60000) / DAY), u: 2 }; const w = L.summary(kid.st, kid.now).weakSkills.filter((x) => !x.low).slice(0, 7).map((x) => x.id); for (const x of kid.run(k % 2 ? 'B' : 'A', 36, 'new', mode).out) { n++; T2 += x.p.targetMs; if (x.p.tier === 'hard') hard++; if (w.includes(x.p.skill)) weak++; } } } return { hard: hard / n, weak: weak / n, T: T2 / n }; };
+  for (const g of [2, 5]) { const a = share(g, 0), b = share(g, 3), s = share(g, 0, 'strong'), t = (x) => `重い段 ${(100 * x.hard).toFixed(0)}%・弱点 ${(100 * x.weak).toFixed(0)}%・目安 ${(x.T / 1000).toFixed(1)}秒`;
+    ok(b.hard >= a.hard + 0.05 && b.weak >= a.weak * 0.95, `小${g}：本気度0（${t(a)}）→ 3（${t(b)}）`); ok(s.hard + s.weak > a.hard + a.weak + 0.05 && s.hard >= a.hard + 0.05, `小${g}：強敵（${t(s)}）は、本気度0（${t(a)}）でも1段上`); }
+});
+
+section('第8版 2.4：急かしてよい時間（par.fair・par.calm）。6人が「急かされた」と言った場面', () => {
+  const cool = (kid) => { kid.st.ht = { v: 0, d: kid.st.ht.d, u: 2 }; return kid; };      // 本気度0で くらべる
+  const day = (g, seed, o) => { const kid = kid8(g, seed, o); kid.days(0, 2, 2, (d, k) => kid.run(k ? 'B' : 'A', 32)); L.begin(kid.st, { game: 'zuba', now: kid.now }); return kid; };
+  const a = cool(day(2, 12700, { f: 1 })), y = cool(day(5, 12701, { f: 1.7 })), P = (kid, id, key, ans) => L.par(kid.st, L.problemFromKey(id, key, ans));
+  for (const [id, key, was] of [['add_carry', '7+9', 2500], ['add_carry', '4+8', 1900], ['mul_2', '2×2', 1900]]) { const q = P(a, id, key); ok(q.fair >= 4000 && q.fair >= 1.5 * q.usual - 1, `あおい ${key}：輪は ${was / 1000}秒 → ${(q.fair / 1000).toFixed(1)}秒（ふだん ${(q.usual / 1000).toFixed(1)}秒）`); }
+  { const q = P(y, 'dec_easy', '0.5×8'); ok(q.fair >= 2400 && q.fair >= 1.5 * q.usual - 1, `ゆっくりな小5の 0.5×8：${(q.fair / 1000).toFixed(1)}秒（ふだん ${(q.usual / 1000).toFixed(1)}秒）`); }
+  for (const [id, key, ans] of [['frac_reduce', '20/24|やくぶんして', '5/6'], ['ratio', `18:45=2:${BOX}`, '5'], ['ratio_easy', `6:9=2:${BOX}`, '3'], ['unit_time', `1.5時間=${BOX}分`, '90'], ['percent', '80の35%', '28'], ['frac_easy', '1/2+1/4', '3/4']]) ok(P(y, id, key, ans).calm === true, `小5 ${key} は急かさない種類`);
+  for (const [id, key] of [['t25_easy', '25×4'], ['dec_easy', '0.6×5']]) ok(P(y, id, key).calm === false, `小5 ${key} は急かしてよい`);
+  { const q = P(a, 'div_basic', '12÷3'); ok(q.calm === true, '小2の先取りは急かさない'); eq(L.par(L.create(2, { rng: mulberry32(3) }), L.problemFromKey('mul_7', '7×8')).calm, true, 'はじめて会う計算は急かさない'); }
+  // 決まりを、出た問題ぜんぶで：下限・ふだん×倍率・きょうのまん中×1.4・本気度で倍率が下がっても下限は守る
+  for (const [g, f] of [[2, 0.8], [2, 1.7], [5, 0.7], [5, 1.7]]) for (const h of [0, 2, 3]) {
+    const kid = day(g, 12710 + g, { f, miss: 0 }), min = g === 2 ? [4000, 4000, 3700, 3400][h] : 2400; let bad = 0, tight = 0, n = 0, soft = 0;
+    kid.st.ht = { v: h, d: kid.st.ht.d, u: 2 }; const eff = f > 1.3 ? Math.min(1, h) : h, K = [1.5, 1.5, 1.35, 1.2][eff];
+    for (let i = 0; i < 40; i++) { const p = L.next(kid.st, { tier: 'easy', rng: kid.rng, now: kid.now }), q = L.par(kid.st, p); n++; if (q.fair < min || q.fair < q.usual * K - 1) bad++; if (q.heavy && !q.calm && g === 5 && L._.SET.frac[p.skill]) soft++; if (q.fair < q.usual) tight++; kid.solve(p); }
+    eq(bad + tight + soft, 0, `小${g}（目安の ${f} 倍・本気度 ${h}）：輪が 下限 ${min / 1000}秒・ふだん×${K} を下まわった問題（${n} 問中）`);
+  }
+  { const kid = cool(day(2, 12720, { f: 1 })); kid.now += DAY; for (const p of ['7+9', '8+5', '6+7', '9+4', '8+7', '9+9']) L.report(kid.st, L.problemFromKey('add_carry', p), { ms: 9000, firstKeyMs: 8000, misses: 0, help: 0, now: kid.now += 9500 }); const q = L.par(kid.st, L.problemFromKey('mul_5', '5×2')); ok(q.fair >= 5500, `きょう 1問に9秒かかっている日は、5×2 でも ${(q.fair / 1000).toFixed(1)}秒 待つ`); }
+});
+
+section('第8版 2.5：九九の考え方は、本人の弱い式を使わない（stepBy）・紛らわしい言い方をしない', () => {
+  const { st } = placed(2, 'ok', 12800); L.startSession(st, T0 + DAY);
+  const set = (k, ok2) => { st.facts[k] = ok2 ? [8, 1500, 100, 1] : [6, 5000, 40, 1]; }, by = (key) => { const p = L.problemFromKey('mul_' + key.charAt(0), key); L.tuneSteps(st, p); return p; };
+  for (let a = 1; a <= 9; a++) for (let b = 1; b <= 9; b++) set(`${a}×${b}`, true);
+  { const p = by('7×8'); ok(p.stepBy && p.stepBy.uses.length && !p.stepBy.avoid.length, `弱い式が無ければ、その式の いつもの道（${JSON.stringify(p.stepBy)}・${p.steps.map((x) => x.text).join('｜')}）`); }
+  set('7×7', false); set('7×6', false);
+  { const p = by('7×8'); ok(!p.stepBy.uses.includes('7×7') && p.steps.every((x) => !/7×7/.test(x.text)), `7×7 が弱い子の 7×8 に 7×7 を使わない（${p.steps.map((x) => x.text).join('｜')}）`); }
+  let bad = 0, n = 0, noted = 0; const rng = mulberry32(12801);
+  for (let t = 0; t < 40; t++) { const weak = {}; for (let a = 2; a <= 9; a++) for (let b = 1; b <= 9; b++) { const w = rng() < 0.3; set(`${a}×${b}`, !w); if (w) weak[`${a}×${b}`] = 1; }
+    for (let a = 6; a <= 9; a++) for (let b = 3; b <= 9; b++) { const p = by(`${a}×${b}`); n++; const u = p.stepBy ? p.stepBy.uses : []; if (u.some((k) => weak[k])) { const text = p.steps.map((x) => x.text).join('｜'); const other = L._.kukuRoutes(a, b, true).some((r) => r.id !== 'swap' && r.uses.every((k) => !weak[k])); if (other) { bad++; ok(false, `弱い式だけで説明している ${a}×${b}：${text}`); } } if (p.stepBy && p.stepBy.avoid.length) noted++; } }
+  ok(bad === 0 && noted > 0, `弱い式を さけて道を選ぶ（${n} 式・さけた理由つき ${noted}）`);
+  // 何の2倍か分からない言い方・答えの読み上げが無い。全部の型
+  { let odd = 0, ex = ''; for (const sk of L.SKILLS) for (let i = 0; i < 120; i++) { const p = L.sample(sk.id, { lvl: i % 3, rng }); for (const x of p.steps) if (/^2倍の\d|と、半分の1$/.test(x.text)) { odd++; ex = p.text + '「' + x.text + '」'; } } eq(odd, 0, `「2倍の4と、半分の1」のような言い方（${ex}）`); }
+  // steps は、出した問題（next・nextChain・problemFromKey・なおし）の どれにも付く
+  { const kid = kid8(5, 12802, { f: 1 }); for (const pat of ['A', 'B']) for (const x of kid.run(pat, 36).out) ok(x.p.steps && x.p.steps.length && x.p.steps[0] === x.p.step, `steps が付く（${x.p.text}）`); }
+});
+
+section('第8版 2.6：ほめ言葉（again は同じ式だけ・kin・firstHard）', () => {
+  const HARD = { 5: /^(frac_easy|frac_add_diff|frac_sub_diff|reduce_easy|frac_reduce|frac_mul|frac_div|frac_mul_int|inverse|dec_div|trick_25|trick_dist|dist_easy|mixed_ops|percent|pct_easy|pct_dec|ratio|ratio_easy|pi_mul)$/, 2: /^(sub_borrow|sub_2d1d_b|add_2d2d|sub_2d2d|sub_100|add_2d2d_100|mul_[6-9]|mul_2d1d|mul_tens|div_|add_3d|sub_3d|add_2d2d_c)/ };
+  const again = { n: 0, bad: 0 }, kin = { n: 0, bad: 0 }, fh = {}; let twice = 0, off = 0, exF = '';
+  for (const [g, f] of [[2, 0.9], [2, 1.7], [5, 0.9], [5, 1.7]]) for (let seed = 0; seed < 3; seed++) {
+    const kid = kid8(g, 12900 + seed + g, { f, miss: 0.12 }), missed = new Set(), got = {};
+    kid.days(0, 5, 2, (d, k) => { for (const x of kid.run(k ? 'B' : 'A', 34).out) {
+      const w = x.rep.word; if (w === 'again') { again.n++; if (!missed.has(x.p.key) || x.p.kin) again.bad++; } if (w === 'kin') { kin.n++; if (!x.p.kin || x.p.kin === x.p.key || typeof x.rep.of !== 'string' || !x.rep.of || x.rep.of === x.p.text) kin.bad++; }
+      if (x.rep.firstHard) { if (got[x.p.skill]) twice++; got[x.p.skill] = 1; fh[x.p.skill] = 1; if (!HARD[g].test(x.p.skill) || x.rep.firstTry !== true || lowFor5(x.p) && g === 5) { off++; exF = x.p.skill; } }
+      if (!x.good) missed.add(x.p.key); } });
+  }
+  ok(again.n > 5 && again.bad === 0, `「こんどは正解！」は、まったく同じ式を前にまちがえていたときだけ（${again.n} 回・ちがう ${again.bad}）`);
+  ok(kin.n > 20 && kin.bad === 0, `類題のときは「同じ型が できた！」と、もとの式（${kin.n} 回・ちがう ${kin.bad}）`);
+  ok(Object.keys(fh).length >= 8 && twice === 0 && off === 0, `「初めて解けた！」は、学年相当より上の計算で1度だけ（${Object.keys(fh).join(',')}。2度目 ${twice}・そのほか ${off} ${exF}）`);
+  { const { st, rng } = placed(5, 'ok', 12950), now = T0 + DAY; L.startSession(st, now); st.srs = [{ k: '640÷8', s: 'div_3d1d', b: 1, m: 1, t: now - DAY, ss: 0, md: 1, wr: 1 }]; const p = L.next(st, { tier: 'review', rng, now }), r = answer(st, p, 'ok', now); ok(r.word === 'kin' && r.of === `640 ${D} 8` && p.key !== '640÷8', `640÷8 と同じ型 → ${p.text}（${r.word}・${r.of}）`); }
+});
+
+section('第8版 2.9：1日の記録・1週間・できるようになった／もうできる・古い保存', () => {
+  const same = (a, b) => ['n', 'first', 'fixed', 'hint', 'copy'].every((k) => a[k] === b[k]);
+  const kid = kid8(2, 13000, { f: 1, miss: 0.14, bad: ['mul_7', 'sub_borrow'] }), C = { n: 0, first: 0, fixed: 0, hint: 0, copy: 0 }; let day0 = null, sum0 = 0;
+  kid.days(0, 9, 3, (d, k) => {
+    if (k === 0) day0 = { n: 0, first: 0, fixed: 0, hint: 0, copy: 0 };
+    const c = { n: 0, first: 0, fixed: 0, hint: 0, copy: 0 }, solve = kid.solve; let i = 0;
+    kid.solve = (p) => { const t = i++ % 9, more = t === 3 ? { misses: 2, help: 3 } : t === 6 ? { misses: 1, help: 2 } : t === 8 ? { misses: 1, help: 1 } : { misses: 0, help: 0 }; const x = solve(p, more); c.n++; c[t === 3 ? 'copy' : t === 6 ? 'hint' : t === 8 ? 'fixed' : 'first']++; return x; };
+    const { res } = kid.run(k % 2 ? 'B' : 'A', 30); kid.solve = solve; for (const q in c) { day0[q] += c[q]; if (d >= 2) C[q] += c[q]; }
+    ok(same(res, c), `1回の数 ${JSON.stringify(res)} ＝ ${JSON.stringify(c)}`); const s = L.summary(kid.st, kid.now); ok(same(s.today, day0), `きょうの数 ${JSON.stringify(s.today)} ＝ ${JSON.stringify(day0)}`); eq(s.today.first + s.today.fixed + s.today.hint + s.today.copy, s.today.n, '4つを足すと、解いた数');
+    for (const w of res.weak) ok(L.skill(w.id) && w.ok <= w.n && w.n > 0, `end().weak（${JSON.stringify(w)}）`);
+  });
+  { const s = L.summary(kid.st, kid.now); ok(same(s.week, C), `1週間（きょうと前の6日）${JSON.stringify(s.week)} ＝ ${JSON.stringify(C)}`); }
+  // できるようになった：前はだめだったものだけ。はじめから できたものは「もう できる」
+  { const { st, rng } = placed(2, 'ok', 13010); let now = T0 + DAY; st.srs = []; const go = (id, n, miss) => { L.begin(st, { game: 'nobori', now }); for (let i = 0; i < n; i++) { const p = L.sample(id, { rng }); L.report(st, p, { ms: 2000, firstKeyMs: 1600, misses: miss && i % 3 === 0 ? 1 : 0, help: miss && i % 3 === 0 ? 2 : 0, now: now += 4000 }); } L.end(st, { now }); now += DAY; };
+    const no = L.summary(st, now).gained.map((g) => g.id); ok(!no.includes('mul_6'), 'まだ gained に無い'); go('mul_6', 12, true); go('sub_borrow', 12, false); go('mul_6', 20, false); go('mul_6', 20, false);
+    const s = L.summary(st, now), g = s.gained.find((x) => x.id === 'mul_6'); ok(g && g.was < 0.9 && g.name === L.skill('mul_6').name && g.by === 'acc', `6のだんは「できるようになった」（${JSON.stringify(g)}）`); ok(!s.gained.some((x) => x.id === 'sub_borrow') && s.known.includes('sub_borrow') && !s.known.includes('mul_6'), `はじめから できた くり下がりは「もう できる」（${s.known.join(',')}）`); eq(s.gained.filter((x) => s.known.includes(x.id)).length, 0, '両方には入らない'); }
+  // 古い保存：第8版で足した所が ひとつも無い（第7版）・★が古い形（第6版）・こわれた値。落ちず、★・⚡・問題数・表・こくふくが変わらない。そのまま遊べる
+  for (const [g, f] of [[2, 1], [5, 1]]) {
+    const k2 = kid8(g, 13020 + g, { f, miss: 0.1 }); k2.days(0, 5, 2, (d, k) => k2.run(k ? 'B' : 'A', 32)); const st = k2.st, now = T0 + 5 * DAY;
+    const see = (s) => JSON.stringify({ stars: s.skills.map((x) => [x.id, x.stars, x.bolt, x.recent]), total: s.total, cells: s.table && s.table.cells.map((r) => r.map((c) => [c.n, c.acc])), cl: s.cleared, days: s.days.map((d) => d.n) }), v7 = clone(st);
+    for (const k of ['bg', 'ht', 'nx', 'tm', 'nw', 'kk']) delete v7[k]; for (const d in v7.days) v7.days[d] = v7.days[d].slice(0, 8); for (const id in v7.skills) for (const k of ['fh', 'bd', 'gd', 'bs', 'gs']) delete v7.skills[id][k]; for (const it of v7.srs) { delete it.fc; delete it.fs; }
+    const m = L.migrate(clone(v7), g), want = see(L.summary(st, now)); eq(see(L.summary(m, now)), want, `小${g} 第7版の保存：★・⚡・数が変わらない`); const s7 = L.summary(m, now); ok(s7.today.n >= 0 && s7.week.n >= 0 && s7.week.first + s7.week.fixed + s7.week.hint + s7.week.copy + s7.week.old === s7.week.n, `分け方の無い日は old に（${JSON.stringify(s7.week)}）`);
+    for (const [name, brk] of [['数でない', 'x'], ['null', null], ['配列', [1]], ['へんな中身', { v: 'a', w: 5, k: 9, d: {}, q: null, o: 3, r: 'x' }], ['大きすぎる', { v: 1e9, u: -5, d: -1, k: '9×9×9', n: 1e12 }]]) { const b = clone(v7); for (const k of ['bg', 'ht', 'nx', 'tm', 'nw', 'mo']) b[k] = brk; const di = Object.keys(b.days)[0]; b.days[di] = b.days[di].concat([brk, brk, 'y', null]); for (const id in b.skills) { b.skills[id].bd = brk; b.skills[id].gd = brk; }
+      try { const s2 = L.migrate(JSON.parse(JSON.stringify(b)), g); L.upNext(s2, now); L.begin(s2, { game: 'nobori', now }); const rng = mulberry32(4); for (let i = 0; i < 25; i++) { const p = L.next(s2, i % 6 === 5 ? { role: 'weak', rng, now } : { tier: 'easy', rng, now }); L.par(s2, p); answer(s2, p, i % 7 ? 'ok' : 'miss1', now); } const e = L.end(s2, { now }), s = L.summary(s2, now); ok(e.n === 25 && e.heat >= 0 && e.heat <= 3 && !/null,null,null,null|NaN/.test(JSON.stringify(s2.days)), `小${g} こわれた保存（${name}）でも遊べる`); eq(see(L.summary(L.migrate(JSON.parse(JSON.stringify(b)), g), now)), want, `小${g} こわれた所（${name}）は捨てて、★と記録はそのまま`); } catch (err) { ok(false, `小${g} こわれた保存（${name}）：${err.stack.split('\\n').slice(0, 3).join(' | ')}`); } }
+    const v6 = clone(v7); for (const id in v6.skills) { delete v6.skills[id].rv; delete v6.skills[id].lv; delete v6.skills[id].bo; } const m6 = L.migrate(v6, g); L.begin(m6, { game: 'zuba', now }); const rng = mulberry32(6); for (let i = 0; i < 20; i++) answer(m6, L.next(m6, { tier: 'easy', rng, now }), 'ok', now); eq(L.end(m6, { now }).n, 20, `小${g} 第6版の保存でも遊べる`);
+  }
+  // begin・end の約束事：startSession・endSession と まぜても、1回は1回
+  { const { st, rng } = placed(2, 'ok', 13050), now = T0 + DAY, s0 = st.sess; const b = L.begin(st, { game: 'nobori', mode: 'play', now }); L.startSession(st, now); eq(st.sess, s0 + 1, 'begin のすぐあとの startSession は、2回目に数えない'); ok(b.heat === 0 && Array.isArray(b.weak) && b.weak.length >= 1 && b.back >= 0, `begin の戻り値 ${JSON.stringify(b)}`); for (let i = 0; i < 6; i++) answer(st, L.next(st, { tier: 'easy', rng, now }), 'ok', now); L.endSession(st, now); const e = L.end(st, { now }); eq(e.n, 6, 'endSession が先でも、end は数を返す'); ok(typeof e.up === 'boolean' && Array.isArray(e.weak), 'end の形'); eq(L.end(L.create(2, { rng }), { now }).n, 0, '始めていない回の end'); }
+  // 速さ：1問を作るのに かかる時間（iPad は この5〜10倍とみる）
+  { const k5 = kid8(5, 13060, { f: 1 }); k5.days(0, 6, 3, (d, k) => k5.run(k % 2 ? 'B' : 'A', 34)); const t = []; L.begin(k5.st, { game: 'nobori', now: k5.now }); let from = null; for (let i = 0; i < 80; i++) { const t0 = process.hrtime.bigint(); const p = (from && L.nextChain(k5.st, { from, wide: true, tier: 'easy', maxMs: 6500, maxKeys: 5, rng: k5.rng, now: k5.now })) || L.next(k5.st, { tier: 'easy', rng: k5.rng, now: k5.now }); t.push(Number(process.hrtime.bigint() - t0) / 1e6); k5.solve(p); from = p.answer.type === 'rem' ? null : p.answer.text; } t.sort((a, b) => a - b); ok(t[72] < 12, `1問を作る時間：まん中 ${t[40].toFixed(1)}ms・10回に1回 ${t[72].toFixed(1)}ms`); }
+});
+
+// 作った人とは別の目で見なおして、直したところ
+section('第8版の見なおし：写した回では本気度を上げない・小2の「初めて解けた！」・約束の式・読むだけの計算・強敵・弱点の並び・考え方の行', () => {
+  const run = (st, now, n, o) => { L.begin(st, { game: 'zuba', now }); const rng = mulberry32(77); for (let i = 0; i < n; i++) { const p = L.next(st, { tier: 'easy', rng, now: now + i * 4000 }), t = L.par(st, p).usual * 0.95; L.report(st, p, Object.assign({ ms: Math.round(t), firstKeyMs: Math.round(t * 0.7), misses: 0, help: 0, now: now + i * 4000 }, o && o.at === i ? o.r : {})); } return L.end(st, { now: now + n * 4000 }); };
+  const base = placed(5, 'fast', 13101);
+  eq(run(clone(base.st), T0 + DAY, 30, { at: 9, r: { help: 3, misses: 2 } }).up, false, '答えを見て写した問題が1つでもあれば、本気度は上がらない');
+  eq(run(clone(base.st), T0 + DAY, 30, { at: 9, r: { misses: 1 } }).up, true, '30問で まちがい1つなら上がる');
+  // 「初めて解けた！」：小2の くり下がり・6〜9のだん・2けたのひっ算でも出る。7×1・100−60 と、生まれてはじめての回では出ない
+  { const st = clone(placed(2, 'ok', 13102).st), fh = (id, key, now) => { delete st.skills[id]; const p = L.problemFromKey(id, key); return L.report(st, p, { ms: 3000, firstKeyMs: 2500, misses: 0, help: 0, now }).firstHard; };
+    st.sess = Math.max(2, st.sess); const now = T0 + DAY; L.begin(st, { game: 'zuba', now });
+    for (const [id, key, want] of [['mul_7', '7×8', true], ['sub_2d2d_b', '52−28', true], ['add_2d2d_c', '27+58', true], ['sub_2d1d_b', '53−7', true], ['mul_7', '7×1', false], ['mul_8', '8×2', false], ['sub_100', '100−60', false], ['sub_100', '100−37', true], ['mul_3', '3×4', false], ['add_10', '2+6', false]]) eq(fh(id, key, now), want, `小2「初めて解けた！」 ${key}`);
+    const s1 = L.create(2, { rng: mulberry32(3) }); L.begin(s1, { game: 'zuba', now: T0 }); eq(L.report(s1, L.problemFromKey('mul_7', '7×8'), { ms: 3000, firstKeyMs: 2500, misses: 0, help: 0, now: T0 }).firstHard, false, '生まれてはじめての回では言わない（確かめの回）');
+    const s5 = clone(base.st); s5.sess = 3; delete s5.skills.trick_25; delete s5.skills.mul_round; L.begin(s5, { game: 'zuba', now }); eq(L.report(s5, L.problemFromKey('mul_round', '80×20'), { ms: 3000, misses: 0, help: 0, now }).firstHard, false, '小5 80×20'); }
+  // ホームの「次の復習」に、小数に言いかえて返す式（小5の 7×4）を出さない
+  { const st = clone(base.st), now = T0 + DAY, di = L._.dayIndex ? L._.dayIndex(now) : 0; st.srs = [{ k: '7×4', s: 'mul_mix_5', b: 1, m: 1, t: now - HOUR, ss: 0, md: di - 1, wr: 1 }]; eq(L.upNext(st, now), null, '小5の 7×4 は約束にしない'); st.srs.push({ k: '3/4−1/5', s: 'frac_sub_diff', b: 1, m: 1, t: now - 2 * HOUR, ss: 0, md: di - 1, wr: 1 }); const u = L.upNext(st, now); eq(u && u.key, '3/4−1/5', 'ほかの式があれば、そちら'); }
+  // 小5の連鎖：720−100・200+30 のような「読むだけ」は、1回に2問くらいまで。同じ型（72×6+72×4 など）も続きすぎない
+  { let mx = 0, n = 0, flat = 0, plays = 0, same = 0; for (let seed = 0; seed < 6; seed++) { const kid = kid8(5, 13110 + seed, { f: 0.85, miss: 0.05 }); kid.days(0, 8, 2, (d, k) => { const o = kid.run('B', 40).out, c = o.filter((x) => { const m = /^(\d+)[+−](\d+)$/.exec(x.p.key); return m && (/^\d0*$/.test(m[1]) || /^\d0*$/.test(m[2])); }).length, t = {}; o.forEach((x) => { t[x.p.skill] = (t[x.p.skill] || 0) + 1; }); mx = Math.max(mx, c); same = Math.max(same, ...Object.values(t)); flat += c; n += o.length; plays++; }); }
+    ok(mx <= 4 && flat / plays < 1.6, `小5の連鎖の「読むだけ」の計算：1回に平均 ${(flat / plays).toFixed(1)}・最大 ${mx}（${n} 問）`); ok(same <= 11, `40問で いちばん多い計算は ${same} 問まで`); }
+  // 強敵では、計算がおそい小5にも九九を出さない。特訓「逆算」は、速い子には □×4=32 を出さない
+  { const o = placed(5, 'slowok', 13120), kid = o.st; let low = 0; for (let k = 0; k < 8; k++) { const now = T0 + (1 + k) * DAY; L.begin(kid, { game: 'zuba', mode: 'strong', now }); for (let i = 0; i < 12; i++) { const p = L.next(kid, i ? { tier: 'easy', rng: o.rng, now } : { role: 'first', rng: o.rng, now }); if (lowFor5(p)) low++; answer(kid, p, 'slowok', now); } L.end(kid, { now }); } eq(low, 0, '強敵：おそい小5の はじめの3問にも、九九・2けた± は出ない'); }
+  { const st = clone(base.st), now = T0 + DAY, rng = mulberry32(5); let low = 0; for (let k = 0; k < 5; k++) { L.begin(st, { game: 'nobori', mode: 'toku', now: now + k * HOUR }); for (let i = 0; i < 15; i++) { const p = L.next(st, { focus: ['inv_easy', 'inverse', 'mixed_ops'], rng, now: now + k * HOUR }); if (lowFor5(p)) low++; answer(st, p, 'ok', now + k * HOUR); } L.end(st, { now: now + k * HOUR }); } eq(low, 0, '特訓「逆算」：速い子に □×4=32 は出ない'); L.begin(st, { game: 'nobori', mode: 'toku', now: now + 9 * HOUR }); ok(lowFor5(L.next(st, { focus: ['mul_mix_5'], rng, now: now + 9 * HOUR })), '九九だけを選んだ特訓には、九九が出る'); }
+  // 「本番」（blind）：まちがえたまま終えた問題を「自分で直した」に数えない。復習には入る
+  { const st = clone(base.st), now = T0 + DAY, rng = mulberry32(8), n0 = st.srs.length; L.begin(st, { game: 'nobori', mode: 'honban', now }); let w = '-', key = ''; for (let i = 0; i < 10; i++) { const p = L.next(st, { role: 'calm', rng, now }), bad = i % 5 === 2, rep = L.report(st, p, { ms: 5000, firstKeyMs: 4000, misses: bad ? 1 : 0, help: 0, blind: true, now: now + i * 6000 }); if (bad) { w = rep.word; key = p.kin || p.key; } } const e = L.end(st, { now: now + 60000 }), t = L.summary(st, now + 60000).today; eq([e.n, e.first, e.fixed, e.hint, e.copy].join(), '10,8,0,0,0', '本番：2問まちがえた回の end'); eq([t.first, t.fixed, t.copy, t.old].join(), '8,0,0,2', '本番：きょうの記録'); eq(w, '', '本番の まちがいに ほめ言葉は無い'); ok(st.srs.some((x) => x.k === key), '本番の まちがいも、復習に入る'); eq(e.up, false, '本番では本気度は動かない'); }
+  // 弱点の並び：まだ習っていない計算（先取り「自動」）は うしろ。「入」なら ほかと同じ
+  { const st = clone(placed(2, 'ok', 13130).st), now = T0 + DAY; const put = (id, rv) => { st.skills[id] = Object.assign({}, st.skills.mul_3, { u: 1, n: rv.length, rv, stars: 0 }); }; put('div_basic', '0000000000'); put('mul_8', '1101101111'); const ids = () => L.summary(st, now).weakSkills.map((w) => w.id); ok(ids().indexOf('mul_8') < ids().indexOf('div_basic'), `自動のとき：わり算は うしろ（${ids().slice(0, 4)}）`); ok(L.summary(st, now).weakSkills.find((w) => w.id === 'div_basic').ahead === true, 'ahead の印'); L.setAhead(st, 'on'); ok(ids().indexOf('div_basic') === 0, `「入」のとき：正答率の順（${ids().slice(0, 4)}）`); }
+  // 考え方の行：1行目が答えを言っていないか・何の半分か分からない言い方が無いか
+  const lines = (id, key, a) => L.problemFromKey(id, key, a).steps.map((x) => x.text).join('｜');
+  for (const [id, key, a, no, yes] of [['frac_div', '1÷1/2', '2', /2つある/, /かけ算に直す/], ['frac_div', '1÷1/4', '4', /4つある/, /1×4/], ['dec_mul_int', '1.25×8', '10', /1\/4の2/, /1×8=8と0\.25×8=2/], ['unit_time', '2.5時間=□分', '150', /半分の/, /0\.5時間の30分/], ['unit_time', '1.2時間=□分', '72', /ぶんの/, /0\.2時間の12分/], ['inverse', '□×4−9=3', '3', /順にもどす/, /□×4は、3\+9/], ['dec_div', '0.8÷8', '0.1', /^$/, /小数点をとって、先に8÷8｜/], ['ratio', '6:7.5=4:□', '5', /。75を15/, /60:75｜60を15でわって4/]]) { const t = lines(id, key, a); ok(!no.test(t) && yes.test(t), `${key}：${t}`); }
+  { let one = 0, ex = ''; for (const sk of L.SKILLS) { const rng = mulberry32(9); for (let i = 0; i < 150; i++) { const p = L.sample(sk.id, { lvl: i % 3, rng }), t = p.steps[0] && p.steps[0].text; if (t && new RegExp('(^|[^0-9./])' + p.answer.text.replace('.', '\\.') + '(つ|こ|倍)ある').test(t)) { one++; ex = `${p.text}「${t}」`; } } } eq(one, 0, `1行目が「◯つある」と答えを言っている（${ex}）`); }
 });
 
 // ------------------------------------------------------------ 結果

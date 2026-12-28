@@ -20,7 +20,8 @@ const bot = require('./bot');
 const HELP = `使い方: node tools/playtest/run.js --url <URL> [オプション]
 
   --url <URL>          ゲームのページ（必須）
-  --persona <名前>     aoi | yuki | aoi_slow | yuki_slow | fast | slow | mash | idle（既定 aoi）
+  --persona <名前>     aoi | yuki | aoi_slow | yuki_slow | fast | slow | copy | careless | mash | idle（既定 aoi）
+                       copy ＝ でたらめに押して、出た答えを写す子（既定のプレイヤー aoi）／careless ＝ 速いが4回に1回まちがえ、自分で直す子（既定 yuki）
                        aoi_slow / yuki_slow は、同じ子で「流暢の目安より遅い」場合。調整は速い子・遅い子の両方で確かめる
   --player <id>        aoi | yuki | guest。localStorage の kg1:current に入れる
                        （既定：persona が aoi / aoi_slow なら aoi、yuki / yuki_slow なら yuki、ほかは guest）
@@ -41,6 +42,7 @@ const HELP = `使い方: node tools/playtest/run.js --url <URL> [オプション
   --sessions <回>      続けて何回も遊ぶ（毎回ブラウザを開き直し、保存を持ち越す。出力は <out>/s01, s02, …）
   --day-step <日>      --sessions のとき、1回ごとに時計を何日進めるか（既定 0。1 なら毎日1回ずつ遊んだことになる）
   --hint <0〜1>        手が止まった問題で、ヒントボタンを押す割合（aoi_slow / yuki_slow だけ。既定 0.35 / 0.4。0 で押さない）
+  --fork <どちら>      分かれ道（state().fork）で選ぶほう：hard | easy | mix（既定。半々）| 0〜1（むずかしいほうの割合）
   --hold <0〜1>        押している時間つきのタップにする割合（既定 0.15。0 で全部 page.touchscreen.tap）
   --rollover <0〜1>    前のキーを離す前に次のキーを押す割合（既定 0。2本指で速く打つ子の再現）
   --shot-every <秒>    定期撮影の間隔（既定 10。0 でなし）
@@ -99,7 +101,7 @@ async function runOnce(c) {
   const persona = bot.persona(c.personaName, { seed: c.seed, memory: memory || undefined, overrides });
   const s = await bot.launch({
     viewport: c.viewport, dpr: c.dpr, out: c.out, video: c.video, player: c.player, storage, dayOffset: c.dayOffset,
-    shotEvery: c.shotEvery, bursts: c.bursts, headless: c.headless, verbose: !c.quiet,
+    shotEvery: c.shotEvery, bursts: c.bursts, fork: c.fork, headless: c.headless, verbose: !c.quiet,
   });
   current = s;
   const log = (m) => s.log(String(m));
@@ -218,6 +220,7 @@ async function main() {
     // 何回も遊ぶときは保存の持ち越しが要る。指定が無ければ出力先の中に置く
     profileDir: args.profileDir && args.profileDir !== true ? path.resolve(String(args.profileDir)) : (sessions > 1 ? path.join(out, 'profile') : null),
     reset: !!args.reset, dayOffset: numArg(args.dayOffset, 0),
+    fork: args.fork == null || args.fork === true ? 'mix' : isNaN(Number(args.fork)) ? String(args.fork) : Number(args.fork),
     hint: args.hint != null && args.hint !== true ? Number(args.hint) : null,
     hold: args.hold != null ? Number(args.hold) : undefined, rollover: args.rollover != null ? Number(args.rollover) : undefined,
     shotEvery: numArg(args.shotEvery, 10), bursts: !args.noBursts, headless: !args.headed, quiet: !!args.quiet,
