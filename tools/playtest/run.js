@@ -40,6 +40,7 @@ const HELP = `使い方: node tools/playtest/run.js --url <URL> [オプション
   --day-offset <日>    ページの時計を何日か進める（「次の日」の再現。小数も可）
   --sessions <回>      続けて何回も遊ぶ（毎回ブラウザを開き直し、保存を持ち越す。出力は <out>/s01, s02, …）
   --day-step <日>      --sessions のとき、1回ごとに時計を何日進めるか（既定 0。1 なら毎日1回ずつ遊んだことになる）
+  --hint <0〜1>        手が止まった問題で、ヒントボタンを押す割合（aoi_slow / yuki_slow だけ。既定 0.35 / 0.4。0 で押さない）
   --hold <0〜1>        押している時間つきのタップにする割合（既定 0.15。0 で全部 page.touchscreen.tap）
   --rollover <0〜1>    前のキーを離す前に次のキーを押す割合（既定 0。2本指で速く打つ子の再現）
   --shot-every <秒>    定期撮影の間隔（既定 10。0 でなし）
@@ -93,7 +94,9 @@ async function runOnce(c) {
     storage = readJson(path.join(c.profileDir, 'localStorage.json'));
     memory = readJson(path.join(c.profileDir, `bot-memory-${c.personaName}.json`));
   }
-  const persona = bot.persona(c.personaName, { seed: c.seed, memory: memory || undefined });
+  const base = bot.PERSONAS[c.personaName];
+  const overrides = c.hint != null && base && base.hint ? { hint: Object.assign({}, base.hint, { press: c.hint }) } : undefined;
+  const persona = bot.persona(c.personaName, { seed: c.seed, memory: memory || undefined, overrides });
   const s = await bot.launch({
     viewport: c.viewport, dpr: c.dpr, out: c.out, video: c.video, player: c.player, storage, dayOffset: c.dayOffset,
     shotEvery: c.shotEvery, bursts: c.bursts, headless: c.headless, verbose: !c.quiet,
@@ -215,6 +218,7 @@ async function main() {
     // 何回も遊ぶときは保存の持ち越しが要る。指定が無ければ出力先の中に置く
     profileDir: args.profileDir && args.profileDir !== true ? path.resolve(String(args.profileDir)) : (sessions > 1 ? path.join(out, 'profile') : null),
     reset: !!args.reset, dayOffset: numArg(args.dayOffset, 0),
+    hint: args.hint != null && args.hint !== true ? Number(args.hint) : null,
     hold: args.hold != null ? Number(args.hold) : undefined, rollover: args.rollover != null ? Number(args.rollover) : undefined,
     shotEvery: numArg(args.shotEvery, 10), bursts: !args.noBursts, headless: !args.headed, quiet: !!args.quiet,
   };

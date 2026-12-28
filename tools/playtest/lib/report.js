@@ -29,7 +29,10 @@ const sec = (ms, d) => (ms == null ? '-' : (ms / 1000).toFixed(d == null ? 1 : d
 const pct = (x, d) => (x == null || isNaN(x) ? '-' : (x * 100).toFixed(d || 0) + '%');
 const num = (x, d) => (x == null || isNaN(x) ? '-' : Number(x).toFixed(d == null ? 1 : d));
 // 流れを追うときに「演出」とは数えないイベント（キー・問題・正解・ミス・場面と、入力が無視されたという知らせ）
-const SILENT_EVENTS = { key: 1, problem: 1, correct: 1, miss: 1, scene: 1, xkey: 1, ignored: 1, guarded: 1, cheat: 1 };
+const SILENT_EVENTS = { key: 1, problem: 1, correct: 1, miss: 1, scene: 1, xkey: 1, ignored: 1, guarded: 1, cheat: 1, help: 1, erase: 1, tell: 1 };
+// 助けの段（KG.Help が events に積む。level 1 考え方・2 1けた・3 答え、by ＝ きっかけ）
+const HELP_LV = ['なし', '考え方', '1けた', '答え'];
+const HELP_BY = { button: 'ボタン', miss: 'まちがい', auto: '時間', safety: '保険' };
 const TIERS = ['sure', 'easy', 'core', 'hard'];
 
 // 「まず見る所」のしきい値
@@ -130,6 +133,21 @@ function analyze(run) {
   A.deadEnd = { n: P.filter((p) => p.deadEndFrom != null).length, ms: sum(P.map((p) => p.deadEndMs || 0)) };
   A.review = P.filter((p) => p.review).length;
   A.revealed = P.filter((p) => p.revealed).length;
+  // 助けの段：どこまで見て、そのあと自分で解けたか（答えまで見た＝写した）。KG.Help の無いゲームでは used は 0
+  {
+    const lv = (p) => Math.max(p.help || 0, p.revealed && p.help ? 3 : 0);
+    const H = P.filter((p) => lv(p) > 0 || p.hintPress || p.erases);
+    const by = { button: 0, miss: 0, auto: 0, safety: 0 };
+    for (const p of H) for (const b of p.helpBy || []) { const k = b.split(':')[1]; if (by[k] != null) by[k]++; }
+    const top = (n) => H.filter((p) => lv(p) === n);
+    const U = H.filter((p) => lv(p) > 0);
+    A.help = {
+      seen: run.eventCounts && run.eventCounts.help ? run.eventCounts.help : 0, used: U.length, press: sum(P.map((p) => p.hintPress || 0)), pressN: P.filter((p) => p.hintPress).length, by,
+      idea: top(1).length, digit: top(2).length, copy: top(3).length,
+      ideaSolved: top(1).filter((p) => p.outcome === 'solved').length, ownSolved: U.filter((p) => lv(p) < 3 && p.outcome === 'solved').length, done: U.filter((p) => p.outcome === 'solved').length,
+      erases: (run.eventCounts || {}).erase || 0, eraseN: P.filter((p) => p.erases).length, tell: (run.eventCounts || {}).tell || 0,
+    };
+  }
   A.aboveGrade = P.filter((p) => p.gradeGap > 0).length;
   A.distracted = P.filter((p) => p.distractMs > 0).length;
   A.long = solved.filter((p) => p.totalMs > HINTS.longProblemMs).length;
@@ -239,6 +257,7 @@ function analyze(run) {
   for (let i = 0; i < acts.length; i++) {
     const nextAct = i + 1 < acts.length ? acts[i + 1].T : Infinity;
     const nx = O.find((o) => o.shownT > acts[i].T);
+    if (acts[i].name === 'hint' || acts[i].name === 'erase') continue;      // 問題の途中で押すもの（次の問題までの時間は、解く時間）
     if (nx && nx.shownT < nextAct && nx.shownT - acts[i].T < 15000) (A.actLead[acts[i].name] = A.actLead[acts[i].name] || []).push(nx.shownT - acts[i].T);
   }
   // 問題が出ない場面に、1回あたりどれだけいたか（結果の画面など）
@@ -552,6 +571,11 @@ function summarize(run, A) {
     if (A.byScene.length > 1) L.push(`  場面ごと: ${A.byScene.map((b) => `${b.scene} ${sec(b.ms)} で ${b.solved} 問（1分あたり ${num(b.ms > 0 ? b.solved / (b.ms / 60000) : null)}）`).join('  ')}   ※問題は「出た時の場面」で数える`);
     const mk = Object.keys(A.missKinds).map((k) => `${MISS[k] || k} ${A.missKinds[k]}`).join(', ');
     L.push(`初回正答率 ${pct(A.acc)}（${A.firstTry}/${A.decided}。分母は答えを出した問題${A.missedUnsolved ? `＝解いた ${A.solved}＋ミスしたまま終わった ${A.missedUnsolved}` : ''}）  ミス ${A.misses} 回${mk ? `（${mk}）` : ''}  答えが表示された問題 ${A.revealed}  よそ見 ${A.distracted}`);
+    if (A.help.used || A.help.press || A.help.erases) {
+      const H = A.help;
+      L.push(`助けの段: 見た問題 ${H.used}（${pct(H.used / A.attempted)}。考え方まで ${H.idea} / 1けたまで ${H.digit} / 答えまで ${H.copy}）  ヒントボタン ${H.press} 回（${H.pressN} 問）  きっかけ: ${Object.keys(H.by).map((k) => `${HELP_BY[k]} ${H.by[k]}`).join('・')}`);
+      L.push(`  そのうち、自分で解けた ${pct(H.done ? H.ownSolved / H.done : null)}（${H.ownSolved}/${H.done}）  答えを写した ${pct(A.solved ? H.copy / A.solved : null)}（解いた問題ぜんぶの中で。${H.copy}/${A.solved}）  わくを たたいて消した ${H.erases} 回（消し方の案内 ${H.tell} 回）`);
+    }
     if (A.softMisses) L.push(`  ほかに、違うキーを押したがゲームがミスに数えなかったもの ${A.softMisses} 回（一の位から打った・約分前・分数の打ち方）`);
     if (A.formErr.forgiven + A.formErr.counted) L.push(`  分数の打ち方をまちがえた ${A.formErr.forgiven + A.formErr.counted} 問（分子から打った ${A.formErr.numFirst} / 「分の」を押し忘れた ${A.formErr.noSlash}）: ミスにされなかった ${A.formErr.forgiven} / ミスにされた ${A.formErr.counted}（契約では、打ち方のまちがい＝form はミスにしない）`);
     if (A.onesFirst.forgiven + A.onesFirst.counted) L.push(`  一の位から打ち始めた ${A.onesFirst.forgiven + A.onesFirst.counted} 問: ミスにされなかった ${A.onesFirst.forgiven} / ミスにされた ${A.onesFirst.counted}（契約では、2けた以上の整数で1問に1回まではミスにしない）`);
@@ -768,7 +792,7 @@ function problemsTable(run) {
   (run.problems || []).forEach((p, i) => {
     let rank = '';
     if (p.outcome === 'solved') { while (ci < cor.length && cor[ci].key !== undefined && cor[ci].key !== p.key) ci++; if (ci < cor.length && cor[ci].rank != null) rank = `rank ${cor[ci].rank}`; ci++; }
-    const memo = [rank, p.review ? '復習' : '', p.revealed ? '答え表示' : '', p.distractMs ? 'よそ見' : '', p.blockedMs > 50 ? `待ち${p.blockedMs}ms` : '', p.keyWaitMs ? `キー待ち${p.keyWaitMs}ms` : '',
+    const memo = [rank, p.review ? '復習' : '', p.help ? `助け${p.help}${HELP_LV[p.help]}(${(p.helpBy || []).map((b) => HELP_BY[b.split(':')[1]] || b).join('→')})` : '', p.hintPress ? `ヒント押し${p.hintPress}` : '', p.erases ? `わく消し${p.erases}` : '', p.revealed ? '答え表示' : '', p.distractMs ? 'よそ見' : '', p.blockedMs > 50 ? `待ち${p.blockedMs}ms` : '', p.keyWaitMs ? `キー待ち${p.keyWaitMs}ms` : '',
       p.softMisses ? `数えないミス${p.softMisses}` : '', p.staleTaps ? '入れ替わりに打鍵' : '', p.blockedTaps ? `無視${p.blockedTaps}` : '', p.drops ? `取りこぼし${p.drops}` : '', p.gradeGap ? `学年+${p.gradeGap}` : '', p.timed ? 'timed' : ''].filter(Boolean).join(' ');
     L.push(`${String(i + 1).padStart(3)} ${(p.shownT / 1000).toFixed(1).padStart(7)}  ${String(p.scene || '').padEnd(8)}  ${String(p.tier || '').padEnd(5)}  ${String(p.skill || '').padEnd(15)}  ${String(p.text || p.key || '').padEnd(20)}  ${String(p.planThinkMs).padStart(6)}  ${String(p.thinkMs == null ? '-' : p.thinkMs).padStart(6)}  ${String(p.totalMs == null ? '-' : p.totalMs).padStart(6)}  ${String(p.misses).padStart(3)}${(p.missKinds || []).length ? ':' + p.missKinds.map((k) => k[0]).join('') : ''}   ${String(OUTCOME[p.outcome] || (p.outcome === 'solved' ? '正解' : p.outcome || '')).padEnd(8)}  ${memo}`);
   });
@@ -788,6 +812,9 @@ function timeline(run) {
     else if (p.outcome && p.endT != null) add(p.endT, `     ${OUTCOME[p.outcome] || p.outcome}（${p.key}）`);
   }
   for (const e of run.events || []) {
+    if (e.type === 'help') { add(evT(e), `     助け ${e.level}：${HELP_LV[e.level] || ''}（${HELP_BY[e.by] || e.by}。${e.key}）`); continue; }
+    if (e.type === 'erase') { add(evT(e), `     わくを たたいて消した（${e.key}）`); continue; }
+    if (e.type === 'tell') { add(evT(e), `     「わくを押すと消せる」の案内（${e.key}）`); continue; }
     if (SILENT_EVENTS[e.type] && e.type !== 'cheat') continue;
     const c = Object.assign({}, e); delete c._T; delete c._t; delete c.t; delete c.type;
     add(evT(e), `   * ${e.type} ${JSON.stringify(c).slice(0, 160)}`);

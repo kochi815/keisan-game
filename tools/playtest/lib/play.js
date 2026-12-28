@@ -32,6 +32,10 @@
  *   どれもゲームの不具合ではなく、「打っている最中に画面を変えると子どもに起きること」として要約に出す
  * - 正解したかどうかは、ゲームの申告（stats.n / stats.ok の増加、correct イベント）で決める。申告の手段が無いゲームのときだけ、
  *   「最後のキーを押したら問題が替わった」を正解とみなす
+ * - 助けの段（KG.Help。problem.help と、events の 'help'）：考え方を見る役（persona の hint）は、手が止まったとき ときどきヒントボタンを押し、
+ *   考え方が出たら（自分で押した・まちがいのあと・時間で出た、のどれでも）読む時間のあと、残りを少し速く・正確に解く。
+ *   分数で ちがう数字が受理されたまま進んだら、気づいたとき（か、わくに ✕ が出て行き止まりのとき）答えのわくを たたいて消す（erase）。
+ *   どちらも、ボタン・✕ の無いゲームでは何もしない
  * - 押すべきキーが見えない・覆われているときは、出てくるのを 5 秒まで待つ（key-late）。出てこなければその問題はあきらめ（key-missing）、
  *   同じ問題で 2 回あきらめたら playProblems は 'stuck' で戻る
  */
@@ -47,7 +51,7 @@ const DEADEND_MAX = 25000;   // ちがう数字が受理されたまま行き止
 // 既定で押すボタンの優先順。resume（一時停止から戻る）と battle（ゲームAの「出陣」）は、実際のゲームの仕様に合わせて足した
 const ACT_PRIORITY = ['start', 'play', 'next', 'retry', 'ok', 'continue', 'resume', 'battle'];
 // 当てずっぽうでは押さないボタン（消す・設定・やめる・戻る・人の切り替え など）
-const ACT_NEVER = /reset|delete|erase|clear|export|import|backup|parent|setting|quit|exit|home|back|menu|pause|title|switch|close/i;
+const ACT_NEVER = /hint|reset|delete|erase|clear|export|import|backup|parent|setting|quit|exit|home|back|menu|pause|title|switch|close/i;
 const ACT_BACK = /^(back|close)$/i;
 
 function normUntil(u) {
@@ -241,6 +245,7 @@ async function solveLoop(S, persona, ctl, check, done) {
       skillGrade: info.skillGrade, gradeGap: plan.gap, seenBefore: plan.seen,
       planThinkMs: Math.round(plan.thinkMs), distractMs: Math.round(plan.distractMs),
       thinkMs: null, totalMs: null, misses: 0, softMisses: 0, missKinds: [], revealed: !!pr.revealed, blockedMs: 0,
+      help: 0, helpBy: [], hintPress: 0, erases: 0,
       drops: 0, outcome: null, taps: 0, staleTaps: 0, blockedTaps: 0, ignoredTaps: 0, keyWaitMs: 0, missT: [],
     };
     S.rec.problems.push(rec);
@@ -256,7 +261,12 @@ async function solveLoop(S, persona, ctl, check, done) {
       guided: null,           // そのあいだに案内（form）が出たとき、案内に従って押すキーの並び { seq, step }
       restartTried: false,
       lastTyped: 0,
+      hintAt: null,           // ヒントボタンに手を伸ばす時刻
+      helpSeen: typeof pr.help === 'number' ? pr.help : 0,
+      eraseAt: null,          // 答えのわくを たたく時刻
     };
+    const ha = persona.planHint(plan);
+    if (ha != null) c.hintAt = shownT + ha;
     if (carry && carry.pid === p.pid) {
       // この問題が出た直後に、前の問題の答えを打ってしまっていた。ミスになっていれば、この問題のミスとして数える
       rec.staleInto = carry.miss ? 'miss' : 'none';
@@ -271,9 +281,26 @@ async function solveLoop(S, persona, ctl, check, done) {
     return c;
   }
 
+  // 見えている data-kg-act を1つ、すぐ押す（位置は少しばらつかせる）。→ 押せたら true
+  async function tapVisible(name) {
+    const r = await S.poll({ acts: true });
+    const a = (r.acts || []).find((x) => x.name === name && x.visible && !x.covered && !x.disabled);
+    if (!a) return false;
+    const pt = aim(a, rng, vp);
+    const call = await S.touch.press(pt.x, pt.y, 0);
+    S.rec.acts.push({ T: Math.round(call.callT), name, scene: r.st ? r.st.scene : null, text: a.text });
+    await sleep(30);
+    return true;
+  }
+
   function close(c, outcome, T) {
     if (!c || c.rec.outcome) return;
     c.rec.outcome = outcome;
+    // 見せた段と、そのきっかけ（KG.Help が積む 'help' イベント）
+    for (let i = c.evFrom; i < S.rec.events.length; i++) {
+      const e = S.rec.events[i];
+      if (e.type === 'help' && e.key === c.rec.key && c.rec.helpBy.length < 6) { c.rec.help = Math.max(c.rec.help, e.level || 0); c.rec.helpBy.push(`${e.level}:${e.by}`); }
+    }
     if (c.firstTapT != null) c.rec.thinkMs = Math.round(c.firstTapT - c.shownT);
     if (outcome === 'solved' && c.lastTapT != null) c.rec.totalMs = Math.round(c.lastTapT - c.shownT);
     c.rec.endT = Math.round(T);
@@ -346,7 +373,44 @@ async function solveLoop(S, persona, ctl, check, done) {
       cur.planned = false;
     }
 
+    // 助けの段が上がったのを見た：考え方を読む役は、読んでから、残りを少し速く・正確に
+    if (typeof pr.help === 'number' && pr.help > cur.helpSeen) {
+      cur.helpSeen = pr.help;
+      cur.rec.help = Math.max(cur.rec.help, pr.help);
+      const T1 = S.T();
+      const h = cur.copying ? null : persona.afterHint({ level: pr.help, remainMs: cur.nextAt - T1, attempt: cur.attempt });
+      if (h) {
+        cur.nextAt = T1 + h.waitMs;
+        cur.attempt = h.attempt;
+        cur.planned = false;
+        cur.hintAt = h.moreMs == null ? null : T1 + h.moreMs;
+      }
+    }
+
+    // 手が止まった：ヒントボタンに手を伸ばす（まだ出ていなければ、少し待ってまた見る）
+    if (cur.hintAt != null && S.T() >= cur.hintAt) {
+      if (cur.copying || cur.nextAt - S.T() < 500) cur.hintAt = null;
+      else if (st.accepting) {
+        const r = await tapVisible('hint');
+        if (r) { cur.rec.hintPress++; cur.hintAt = null; } else cur.hintAt = S.T() + 400;
+        continue;
+      }
+    }
+
     const typed = typeof st.typed === 'number' ? st.typed : cur.typedLocal;
+    // 分数の打ちまちがいに気づいた：答えのわくを たたいて消す（✕ の無いゲームでは、あきらめて続きを打つ）
+    if (cur.eraseAt != null && S.T() >= cur.eraseAt && st.accepting) {
+      cur.eraseAt = null;
+      if (cur.pendingKind && typed > 0 && await tapVisible('erase')) {
+        cur.rec.erases++;
+        cur.nextAt = S.T() + 900;       // 消えたのは、つぎの読み取りで分かる（下の「ゲームが入力を消した」と同じ道）
+        cur.planned = false;
+        cur.guided = null;
+        cur.deadEnd = false;
+        cur.fullFrom = null;
+        continue;
+      }
+    }
     if (cur.pendingKind && typed === 0 && cur.lastTyped > 0) {
       // ちがう数字が受理されたまま進んでいたが、ゲームが入力を消した（固まったときの助け）。気づいてから、正しく打ち直す
       cur.pendingKind = null;
@@ -364,6 +428,8 @@ async function solveLoop(S, persona, ctl, check, done) {
       if (cur.fullFrom == null) cur.fullFrom = p.T;
       if (cur.pendingKind) {
         // ちがう数字が受理されたままの行き止まり（約分前の途中に見える入力）：ゲームの助けが入力を消すのを待つ
+        // 消し方の案内（わくの ✕）が出ていれば、たたいて消す
+        if (cur.eraseAt == null && !cur.copying && (cur.rec.eraseTries || 0) < 3) { cur.rec.eraseTries = (cur.rec.eraseTries || 0) + 1; const w = persona.eraseWait(true); if (w != null) cur.eraseAt = S.T() + w; }
         if (!cur.deadEnd) { cur.deadEnd = true; if (cur.rec.deadEndFrom == null) S.anomaly('dead-end', { problem: pr.key, keys: keys.join(''), kind: cur.pendingKind }); cur.rec.deadEndFrom = Math.round(p.T); }
         if (cur.copying && !cur.restartTried && p.T - cur.fullFrom > 1200) {
           // 答えが表示されたのに、入力は残ったまま：見えている答えを、最初の1文字から写しはじめる（ゲームが消していれば、ここには来ない）
@@ -545,7 +611,11 @@ async function solveLoop(S, persona, ctl, check, done) {
         if (att.step >= att.seq.length) { cur.pendingKind = 'form'; cur.formKind = att.form; cur.attempt = { wrongAt: -1, wrongKey: null }; }
       } else if (intent !== 'ok') {
         // 分数の答えでは、ちがう数字が「約分前の分母の途中」として受理されることがある。子どもは気づかずに続きを打つ
-        if (cur.isFrac) cur.pendingKind = intent;
+        if (cur.isFrac) {
+          cur.pendingKind = intent;
+          const w = persona.eraseWait(false);
+          if (w != null) { cur.eraseAt = tapT + w; cur.nextAt = Math.max(cur.nextAt, cur.eraseAt + 200); }
+        }
         else S.anomaly('wrong-key-accepted', { key, expected: keys[idx], problem: pr.key });
         cur.attempt = { wrongAt: -1, wrongKey: null };
       }

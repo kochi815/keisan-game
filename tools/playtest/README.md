@@ -184,10 +184,19 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   - 「分の」を押し忘れる（`noSlash`）：3分の2 を「3 → 2」。判定は `form`（`slash`）を返し、分母は残る。
   契約ではゲームがミスに数えない。ボットは「数えないミス」に数え、打つ順の案内を読む時間（0.8〜1.5 秒）を置いて、正しい順で打ち直す。
   要約に「分数の打ち方をまちがえた n 問：ミスにされなかった／ミスにされた」が出る。ミスにされたら `!` の気づきになる。
+- **ヒントを見る動き**（`aoi_slow` / `yuki_slow` だけ。`KG.Help` を使うゲームで。値は `DEFS.<役>.hint`、押す割合は `--hint 0〜1`）：
+  - 手が止まった問題（考える時間が、手を伸ばす時刻 4〜9 秒より 1 秒以上長い）の 35%（小2）・40%（小5）で、見えている「ヒント」ボタン（`data-kg-act="hint"`）を押す。
+  - 考え方が出たら（自分で押した・まちがいのあと・時間で出た、のどれでも）、1.2〜3 秒読み、残りの考える時間は 0.55〜0.6 倍・誤答率は半分になる。
+    2割はそれでも分からず、もう1段押す。1けたが光ったら、すぐ打つ。答えまで出たら写す（今までと同じ）。
+  - `aoi` / `yuki` / `fast` は押さないし、自動で出た考え方も読まない（速い子の画面にボタンが出ないことの確認用）。
+- **わくを たたいて消す動き**（どの解く役も。分数の答えだけ）：ちがう数字が受理されたまま進んだとき、40% は自分で気づいて、残りは行き止まりになってから、
+  答えのわくを たたいて消す（`data-kg-act="erase"`。わくに ✕ が出ている間だけ付く）。✕ の無いゲームでは、今までどおり助けを待つ。
 - **`aoi_slow` / `yuki_slow`**（ARCHITECTURE.md 12.2）：同じ子・同じ保存データで、流暢の目安より遅い場合。
   `aoi` / `yuki` は sure・easy を目安より速く解く（係数 0.55〜0.9）ので、しんそくラインの下限に当たって S が続く。
   遅い子は どの tier も目安より遅い（係数 1.15〜2.8）。**調整はいつも、速い子と遅い子の両方で確かめる。**
   キー間隔と誤答率は もとの子の 1.3 倍。それ以外（ミス後の考え直し・よそ見・打ち間違い・一の位から・分数の打ち方）は同じ。
+- 本物のゲームで「なおし」（`KG.Naoshi`）が開いている間は、`state().scene` が `naoshi` になり、同じように解く。結果の「なおす」ボタンは `data-kg-act="naoshi"`
+  （既定では押さない。`--prefer naoshi` か、進め方スクリプトで押す）、とちゅうで やめるボタンは `naoshi-quit`。
 - ミスの直後は最低 0.42 秒待ってから次を押す（契約：ミス直後 350ms の入力はゲームが無視する）。
 - tier が sure / easy / core / hard 以外（review など）の問題は core として扱う。
 - 乱数は `--seed` で再現できる。数値は `lib/personas.js` の `DEFS`。`bot.persona('aoi', { overrides: { err: {…} } })` で一部だけ差し替えられる。
@@ -221,6 +230,10 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   `!` は不具合の疑い（エラー・契約違反・進めない問題・取りこぼし・キーの大きさ／すき間／はみ出し・click で反応・音が止まったまま）、
   `・` は調整の手がかり（待たされ・単調さ・難しさ・ランクの割合・fps の落ち込み）。
 - **初回正答率**の分母は「答えを出した問題」（解いた＋ミスしたまま終わった）。考えている途中で消えた問題は入れない。
+- **助けの段**（`KG.Help` を使うゲームだけ）：`help` イベント（段 1 考え方・2 1けた・3 答え、きっかけ `button` / `miss` / `auto` / `safety`）から数える。
+  「見た問題（割合）・ヒントボタンを押した回数・きっかけ・そのうち自分で解けた割合・答えを写した割合・わくを たたいて消した回数」。
+  `problems.txt` のメモに `助け1考え方(ボタン)`、`timeline.txt` に `助け 1：考え方（まちがい。42−7）` の形で1つずつ出る。
+  「答えを写した割合」が高い・きっかけが「保険」ばかりなら、考え方の文か、ボタンの見つけやすさを見直す。
 - **問題が出た場面**：場面の名前はゲームごとに自由なので、「問題が出たことのある場面」を遊んでいる場面として集計する。
   1分あたりの問題数・入力できない時間・fps はその場面の時間が分母。待機や結果の画面にも問題を出すゲーム（B）は「場面ごと」の行で分けて見る。
 - **手ごたえ・単調さ**
@@ -272,6 +285,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 
 - `correct` イベントに `rank`、演出のイベント（`levelup` `rush` `boss` `gear` など）を `events` に積む → 流れ・待たされの内訳・fps の落ち込みの原因が名前で出る
 - `stats.combo` → ゲームの数え方での連続が出る
+- `state().problem.help = help.level`（`KG.Help` を使うゲーム）→ ボットが考え方を読む。`help` / `erase` / `tell` のイベントは `KG.Help` が `window.__KG.events` に自分で積む
 - `problem.shownAt` は `performance.now()` の値で（`Date.now()` でも動くが、入れ替わりの判定が粗くなる）
 
 ## このボットの数字は、どこまで信じてよいか
@@ -391,6 +405,7 @@ node tools/playtest/selftest.js --only report   # 要約の指標の数え方
 node tools/playtest/selftest.js --only live     # aoi / yuki / mash / idle を stub で（撮影・録画の時刻合わせを含む）
 node tools/playtest/selftest.js --only faults   # わざと壊した stub を検出できるか
 node tools/playtest/selftest.js --only form     # 分数の打ち方のまちがい（分子から・「分の」ぬけ）を、本物の判定で（約 1 分）
+node tools/playtest/selftest.js --only help     # 助けの段（ヒントを押す・わくを たたいて消す）と なおし。相手は lib/helppage.js の1ページ（約 1 分）
 node tools/playtest/selftest.js --only nav      # 終わり方：--plays・プレイごとの表・ページをまたぐ実行・返事の来ない問い合わせ（約 3 分）
 
 node tools/playtest/verify.js persona  --problems 300   # ペルソナの実走の統計（約 35 分）

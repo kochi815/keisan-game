@@ -110,6 +110,9 @@
   --kg-slot-ink: var(--kg-accent);             /* 打った答えの色 */
   --kg-reveal-ink: rgba(255, 255, 255, 0.34);  /* 薄く見せる答えの色 */
   --kg-caret: var(--kg-accent);
+
+  /* 助けの行（KG.Help）の高さ。72px より小さくしない（ボタンの当たり判定） */
+  --kg-help-h: max(72px, calc(var(--kg-u) * 74));
 }
 
 /* ------------------------------------------------------------------ iPad 対策の基本 */
@@ -801,6 +804,554 @@ button {
 .kg-problem.kg-ok .kg-ans-box {
   background: rgba(53, 220, 134, 0.22);
   box-shadow: inset 0 0 0 0.06em var(--kg-ok), 0 0 0.35em rgba(53, 220, 134, 0.6);
+}
+
+/* miss(key)：まちがえた1字を、入るはずだったマスに赤く見せて すぐ消す。枠ぜんぶは赤くしない */
+.kg-ans-wrong {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.12em;
+  margin-top: -0.56em;
+  border-radius: 0.14em;
+  line-height: 1.12em;
+  font-style: normal;
+  text-align: center;
+  color: #ffffff;
+  background: var(--kg-ng);
+}
+
+/* 約分わすれで残した分数（1/3 + 2/15 ＝ 14/30 ＝ □/□） */
+.kg-p-part {
+  display: inline-flex;
+  align-items: center;
+  color: var(--kg-part-ink, var(--kg-accent-hi));
+}
+
+.kg-p-part .kg-p-op {
+  color: var(--kg-problem-ink);
+}
+
+/* 答えのわくを たたくと消せる印：わくの かどの小さな ✕（字ではなく線で描く） */
+.kg-ans {
+  position: relative;
+}
+
+.kg-ans-x {
+  position: absolute;
+  right: -0.2em;
+  top: -0.2em;
+  z-index: 2;
+  width: 0.46em;
+  height: 0.46em;
+  min-width: 22px;
+  min-height: 22px;
+  border-radius: 50%;
+  background: var(--kg-x-bg, #ffffff);
+  box-shadow: 0 1px 4px rgba(6, 8, 36, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out;
+}
+
+.kg-ans-x::before,
+.kg-ans-x::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: 50%;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
+  background: var(--kg-x-ink, #2a3063);
+}
+
+.kg-ans-x::before { transform: rotate(45deg); }
+.kg-ans-x::after { transform: rotate(-45deg); }
+
+.kg-can-erase .kg-ans-x {
+  opacity: 1;
+}
+
+.kg-ask-erase .kg-ans-box {
+  animation: kg-ask 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes kg-ask {
+  from { opacity: 1; }
+  to { opacity: 0.5; }
+}
+
+/* ------------------------------------------------------------------ 1行の中の小さな式（KG.ProblemView.inline / equation） */
+
+.kg-eq {
+  display: inline-block;
+  font-family: var(--kg-font);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.kg-eq-run {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  vertical-align: middle;
+  line-height: 1.1;
+}
+
+.kg-eq-t {
+  white-space: pre-wrap;       /* 小2の文の、わかち書きの空きを残す（flex の中では はしの空きが消える） */
+}
+
+/* 「、。：」までのひとまとまり。折るときは、まず この切れ目で折る（入りきらないほど長ければ、中でも折る） */
+.kg-eq-c {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.kg-eq .kg-p-op {
+  margin: 0 0.1em;
+}
+
+.kg-eq .kg-frac {
+  top: 0;
+  margin: 0 0.12em;
+  font-size: 0.86em;
+  line-height: 1.05;
+}
+
+.kg-eq .kg-frac-bar {
+  height: 2px;
+  margin: 1px 0;
+}
+
+.kg-eq-ans {
+  display: inline-flex;
+  align-items: center;
+  color: var(--kg-eq-ans-ink, var(--kg-accent));
+}
+
+.kg-eq-ans .kg-eq-t {
+  margin: 0 0.3em;
+  font-size: 0.7em;
+}
+
+.kg-eq-box {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.15em;
+  border: 2px solid currentColor;
+  border-radius: 0.2em;
+  opacity: 0.6;
+}
+
+/* ------------------------------------------------------------------ 助けの行（KG.Help）：考え方の1行と「ヒント」ボタン */
+/* 式の下の、高さのきまった1行。左に文、手のある側の はしにボタン。式にもテンキーにも重ならない。
+   --kg-help-h を変えるときは 72px より小さくしない（ボタンの当たり判定の高さ） */
+
+.kg-help {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;                  /* 式のパネルに重ねた ほかの部品（空の案内の行など）に、ボタンを隠されないように */
+  display: flex;
+  align-items: stretch;
+  height: var(--kg-help-h, 72px);
+  font-family: var(--kg-font);
+  pointer-events: none;
+}
+
+.kg-help[data-side="left"] {
+  flex-direction: row-reverse;
+}
+
+/* 行を式の要素の中に置くとき（KG.Help の既定）：式は、残りの高さの まん中 */
+.kg-problem.kg-helped {
+  padding-bottom: var(--kg-help-h, 72px);
+}
+
+.kg-help-text {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 4px;
+  text-align: center;
+  color: var(--kg-help-ink, #ffe9a0);
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.kg-help-line {
+  flex: none;
+  max-width: 100%;
+}
+
+.kg-help-line.kg-help-big {
+  color: var(--kg-help-ink-big, var(--kg-accent));
+}
+
+.kg-help-btn {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--kg-help-btn-w, 108px);
+  height: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--kg-help-btn-ink, rgba(255, 255, 255, 0.92));
+  font-size: 19px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.kg-help-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: calc(100% - 8px);
+  height: 46px;
+  border-radius: 23px;
+  background: var(--kg-help-btn-bg, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 0 0 2px var(--kg-help-btn-line, rgba(255, 255, 255, 0.42));
+  transition: transform 0.11s cubic-bezier(0.2, 0.9, 0.3, 1.7);
+}
+
+.kg-help-pill svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* 出るとき：ゆっくり（0.5 秒）。すぐ解けた子の画面に、ちらっと出て消えるのが見えないように、はじめの 0.12 秒は出さない。消えるときは すぐ */
+.kg-help.kg-on .kg-help-btn {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.5s ease-out 0.12s;
+}
+
+/* 時間がたった・まちがえた：ふわっと明るくなる（押しなさい、ではなく「ここにあるよ」） */
+.kg-help.kg-warm .kg-help-btn {
+  color: var(--kg-help-hot-ink, var(--kg-accent-ink));
+}
+
+.kg-help.kg-warm .kg-help-pill {
+  background: var(--kg-help-hot, var(--kg-accent));
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+}
+
+.kg-help-pill::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  right: -5px;
+  top: -5px;
+  bottom: -5px;
+  border-radius: 28px;
+  box-shadow: 0 0 0 3px var(--kg-help-hot, var(--kg-accent));
+  opacity: 0;
+}
+
+.kg-help.kg-warm .kg-help-pill::after {
+  animation: kg-warm 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes kg-warm {
+  from { opacity: 0; }
+  to { opacity: 0.7; }
+}
+
+.kg-help-btn.kg-pressed .kg-help-pill {
+  transform: scale(0.93);
+  background: #ffffff;
+  color: var(--kg-accent-ink);
+  transition: none;
+}
+
+/* ------------------------------------------------------------------ なおし（KG.Naoshi） */
+/* 色は変数で変える。ゲームの .kg-nao / .kg-naoshi に書く（既定は、共通の地の色と主役の色） */
+
+/* 結果に並べる一覧 */
+.kg-naoshi {
+  padding: 0.5em 0.8em 0.6em;
+  border-radius: 16px;
+  font-family: var(--kg-font);
+  font-size: var(--kg-naoshi-size, calc(var(--kg-u) * 20));
+  color: var(--kg-naoshi-ink, #ffffff);
+  background: var(--kg-naoshi-bg, rgba(10, 14, 60, 0.55));
+}
+
+.kg-naoshi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.2em;
+  gap: 0.6em;
+}
+
+.kg-naoshi-head b {
+  color: var(--kg-naoshi-title, var(--kg-accent-hi));
+}
+
+.kg-naoshi-go {
+  --kg-btn-size: max(20px, calc(var(--kg-u) * 21));
+  min-width: 104px;
+}
+
+.kg-naoshi-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 1.9em;
+  gap: 0.6em;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 1.12em;
+}
+
+.kg-naoshi-eq {
+  white-space: nowrap;
+}
+
+.kg-naoshi-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  color: var(--kg-ok);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.kg-naoshi-mark svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.kg-naoshi-row.kg-fixed .kg-naoshi-eq {
+  opacity: 0.72;
+}
+
+/* 解き直す画面。host いっぱい。左（テンキーと反対の側）に札、テンキーの側に式とテンキー */
+.kg-nao {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  overflow: hidden;
+  font-family: var(--kg-font);
+  color: var(--kg-nao-ink, #ffffff);
+  background: var(--kg-nao-bg, linear-gradient(180deg, var(--kg-bg-hi) 0%, var(--kg-bg) 100%));
+}
+
+.kg-nao[data-side="left"] {
+  flex-direction: row-reverse;
+}
+
+.kg-nao-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  padding: calc(var(--kg-u) * 22) calc(var(--kg-u) * 30);
+}
+
+.kg-nao-title {
+  flex: none;
+  text-align: center;
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 36);
+  line-height: 1.3;
+  color: var(--kg-nao-title, var(--kg-accent-hi));
+}
+
+.kg-nao-cards {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 16);
+  margin-top: calc(var(--kg-u) * 18);
+}
+
+.kg-nao-card {
+  display: flex;
+  align-items: center;
+  height: calc(var(--kg-u) * 108);
+  padding: 0 calc(var(--kg-u) * 18) 0 calc(var(--kg-u) * 26);
+  border-radius: calc(var(--kg-u) * 22);
+  background: var(--kg-nao-card, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16);
+}
+
+.kg-nao[data-n="4"] .kg-nao-card { height: calc(var(--kg-u) * 88); }
+.kg-nao[data-n="5"] .kg-nao-card { height: calc(var(--kg-u) * 74); }
+.kg-nao[data-n="4"] .kg-nao-cards,
+.kg-nao[data-n="5"] .kg-nao-cards { gap: calc(var(--kg-u) * 11); }
+
+.kg-nao-card-eq {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: calc(var(--kg-u) * 38);
+  opacity: 0.6;
+}
+
+.kg-nao[data-n="5"] .kg-nao-card-eq { font-size: calc(var(--kg-u) * 31); }
+
+.kg-nao-card.kg-now {
+  background: var(--kg-nao-card-now, rgba(255, 255, 255, 0.2));
+  box-shadow: inset 0 0 0 4px var(--kg-nao-gold, var(--kg-accent));
+}
+
+.kg-nao-card.kg-now .kg-nao-card-eq,
+.kg-nao-card.kg-done .kg-nao-card-eq {
+  opacity: 1;
+}
+
+.kg-nao-star {
+  flex: none;
+  width: calc(var(--kg-u) * 62);
+  height: calc(var(--kg-u) * 62);
+  color: rgba(255, 255, 255, 0.18);
+}
+
+.kg-nao-star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kg-nao-card.kg-done {
+  background: var(--kg-nao-card-done, rgba(255, 208, 70, 0.24));
+  box-shadow: inset 0 0 0 3px var(--kg-nao-gold, var(--kg-accent));
+}
+
+.kg-nao-card.kg-done .kg-nao-star {
+  color: var(--kg-nao-gold, var(--kg-accent));
+}
+
+.kg-nao-word {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--kg-u) * 62);
+  text-align: center;
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 44);
+  line-height: 1.2;
+}
+
+.kg-nao-word.kg-gold {
+  color: var(--kg-nao-gold, var(--kg-accent));
+}
+
+.kg-nao-word.kg-huge {
+  font-size: calc(var(--kg-u) * 60);
+}
+
+.kg-nao-word.kg-soft {
+  font-family: var(--kg-font);
+  font-size: calc(var(--kg-u) * 27);
+  color: var(--kg-nao-ink, #ffffff);
+}
+
+.kg-nao-quit {
+  position: absolute;
+  bottom: calc(var(--kg-u) * 18 + var(--kg-safe-b));
+  left: calc(var(--kg-u) * 24 + var(--kg-safe-l));
+}
+
+.kg-nao[data-side="left"] .kg-nao-quit {
+  left: auto;
+  right: calc(var(--kg-u) * 24 + var(--kg-safe-r));
+}
+
+.kg-nao.kg-end .kg-nao-quit,
+.kg-nao.kg-end .kg-nao-pad {
+  visibility: hidden;
+}
+
+.kg-nao-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--kg-nao-side, clamp(384px, 40%, 540px));
+  padding: 8px calc(10px + var(--kg-safe-r)) calc(8px + var(--kg-safe-b)) 10px;
+  background: var(--kg-nao-side-bg, rgba(8, 11, 48, 0.35));
+}
+
+.kg-nao-panel {
+  position: relative;
+  flex: none;
+  height: var(--kg-nao-panel-h, max(27%, 204px));
+  border-radius: 20px;
+  background: var(--kg-nao-panel, #2b3384);
+  box-shadow: inset 0 0 0 3px var(--kg-nao-panel-line, #4a54b8);
+}
+
+.kg-nao-eq {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 6px;
+  bottom: 4px;
+  --kg-problem-size: var(--kg-nao-problem-size, calc(var(--kg-u) * 64));
+}
+
+.kg-nao-pad {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0 4px;
+}
+
+.kg-nao-orb {
+  position: absolute;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, #ffffff 0%, var(--kg-nao-gold, var(--kg-accent)) 45%, rgba(255, 214, 92, 0) 72%);
+}
+
+.kg-nao-spark {
+  position: absolute;
+  z-index: 3;
+  width: 13px;
+  height: 13px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--kg-nao-gold, var(--kg-accent));
 }
 
 /* ------------------------------------------------------------------ 縦向きオーバーレイ */

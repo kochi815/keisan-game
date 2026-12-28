@@ -15,6 +15,8 @@
  *
  * いつ終わるかを決めるなら s.stopAfter({ ms, plays })：ms たつか、ゲームの result イベントが plays 回に届いたら、
  * playProblems / playDefault が戻る（残りは s.timeLeft()）。ペルソナは aoi / yuki / aoi_slow / yuki_slow / fast / slow / mash / idle。
+ * 助けの段（KG.Help）：aoi_slow / yuki_slow は、手が止まると ときどきヒントボタンを押す（割合は persona の overrides.hint.press、run.js の --hint）。
+ * 分数の打ちまちがいは、どの役も答えのわくを たたいて消す。見た段は run.problems[].help / helpBy、要約の「助けの段」に出る。
  * bot.playerOf('yuki_slow') は、そのペルソナが既定で使うプレイヤー（'yuki'）。
  *
  * 中身は lib/ に分けてある：

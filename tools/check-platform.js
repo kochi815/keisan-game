@@ -34,6 +34,9 @@
  *     その検証で足したもの（checkJudgeVerify）: 小数の途中で「分の」を押したあとの分母は受け流さない、
  *     KG.Learn の分数の答え全部で light と「約分わすれ」を値で確かめる（判定の中身を見ない）、本物の出題の打ちかけからの assist
  *
+ *   - 最終版で足したもの: KG.Help（助けの段。ボタン・考え方・わくを たたいて消す・約分の続き・一時停止・4つの画面サイズで重ならない）と
+ *     KG.Naoshi（なおし）。ページは tools/playtest/lib/helppage.js（ゲーム側の組み込みの見本）を /__help.html として開く
+ *     ONLY=help / helpfit / naoshi          その検査だけ（judge のうち keep・tail・erase・stuck・partial は help に入っている）
  *     ONLY=judge,form,assist,review,matrix,skills  あとから足した検査だけを走らせる（開発用）
  *     ONLY=layout / input / misc            もとからある検査を3つに分けて走らせる（全部を1回で走らせると 4 分を超えるとき用。
  *                                           layout＝4つの画面サイズ、input＝入力・拡大とスクロール、misc＝縦向き・onTap など・マウス・KG.Learn の表示）
@@ -2370,7 +2373,7 @@ function domReport() {
     want.push('ans');
     if (p.answer.unit) want.push('x:' + p.answer.unit);
   }
-  if (p.note) want.push('note:' + p.note);
+  if (p.note) want.push('note:' + (p.note === 'やくぶんして' ? '約分して' : p.note));      // 画面では漢字（problem.note は互換のため ひらがなのまま）
   // 実際の並び（2行に折っていれば、行の中身を順に）
   const got = [];
   const visit = (k) => {
@@ -3707,6 +3710,622 @@ async function checkAssist(browser) {
   }
 }
 
+// ------------------------------------------------------------------ M. 最終版：助けの段（KG.Help）・打ちまちがいの消しかた・なおし（KG.Naoshi）
+// ページは tools/playtest/lib/helppage.js（ゲーム側の組み込みの見本そのもの）を、/__help.html として開く
+
+const helppage = require('./playtest/lib/helppage.js');
+
+function problemOf(parts, keys, more) {
+  return Object.assign({ key: 'x', skill: 'x', parts, text: 'x', answer: { type: 'x', keys, text: keys.join('') }, recall: false, step: { text: '途中の1手' }, why: '考え方' }, more);
+}
+const fr = (a, b) => ({ t: 'f', n: String(a), d: String(b) });
+const num = (v) => ({ t: 'n', v: String(v) });
+const plus = { t: 'op', v: '+' };
+
+function checkJudgeFinal() {
+  begin('判定：合っている字を残す（keep）・続きを受け流す（tail）・わくを たたいて消す（erase）・行き止まり（stuck）・約分の続き（partial）');
+  const { Judge } = require('../shared/pad.js');
+  const int56 = problemOf([num(7), { t: 'op', v: '×' }, num(8)], ['5', '6']);
+  const go = (p, keys, o, gap) => { const j = Judge.create(p, o); let t = 0; const st = keys.map((k) => { t += gap || 400; return j.press(k, t); }); return { j, st: st.map((r) => r.status), last: st[st.length - 1], t }; };
+
+  let a = go(int56, ['5', '7']);
+  check('keep なし（今までどおり）：2けた目をまちがえると、入力は空にもどる', a.last.status === 'miss' && a.j.count === 0 && a.j.typed.length === 0, a.j.typed);
+  a = go(int56, ['5', '7'], { keep: true });
+  check('keep：2けた目をまちがえても、合っていた 5 は残る。ミスは1回', a.last.status === 'miss' && a.j.count === 1 && a.j.typed.join('') === '5' && a.j.misses === 1 && a.j.expected === '6', a.j.typed);
+  let r = a.j.press('6', a.t + 500);
+  check('keep：続きの 6 だけで正解になる（すぐ打ち直したので quickFix）', r.done && a.j.misses === 1 && a.j.quickFix === true, r);
+  a = go(int56, ['5', '7', '5', '6'], { keep: true });
+  check('keep：はじめから 5・6 と打ち直しても正解（5 を2回目のまちがいにしない）', a.last.done && a.j.misses === 1, a.st);
+  a = go(problemOf([num(20), plus, num(24)], ['4', '4']), ['4', '7', '4'], { keep: true });
+  check('keep：44 のように つぎも同じ字なら、続きとして受け取る', a.last.done && a.j.misses === 1, a.st);
+  a = go(int56, ['7', '9'], { keep: true });
+  check('keep：1けた目をまちがえたときは、残す字が無い（ミス2回）', a.j.count === 0 && a.j.misses === 2, a.st);
+  const f = problemOf([fr(1, 3), plus, fr(2, 15)], ['1', '5', '/', '7']);
+  a = go(f, ['1', '5', '/', '8'], { keep: true });
+  check('keep（分数）：分子をまちがえても、分母と「分の」は残る', a.last.status === 'miss' && a.j.typed.join('') === '15/' && a.j.expected === '7', a.j.typed);
+  a = go(f, ['3', '0', '/', '1', '9'], { keep: true });
+  check('keep（分数）：約分前の分母（30）が式から自然に出てくる数なら、それも残る', a.last.status === 'miss' && a.j.typed.join('') === '30/1', a.j.typed);
+  a = go(problemOf([num('0.875')], ['8', '/', '7']), ['8', '8', '/', '9'], { keep: true });
+  check('keep（分数）：打ちまちがえた分母（88）は残さない（残すと出られない）', a.last.status === 'miss' && a.j.count === 0, a.j.typed);
+
+  // tail：6×9 を 63 と思って 6・3 と打つ
+  const int54 = problemOf([num(6), { t: 'op', v: '×' }, num(9)], ['5', '4']);
+  let j = Judge.create(int54, { tail: 700 });
+  const s1 = [j.press('6', 1000), j.press('3', 1500)].map((x) => x.status + (x.reason ? ':' + x.reason : ''));
+  check('tail：まちがえた答えの続きの字は受け流す（2回目のミスにしない）', s1.join() === 'miss,ignored:tail' && j.misses === 1, s1);
+  r = [j.press('5', 1900), j.press('4', 2200)];
+  check('tail：正しく打ち直せば そのまま受け取る', r[1].done === true && j.misses === 1);
+  j = Judge.create(int54, { tail: 700 });
+  j.press('6', 1000);
+  check('tail：時間がたってからの まちがいは、ふつうに数える', j.press('3', 1800).status === 'miss' && j.misses === 2);
+  j = Judge.create(int54);
+  j.press('6', 1000);
+  check('tail を渡さなければ、今までどおり', j.press('3', 1500).status === 'miss');
+
+  // erase
+  a = go(f, ['1', '5', '/']);
+  const er = a.j.erase(0, 9000);
+  check('erase()：打ちかけが空になる。まちがいに数えない（misses・wrong・form は 0 のまま）', er.cleared === 3 && er.count === 0 && a.j.count === 0 && a.j.misses === 0 && a.j.wrong.length === 0 && a.j.form === 0, er);
+  check('erase() のあと、はじめから打って正解（quickFix は付かない）', ['1', '5', '/', '7'].map((k, i) => a.j.press(k, 9100 + i * 300)).pop().done && a.j.quickFix === false);
+  a = go(problemOf([fr(5, 12), plus, fr(1, 6)], ['1', '2', '/', '7']), ['2', '4', '/', '1']);
+  const e2 = a.j.erase(3, 9000);
+  check('erase(3)：上の数（分子）だけを消す。約分前の分母と「分の」は残り、続きを打てる', e2.count === 3 && a.j.typed.join('') === '24/' && ['1', '4'].map((k, i) => a.j.press(k, 9100 + i * 300).status).join() === 'ok,unreduced', a.j.typed);
+  check('erase()：何も打っていない・正解したあとは、何もしない', Judge.create(f).erase(0).cleared === 0 && (() => { const x = go(int56, ['5', '6']); return x.j.erase(0).cleared === 0 && x.j.count === 2; })());
+
+  // stuck・nudge
+  const st = (parts, keys, typed) => { const x = go(problemOf(parts, keys), typed); return [x.j.stuck(), x.j.nudge(99999)]; };
+  const S = {
+    d88: st([num('0.875')], ['8', '/', '7'], ['8', '8']), d20: st([num('0.3')], ['1', '0', '/', '3'], ['2', '0']),
+    d50: st([fr(1, 2), { t: 'op', v: '−' }, fr(1, 10)], ['5', '/', '2'], ['5', '0']), d30: st([fr(1, 3), plus, fr(2, 15)], ['1', '5', '/', '7'], ['3', '0']),
+    d15: st([fr(1, 3), plus, fr(2, 15)], ['1', '5', '/', '7'], ['1', '5']), d100: st([num('0.75')], ['4', '/', '3'], ['1', '0', '0']), half: st([fr(1, 3), plus, fr(2, 15)], ['1', '5', '/', '7'], ['1']),
+    min: st([num(45), { t: 'x', v: '分' }], ['4', '/', '3'], ['6', '0']),
+  };
+  check('打ちまちがえた分母（7/8 に 88、3/10 に 20、2/5 に 50）は「行き止まり」。「分の」を光らせない', [S.d88, S.d20, S.d50].every((x) => x[0] === true && x[1] === null), S);
+  check('式から自然に出てくる約分前の分母（30・100・60）と、正しい分母・その途中は、行き止まりにしない。打ち終えていれば「分の」を光らせる',
+    [S.d30, S.d15, S.d100, S.min].every((x) => x[0] === false && x[1] === '/') && S.half[0] === false && S.half[1] === null, S);
+
+  // partial
+  a = go(f, ['3', '0', '/', '1', '4']);
+  check("'unreduced' は、打った分数を partial で返す（{ num:14, den:30 }）。入力は空になり、ミスに数えない", a.last.status === 'unreduced' && a.last.partial.num === 14 && a.last.partial.den === 30 && a.j.count === 0 && a.j.misses === 0, a.last);
+  r = ['1', '5', '/', '7'].map((k, i) => a.j.press(k, 9100 + i * 300)).pop();
+  check('続きの約分だけを打って正解（ミス 0）', r.done && a.j.misses === 0);
+  a = go(problemOf([fr(1, 4), plus, fr(1, 4)], ['2', '/', '1']), ['8', '/', '4', '4', '/', '2']);
+  check('約分のとちゅうで止まっても（8分の4 → 4分の2）、もう一度「あと約分だけ」。残す分数は新しいほうになる', a.st.filter((x) => x === 'unreduced').length === 2 && a.j.partial.den === 4 && a.j.nudge(1) === null, a.st);
+}
+
+// KG.Help の段の進み方（DOM なし。時計を 50ms きざみで進める）
+function checkHelpLogic() {
+  begin('助けの段の進み方（KG.Help。Node で直接）');
+  const { Judge } = require('../shared/pad.js');
+  const Help = require('../shared/help.js');
+  // 何も打たずに ms たつまで。→ [{ at（秒）, level, by }]
+  function idle(grade, more, usual, ms, opts, before) {
+    const p = problemOf([num(38), plus, num(24)], ['6', '2'], more);
+    const j = Judge.create(p, { keep: true });
+    const out = [];
+    let t = 1000;
+    const h = Help.create({ grade, onChange: (level, info) => out.push({ at: Math.round((t - 1000) / 100) / 10, level, by: info.by }) });
+    if (opts) h.opts(opts);
+    h.start(p, j, { usual, T: usual }, t);
+    let btn = null, warm = null, sleep = null;
+    const end = t + ms;
+    while (t < end) {
+      t += 50;
+      if (before) before(h, j, t - 1000);
+      h.tick(t);
+      const s = h.state();
+      if (btn == null && s.button) btn = (t - 1000) / 1000;
+      if (warm == null && s.warm) warm = (t - 1000) / 1000;
+      if (sleep == null && h.asleep) sleep = (t - 1000) / 1000;
+    }
+    return { out, btn, warm, sleep, h, j, s: out.map((x) => x.level + x.by[0] + '@' + x.at).join(' ') };
+  }
+  const near = (x, y, tol) => x != null && Math.abs(x - y) <= (tol || 0.15);
+
+  let k = idle(2, {}, 4000, 90000);
+  check('小2・さわらない：約2倍の時間（4秒 → 8秒）で考え方、20 秒後に1けた、もう 20 秒で答え、読む時間のあとに一時停止してよい',
+    k.out.length === 3 && k.out[0].by === 'auto' && near(k.out[0].at, 8) && near(k.out[1].at, 28) && near(k.out[2].at, 48) && near(k.sleep, 68), k.s + ' 停止=' + k.sleep);
+  k = idle(2, {}, 1500, 12000);
+  const k2 = idle(2, {}, 9000, 12000);
+  check('小2：自動の考え方は、速い子でも 6 秒より前には出ない・ゆっくりな子でも 10 秒で出る', near(k.out[0].at, 6) && near(k2.out[0].at, 10), k.s + ' / ' + k2.s);
+  k = idle(5, {}, 6000, 120000);
+  check('小5・さわらない：30 秒まで何も見せない（ボタンが出て、明るくなるだけ）。30 秒で考え方、60 秒で答え、80 秒で一時停止してよい',
+    k.out.length === 2 && k.out[0].level === 1 && near(k.out[0].at, 30) && k.out[1].level === 3 && near(k.out[1].at, 60) && near(k.sleep, 80) && near(k.btn, 7.2) && near(k.warm, 12, 0.3), k.s + ' ボタン ' + k.btn + ' 明るく ' + k.warm + ' 停止=' + k.sleep);
+  k = idle(5, {}, 30000, 200000);
+  check('小5・重い問題（ふだん 30 秒）：66 秒まで待ってから考え方、その 45 秒後に答え（考えている途中で見せない）', near(k.out[0].at, 66) && near(k.out[1].at, 111), k.s);
+  k = idle(2, { step: null }, 4000, 90000);
+  check('小2・step の無い問題：段1 をとばし、もっと長く待つ（28 秒で1けた）', k.out[0].level === 2 && near(k.out[0].at, 28) && k.out[1].level === 3, k.s);
+  k = idle(5, { step: null }, 6000, 120000);
+  check('小5・step の無い問題：60 秒まで何も見せない', k.out.length === 1 && k.out[0].level === 3 && near(k.out[0].at, 60), k.s);
+  k = idle(2, {}, 4000, 90000, { auto: false });
+  check('opts({ auto: false })（タイムアタック・なおし）：時間では何も出ない。ボタンは出る。60 秒さわらなければ一時停止してよい', k.out.length === 0 && k.btn != null && near(k.sleep, 60), k.s + k.sleep);
+  k = idle(2, {}, 4000, 30000, { button: false });
+  check('opts({ button: false })：ボタンが出ない', k.btn === null);
+
+  // ボタンの出る時刻
+  const b1 = idle(5, { recall: true }, 1500, 12000), b2 = idle(5, { recall: true }, 5000, 12000), b3 = idle(5, {}, 3000, 12000), b4 = idle(5, {}, 20000, 12000);
+  check('ボタンが出るのは、本人のふだんをすぎてから（速い子でも 4.5〜5 秒より前には出さない。重い問題でも 9 秒で出る）', near(b1.btn, 4.5) && near(b2.btn, 8) && near(b3.btn, 5) && near(b4.btn, 9), [b1.btn, b2.btn, b3.btn, b4.btn]);
+
+  // まちがい
+  function misses(grade, more, keys) {
+    const p = problemOf([num(7), plus, num(8)], keys || ['5', '6'], more);
+    const j = Judge.create(p, { keep: true });
+    const lv = [];
+    let t = 1000;
+    const h = Help.create({ grade });
+    h.opts({ auto: false });
+    h.start(p, j, { usual: 3000 }, t);
+    for (let i = 0; i < 3; i++) {
+      t += 500; h.press(j.press('9', t), '9', t);
+      const now = h.level;
+      for (let u = 0; u < 40; u++) { t += 50; h.tick(t); }
+      lv.push(now + '→' + h.level);
+    }
+    return { s: lv.join(' '), strict: j.strict };
+  }
+  let m = misses(5, { recall: true });
+  check('覚える型：1回目 → 考え方（0.7 秒おいて）、2回目 → 答え', m.s === '0→1 3→3 3→3', m.s);
+  m = misses(5, {});
+  check('手順の型：1回目 → 考え方、2回目 → 1けた、3回目 → 答え（判定は strict になる）', m.s === '0→1 2→2 3→3' && m.strict === true, m.s);
+  m = misses(5, {}, ['6']);
+  check('答えが1キーの手順の型：2回目は考え方のまま（1けた目＝答えなので光らせない）、3回目 → 答え', m.s === '0→1 1→1 3→3', m.s);
+  m = misses(5, { step: null });
+  check('step の無い手順の型：1回目は何も見せない（ボタンが明るくなるだけ）', m.s === '0→0 2→2 3→3', m.s);
+
+  // 指すべり：すぐ打ち直したら、考え方は出ない
+  {
+    const p = problemOf([num(7), plus, num(8)], ['5', '6']);
+    const j = Judge.create(p, { keep: true });
+    let t = 0;
+    const h = Help.create({ grade: 2 });
+    h.start(p, j, { usual: 3000 }, t);
+    const run = (ms) => { for (const e = t + ms; t < e;) { t += 50; h.tick(t); } };
+    run(1000); h.press(j.press('9', t), '9', t); run(500); h.press(j.press('5', t), '5', t); run(2000);
+    check('まちがえて 0.5 秒で打ち直した子（指すべり）には、考え方を出さない（help.level 0 のまま）', h.level === 0 && j.misses === 1, h.state());
+    h.press(j.press('6', t), '6', t);
+    check('正解のあとも help.level は読める（report に渡す）。次の start で 0 にもどる', h.level === 0 && h.state().button === false);
+  }
+  // form・ignored では時計がもどらない。受理されたキーではもどる
+  {
+    const p = problemOf([fr(1, 3), plus, fr(2, 15)], ['1', '5', '/', '7']);
+    const j = Judge.create(p);
+    let t = 0;
+    const h = Help.create({ grade: 2 });
+    h.start(p, j, { usual: 4000 }, t);
+    const run = (ms) => { for (const e = t + ms; t < e;) { t += 50; h.tick(t); } };
+    run(3000); h.press(j.press('/', t), '/', t); run(4500);
+    const before = h.level;
+    run(1000);
+    check('打ち方のまちがい（form）では、助けまでの時計はもどらない', before === 0 && h.level === 1, [before, h.level]);
+    const q = Object.assign({}, p);
+    const j2 = Judge.create(q);
+    h.stop(); h.start(q, j2, { usual: 4000 }, t);
+    run(6000); h.press(j2.press('1', t), '1', t); run(6000);
+    check('受理されたキーで、時計は 0 にもどる（打っている途中の子に出さない）', h.level === 0, h.state());
+  }
+  // ゲームのひとこと（say）と考え方
+  {
+    const p = problemOf([num(7), plus, num(8)], ['5', '6']);
+    const j = Judge.create(p, { keep: true });
+    let t = 0;
+    const h = Help.create({ grade: 2 });
+    const run = (ms) => { for (const e = t + ms; t < e;) { t += 50; h.tick(t); } };
+    h.start(p, j, { usual: 3000 }, t, { note: '置いておく案内' });
+    const a = h.state().text;
+    run(500); h.say('ひとこと', { ms: 1500 });
+    const b = h.state().text;
+    run(1600);
+    const c = h.state().text;
+    h.press(j.press('9', t), '9', t); h.say('おまもりが 守った！', { ms: 1500 }); run(600);
+    const d = h.state().text;
+    run(200);
+    check('文の順番：ゲームのひとこと（say）→ 考え方 → 置いてある案内（note）。まちがいのあと考え方が出るときは、ひとことより先', a === '置いておく案内' && b === 'ひとこと' && c === '置いておく案内' && d === 'おまもりが 守った！' && h.state().text === '途中の1手' && h.level === 1, [a, b, c, d, h.state().text]);
+  }
+  // 途中で判定だけ作り直しても、段は変わらない
+  {
+    const p = problemOf([num(7), plus, num(8)], ['5', '6']);
+    let t = 0;
+    const h = Help.create({ grade: 2 });
+    h.start(p, Judge.create(p), { usual: 3000 }, t);
+    while (t < 8000) { t += 50; h.tick(t); }
+    const j2 = Judge.create(p);
+    h.start(p, j2, {}, t);
+    check('同じ問題で start を呼び直す（判定だけ作り直す）と、段はそのまま', h.level === 1);
+  }
+  // 文字：小2の漢字・フォント
+  const G12 = new Set('一右雨円王音下火花貝学気九休玉金空月犬見五口校左三山子四糸字耳七車手十出女小上森人水正生青夕石赤千川先早草足村大男竹中虫町天田土二日入年白八百文木本名目立力林六引羽雲園遠何科夏家歌画回会海絵外角楽活間丸岩顔汽記帰弓牛魚京強教近兄形計元言原戸古午後語工公広交光考行高黄合谷国黒今才細作算止市矢姉思紙寺自時室社弱首秋週春書少場色食心新親図数西声星晴切雪船線前組走多太体台地池知茶昼長鳥朝直通弟店点電刀冬当東答頭同道読内南肉馬売買麦半番父風分聞米歩母方北毎妹万明鳴毛門夜野友用曜来里理話'.split(''));
+  const subset = fs.readFileSync(path.join(ROOT, 'tools/font-subset-chars.txt'), 'utf8');
+  const pad = require('../shared/naoshi.js');
+  const flat = (T) => { const out = []; for (const k in T) { const v = T[k]; (Array.isArray(v) ? v : [typeof v === 'function' ? v(14, 30, 2) : v]).forEach((s) => out.push(s)); } return out; };
+  const kidWords = flat(Help.TEXT.kid).concat(flat(pad.TEXT.kid)), all = kidWords.concat(flat(Help.TEXT.big), flat(pad.TEXT.big));
+  const badKid = kidWords.filter((s) => (s.match(/[\u4e00-\u9fff]/g) || []).some((c) => !G12.has(c)));
+  const badFont = all.filter((s) => (s.match(/[^\x00-\x7f]/g) || []).some((c) => subset.indexOf(c) < 0 && c !== '　'));
+  check('小2の文は、小2までの漢字だけ。どの字も同梱フォントにある', badKid.length === 0 && badFont.length === 0, { badKid, badFont });
+}
+
+async function openHelp(browser, vp, query, ctxOpts) {
+  const ctx = await browser.newContext(Object.assign({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, ctxOpts || {}));
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('[console] ' + m.text()); });
+  await page.goto((await helppage.install(page, BASE)) + '?' + query);
+  await page.waitForFunction(() => window.HP && HP.ready && document.fonts.status === 'loaded');
+  await frames(page);
+  return { ctx, page };
+}
+const HINT = '[data-kg-act="hint"]';
+const hs = (page) => page.evaluate(() => { const s = HP.help.state(); const b = document.querySelector('.kg-help-btn'); const v = HP.view.el; return Object.assign(s, { shown: getComputedStyle(b).visibility === 'visible' && Number(getComputedStyle(b).opacity) > 0.5, label: b.textContent, typed: HP.cur() ? HP.cur().judge.typed.join('') : null, misses: HP.cur() ? HP.cur().judge.misses : null, lit: (document.querySelector('.kg-key.kg-hint') || { getAttribute() { return null; } }).getAttribute('data-kg-key'), revealed: v.classList.contains('kg-revealed'), x: !!v.querySelector('.kg-can-erase'), part: (v.querySelector('.kg-p-part') || {}).textContent || '', key: HP.cur() ? HP.cur().p.key : null, line: (document.querySelector('.kg-help-line') || {}).textContent || '' }); });
+const typeKeys = async (page, keys, gap, scope) => { for (const k of keys) { await tap(page, (scope || '.hp-side ') + keySel(k)); await sleep(gap || 90); } };
+
+async function checkHelp(browser) {
+  begin('助けの段：本物のタッチで（ボタン・考え方・1けた・答え。1180×820・小2）');
+  let { ctx, page } = await openHelp(browser, VIEWPORTS[1], 'grade=2&set=add,kuku1,sub&n=3&usual=2000&auto=0');
+  await sleep(1500);
+  let s = await hs(page);
+  const quiet = !s.button && !s.shown && s.line === '';
+  await page.waitForFunction(() => HP.help.state().button, null, { timeout: 6000 });
+  await sleep(700);
+  s = await hs(page);
+  check('はじめの数秒は何も出ていない。そのあと「ヒント」ボタンが静かに出る（考え方は まだ）', quiet && s.shown && s.label === 'ヒント' && s.level === 0 && s.line === '', s);
+  // 押した瞬間（指を離す前）に反応する
+  const cdp = await ctx.newCDPSession(page);
+  const c = await centerOf(page, HINT);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y }] });
+  await frames(page, 2);
+  const held = await hs(page);
+  const pressedLook = await page.evaluate((q) => document.querySelector(q).classList.contains('kg-pressed'), HINT);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  check('ボタンは、押した瞬間（離す前）に反応する：考え方が出て、ボタンは「もっと」になる', held.level === 1 && held.by === 'button' && /30\+20=50/.test(held.line) && held.label === 'もっと' && pressedLook, held);
+  check('考え方の行に、答え（62）は入っていない。テンキーは光らず、入力も判定も そのまま', !/62/.test(held.line) && held.lit === null && !held.revealed && held.typed === '' && held.misses === 0, held);
+  await tap(page, HINT);
+  s = await hs(page);
+  check('続けて2度押し（トトン）しても、もう1段は進まない', s.level === 1, s);
+  await sleep(650);
+  await tap(page, HINT);
+  s = await hs(page);
+  check('もう一度押すと、次に打つキー（6）が光る。ボタンは「こたえ」になる', s.level === 2 && s.lit === '6' && s.label === 'こたえ' && !s.revealed, s);
+  await typeKeys(page, ['6']);
+  s = await hs(page);
+  check('光ったキーを打つと、光は消える（次のキーは光らせない）', s.typed === '6' && s.lit === null && s.level === 2, s);
+  await sleep(700);
+  await tap(page, HINT);
+  s = await hs(page);
+  check('さらに押すと、うすい答えと考え方。ボタンは消え、つぎのキーが光る', s.level === 3 && s.revealed && /50\+12=62/.test(s.line) && s.lit === '2' && !s.shown && s.typed === '6', s);
+  await typeKeys(page, ['2']);
+  let last = await page.evaluate(() => HP.last);
+  s = await hs(page);
+  check('打ち終えると次の問題へ。help.level（3）を report に渡せる。前の文・光・ボタンは残らない', last.help === 3 && last.misses === 0 && s.key === '3×2' && s.level === 0 && s.line === '' && s.lit === null && !s.shown, { last, s });
+  const evs = (await eventsOf(page, 'help')).map((e) => e.level + e.by);
+  check("テスト用のフック（__KG.events）に 'help' が積まれる（段・きっかけ）", evs.join() === '1button,2button,3button', evs);
+
+  // 答えが1キー：1 → 3（「こたえ」と正直に書く）
+  await page.waitForFunction(() => HP.help.state().button, null, { timeout: 6000 });
+  await sleep(300);
+  await tap(page, HINT); await sleep(650);
+  s = await hs(page);
+  const one = s.label;
+  await tap(page, HINT);
+  s = await hs(page);
+  check('答えが1キーの問題：考え方の次は「こたえ」（1けた目を光らせて「ヒント」とは言わない）', one === 'こたえ' && s.level === 3 && s.revealed, [one, s.level]);
+  await typeKeys(page, ['6']);
+
+  // まちがい：合っていた字は残る・赤い字・考え方
+  await sleep(200);
+  await typeKeys(page, ['3', '6'], 60);
+  const red = await page.evaluate(() => { const w = document.querySelector('.kg-ans-wrong'); return w ? [w.textContent, w.parentNode.previousElementSibling && w.parentNode.previousElementSibling.textContent, document.querySelector('.kg-problem').classList.contains('kg-miss')] : null; });
+  s = await hs(page);
+  check('42−7 に 3・6：まちがえた 6 だけが、入るはずだったマスに赤く出る。合っていた 3 は残る。考え方は まだ出ない', !!red && red[0] === '6' && red[1] === '3' && red[2] === false && s.typed === '3' && s.level === 0, { red, s });
+  await sleep(900);
+  s = await hs(page);
+  check('0.7 秒たっても打ち直さなければ、考え方が出る（1回目のまちがい）。赤い字は消えている', s.level === 1 && s.by === 'miss' && s.line !== '' && (await page.evaluate(() => !document.querySelector('.kg-ans-wrong'))), s);
+  await shot(page, 'help-kid-miss');
+  await typeKeys(page, ['5']);
+  last = await page.evaluate(() => HP.last);
+  check('続きの 5 だけで正解（help 1・ミス 1）', last.key === '42−7' && last.help === 1 && last.misses === 1, last);
+  await ctx.close();
+
+  begin('助けの段：速い子の画面でちらつかない・押しまちがえない・一時停止をはさむ');
+  ({ ctx, page } = await openHelp(browser, VIEWPORTS[1], 'grade=2&set=kuku,add,sub,twin&n=40&usual=1800'));
+  await page.evaluate(() => { window.SEEN = 0; window.TICKS = 0; const b = document.querySelector('.kg-help-btn'), x = () => { TICKS++; if (Number(getComputedStyle(b).opacity) > 0.02 || document.querySelector('.kg-help-line')) SEEN++; requestAnimationFrame(x); }; x(); });
+  for (let i = 0; i < 6; i++) { await sleep(1500 + (i % 3) * 500); const ks = (await state(page)).problem.keys; await typeKeys(page, ks, 260); }
+  let seen = await page.evaluate(() => [SEEN, TICKS, HP.changes.length, __KG.state().stats.n]);
+  check('1問 1.8〜2.8 秒で6問：ボタンも考え方も1コマも出ない', seen[0] === 0 && seen[1] > 300 && seen[2] === 0 && seen[3] === 6, seen);
+  // 打った直後にボタンに当たった指
+  await page.waitForFunction(() => HP.help.state().button, null, { timeout: 8000 });
+  await sleep(300);
+  let k0 = (await state(page)).problem.keys;
+  const kc = await centerOf(page, '.hp-side ' + keySel(k0[0])), hc = await centerOf(page, HINT);
+  await page.touchscreen.tap(kc.x, kc.y);
+  await page.touchscreen.tap(hc.x, hc.y);
+  s = await hs(page);
+  check('キーを打った直後（0.26 秒以内）にボタンに当たっても、段は上がらない（上の段のキーの打ちそこない）', s.level === 0 && s.typed === k0[0], s);
+  await typeKeys(page, k0.slice(1));
+  // 一時停止
+  await sleep(300);
+  await page.evaluate(() => { HP.changes.length = 0; });
+  const t0 = await page.evaluate(() => HP.help.state().t);
+  await page.evaluate(() => KG.Platform.pause('test'));
+  await sleep(4000);
+  const paused = await hs(page);
+  const hintDuringPause = await (async () => { const cc = await centerOf(page, HINT); await page.touchscreen.tap(cc.x, cc.y); return (await hs(page)).level; })();
+  await page.evaluate(() => KG.Platform.resume('test'));
+  await sleep(300);
+  s = await hs(page);
+  check('一時停止の 4 秒は数えない（助けの時計が進まない）。止まっている間は、ボタンも わくも効かない', paused.t - t0 < 120 && s.t - t0 < 600 && s.level === 0 && hintDuringPause === 0, { t0, paused: paused.t, after: s.t });
+  await sleep(6500);
+  s = await hs(page);
+  check('再開したあと、残りの時間で考え方が自動で出る（小2。ふだんの約2倍・6秒から）', s.level === 1 && s.by === 'auto', s);
+  await ctx.close();
+
+  begin('助けの段：だれも さわらないとき（時計を 8 倍に進めて）');
+  ({ ctx, page } = await openHelp(browser, VIEWPORTS[1], 'grade=2&set=add&n=2&usual=3000&fast=8'));
+  await page.waitForFunction(() => HP.help.asleep, null, { timeout: 15000 });
+  s = await page.evaluate(() => ({ ch: HP.changes.slice(), at: HP.asleepAt, rev: HP.view.el.classList.contains('kg-revealed') }));
+  check('考え方 → 1けた → 答え と進み、答えを読む時間のあとに asleep（自動の一時停止をしてよい）', JSON.stringify(s.ch) === '[[1,"auto"],[2,"safety"],[3,"safety"]]' && s.rev && s.at >= 65000 && s.at < 69000, s);
+  await page.evaluate(() => { KG.Platform.pause('z'); });
+  await sleep(200);
+  s = await page.evaluate(() => { KG.Platform.resume('z'); return HP.help.asleep; });
+  await sleep(500);
+  check('再開した瞬間に、また眠らない（つづけて一時停止しない）。答えは見えたまま', s === false && (await page.evaluate(() => !HP.help.asleep && HP.help.level === 3 && HP.view.el.classList.contains('kg-revealed'))));
+  await ctx.close();
+
+  begin('打ちまちがいの消しかた：答えのわくを たたく・約分の続き（1024×768・小5・本物のタッチ）');
+  ({ ctx, page } = await openHelp(browser, VIEWPORTS[0], 'grade=5&set=fdec,fadd,fmid,add&n=4&usual=6000'));
+  await sleep(200);
+  await typeKeys(page, ['8', '8']);
+  await sleep(900);
+  s = await hs(page);
+  const x1 = s.x;
+  await sleep(1000);
+  s = await hs(page);
+  check('7/8 に 88 と打って止まる：わくに ✕ が出て、1.5 秒で「わくを押すと消せる」。「分の」は光らない', x1 && /わくを押すと消せる/.test(s.line) && s.lit === null && s.misses === 0 && s.typed === '88', s);
+  await shot(page, 'help-erase');
+  await page.evaluate(() => { window.OUTER = 0; KG.Platform.onTap(document.getElementById('panel'), () => { OUTER++; }, { sound: false }); });
+  await tap(page, '.kg-ans');
+  s = await hs(page);
+  check('わくを たたくと空になる。まちがいに数えない。文と ✕ は消える。パネルに付けた onTap は動かない', s.typed === '' && s.misses === 0 && s.line === '' && !s.x && (await page.evaluate(() => OUTER)) === 0 && (await eventsOf(page, 'erase')).length === 1, s);
+  await typeKeys(page, ['8', '/', '7']);
+  last = await page.evaluate(() => HP.last);
+  check('そのまま正しく打って正解（ミス 0・助け 0）', last.key === '0.875|分数で' && last.misses === 0 && last.help === 0, last);
+  // 約分わすれ
+  await typeKeys(page, ['3', '0', '/', '1', '4']);
+  await sleep(250);
+  s = await hs(page);
+  check('1/3+2/15 に 14/30：分数が式に残り（＝ 14/30 ＝ □/□）、「合ってる！ あと約分だけ」。ミス 0', s.part === '1430=' && /合ってる！ あと約分だけ/.test(s.line) && s.typed === '' && s.misses === 0, s);
+  await sleep(2600);
+  s = await hs(page);
+  check('文は、打ち始めるまで消えない（3 秒後もある）', /あと約分だけ/.test(s.line), s.line);
+  await shot(page, 'help-unreduced');
+  await tap(page, HINT);
+  s = await hs(page);
+  check('ここでヒントを押すと、約分の考え方（何でわるか）になる。答えの数字は無い', s.level === 1 && s.line === '14も30も2でわれる', s.line);
+  await typeKeys(page, ['1', '5', '/']);
+  await sleep(100);
+  // 上の数だけ消す
+  const num1 = await page.evaluate(() => { const b = document.querySelector('.kg-ans .kg-ans-box').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  await page.touchscreen.tap(num1.x, num1.y);
+  s = await hs(page);
+  check('分子がまだ無いときに上のわくを たたくと、ぜんぶ消える', s.typed === '', s.typed);
+  await typeKeys(page, ['1', '5', '/', '7']);
+  last = await page.evaluate(() => HP.last);
+  check('続きの約分 7/15 だけを打って正解（ミス 0）', last.key === '1/3+2/15' && last.misses === 0, last);
+  // □ が式の途中
+  await typeKeys(page, ['1', '2', '/', '2']);
+  await sleep(200);
+  s = await hs(page);
+  check('□ が式の途中のとき（□+1/3=1/2 に 2/12）は、式には残さず、下の行に「2/12 を約分！」', s.part === '' && /を約分！/.test(s.line) && (await page.evaluate(() => !!document.querySelector('.kg-help-line .kg-frac'))), s);
+  await typeKeys(page, ['6', '/', '1']);
+  // 整数：✕ は出さないが、たたけば消える
+  await typeKeys(page, ['6']);
+  await sleep(1000);
+  s = await hs(page);
+  const xInt = s.x;
+  await tap(page, '.kg-ans');
+  s = await hs(page);
+  check('整数の答え：残っている字は必ず合っているので ✕ は出さない。たたけば消える（ミス 0）', !xInt && s.typed === '' && s.misses === 0, s);
+  await typeKeys(page, ['6', '2']);
+  check('4問とも正解で終わる', (await state(page)).scene === 'result' && (await state(page)).stats.miss === 0, (await state(page)).stats);
+  await ctx.close();
+
+  begin('KG.Help を使わないゲーム（いまのやり方）は、今までどおり');
+  ({ ctx, page } = await openHelp(browser, VIEWPORTS[1], 'grade=2&set=sub&n=2&old=1&keep=0'));
+  s = await page.evaluate(() => ({ row: !!document.querySelector('.kg-help'), foot: getComputedStyle(HP.view.el).paddingBottom }));
+  await typeKeys(page, ['3', '6'], 60);
+  const old = await page.evaluate(() => ({ typed: HP.cur().judge.count, red: !!document.querySelector('.kg-ans-wrong'), miss: HP.view.el.classList.contains('kg-miss') }));
+  await tap(page, '.kg-ans');
+  check('助けの行は無い・ミスで入力は空・枠ぜんぶが赤・わくを たたいても何も起きない', !s.row && s.foot === '0px' && old.typed === 0 && !old.red && old.miss && (await eventsOf(page, 'erase')).length === 0, { s, old });
+  await sleep(6300);
+  check('assist → reveal も、今までどおり', (await eventsOf(page, 'assist')).length === 1);
+  await ctx.close();
+}
+
+// 4つの画面サイズ × 2本のゲームのパネル × 全部の見本の問題 × 段：式・考え方・ボタン・テンキーが重ならない
+async function checkHelpFit(browser) {
+  for (const vp of VIEWPORTS) {
+    for (const panel of ['zuba', 'nobori']) {
+      begin('助けの行が重ならない（' + vp.width + '×' + vp.height + '・' + (panel === 'zuba' ? 'ゲームAのパネル' : 'ゲームBのパネル') + '）');
+      const { ctx, page } = await openHelp(browser, vp, 'grade=5&set=add&n=1&panel=' + panel + (panel === 'nobori' ? '&side=left' : ''));
+      const r = await page.evaluate(async (fromLearn) => {
+        const bad = [], small = [], H = HP.help, V = HP.view, near = 0.6;
+        const rect = (e) => e.getBoundingClientRect();
+        const hit = (a, b) => a.left < b.right - near && b.left < a.right - near && a.top < b.bottom - near && b.top < a.bottom - near;
+        const panelR = rect(document.getElementById('panel')), padTop = Math.min(...Array.from(document.querySelectorAll('.kg-pad [data-kg-key]')).map((k) => rect(k).top));
+        let n = 0, minFont = 99, minBtn = 999, minRow = 999, maxLines = 0;
+        const list = Object.keys(HP.problems).map((k) => ['見本 ' + k, HP.problems[k]]);
+        for (const g of fromLearn) {
+          const st = KG.Learn.create(g), seen = {};
+          for (let i = 0; i < 1100; i++) { const p = KG.Learn.next(st, { tier: ['easy', 'core', 'hard'][i % 3] }); try { KG.Learn.report(st, p, { ms: 3000, firstKeyMs: 2000, misses: 0, now: Date.now() + i * 5000 }); } catch (e) { window.REPERR = String(e); } const c = seen[p.skill] || 0; if (c < 3) { seen[p.skill] = c + 1; list.push([p.text, p]); } }
+        }
+        function look(name, where) {
+          n++;
+          const row = rect(V.el.querySelector('.kg-problem-row')), help = rect(document.querySelector('.kg-help')), line = document.querySelector('.kg-help-line'), btn = document.querySelector('.kg-help-btn'), text = rect(document.querySelector('.kg-help-text'));
+          const on = document.querySelector('.kg-help').classList.contains('kg-on'), b = rect(btn), q = [];
+          if (row.bottom > help.top + near) q.push('式が下の行に重なる ' + (row.bottom - help.top).toFixed(1));
+          if (row.top < panelR.top - near || row.left < panelR.left || row.right > panelR.right) q.push('式がパネルからはみ出す ' + [row.top - panelR.top, row.left - panelR.left, panelR.right - row.right].map((x) => x.toFixed(1)));
+          if (help.bottom > panelR.bottom + near || help.bottom > padTop) q.push('行がパネル・テンキーに重なる');
+          if (on) { minBtn = Math.min(minBtn, b.width, b.height); if (hit(b, row)) q.push('ボタンと式'); if (b.bottom > padTop + near) q.push('ボタンとテンキー'); if (b.right > panelR.right || b.left < panelR.left) q.push('ボタンがパネルの外'); }
+          if (line) {
+            const l = rect(line), fs = parseFloat(getComputedStyle(line).fontSize);
+            if (l.left < text.left - near || l.right > text.right + near || l.top < help.top - near || l.bottom > help.bottom + near) q.push('文が行からはみ出す');
+            if (on && hit(l, b)) q.push('文とボタン');
+            minFont = Math.min(minFont, fs); maxLines = Math.max(maxLines, Math.round(l.height / (fs * 1.3)));
+            if (fs < 16) small.push(name + '（' + where + ' ' + fs + 'px）' + line.textContent);
+          }
+          minRow = Math.min(minRow, parseFloat(getComputedStyle(V.el.querySelector('.kg-problem-row')).fontSize));
+          if (q.length) bad.push(name + '［' + where + '］' + q.join('／'));
+        }
+        const noAnim = document.createElement('style'); noAnim.textContent = '.kg-help-line,.kg-problem-row{animation:none!important}'; document.head.appendChild(noAnim);
+        for (const [name, p0] of list) {
+          const p = Object.assign({}, p0), j = KG.Judge.create(p, { keep: true });
+          V.show(p, { animate: false });
+          H.stop(); H.start(p, j, { usual: 3000 }, 0);
+          look(name, '0');
+          let t = 0;
+          const adv = (ms) => { for (let u = 0; u < ms; u += 500) { t += 500; H.tick(t); } };
+          adv(4000);
+          const fin = () => document.querySelectorAll('.kg-help-line,.kg-problem-row,.kg-p-part').forEach((e) => e.getAnimations && e.getAnimations().forEach((a) => a.finish()));
+          const lv = [];
+          for (let i = 0; i < 5 && H.level < 3; i++) { j.misses = 0; H.miss(t); adv(1000); fin(); if (lv.indexOf(H.level) < 0) { lv.push(H.level); look(name, '段' + H.level); } }
+          // 約分わすれ
+          const k = p.answer.keys, s = k.indexOf('/');
+          if (s > 0) {
+            const d = Number(k.slice(0, s).join('')) * 2, m = Number(k.slice(s + 1).join('')) * 2, j2 = KG.Judge.create(p, { keep: true });
+            H.stop(); V.show(p, { animate: false }); H.start(p, j2, { usual: 3000 }, t); adv(4000);
+            let r = null, at = 1e6; for (const c of String(d).split('').concat('/', String(m).split(''))) { r = j2.press(c, at += 500); H.press(r, c, at); }
+            fin();
+            if (r.status === 'unreduced') { look(name, '約分の続き'); H.miss(at); adv(1000); fin(); look(name, '約分の考え方'); }
+          }
+        }
+        H.stop();
+        return { n, bad, small, minFont, minBtn: Math.round(minBtn * 10) / 10, minRow: Math.round(minRow * 10) / 10, maxLines, list: list.length };
+      }, vp.width === 1024 || vp.height === 700 ? [2, 5] : []);
+      check(r.list + ' 問 × 段（のべ ' + r.n + ' 場面）で、式・考え方・ボタン・テンキーが重ならず、はみ出さない', r.bad.length === 0, r.bad.slice(0, 8));
+      check('ヒントボタンの当たり判定は 72px 以上（' + r.minBtn + 'px）。考え方の字は 15px 以上（いちばん小さくて ' + r.minFont + 'px）', r.minBtn >= 72 && r.minFont >= 15, r.small.slice(0, 6));
+      note('いちばん小さい式の字 ' + r.minRow + 'px' + (r.small.length ? '、16px 未満の考え方 ' + r.small.length + ' 件：' + r.small.slice(0, 3).join(' ／ ') : ''));
+      await ctx.close();
+    }
+  }
+}
+
+async function checkNaoshi(browser) {
+  begin('なおし：結果の一覧 → 1問ずつ解き直す → 結果へ（1180×700・小5・本物のタッチ）');
+  let { ctx, page } = await openHelp(browser, VIEWPORTS[2], 'grade=5&set=kuku,inv,add&n=3&usual=5000&panel=nobori');
+  const N = '.kg-nao ';
+  // 1問目：指すべり（すぐ直す）→ 入らない。2・3問目：まちがえる
+  await sleep(100);
+  await typeKeys(page, ['9'], 400); await typeKeys(page, ['5', '6'], 80);
+  await typeKeys(page, ['8'], 1200); await typeKeys(page, ['5'], 80);
+  await typeKeys(page, ['6', '8'], 60); await sleep(1100); await typeKeys(page, ['2'], 80);
+  let r = await page.evaluate(() => ({ scene: __KG.state().scene, items: HP.nao().items.map((x) => [x.key, x.fixed, x.misses]), rows: Array.from(document.querySelectorAll('.kg-naoshi-row')).map((e) => e.textContent), head: document.querySelector('.kg-naoshi-head b').textContent, btn: document.querySelector('[data-kg-act="naoshi"]').textContent }));
+  check('まちがえた問題だけが集まる（すぐ打ち直した指すべりは入らない）。重いものから、式と正しい答えが並ぶ', r.scene === 'result' && r.items.length === 2 && r.rows[0] === '(5−3)×5=10' && r.rows[1] === '38+24=62' && r.head === '今日の直し' && r.btn === '直す', r);
+  await tap(page, actSel('naoshi'));
+  await page.waitForFunction(() => __KG.state().scene === 'naoshi' && __KG.state().problem, null, { timeout: 3000 });
+  await sleep(300);
+  r = await page.evaluate(() => { const c = document.querySelector('.kg-nao'), k = Array.from(c.querySelectorAll('[data-kg-key]')).map((e) => e.getBoundingClientRect()); return { cards: Array.from(c.querySelectorAll('.kg-nao-card')).map((e) => e.textContent), now: c.querySelectorAll('.kg-now').length, minKey: Math.min(...k.map((x) => Math.min(x.width, x.height))), out: k.some((x) => x.bottom > innerHeight + 0.5 || x.right > innerWidth + 0.5), key: __KG.state().problem.key }; });
+  check('答えはかくれている（札にも式にも 5・62 が無い）。テンキーは 72px 以上で画面の中', r.cards.join('|') === '(−3)×5=10|38+24=' && r.now === 1 && r.minKey >= 72 && !r.out && r.key === '(□−3)×5=10', r);
+  await sleep(8000);
+  let h = await page.evaluate(() => __KG.state().problem.help);
+  check('時間がたっても、助けは自動で出ない（ヒントボタンはある）', h === 0 && (await page.evaluate(() => !!document.querySelector('.kg-nao .kg-help.kg-on'))));
+  const day0 = await page.evaluate(() => JSON.stringify(HP.learn.days));
+  await typeKeys(page, ['5'], 60, N);
+  await page.waitForFunction(() => document.querySelectorAll('.kg-nao-card.kg-done').length === 1, null, { timeout: 1500 });
+  r = await page.evaluate(() => ({ sfx: HP.sfx.slice(), word: document.querySelector('.kg-nao-word').textContent, card: document.querySelector('.kg-nao-card').textContent }));
+  check('解けると、金の印と「直った！」、札に答えが入る。音は ok(1) が呼ばれる', r.sfx.join() === 'ok1' && r.word === '直った！' && r.card === '(5−3)×5=10', r);
+  await shot(page, 'naoshi-gold');
+  await page.waitForFunction(() => (__KG.state().problem || {}).key === '38+24', null, { timeout: 3000 });
+  // 2問目：3回まちがえて答えを写す → もう1回
+  await sleep(200);
+  for (let i = 0; i < 3; i++) { await typeKeys(page, ['9'], 1200, N); }
+  h = await page.evaluate(() => __KG.state().problem);
+  await typeKeys(page, ['6', '2'], 80, N);
+  await sleep(200);
+  const w1 = await page.evaluate(() => [document.querySelectorAll('.kg-nao-card.kg-done').length, document.querySelector('.kg-nao-word').textContent]);
+  check('答えを見て写したときは、金の印は付かない（「あとでもう1回」）', h.help === 3 && h.revealed && w1[0] === 1 && w1[1] === 'あとでもう1回', { h: h.help, w1 });
+  await page.waitForFunction(() => { const p = __KG.state().problem; return p && p.key === '38+24' && p.help === 0; }, null, { timeout: 3000 });
+  const again = await page.evaluate(() => document.querySelector('.kg-nao-word').textContent);
+  await sleep(150);
+  await typeKeys(page, ['6', '2'], 80, N);
+  await sleep(1400);
+  const endWord = await page.evaluate(() => document.querySelector('.kg-nao-word') && document.querySelector('.kg-nao-word').textContent);
+  await page.waitForFunction(() => HP.done, null, { timeout: 4000 });
+  r = await page.evaluate(() => ({ done: HP.done, st: __KG.state(), gone: !document.querySelector('.kg-nao'), fixed: HP.nao().items.map((x) => x.fixed), rows: document.querySelectorAll('.kg-naoshi-row.kg-fixed').length, btn: !!document.querySelector('[data-kg-act="naoshi"]'), sfx: HP.sfx.slice(-2) }));
+  check('さいごに もう1回だけ、答えを見ずに解き直せる（「今度は答えを見ないで」）。全部直して「全部直した！」、結果にもどる',
+    again === '今度は答えを見ないで' && endWord === '全部直した！' && r.done.asked === 2 && r.done.solved === 2 && r.done.all && !r.done.quit && r.gone && r.st.scene === 'result' && r.sfx.join() === 'ok2,done', { again, endWord, r });
+  check('一覧の印が「直した」に変わり、「直す」ボタンは消える', r.rows === 2 && !r.btn && r.fixed.every(Boolean), r);
+  const c = (await eventsOf(page, 'correct')).filter((e) => e.naoshi);
+  check('記録：correct イベント（naoshi: true）が3つ。写した1回は solved: false', c.length === 3 && c.map((e) => e.solved).join() === 'true,false,true', c);
+  void day0;
+  await ctx.close();
+
+  begin('なおし：本物の出題・途中でやめる・一時停止・小2・左きき・4つの画面サイズ');
+  ({ ctx, page } = await openHelp(browser, VIEWPORTS[0], 'grade=2&set=learn&n=3&side=left&panel=nobori'));
+  const before = await page.evaluate(() => KG.Learn.summary(HP.learn, Date.now()).totals.n);
+  for (let i = 0; i < 3; i++) {
+    const ks = (await state(page)).problem.keys, w = '123456789'.split('').find((x) => ks.indexOf(x) < 0);
+    await sleep(150); await typeKeys(page, [w], 1100); await typeKeys(page, ks, 90); await sleep(150);
+  }
+  r = await page.evaluate(() => ({ n: KG.Learn.summary(HP.learn, Date.now()).totals.n, items: HP.nao().items.length }));
+  check('本物の出題（KG.Learn）でも集まる', r.n === before + 3 && r.items >= 2, r);
+  await tap(page, actSel('naoshi'));
+  await page.waitForFunction(() => __KG.state().scene === 'naoshi' && __KG.state().problem, null, { timeout: 3000 });
+  await sleep(200);
+  let ks = (await state(page)).problem.keys;
+  await page.evaluate(() => KG.Platform.pause('x'));
+  await typeKeys(page, [ks[0]], 60, N);
+  const pz = await state(page);
+  await page.evaluate(() => KG.Platform.resume('x'));
+  await sleep(100);
+  check('一時停止の間は打てない（accepting: false）。再開すれば そのまま続けられる', pz.typed === 0 && pz.accepting === false && (await state(page)).accepting === true, pz.accepting);
+  await typeKeys(page, ks, 90, N);
+  await sleep(1300);
+  r = await page.evaluate(() => ({ n: KG.Learn.summary(HP.learn, Date.now()).totals.n, nd: HP.learn.srs.filter((x) => x.nd === 1).length }));
+  check('なおしは、問題数・正答率には数えない（答えを見たばかりなので）。「直せた」の印だけが復習に付く', r.n === before + 3 && r.nd === 1, [r, before]);
+  ks = (await state(page)).problem.keys;
+  if (ks.length > 1) await typeKeys(page, ks.slice(0, 1), 90, N);
+  await sleep(350);
+  await tap(page, actSel('naoshi-quit'));
+  await sleep(200);
+  r = await page.evaluate(() => ({ done: HP.done, st: __KG.state().scene, gone: !document.querySelector('.kg-nao'), n: KG.Learn.summary(HP.learn, Date.now()).totals.n, active: KG.Naoshi.state() }));
+  check('途中で「おわる」：打ちかけは記録せず、解けたぶんだけ残して結果にもどる（quit: true・solved: 1）', r.gone && r.done.quit && r.done.solved === 1 && !r.done.all && r.st === 'result' && r.n === before + 3 && r.active === null, r);
+  await sleep(500);
+  await tap(page, actSel('naoshi'));
+  await page.waitForFunction(() => __KG.state().scene === 'naoshi' && __KG.state().problem, null, { timeout: 3000 });
+  r = await page.evaluate(() => { const k = document.querySelector('.kg-nao [data-kg-key="5"]').getBoundingClientRect(); return { n: document.querySelectorAll('.kg-nao-card').length, left: k.right < innerWidth / 2, font: parseFloat(getComputedStyle(document.querySelector('.kg-nao .kg-problem-row')).fontSize) }; });
+  check('もう一度開くと、まだのものだけ。左ききは、テンキーが左', r.left && r.n >= 1, r);
+  // 出しきれなかった分があるとき（max をこえる）は「ぜんぶ なおした！」と言わない。ヒントのボタンは はじめから出ている
+  await page.evaluate(() => { const P = HP.problems; window._rest = null; KG.Naoshi.open({ host: document.getElementById('app'), learn: HP.learn, items: [P.kuku, P.add, P.sub], grade: 2, max: 1, onDone: (x) => { window._rest = { rest: x.rest, all: x.all, solved: x.solved }; } }); });
+  await page.waitForFunction(() => __KG.state().scene === 'naoshi' && __KG.state().problem, null, { timeout: 3000 });
+  await page.waitForFunction(() => { const b = document.querySelector('.kg-nao .kg-help-btn'); return getComputedStyle(b).visibility === 'visible' && Number(getComputedStyle(b).opacity) > 0.5; }, null, { timeout: 1800 }).then(() => check('なおしでは、ヒントのボタンが 1.8 秒以内に出る', true), () => check('なおしでは、ヒントのボタンが 1.8 秒以内に出る', false));
+  await typeKeys(page, (await state(page)).problem.keys, 90, N);
+  await sleep(1150);
+  const said = await page.evaluate(() => document.querySelector('.kg-nao-word').textContent);
+  await page.waitForFunction(() => window._rest, null, { timeout: 4000 });
+  r = await page.evaluate(() => window._rest);
+  check('のこりがあるときは、ぜんぶ直したと言わない（rest つき）', r.rest === 2 && r.all && r.solved === 1 && said === '1つ なおした！', { r, said });
+  await ctx.close();
+  for (const vp of VIEWPORTS) {
+    ({ ctx, page } = await openHelp(browser, vp, 'grade=5&set=add&n=1'));
+    r = await page.evaluate(async () => {
+      const P = HP.problems, out = [];
+      for (const set of [['long', 'fadd', 'ftall'], ['long', 'fadd', 'inv', 'fdec', 'lwhy'], ['kuku']]) {
+        const c = KG.Naoshi.open({ host: document.getElementById('app'), learn: HP.learn, items: set.map((k) => P[k]), grade: 5, max: 5 });
+        await new Promise((ok) => setTimeout(ok, 420));
+        const box = (e) => e.getBoundingClientRect(), st = box(c.stage), cards = Array.from(c.el.querySelectorAll('.kg-nao-card')), q = box(c.el.querySelector('.kg-nao-quit')), row = box(c.el.querySelector('.kg-problem-row')), pn = box(c.el.querySelector('.kg-nao-panel'));
+        const list = KG.Naoshi.list(set.map((k) => P[k]), { max: 3, grade: 5 });
+        if (cards.some((e) => box(e).right > st.right || box(e).left < st.left || box(e).bottom > q.top - 4)) out.push(set.length + '枚：札がはみ出す・ボタンに重なる');
+        if (cards.some((e) => { const a = box(e.querySelector('.kg-eq')), b = box(e.querySelector('.kg-nao-star')); return a.right > b.left + 1 || a.top < box(e).top || a.bottom > box(e).bottom; })) out.push(set.length + '枚：式が札からはみ出す');
+        if (row.left < pn.left || row.right > pn.right || row.top < pn.top) out.push('式がパネルからはみ出す');
+        if (Array.from(c.el.querySelectorAll('[data-kg-key]')).some((e) => { const b = box(e); return b.width < 71.9 || b.height < 71.9 || b.bottom > innerHeight + 0.5 || b.top < pn.bottom - 0.5; })) out.push('テンキー');
+        if (list.querySelectorAll('.kg-naoshi-row').length !== Math.min(3, set.length)) out.push('一覧の数');
+        c.close();
+      }
+      return out;
+    });
+    check('なおしの画面が崩れない（' + vp.width + '×' + vp.height + '。1・3・5 問、長い式・背の高い分数）', r.length === 0, r);
+    await ctx.close();
+  }
+}
+
 // ------------------------------------------------------------------ 実行
 
 (async () => {
@@ -3719,6 +4338,9 @@ async function checkAssist(browser) {
       // 開発用：ONLY=review,matrix,skills のように、あとから足した検査だけを走らせる
       const only = process.env.ONLY.split(',');
       if (only.indexOf('judge') >= 0) { checkJudge(); checkJudgeReview(); checkJudgeForm(); checkJudgeV4(); checkJudgeVerify(); checkLearnKeys(); }
+      if (only.indexOf('help') >= 0) { checkJudgeFinal(); checkHelpLogic(); await checkHelp(browser); }
+      if (only.indexOf('helpfit') >= 0) await checkHelpFit(browser);
+      if (only.indexOf('naoshi') >= 0) await checkNaoshi(browser);
       if (only.indexOf('layout') >= 0) for (const vp of VIEWPORTS) await checkLayout(browser, vp);
       if (only.indexOf('input') >= 0) { await checkInput(browser, VIEWPORTS[0]); await checkInput(browser, VIEWPORTS[3]); await checkTapUp(browser); await checkZoomScroll(browser); }
       if (only.indexOf('misc') >= 0) { await checkPortrait(browser); await checkPlatformMisc(browser); await checkMouse(browser); await checkLearnView(browser); }
@@ -3737,6 +4359,8 @@ async function checkAssist(browser) {
     checkJudgeV4();
     checkJudgeVerify();
     checkLearnKeys();
+    checkJudgeFinal();
+    checkHelpLogic();
     for (const vp of VIEWPORTS) await checkLayout(browser, vp);
     await checkInput(browser, VIEWPORTS[0]);
     await checkInput(browser, VIEWPORTS[3]);
@@ -3749,6 +4373,9 @@ async function checkAssist(browser) {
     await checkReview(browser);
     await checkForm(browser);
     await checkAssist(browser);
+    await checkHelp(browser);
+    await checkHelpFit(browser);
+    await checkNaoshi(browser);
     await checkTokenMatrix(browser);
     await checkAllSkills(browser);
     begin('ページのエラー');

@@ -20,6 +20,15 @@
  *   契約ではゲームがこれをミスに数えない（form）。その経路を通すために入れてある。答えが見えているとき（写すとき）はしない
  * - aoi_slow / yuki_slow（ARCHITECTURE.md 12.2）：あおい役・ゆき役と同じ学年・同じプレイヤーで、流暢の目安より遅い子。
  *   考える時間の係数だけ別に決め、キー間隔と誤答率は 1.3 倍。ほかは同じ。調整はいつも「目安より速い子」と「遅い子」の両方で確かめる
+ * - hint（最終版。aoi_slow / yuki_slow）：手が止まったとき、ときどき「ヒント」ボタンを押す。考え方（help 1）を見たあとは、残りの考える時間と
+ *   誤答率が少し下がる。値はここで決めた（run.js の --hint で押す割合を変えられる）。ほかの役は押さない（自動で出た考え方も読まない）。
+ *     press  … 手が止まった問題（考える時間が、手を伸ばす時刻より 1 秒以上長い）で、ボタンを押す確率
+ *     after  … 問題が出てから、ボタンに手を伸ばすまで（ボタンがまだ出ていなければ、出るまで待つ）
+ *     read / speed / err … 考え方を読む時間 / 読んだあとの残りの考える時間の倍率 / 誤答率の倍率
+ *     more   … 読んでも分からず、もう1段 押す確率
+ * - erase（最終版。どの解く役も）：分数の打ちまちがい（受理されたまま進む ちがう数字）に気づいたら、答えのわくを たたいて消す。
+ *     notice … 打った直後に自分で気づく確率 / wait … 気づいてから たたくまで。行き止まりで案内（✕）が出たときは、必ず たたく
+ *   どちらも乱数は別の流れから引く（ほかの判断の乱数の並びを変えない）
  * - player：そのペルソナが既定で使うプレイヤー（--player を省いたとき。aoi_slow は aoi、yuki_slow は yuki）
  */
 
@@ -132,8 +141,12 @@ function slower(base, label, coef) {
   const mul = (o) => { const r = {}; for (const k of Object.keys(o)) r[k] = Math.round(o[k] * 1.3 * 1e4) / 1e4; return r; };
   return Object.assign({}, base, { label, coef, keyMs: base.keyMs.map((v) => Math.round(v * 1.3)), err: mul(base.err) });
 }
+const ERASE = { notice: 0.4, wait: [700, 1600] };
+for (const k of ['aoi', 'yuki', 'fast', 'slow']) DEFS[k].erase = ERASE;
 DEFS.aoi_slow = slower(DEFS.aoi, 'あおい（小2）・目安より遅い子', { sure: 1.25, easy: 1.5, core: 2.0, hard: 2.8 });
 DEFS.yuki_slow = slower(DEFS.yuki, 'ゆき（小5）・目安より遅い子', { sure: 1.15, easy: 1.4, core: 1.9, hard: 2.6 });
+DEFS.aoi_slow.hint = { press: 0.35, after: [4000, 8000], read: [1500, 3000], speed: 0.6, err: 0.5, more: 0.2 };
+DEFS.yuki_slow.hint = { press: 0.4, after: [4000, 9000], read: [1200, 2600], speed: 0.55, err: 0.5, more: 0.2 };
 
 /** --player を省いたときのプレイヤー（aoi / aoi_slow → aoi、yuki / yuki_slow → yuki、ほかは guest） */
 function playerOf(name) {
@@ -173,6 +186,7 @@ function persona(name, opts) {
   const id = typeof name === 'string' ? name : (def.id || 'custom');
   const seed = o.seed == null ? 1 : Number(o.seed);
   const rng = makeRng(seed);
+  const hrng = makeRng((seed ^ 0x5bd1e995) >>> 0);     // ヒント・消す動きだけの乱数（ほかの判断の乱数の並びを変えない）
   const memory = Object.assign({}, o.memory || {});   // key → 見た回数
 
   const P = {
@@ -253,6 +267,29 @@ function persona(name, opts) {
       // 2回目以降のやり直しは、だんだん当たりやすくする（終わらない問題を作らない）
       const pOk = 1 - (1 - def.retryOk) * Math.pow(0.5, Math.max(0, ctx.misses - 1));
       return { waitMs: rng.range(def.rethinkMs[0], def.rethinkMs[1]), attempt: P.makeAttempt(ctx.keys, 1 - pOk), copy: false };
+    },
+
+    /** この問題で、手が止まったらヒントボタンに手を伸ばすか。→ 問題が出てからの時刻 ms、押さないなら null */
+    planHint(plan) {
+      const h = def.hint;
+      if (!h || plan.copy || !hrng.chance(h.press)) return null;
+      const at = hrng.range(h.after[0], h.after[1]);
+      return plan.thinkMs + plan.distractMs > at + 1000 ? at : null;
+    },
+    /** 考え方・光ったキーを見たあと。ctx = { level, remainMs, attempt }。→ { waitMs, attempt, moreMs（もう1段 押すまで。null なら押さない） }（hint の無い役は null） */
+    afterHint(ctx) {
+      const h = def.hint;
+      if (!h || ctx.level >= 3) return null;       // 答えが見えたら、写すほうの動き（afterMiss の revealed）
+      const read = ctx.level === 2 ? hrng.range(400, 900) : hrng.range(h.read[0], h.read[1]);
+      const left = ctx.level === 2 ? hrng.range(300, 900) : Math.max(300, ctx.remainMs - read) * h.speed;
+      const wrong = ctx.attempt && ctx.attempt.wrongAt >= 0 && ctx.level < 2 && hrng.chance(h.err);
+      const more = ctx.level < 2 && left > 2500 && hrng.chance(h.more);
+      return { waitMs: read + left, attempt: wrong ? ctx.attempt : { wrongAt: -1, wrongKey: null }, moreMs: more ? read + 1500 + hrng.range(0, 1500) : null };
+    },
+    /** 分数で、ちがう数字が受理された。自分で気づいて わくを たたくまでの時間（気づかなければ null）。force ＝ 消し方の案内が出ている */
+    eraseWait(force) {
+      const e = def.erase;
+      return e && (force || hrng.chance(e.notice)) ? hrng.range(e.wait[0], e.wait[1]) : null;
     },
 
     keyGap(prevKey, key) {

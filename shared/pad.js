@@ -2,7 +2,10 @@
  * KG.Pad / KG.Judge / KG.ProblemView — テンキー・判定・問題表示。
  * 仕様は docs/ARCHITECTURE.md の 5・4.1・4.2 と 11.2（第3版）・12.5（第4版）。見た目は shared/core.css の .kg-pad / .kg-problem。
  *
- * ゲームがやること（第4版の決まり。下に細部）:
+ * ★ 最終版：助けの段（考え方 → 1けた → 答え）・案内の文・約分の続き・わくを たたいて消す は、KG.Help（shared/help.js）がまとめて受け持つ。
+ *   KG.Help を使うゲームは、下の「やること」を自分では書かない（help.press(r, key, now) と help.tick(now) を呼ぶ）。
+ *
+ * KG.Help を使わないゲームがやること（第4版の決まり。下に細部）:
  *   var r = judge.press(key, now);
  *   'form' のとき           pad.hint(r.light)（r.expected は光らせない。答えの一部を教えてしまうことがある）＋ 打つ順の案内の文
  *   毎フレーム              var k = judge.nudge(now); 返ってきたら1回だけ pad.hint(k)
@@ -99,6 +102,17 @@
  * - nudge(nowMs)：分数の答えで、分母として成り立つ数を打ち終えてから 1.2 秒（Judge.NUDGE_MS）何も受理されていなければ '/'、
  *   それ以外は null。副作用なし（毎フレーム呼んでよい。返ってきたら pad.hint('/')）。
  *   nowMs は press に渡しているのと同じ時計（省略すると performance.now()）。
+ * - 最終版で足したもの（spec-final 2.3。create の第2引数を渡さなければ、keep・tail は働かない）:
+ *     create(problem, { keep: true, tail: 700 })
+ *       keep  まちがえた1字だけを捨て、それまで正しく打てていた字を残す（56 に 5・7 と打ったら 5 が残る。戻り値の count・typed は残った字）。
+ *             続きのキーなら続きから、1文字目のキーなら はじめから打ち直しとして受け取る（44 のように つぎも同じ字なら続き）。
+ *             分数は、分母が正しいか、式から自然に出てくる約分前の分母のときだけ残す（88 のような打ちまちがいは残さない）。
+ *       tail  ミスのあと、この時間（ms）のうちに続けて来た字を、まちがえた答えの続きとして受け流す（6×9 に 6・3 の 3）。
+ *             { status:'ignored', reason:'tail' }。答えの残りのけた数まで。答えの1文字目と、つぎに正しいキーは受け流さない。
+ *     erase(to, nowMs) → { cleared, count }   打ちかけを消す（to = 残す字の数。省略で全部）。ミスなど何も変えない。同じ problem の view も合わせ直す。
+ *     stuck() → true / false   分数の打ちかけが行き止まりか（「わくを おすと けせるよ」を出す合図）。
+ *     partial = { num, den } / null   約分わすれで残した分数。'unreduced' の戻り値の r.partial と同じもの。このあとは続きの約分だけを打つ。
+ *     nudge() は、打ちまちがえた分母（7/8 に 88、3/10 に 20、2/5 に 50 など、その式から出てこない数）では '/' を返さない（前は「分の」を光らせていた）。
  * - 'order'・'unreduced'・'form' のあとは無視時間なし（すぐ打ち直せる）。'miss' のあとだけ 350ms 無視する。
  * - 正解が確定したあとの press は 'ignored'（ミス直後 350ms の間と、「分の」の2度押しも）。
  * - quickFix は正解確定時に決まる（ミスが1回だけで、そのミスから 700ms 以内に打ち直しを始めた）。
@@ -131,6 +145,15 @@
  * - form()：打ち方のまちがい（judge の 'form'）の見せ方。赤くせず、答えの枠を軽くゆらして、次に打つ所（分母の枠・横棒）を
  *   はずませ、表示を judge の入力に合わせ直す。同じ problem から作った judge が 'form' を返したときは自動で呼ばれるので、
  *   ゲームが呼ぶ必要はない（自分で judge の結果を見て呼んでもよい。続けて2回呼ばれても1回ぶんしか動かない）。
+ * - 最終版で足したもの：
+ *     miss(key)            まちがえた1字だけを、入るはずだったマスに赤く見せて すぐ消す（枠ぜんぶは赤くしない）。先に setTyped(judge.count)。
+ *                          key を渡さなければ、今までどおり枠が赤くなる
+ *     setPartial(r.partial) 約分わすれの分数を式に残す（1/3 + 2/15 ＝ 14/30 ＝ □/□）。→ 残せたら true（答えの □ が式の途中のときは false）
+ *     onErase(fn)          答えのわく（まわりも少し。72px 以上）を たたいたら fn(残す字の数, event)。showX(0/1/2) … ✕ を消す/出す/わくも点滅
+ *     setHelped(on, inside) KG.Help が使う（式の下の hint を作らない。inside なら下の端に助けの行の高さをあける）
+ *   KG.ProblemView.inline(parts) / textParts(text) / equation(problem, { answer: false }) / answer(problem)
+ *     1行の中に置く小さな式の要素（.kg-eq。分数は上下）。結果の「なおし」や説明の文に使う。長い文は「、。：」の切れ目で折れる
+ *   大きい iPad では、長い式を2行に折る境目（32px）も --kg-u 倍にする
  * - 追加: show(problem, { animate:false }) / ok()（枠が光る）/ answerRect()（答えの枠の画面上の位置）/
  *         el / problem / typed / destroy()
  */
@@ -194,7 +217,12 @@
     NUDGE_MS: NUDGE_MS,
     DEC_MS: DEC_MS,
 
-    create: function (problem) {
+    // opts（最終版で追加。どちらも書かなければ、今までと同じ動き）
+    //   keep: true   まちがえた1字だけを捨て、それまで正しく打てていた字は残す
+    //   tail: ms     まちがえた答えの続き（「6×9 は 63」と思って 6・3 と打つ子の 3）を、この時間だけ受け流す（'ignored'、reason:'tail'）
+    create: function (problem, opts) {
+      var keepMode = !!(opts && opts.keep);
+      var tailMs = opts && opts.tail > 0 ? opts.tail : 0;
       var ans = (problem && problem.answer) || {};
       var keys = (ans.keys || []).map(String);
       var frac = fractionOf(keys);
@@ -215,6 +243,9 @@
       var decZero = false;     // 直前の1打が、小数で答えようとした「0」か
       var decLead = false;     // 「0 → ．」と打ったか（小数で答えようとしているのが確か）
       var decPos = 0;          // 小数点のあと、何けた受け流したか
+      var redo = false;        // keep：ミスのあと、残した字の続きから打つのか はじめから打ち直すのかが、まだ決まっていない
+      var tailN = 0;           // tail：受け流す残りの数と、最後に受け流した時刻
+      var tailAt = 0;
 
       // 約分前の分母として認める数（ヘッダ参照）。分数の答えのときだけ、最初に使うときに作る
       var looseDens = null;
@@ -291,6 +322,32 @@
         });
       }
 
+      // その分母が、この式をふつうに計算したときに出てくる数か（true / false。式が分からなければ true）。
+      // naturalDen より きびしい：小数の式は、その けた数の 10・100・1000 だけを手がかりにする（0.3 なら 10。20 は通さない）。
+      // 「分の」を光らせて「先へ」と言ってよいか、わくを たたいて消せることを教えるかを、これで決める（打ちまちがえた 88 や 50 で先へ進めない）
+      var niceBase;
+      function niceDen(s) {
+        if (s === denStr) return true;
+        var v = parseInt(s, 10), part = j.partial;
+        if (part && part.den % v === 0) return true;            // 約分のとちゅう（14/30 のあとの 15）
+        if (niceBase === undefined) {
+          niceBase = naturalBase();
+          var digits = 0;
+          (niceBase ? problem.parts : []).forEach(function (t) {
+            var m = t && t.t === 'n' ? /\.(\d+)$/.exec(String(t.v)) : null;
+            if (m) digits = Math.max(digits, m[1].length);
+          });
+          if (digits) niceBase = niceBase.filter(function (b) { return b !== 10000 && b !== 60; }).concat(Math.pow(10, digits));
+        }
+        return !niceBase || niceBase.some(function (b) { return b % v === 0; });
+      }
+
+      // いま打ってある分母（「分の」の前まで）
+      function typedDen() {
+        var i = typed.indexOf('/');
+        return (i < 0 ? typed : typed.slice(0, i)).join('');
+      }
+
       // 分母として成り立つ数（正解の分母、または約分前の分母）か
       function isDen(s) {
         return s === denStr || (/^[1-9]\d*$/.test(s) && looseDenoms().indexOf(parseInt(s, 10)) >= 0);
@@ -361,6 +418,22 @@
 
       function clearInput() { setInput([], false); }
 
+      // つぎに打つキーとして正しいか（約分前の分数を打っている途中も）
+      function isNext(key) {
+        if (!loose) return key === keys[typed.length];
+        var i = typed.indexOf('/');
+        if (i < 0) return slashNext && key === '/';
+        return key === numFor(typedDen()).charAt(typed.length - i - 1);
+      }
+
+      // keep：ミスのとき、打ってある字を残してよいか。正しい並びのとおり打てている字と、この式で自然に出てくる約分前の分数の途中だけ
+      // （分母がおかしいまま残すと、わくを たたくまで出られない）
+      function keepable() {
+        if (!typed.length || j.strict) return !loose && typed.length > 0;
+        if (!loose) return true;
+        return typed.indexOf('/') > 0 && isDen(typedDen()) && niceDen(typedDen());
+      }
+
       function result(status, extra) {
         var r = extra || {};
         r.status = status;
@@ -372,7 +445,7 @@
       }
 
       function accept(key, t, isLoose) {
-        if (typed.length === 0 && j.misses > 0 && restartAt == null) restartAt = t;
+        if (j.misses > 0 && restartAt == null) restartAt = t;      // ミスのあと、はじめて受理した1字（keep なら、残した字の続き）
         typed.push(key);
         lastOkAt = t;
         decDot = decZero = decLead = false;
@@ -409,12 +482,23 @@
         done: false,
         strict: false,
         ignoreUntil: 0,
+        partial: null,         // 約分わすれで残した分数 { den, num }（'unreduced' のたびに入れかわる）
 
         press: function (key, nowMs) {
           key = String(key);
           var t = typeof nowMs === 'number' ? nowMs : now();
           if (j.done || t - missAt < IGNORE_MS) return result('ignored');
+          if (tailN > 0) {
+            // まちがえた答えの続きとして打たれた字：考え直す前に2回目のミスにしない。正しく打ち直しを始めたキーは、受け流さない
+            if (t - tailAt <= tailMs && key !== keys[0] && !isNext(key)) { tailN--; tailAt = t; return result('ignored', { reason: 'tail' }); }
+            tailN = 0;
+          }
           if (j.strict && loose) clearInput();      // 答えを見せたあとに、打ちかけの約分前の入力を持ち越さない
+          if (redo) {
+            // keep：合っていた字が残っている。続きのキーなら続きから、1文字目のキーなら はじめから打ち直し
+            redo = false;
+            if (typed.length && !isNext(key) && (key === keys[0] || key === typed[0])) clearInput();
+          }
           var at = typed.length;
 
           if (frac) {
@@ -482,11 +566,13 @@
                 return result('ok', { index: at, loose: true });
               }
               if (st === 2) {
-                // 値は合っている。ミスにせず、約分して打ち直してもらう
+                // 値は合っている。ミスにせず、約分の続きを打ってもらう（打った分数は j.partial に残す。画面には ProblemView.setPartial が出す）
                 j.unreduced++;
                 var entered = typed.concat(key);
+                var cut = entered.indexOf('/');
+                j.partial = { den: parseInt(entered.slice(0, cut).join(''), 10), num: parseInt(entered.slice(cut + 1).join(''), 10) };
                 clearInput();
-                return result('unreduced', { entered: entered });
+                return result('unreduced', { entered: entered, partial: j.partial });
               }
               var how = formState(seq);
               if (how === 'num') {
@@ -519,8 +605,36 @@
           j.ignoreUntil = t + IGNORE_MS;
           restartAt = null;
           decDot = decZero = decLead = false;
-          clearInput();
+          if (keepMode && keepable()) { setInput(typed, loose); redo = true; }
+          else clearInput();
+          if (tailMs) { tailN = Math.max(1, keys.length - 1 - at); tailAt = t; }
           return result('miss', { expected: expected, got: key, index: at });
+        },
+
+        // 答えのわくを たたいた：打ちかけを消す。まちがいに数えない（misses・wrong・quickFix・無視時間のどれも変えない）。
+        // to = 残す字の数（省略すると 0 ＝ ぜんぶ消す。分子だけを消すなら「分の」までの数）。→ { cleared: 消した字の数, count: 残った数 }
+        erase: function (to, nowMs) {
+          var n = Math.max(0, Math.min(typed.length, to | 0));
+          if (j.done || n === typed.length) return { cleared: 0, count: typed.length };
+          var gone = typed.length - n;
+          var left = typed.slice(0, n);
+          setInput(left, !isPrefix(left, keys));
+          decDot = decZero = decLead = redo = false;
+          tailN = 0;
+          lastOkAt = typeof nowMs === 'number' ? nowMs : now();
+          var v = boundView();
+          if (v) {
+            try { v.setTyped(typed.length); } catch (e) { /* 表示だけの問題 */ }
+          }
+          return { cleared: gone, count: typed.length };
+        },
+
+        // 打ちかけが行き止まりか：分数の答えで、このまま続けても正解にも「約分だけ」にもならない（か、なりそうにない）数を打って止まっている。
+        // 「わくを おすと けせるよ」を出す合図。正しく打てている途中と、この式で自然に出てくる約分前の分母では false
+        stuck: function () {
+          if (j.done || !frac || !typed.length || (!loose && isPrefix(typed, keys))) return false;
+          var d = typedDen();
+          return !(isDen(d) && niceDen(d) && (slashNext || typed.indexOf('/') >= 0));
         },
 
         reset: function () {
@@ -551,6 +665,7 @@
         nudge: function (nowMs) {
           // 分子 → 分母 と「分の」なしで打ちきって止まっているときも '/'（押すと 'form' の swap になって、打つ順を教えられる）
           if (j.done || !(slashNext || (frac && loose && typed.join('') === numStr + denStr))) return null;
+          if (slashNext && loose && !niceDen(typedDen())) return null;       // 打ちまちがえた分母（7/8 に 88）で「先へ」と言わない
           var t = typeof nowMs === 'number' ? nowMs : now();
           return t - lastOkAt >= NUDGE_MS ? '/' : null;
         },
@@ -863,6 +978,7 @@
 
   var TWO_LINE_BELOW = 32;     // 1行だと数字がこの大きさ（px）より小さくなる式は、2行に折ることを考える
   var TWO_LINE_GAIN = 1.3;     // 折ると、これ以上大きくなるときだけ折る
+  var WRONG_MS = 420;          // まちがえた1字を赤く見せておく時間
   var OP_MAP = { '-': '−', '－': '−', '‐': '−', '*': '×', 'x': '×', '＋': '+', '＝': '=' };
 
   function opNode(v) {
@@ -883,6 +999,92 @@
   // 「の」「分」などの文字は小さく、% などの半角記号は少しだけ小さく
   function textNode(v, extra) {
     return el('span', (/^[\x20-\x7e]+$/.test(v) ? 'kg-p-xs' : 'kg-p-xt') + (extra ? ' ' + extra : ''), v);
+  }
+
+  // 1行の中に置く小さな式（考え方の1行・結果の「なおし」・説明）。分数は上下に積む。
+  // parts は problem.parts と同じトークン。{ t:'b' } は小さな空の枠（fill があれば、その要素を入れる）
+  function inlineParts(parts, fill) {
+    var wrap = el('span', 'kg-eq');
+    var run = null;           // 数と演算子は、とちゅうで行を折らない
+    var chunk = null;         // 「、。：」までのひとまとまり。長い文を折るのは、まず この切れ目（「あと4｜をひく」と折らない）
+    function into(node) {
+      if (!chunk) { chunk = el('span', 'kg-eq-c'); wrap.appendChild(chunk); }
+      chunk.appendChild(node);
+    }
+    function put(node) {
+      if (!run) { run = el('span', 'kg-eq-run'); into(run); }
+      run.appendChild(node);
+    }
+    (parts || []).forEach(function (t) {
+      if (!t) return;
+      if (t.t === 'n') put(el('span', 'kg-p-n', String(t.v)));
+      else if (t.t === 'op') put(opNode(String(t.v)));
+      else if (t.t === 'p') put(el('span', 'kg-p-p', String(t.v)));
+      else if (t.t === 'f') put(fracNode(t.n, t.d, t.w));
+      else if (t.t === 'b') { if (fill) { put(fill); fill = null; } else put(el('span', 'kg-eq-box')); }
+      else {
+        run = null;
+        var cut = String(t.v == null ? '' : t.v).split(/([、。：]+\s*)/);        // [文, 切れ目, 文, 切れ目, …]
+        for (var i = 0; i < cut.length; i += 2) {
+          var s = cut[i] + (cut[i + 1] || '');
+          if (s) into(el('span', 'kg-eq-t', s));
+          if (cut[i + 1]) chunk = null;
+        }
+      }
+    });
+    return wrap;
+  }
+
+  // 文章 → トークン。「5/10+1/10」のような横書きの分数を、上下の分数にする（parts の無い考え方の1行のため）
+  function textParts(text) {
+    var out = [];
+    var re = /(\d+)\/(\d+)|\d+(?:\.\d+)?|[+\-−×÷=＋＝]|[()（）]/g;
+    var s = String(text == null ? '' : text);
+    var at = 0;
+    var m;
+    while ((m = re.exec(s))) {
+      if (m.index > at) out.push({ t: 'x', v: s.slice(at, m.index) });
+      if (m[2] != null) out.push({ t: 'f', n: m[1], d: m[2] });
+      else if (/^\d/.test(m[0])) out.push({ t: 'n', v: m[0] });
+      else if (/^[()（）]$/.test(m[0])) out.push({ t: 'p', v: m[0] });
+      else out.push({ t: 'op', v: m[0] });
+      at = m.index + m[0].length;
+    }
+    if (at < s.length) out.push({ t: 'x', v: s.slice(at) });
+    return out;
+  }
+
+  // 答えだけの小さな要素（分数は上下、あまりは「7 あまり 3」、単位つき）
+  function answerInline(problem) {
+    var a = (problem && problem.answer) || {};
+    var ks = (a.keys || []).map(String);
+    var f = fractionOf(ks);
+    var out = el('span', 'kg-eq-ans');
+    if (f) out.appendChild(fracNode(f.num, f.den));
+    else if (typeof a.split === 'number' && a.split > 0 && a.split < ks.length) {
+      out.appendChild(el('span', 'kg-p-n', ks.slice(0, a.split).join('')));
+      out.appendChild(el('span', 'kg-eq-t', 'あまり'));
+      out.appendChild(el('span', 'kg-p-n', ks.slice(a.split).join('')));
+    } else out.appendChild(el('span', 'kg-p-n', ks.length ? ks.join('') : String(a.text == null ? '' : a.text)));
+    return out;
+  }
+
+  // 式と答えの1行（結果の「なおし」など）。o.answer === false なら、答えの所を空の枠にする
+  function equationInline(problem, o) {
+    var parts = (problem && problem.parts) || [];
+    var blank = !!(o && o.answer === false);
+    var fill = blank ? el('span', 'kg-eq-box') : answerInline(problem);
+    var hasBox = parts.some(function (t) { return t && t.t === 'b'; });
+    var wrap = inlineParts(parts, hasBox ? fill : null);
+    if (!hasBox) {
+      var last = parts[parts.length - 1];
+      var tail = el('span', 'kg-eq-run');
+      if (!(last && last.t === 'op' && (last.v === '=' || last.v === '＝'))) tail.appendChild(opNode('='));
+      tail.appendChild(fill);
+      if (problem && problem.answer && problem.answer.unit) tail.appendChild(el('span', 'kg-eq-t', String(problem.answer.unit)));
+      wrap.appendChild(tail);
+    }
+    return wrap;
   }
 
   function mountView(container) {
@@ -911,9 +1113,26 @@
     var formTimer = 0;
     var formAt = -Infinity;
     var ro = null;
+    var helped = false;          // KG.Help が考え方の1行を受け持つ（式の下の hint を作らない）
+    var eraseFn = null;          // 答えのわくを たたいたときに呼ぶ
+    var xEl = null;              // わくの かどの小さな ✕
+    var partEl = null;           // 約分わすれで残した分数「14/30 ＝」
+    var wrongEl = null;          // まちがえた1字（赤く見せて すぐ消す）
+    var wrongTimer = 0;
+    var wantX = 0;
+    var erasedAt = -Infinity;
+
+    // 式を置ける大きさ（KG.Help の行を root の中に置いているときは、その高さを除く）
+    function innerH() {
+      var h = root.clientHeight;
+      if (!root.classList.contains('kg-helped')) return h;
+      var cs = getComputedStyle(root);
+      return h - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    }
 
     function box(from, to) {
       var b = el('span', 'kg-ans-box');
+      b._from = from;
       for (var i = from; i < to; i++) {
         var c = el('span', 'kg-ans-ch' + (keys[i] === '.' ? ' kg-ans-dot' : ''), keys[i]);
         c._box = b;
@@ -1056,13 +1275,17 @@
       return best;
     }
 
+    // 画面の大きさの単位（--kg-u。1024×768 で 1）。大きい iPad では、折る・折らないの境目も大きくする
+    // （1366×1024 で 3.14×19+3.14×11 が1行・33px のまま、小さい画面の2行・47px より小さく出ていた）
+    function unit() { return Math.max(1, parseFloat(getComputedStyle(root).getPropertyValue('--kg-u')) || 1); }
+
     // 式がコンテナに収まるよう、行の font-size を下げて全体を縮める。
     function fit() {
       if (!problem) return;
       if (heightFixed === null) {
         if (!(root.clientWidth > 0)) return;                   // まだ非表示
         row.style.display = 'none';
-        heightFixed = root.clientHeight > 0;
+        heightFixed = innerH() > 0;
         row.style.display = '';
       }
       if (hintEl) {
@@ -1071,7 +1294,7 @@
       }
       setLines(null);
       fitScale();
-      if (heightFixed && scale < 1 && parseFloat(getComputedStyle(row).fontSize) < TWO_LINE_BELOW) {
+      if (heightFixed && scale < 1 && parseFloat(getComputedStyle(row).fontSize) < TWO_LINE_BELOW * unit()) {
         var one = scale;
         var br = bestBreak();
         if (br) {
@@ -1091,7 +1314,7 @@
     function fitScale() {
       for (var i = 0; i < 6; i++) {
         var cw = root.clientWidth;
-        var ch = root.clientHeight;
+        var ch = innerH();
         var w = row.offsetWidth;
         // ヒントの場所は式の下に margin で取ってある（CSS の .kg-has-hint）。高さにはそれも入れる
         var h = row.offsetHeight + (hintEl ? parseFloat(getComputedStyle(row).marginBottom) || 0 : 0);
@@ -1115,13 +1338,19 @@
       var room = root.clientWidth - 2;
       if (!(hp > 0 && hw > 0 && room > 0)) return;
       var rowPx = parseFloat(getComputedStyle(row).fontSize);
-      var free = root.clientHeight - row.offsetHeight;        // 式の上下の余白の合計
+      var free = innerH() - row.offsetHeight;                 // 式の上下の余白の合計
       var size = Math.max(hp, Math.min(rowPx / scale * 0.2, rowPx * 0.7));
       // ヒントの行は、すき間こみで文字の約 1.75 倍の高さを使う
       if (heightFixed) size = Math.max(hp, Math.min(size, free / 1.75));
       size = Math.min(size, hp * room / hw);
-      if (Math.abs(size - hp) >= 0.25) hintEl.style.fontSize = (Math.floor(size * 100) / 100) + 'px';
-      else size = hp;
+      if (Math.abs(size - hp) >= 0.25) {
+        hintEl.style.fontSize = (Math.floor(size * 100) / 100) + 'px';
+        // 字の幅は大きさにきれいに比例しない（小さい字ほど丸めが効く）。長い文では1〜2px はみ出すので、測り直して詰める
+        for (var i = 0; i < 3 && hintEl.offsetWidth > room; i++) {
+          size *= room / hintEl.offsetWidth * 0.995;
+          hintEl.style.fontSize = (Math.floor(size * 100) / 100) + 'px';
+        }
+      } else size = hp;
       var block = Math.ceil(size * 1.75);
       if (heightFixed) row.style.marginBottom = Math.max(0, Math.min(block, 2 * block - free)) + 'px';
       else if (size > hp) row.style.marginBottom = block + 'px';
@@ -1139,7 +1368,10 @@
       // 空にした状態で高さがあれば「高さの決まったコンテナ」。高さが中身しだいのコンテナでは高さに合わせて縮めない
       // （縮めた結果の高さに合わせてしまい、元の大きさに戻れなくなるため）。
       // コンテナが非表示の間は決められないので null にしておき、表示されたときの fit() で決める
-      heightFixed = root.clientWidth > 0 ? root.clientHeight > 0 : null;
+      heightFixed = root.clientWidth > 0 ? innerH() > 0 : null;
+      wrongOff();
+      partEl = xEl = null;
+      wantX = 0;
       cells = [];
       boxes = [];
       freeCells = [];
@@ -1167,7 +1399,7 @@
           case 'p': frag.appendChild(el('span', 'kg-p-p', String(t.v))); break;
           case 'x': frag.appendChild(textNode(String(t.v))); break;
           case 'b':
-            if (!ansEl) { ansEl = answerNode(); frag.appendChild(ansEl); }
+            if (!ansEl) { ansEl = answerNode(); ansEl._mid = parts.slice(parts.indexOf(t) + 1).some(function (x) { return x && (x.t === 'op' || x.t === 'n' || x.t === 'f'); }); frag.appendChild(ansEl); }
             else frag.appendChild(el('span', 'kg-ans-box'));   // 2つ目以降の □ はただの枠
             break;
           default:
@@ -1182,9 +1414,10 @@
         if (unit) frag.appendChild(textNode(unit, 'kg-p-unit'));
       }
       // 答え方の指定（「小数で」「分数で」など）は、いつも式の右に出しておく
-      if (p.note) frag.appendChild(el('span', 'kg-p-note', String(p.note)));
+      // 約分は小5の問題だけなので、画面では漢字で（problem.note・key・text は、保存や一覧との互換のため ひらがなのまま）
+      if (p.note) frag.appendChild(el('span', 'kg-p-note', p.note === 'やくぶんして' ? '約分して' : String(p.note)));
       // 考え方の1行。reveal() するまでは見えない
-      if (p.hint) {
+      if (p.hint && !helped) {
         hintEl = el('span', 'kg-problem-hint', String(p.hint));
         frag.appendChild(hintEl);
       }
@@ -1201,6 +1434,7 @@
 
     function setTyped(arg) {
       if (!problem) return;
+      wrongOff();
       var list = null;
       var n;
       if (Array.isArray(arg)) {
@@ -1218,17 +1452,89 @@
       typed = n;
       view.typed = n;
       var last = mark(list);
+      if (!typed) showX(false);
       if (grew && last) anim(last, [{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 150, easing: 'ease-out' });
     }
 
-    function miss() {
+    // key を渡すと、打ったその字を、入るはずだったマスに赤く見せて すぐ消す。枠ぜんぶは赤くしない
+    // （合っている前の字まで「ちがう」に見えないように）。渡さなければ、今までどおり枠が赤くなる
+    function miss(key) {
       clearTimeout(missTimer);
-      root.classList.add('kg-miss');
+      var cell = key != null && /^[0-9.]$/.test(String(key)) && ansEl ? ansEl.querySelector('.kg-ans-ch.kg-next') : null;
+      wrongOff();
+      if (cell) {
+        wrongEl = el('i', 'kg-ans-wrong', String(key) === '.' ? '．' : String(key));
+        cell.appendChild(wrongEl);
+        wrongTimer = setTimeout(wrongOff, WRONG_MS);
+      }
+      root.classList.toggle('kg-miss', !cell);
       missTimer = setTimeout(function () { root.classList.remove('kg-miss'); }, 320);
       anim(row, [
         { transform: 'translateX(0)' }, { transform: 'translateX(-0.16em)' }, { transform: 'translateX(0.13em)' },
         { transform: 'translateX(-0.08em)' }, { transform: 'translateX(0.04em)' }, { transform: 'translateX(0)' },
       ], { duration: 300, easing: 'ease-out' });
+    }
+
+    function wrongOff() {
+      clearTimeout(wrongTimer);
+      if (wrongEl && wrongEl.parentNode) wrongEl.parentNode.removeChild(wrongEl);
+      wrongEl = null;
+    }
+
+    // 答えのわくの かどの小さな ✕（「ここを たたくと消せる」）。on = 1 出す、2 出して わくも ゆっくり点滅させる、0 / false 消す
+    function showX(on) {
+      on = on ? (on === 2 ? 2 : 1) : 0;
+      if (!ansEl || on === wantX) return;
+      wantX = on;
+      if (on && !xEl) {
+        xEl = el('span', 'kg-ans-x');
+        ansEl.appendChild(xEl);
+      }
+      ansEl.classList.toggle('kg-can-erase', on > 0);
+      ansEl.classList.toggle('kg-ask-erase', on === 2);
+      if (on) ansEl.setAttribute('data-kg-act', 'erase'); else ansEl.removeAttribute('data-kg-act');      // ボット用の名前
+    }
+
+    // 約分わすれ：打った分数を式の行に残す（1/3 + 2/15 ＝ 14/30 ＝ □/□）。続きの約分だけを打つ。
+    // f = { num, den }（judge.press が返す r.partial）。null で消す。→ 残せたら true。
+    // 答えの □ が式の途中にあるとき（□ + 1/3 = 1/2）は、式の意味が変わってしまうので残さない（false。KG.Help が下の行に出す）
+    function setPartial(f) {
+      if (partEl && partEl.parentNode) partEl.parentNode.removeChild(partEl);
+      partEl = null;
+      if (!problem || !ansEl || !f || !frac) { if (problem) fit(); return false; }
+      var prev = ansEl.previousElementSibling;
+      if (!prev || !prev.classList.contains('kg-p-op') || prev.textContent !== '=' || ansEl._mid) { fit(); return false; }
+      partEl = el('span', 'kg-p-part');
+      partEl.appendChild(fracNode(f.num, f.den));
+      partEl.appendChild(opNode('='));
+      ansEl.parentNode.insertBefore(partEl, ansEl);
+      fit();
+      anim(partEl, [{ transform: 'translateX(0.6em) scale(1.12)' }, { transform: 'translateX(0) scale(1)' }], { duration: 220, easing: 'ease-out' });
+      return true;
+    }
+
+    // 答えのわくを たたいた所（まわりも少し拾う。72px 以上）。その欄に打った字があればそこから、無ければはじめから消す
+    function onErase(e) {
+      if (!eraseFn || !problem || !ansEl || !typed || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (btn && root.contains(btn)) return;
+      var r = ansEl.getBoundingClientRect();
+      var padX = Math.max(10, (72 - r.width) / 2);
+      var padY = Math.max(10, (72 - r.height) / 2);
+      if (e.clientX < r.left - padX || e.clientX > r.right + padX || e.clientY < r.top - padY || e.clientY > r.bottom + padY) return;
+      e.__kgTap = root;          // 外側の KG.Platform.onTap は反応させない（KG.Pad と同じ約束）。あとから来る click も同じ
+      erasedAt = now();
+      var j = judgeOf ? judgeOf.get(problem) : null;
+      var list = j && !j.done ? j.typed : null;
+      var from = 0;
+      if (frac) {
+        var bar = barEl.getBoundingClientRect();
+        var at = list ? list.indexOf('/') : (typed > frac.slash ? frac.slash : -1);
+        if (at >= 0 && e.clientY < bar.top + bar.height / 2 && typed > at + 1) from = at + 1;      // 上の数だけ
+      } else if (boxes.length > 1 && boxes[1]._from && typed > boxes[1]._from) {
+        if (e.clientX > boxes[1].getBoundingClientRect().left - 6) from = boxes[1]._from;           // あまりだけ
+      }
+      eraseFn(from, e);
     }
 
     // 打ち方のまちがい（judge の 'form'）。計算のまちがいとは限らないので赤くしない：
@@ -1272,6 +1578,8 @@
       ro.observe(row);
     }
     window.addEventListener('resize', fit);
+    root.addEventListener('pointerdown', onErase);
+    root.addEventListener('click', function (e) { if (now() - erasedAt < 700) e.__kgTap = root; });
 
     var view = {
       el: root,
@@ -1282,8 +1590,19 @@
       miss: miss,
       form: form,
       ok: ok,
+      setPartial: setPartial,
+      /** 答えのわくを たたいたときに fn(残す字の数, event) を呼ぶ（null で やめる）。KG.Help が使う */
+      onErase: function (fn) { eraseFn = fn || null; },
+      showX: showX,
+      /** KG.Help が考え方の1行を受け持つ：式の下の hint を作らない。inside = その行を この要素の中（下の端）に置く */
+      setHelped: function (on, inside) {
+        helped = !!on;
+        root.classList.toggle('kg-helped', !!(on && inside));
+        fit();
+      },
       reveal: function () {
         if (!problem) return;
+        wrongOff();
         var j = judgeOf ? judgeOf.get(problem) : null;
         if (ansEl && ansEl.classList.contains('kg-free')) {
           // 約分前の分数を打ちかけたままだと、薄い答えが打った字に隠れて見えない。入力を消してから見せる
@@ -1302,6 +1621,7 @@
         clearTimeout(missTimer);
         clearTimeout(okTimer);
         clearTimeout(formTimer);
+        clearTimeout(wrongTimer);
         if (ro) ro.disconnect();
         window.removeEventListener('resize', fit);
         if (root.parentNode) root.parentNode.removeChild(root);
@@ -1312,7 +1632,7 @@
 
   KG.Judge = Judge;
   KG.Pad = { mount: mountPad, symbolsFor: symbolsFor, SYMBOLS: SYMBOLS };
-  KG.ProblemView = { mount: mountView };
+  KG.ProblemView = { mount: mountView, inline: inlineParts, textParts: textParts, equation: equationInline, answer: answerInline };
 
   if (typeof module !== 'undefined') module.exports = { Pad: KG.Pad, Judge: KG.Judge, ProblemView: KG.ProblemView };
 })();

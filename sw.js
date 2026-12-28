@@ -19,7 +19,7 @@ var CACHE = 'kg-cache-' + VERSION;
 var NAV_TIMEOUT = 4000;
 var CORE = [
   './', 'index.html', 'manifest.webmanifest',
-  'shared/core.css', 'shared/platform.js', 'shared/store.js', 'shared/learn.js', 'shared/pad.js', 'shared/audio.js', 'shared/growth.js',
+  'shared/core.css', 'shared/platform.js', 'shared/store.js', 'shared/learn.js', 'shared/pad.js', 'shared/help.js', 'shared/naoshi.js', 'shared/audio.js', 'shared/growth.js',
   'shared/fonts/MPLUSRounded1c-ExtraBold.woff2', 'shared/fonts/DelaGothicOne.woff2', 'shared/fonts/MochiyPopOne.woff2',
   'launcher/launcher.css', 'launcher/home.css', 'launcher/warm.css', 'launcher/note.css', 'launcher/parent.css',
   'launcher/text.js', 'launcher/art.js', 'launcher/away.js', 'launcher/games.js', 'launcher/day.js', 'launcher/note.js', 'launcher/note-pages.js', 'launcher/note-speed.js',

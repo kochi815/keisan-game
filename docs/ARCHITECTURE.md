@@ -3,7 +3,7 @@
 2本のゲームとランチャーが共有する土台の仕様。実装者はここに書かれた契約（API・データ形式・iPad対策）を守る。
 ゲームの中身（世界観・ルール・演出）は `docs/design.md` を見る。
 
-> **第4版（14章まで）**。土台（`shared/`）は実装・検証ずみ。**ゲームを作る人は、まず末尾の「13. 確定した API」「12. 第4版の決定」「11. 第3版：確定事項」を読むこと。**
+> **第7版（15章まで）**。土台（`shared/`）は実装・検証ずみ。**ゲームを作る人は、まず末尾の「15. 第7版の土台」、つぎに「13. 確定した API」「12. 第4版の決定」「11. 第3版：確定事項」を読むこと。** くいちがうときは番号の大きい章が正しい。
 > 細部は各 `shared/*.js` 冒頭のコメントが正。第2版での変更点は「10」にある。
 
 ## 1. 全体構成
@@ -16,6 +16,8 @@ shared/
   store.js              KG.Store      人ごとの保存
   learn.js              KG.Learn      出題・難易度調整・SRS・記録（DOM非依存。Nodeでもテストできる）
   pad.js                KG.Pad / KG.Judge / KG.ProblemView   テンキー・判定・問題表示
+  help.js               KG.Help       助けの段（考え方 → 1けた光る → 答え）と、式の下のひとこと
+  naoshi.js             KG.Naoshi     回の終わりの「なおし」
   audio.js              KG.Audio      WebAudio 合成エンジン
   growth.js             KG.Growth     成長の見える化（グラフ・九九表・スキルの星）
   fonts/                同梱フォント（OFL）
@@ -784,3 +786,257 @@ if (!revealed && idle >= par.revealAt) { revealed = true; view.reveal(); pad.hin
 - **伸びの記録 `grew: { q, a, b }`**：ゲームが結果で「まえ → いま」を見せた回は、遊んだ記録の行に、問題か計算の名前・まえの ms・いまの ms を残す。成長ノートとカードは これを読む。見せていない回には付けない。
 - **「残りの数」より「たおした数」**：もどってくる相手の人数は、まちがえた式が正直に戻るので、がんばった翌日も ほとんど へって見えない（遅い子で朝の8割が「6人いじょう」）。主役にするのは、きょう とり返した数。
 - **おくれて届く click**：重い画面の切りかえのあとに届いた click も、受け取った時刻ではなく、起きた時刻（`event.timeStamp`）で「さっきのタップの残り」か見分ける（`shared/platform.js`）。
+
+## 15. 第7版の土台：助けの順番・正直なほめ言葉・★と⚡・役・なおし（この章がいちばん新しい）
+
+6人の辛口評価（`docs/spec-final.md`）を受けて足したもの。前の版の関数・引数・戻り値はすべて残っている。
+12〜14章とくいちがうときは、この章が正しい。
+
+### 15.1 読み込み順（2本の index.html。pad.js のすぐあと）
+```html
+<script src="../shared/pad.js"></script>
+<script src="../shared/help.js"></script>
+<script src="../shared/naoshi.js"></script>
+```
+sw.js の控えには登録ずみです。
+
+### 15.2 問題を頼む（KG.Learn）
+```js
+KG.Learn.next(st, { role: 'first', now })   // 役を言えば tier はいらない。null は返らない
+```
+| role | 使う場面 | 出るもの |
+|---|---|---|
+| first | 1問目 | すぐ打てる計算。×1 は出ない。前の回とは別の計算 |
+| rush | 流星・連打 | 即答型だけ（quick:true と同じ）。maxKeys も使える |
+| duel | 一騎打ち | 続けて頼むと同じ計算が最大4問。p.mix があるときは途中で別の計算に替わる |
+| finish | とどめ | 小2＝得意な計算、小5＝正答率85%以上の中の重い計算 |
+| calm | 時間の圧なし | 重い計算・習いたて・筆算級はここだけ |
+| gold | 金の星などのじっくり1問 | calm と同じ。小2の筆算級のひき算と未習は出ない |
+
+ふつうの問題は、これまでどおり `{ tier: 'easy' }` など。きのう落とした問題は next が自分ではさみます（first・rush・finish・一騎打ちの途中・連鎖の中には入りません）。
+
+**特訓**：`KG.Learn.next(st, { focus: ['pi_mul'], now })`。1問目から選んだ計算、15問のうち7割以上。
+- 3.14：`pi_mul`
+- 分数：`frac_easy reduce_easy frac_dec frac_reduce frac_add_diff frac_sub_diff frac_mul frac_div`
+- 割合と比：`pct_easy pct_dec percent ratio_easy ratio`
+- 逆算：`inv_easy inverse mixed_ops`
+- くふう：`t25_easy trick_25 sq dist_easy trick_dist`
+- 小2：`mul_6 mul_7 mul_8 mul_9`／`sub_borrow sub_2d1d_b`／`add_carry add_2d1d_c`
+
+**連鎖（ゲームB）**
+```js
+var from = null, p = null;
+function nextProblem(i, now) {
+  var calm = i % 7 === 6;
+  if (i === 0) p = KG.Learn.next(st, { role: 'first', now: now });
+  else {
+    p = null;
+    if (KG.Learn.morning(st, now) > 0 && (i === 3 || i === 5 || i === 8)) p = KG.Learn.next(st, { tier: 'review', now: now });   // null あり
+    if (!p) p = KG.Learn.nextChain(st, calm ? { from: from, wide: true, role: 'calm', now: now }
+                                            : { from: from, wide: true, tier: 'easy', maxMs: 6500, maxKeys: 5, now: now });       // null あり
+    if (!p) p = KG.Learn.next(st, calm ? { role: 'calm', now: now } : { tier: 'easy', now: now });   // 新しい くさり
+  }
+  from = p.answer.text;    // 分数 '2/3' もそのまま渡せる（小5の wide）
+  return p;                // p.chain があれば、前の答えとつながっている
+}
+```
+- **nextChain は null を返します**（小2で1割強、小5で数%）。必ず next に落とし、「新しい くさり」と見せる。null は選び直さず、すぐ next を呼ぶ（小2は、その next が九九から始まりやすくなる）。
+- wide:true は小2でも付ける。
+- p.chain = { from, op, operand, bridge?, light? }。小5では op が 'の' '=' '%' ':' '分' '時間' などにもなる。**式は p.parts で描き、op・operand は予告の飾りだけに使う。**
+- 特訓の連鎖は `nextChain(st, { from, wide:true, focus: ids })`。from は必須。null なら next({ focus: ids })。
+- 使わなかった先読みは、うしろから順に `KG.Learn.discard(st, p)`。
+
+**問題に足されたもの**
+```js
+p.step    // { text, parts? }。途中の1手。型では null もありうる
+p.why     // 文字列。答えといっしょに見せる考え方（p.hint と同じ）
+p.role / p.focus / p.kin   // 役／特訓で選んだ計算（true）／類題のとき、もとの式の key
+p.review  // null か { box, left?, light?, of?（もとの式の文）, morning?（きのう落とした問題）}
+```
+復習の問題は、手順の型では、もとの式と数字がちがいます（もとの式は review.of）。
+
+### 15.3 目安
+```js
+var par = KG.Learn.par(st, p);
+par.usual   // 本人のふだんの時間（ms、打つ時間こみ）。前線・予告・大技の物差し
+par.heavy   // true ＝ 敵・時計を止める。赤くしない
+```
+T / typeMs / assistAt / revealAt / std / w は前と同じ。進み（星・高さ・ダメージ）は、これまでどおり par.w で決める。
+
+### 15.4 答えたあと
+```js
+var r = KG.Learn.report(st, p, { ms: ms, firstKeyMs: first, misses: judge.misses, wrong: judge.wrong,
+                                 quickFix: judge.quickFix, help: help.level, noTime: false, now: Date.now() });
+r.word      // 'best' 'swift' 'fast' 'again' 'fixed' 'hint' 'deep' 'ok' 'copy'
+r.showSec   // true のときだけ秒を出してよい（best と swift）。出す秒は渡した ms（0.1秒に丸める）
+r.boltUp    // [{ id, bolt }]
+r.jumped    // true ＝ はじめの3問が速く正しくて、上へ進んだ（ほかのときは無い）
+r.rank      // 'S' 'A' 'B' か null。一撃の強さだけに使う
+```
+| word | 小2 | 小5 |
+|---|---|---|
+| best | じぶんさいこう！ | 自己最速！ |
+| swift | しんそく！ | 神速！ |
+| fast | いつもより はやい！ | いつもより速い！ |
+| again | こんどは せいかい！ | 今度は正解！ |
+| fixed | じぶんで なおした！ | 自分で直した！ |
+| hint | ヒントで とけた！ | ヒントで解けた！ |
+| deep | よく かんがえた！ | よく考えた！ |
+| ok | ナイス！／せいかい！ など | ナイス！／よし！ など |
+| copy | ほめない | ほめない |
+
+- help：0 なし／1 考え方＝正解扱い（firstTry は true）だが、速さに数えず早めにまた出す／2 1けた・3 答え＝正解に数えず復習へ。渡さなければ revealed → 3、assisted → 2 とみなす。
+- **rank は、ミスあり・help 1以上・noTime で null** になります。null でも正解なので、一撃は必ず出す。
+
+### 15.5 助け（KG.Help）
+**作る**（テンキーと式を作った所で1回）
+```js
+var help = KG.Help.create({
+  view: view, pad: pad, grade: profile.grade,   // 3以下＝小2の文と自動の考え方、4以上＝小5
+  side: 'right',                                // 省くと、近い [data-side] を見る
+  root: null,                                   // 省く＝式の要素の下の端／位置の決まった要素＝その中
+  onChange: function (level, info) {},          // 音と演出だけ。info = { by:'button'|'miss'|'auto'|'safety', from, key, problem, text }
+  onErase: function (r) {}                      // わくを たたいて消した。音だけ
+});
+```
+**出題**
+```js
+var judge = KG.Judge.create(p, { keep: true, tail: 700 });
+view.show(p);
+help.start(p, judge, par, now, { note: '…' });   // note は省略可（はじめての分数の打ち方など）
+```
+**キー**
+```js
+var r = judge.press(key, now);
+help.press(r, key, now);      // 表示・光るキー・案内・約分の続き・段を全部まとめて。正解なら自分で stop する
+switch (r.status) {
+  case 'ok':   pad.flash(key, 'ok'); idleFrom = now; if (r.done) correct(); break;
+  case 'miss': pad.flash(key, 'ng'); idleFrom = now; /* 音・コンボ・敵だけ */ break;
+  case 'form': case 'unreduced': case 'order': /* 小さい音だけ。ミスにしない */ break;
+  case 'ignored': /* __KG.events に { type:'ignored', key } を積む（reason:'tail' もある）*/ break;
+}
+```
+**毎フレーム**
+```js
+help.tick(now, now - idleFrom);     // 第2引数は省いてよい。一時停止中は自分で止まる
+if (help.asleep) pause();           // 自動の一時停止は、これだけで決める
+```
+**正解**：`var lv = help.level;`（次の start まで読める）を report の help と nao.done に渡す。時間切れや場面替えは help.stop()。
+
+
+**段の動き**
+| きっかけ | 小2 | 小5 |
+|---|---|---|
+| ヒントボタンが出る | ふだんの1.6倍（手順の型1.2倍）、4.5〜9秒 | 同じ |
+| 1回目のまちがい | 0.7秒後に考え方 | 同じ |
+| 2回目 | 覚える型＝答え、手順の型＝1けた（答えが1キーなら考え方のまま） | 同じ |
+| 3回目 | 答え | 同じ |
+| 手が止まる | ふだんの2倍（6〜10秒）で考え方 → 20秒ごとに1段 | 30秒で考え方 → 60秒で答え（重い問題はもっと長い） |
+
+答えが1キーの問題は、1けたの段をとばして答えになります。
+
+**そのほか**
+- help.opts({ auto, button, miss, soon })。変えるまで続く。タイムアタックは { auto:false }。B の待機・結果の1問目は { auto:false, button:false }、飛び始めたら { auto:true, button:true } にもどす。soon:true はボタンをはじめから出す。
+- help.say(文, { ms:1500, big:false })：式の下にひとこと。ms を省くと、次に受理されたキーまで。null で消す。**式の下の文は全部これに。**自分の .zb-msg / .nb-msg は消す。
+- help.note(文)／help.setSide('left')／help.state()／help.destroy()。
+- __KG.state().problem に help: help.level を足す。revealed は help.level >= 3。'help'・'erase'・'tell' イベントは KG.Help が積む。
+- 同じ問題で判定だけ作り直したら、help.start(p, 新しいjudge)（段はそのまま）。
+- 早回し（DOM なし）では create({ grade, onChange }) で段だけ進む。
+
+**CSS**
+```css
+/* A：助けの行は式の要素の中の下 */
+.zb-eq { left:12px; right:12px; top:6px; bottom:4px; }
+.zb-msg { display:none; }
+.zb-bar { top:5px; bottom:auto; }
+/* B：root に #barFoot を渡す */
+.nb-bar-foot { height: var(--kg-help-h); margin: 0 12px 4px; }
+.nb-msg { display:none; }
+.nb-bar-foot.kg-help-busy .nb-next, .nb-bar-foot.kg-help-ask .nb-next { visibility:hidden; }
+```
+- パネルの高さは200px以上。--kg-help-h は72pxより小さくしない。
+- 色：--kg-help-ink / -ink-big / -btn-ink / -btn-bg / -btn-line / -hot / -hot-ink、--kg-part-ink、--kg-x-bg / -ink。
+
+
+### 15.6 なおし（KG.Naoshi）
+```js
+nao = KG.Naoshi.collect();                                                              // 回のはじめ
+nao.done(p, { misses: judge.misses, help: lv, slip: judge.quickFix });                   // 1問終わるたび
+var el = KG.Naoshi.list(nao.items, { max: 3, grade: profile.grade, onStart: openNaoshi }); // 結果に並べる。無ければ null
+if (el) box.appendChild(el);
+
+function openNaoshi() {
+  KG.Naoshi.open({
+    host: app,                       // 位置の決まった、画面いっぱいの要素
+    learn: profile.learn, items: nao.left(), max: 3, grade: profile.grade,      // max は5まで
+    padSide: 'right', padLayout: 'phone', symbols: KG.Pad.symbolsFor(profile),
+    sfx: { key: fn(i), ok: fn(何問目, 全部で), miss: fn(回数), hint: fn(段), copy: fn(), soft: fn(), done: fn(r) },   // どれも省略可
+    onSolve: function (x) {},        // { problem, solved, of }
+    onDone: function (r) {           // { asked, solved, all, rest, quit, items:[{ problem, key, solved, help, misses }] }
+      KG.Store.save(profile);
+      // 結果の一覧を作り直すと、直したものに印が付く
+    }
+  });
+}
+// __KG.state() の先頭
+var n = KG.Naoshi.state(); if (n) return Object.assign({ player: id, stats: stats }, n);
+```
+- **r.all は「今回出した分を全部直せた」**。max に入りきらない分は r.rest（数）。7.3「なおして とる！」は max:5 で開き、取ってよいのは r.all のとき。rest をどう扱うかはゲームが決める。
+- KG.Learn.report はこの中で呼ぶので、ゲームは呼ばない。**問題数・正答率・★・⚡・復習の箱には数えません**（「直せた」の印だけ。翌朝は、直せていないものが先に来る）。
+- 答えを見て写した問題は印が付かず、さいごにもう1回だけ出る。
+- 戻り値は { el, stage（左の場所。キャラを足してよい）, close() }。
+- 色：--kg-nao-*（.kg-nao）、--kg-naoshi-*（.kg-naoshi）。
+
+式を文の中に置くとき：KG.ProblemView.equation(p, { answer:false })・inline(parts)・textParts(文)・answer(p)。
+
+### 15.7 まとめ（結果・ノート・おうちの人）
+```js
+var sm = KG.Learn.summary(st, now);
+sm.skills[i]    // stars 0〜3＝正確さだけ、bolt 0〜3＝速さ（★1以上のときだけ）、polish（みがき直し）、recent { n, ok }、acc（直近20問の割合）、ms …
+sm.weakSkills   // 直近の正答率が90%に届かない計算ぜんぶ。悪い順
+                // [{ id, name, short, group, n, ok, miss, acc, few（8問未満）, stars, polish, unlocked }]
+sm.ahead        // 小2だけ { mode:'off'|'auto'|'on', ready, open:[id] }。小5は null
+sm.band         // '' '12' '34' '56'
+```
+- ノートとおうちの人ページは、どちらも weakSkills だけを使う。「ありません」と言えるのは、空のときだけ。few は「まだ少ないが、まちがいが出ている計算：◯◯（n問中 miss問）」。
+- 体に出す秒は、これまでどおり ms ＋ sm.keyMs × tk を0.1秒に丸める。
+
+### 15.8 おためし・先取り（ランチャー）
+```js
+KG.Learn.BANDS   // [{id:'12',grade:2,name:'1・2年'},{id:'34',grade:2,name:'3・4年'},{id:'56',grade:5,name:'5・6年'}]
+var b = KG.Learn.BANDS[1];
+profile.grade = b.grade;                       // 3・4年も grade は 2
+profile.learn = KG.Learn.trial(b.id);          // まっさら。band は保存に残る
+KG.Store.save(profile);
+KG.Learn.setAhead(profile.learn, 'off');       // 'off' 切 / 'auto' 自動（既定）/ 'on' 入
+```
+
+### 15.9 意味が変わったもの（使っている所を見直す）
+- **skills[].stars は正確さだけ**。速さは bolt。
+- 古い保存は自動で移る：速さのぶん → ⚡、★は正答率から計算し直す（前の★3は★1か2に見える）。何もしていないのに下がって見えるので、「★が下がった」とは出さない。
+- skills[].acc：ならした値 → 直近20問の割合。
+- 同じ回の出し直し：あいだに8問以上。同じ式は1日2回まで（まちがえた覚える型は3回）。
+- 小5の sure / quick：九九 → 受験の即答計算が主役。
+- frac_easy（1/2+1/4 の型）は quick ではない。かわりに reduce_easy が quick。
+- 約分の札は画面では「約分して」。problem.note と text は「やくぶんして」のまま。
+
+### 15.10 ボットと検査
+- --persona aoi_slow / yuki_slow --hint 1：手が止まるたびにヒントを押す（0 で押さない）。
+- なおしを押させる：--prefer naoshi か、進め方スクリプトで bot.tapAct(page, 'naoshi')。
+- node tools/sim-learn.js --mix --dump yuki,B,3：1回ぶんを1問ずつ書き出す（目で読む用）。
+- check-platform：ONLY=help,helpfit,naoshi。
+
+### 15.11 決めた数字と理由
+
+- **途中の1手（step）**：「＝」のすぐ右に答えを書かない。答えと同じ数が出てよいのは、式に見えている数だけ。約分前の分数（6/15）は答え（2/5）とは別の数とみなす。`test-learn` は「1手から残りの計算をすると本当に答えになるか」も見る。
+- **助けの段**：答えが1キーの問題は「1けた光る」をとばす（1けた目＝答えなので）。1回目のまちがいの考え方は 0.7 秒おく（すぐ自分で打ち直した指すべりには出さない）。小5の保険は重い問題ほど長い。✕ は分数だけに出す。
+- **神速**：スキルの目安ではなく、その式そのものの重さで決める。6×3 に 2.6 秒、5+1、繰り上がりなしの2けた、10倍は、どんなに速くても神速にならない。目安は 速い子 26〜31%・ふつう 10〜12%・おそい子 1〜2%。
+- **「よく考えた！」**：本人にも長かったときだけ。3問以内にはくり返さない（12秒以上の長考は別）。
+- **heavy**：考えて解く型で、まだ5回解いていないか、ふだん5秒以上かかる。または本人のふだんが 6.5 秒以上（覚える型は 8 秒以上）。
+- **先取り**：九九2〜9のだんが計40問以上・正答90%以上になってから、静かな場面（calm）で1回1問。
+- **復習**：同じ回の出し直しは、あいだに8問以上。手順の型は数字を変えた類題（もとの式は review.of）。きのう落とした問題は、次の日の1回目の10問以内に出る。同じ式は1日2回まで（その計算で出せる式を使いきったときだけ例外）。
+- **なおし**は、問題数・正答率・★・⚡・復習の箱に数えない。直せていないものは、次の朝に先に出す。
+- **古い保存**：★は正答率から計算し直し、速さのぶんは⚡へ移す。★が下がって見えることがあるので「下がった」とは出さない。
+- **3・4年のおためし**：1年生の計算と ×1・÷1 を出さない。
+
+残っている弱点：小2の連鎖は10をまたぐ計算が6割前後（たし算ひき算でつなぐ以上、こうなる）。おそい小5は、1日目だけ「受験の型が半分以上」に届かない回が2割ほどある。分数は1文字目のまちがいがほとんどミスにならない（分母の候補が広いため。止まれば 1.5 秒で「わくを押すと消せる」が出る）。

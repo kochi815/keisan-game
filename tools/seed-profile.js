@@ -35,6 +35,8 @@
  * ここで決めたこと:
  * - 子どものモデルは tools/sim-learn.js と同じ（やさしいスキルほど正確で速い。あおい型は 7・8 のだんが弱い。
  *   ゆき型は通分・逆算・3.14 が弱い）。up の子は解くたびに少しずつ速く正確になる。steady の子は速さを固定する。
+ * - 助けの順番は仕上げの形（docs/spec-final.md 2章）：まちがえたら考え方の1行（help 1）→ 2回目で 1けた光る（2）か、覚える型は答え（3）。小2は手が止まると考え方が出る。
+ *   頼み方も役つき（first / duel / rush / calm / finish。連鎖は wide）。★（正確さ）と ⚡（速さ）は、エンジンが 1問ずつの記録から決めたもの。
  * - 1回＝ゲーム1プレイ（ゲームAとゲームBを交互に）。プレイごとに startSession / endSession と sessions への記録を行う。
  *   形は、いまのゲーム本体の保存に合わせてある（zuba/game.js・result.js、nobori/meta.js・frame.js）：
  *     ゲームA … sessions { t, game:'zuba', n, ok, avgMs（中央値）, score（＝かえした星）, rush, ikioi（0〜4）, sec, stage }
@@ -203,15 +205,19 @@ function makeKid(name, rng, growth, upRate, fit) {
       const n = p.answer.keys.length;
       let type = 0;
       for (let i = 1; i < n; i++) type += keyMs * lognormal(rng, 0.25);
-      const res = { ms: 0, firstKeyMs: 0, misses: 0, revealed: false, assisted: false, quickFix: false, noTime: !!first, now };
+      const res = { ms: 0, firstKeyMs: 0, misses: 0, help: 0, revealed: false, assisted: false, quickFix: false, noTime: !!first, now };      // help ＝ 見せた段（0〜3）。revealed（答えを見た）・assisted（1けた光った）は、星・高度の計算用
       let extra = 0;
       if (rng() > (easyStep ? Math.max(pOk, 0.97) : pOk)) {
         res.misses = 1;
         if (rng() < 0.12) { res.quickFix = true; extra = 500; }
-        else if (rng() < 0.7) extra = 1500 + rng() * 2000;
-        else { res.misses = 2; res.revealed = true; extra = 5000 + rng() * 3000; }
-      } else if (think > par.revealAt) { res.assisted = true; res.revealed = true; think = par.revealAt + 1200; }
-      else if (think > par.assistAt) { res.assisted = true; think = Math.max(think, par.assistAt + 600); }
+        else {
+          res.help = p.step ? 1 : 0;                                   // 1回目のまちがいのあと：考え方の1行
+          if (rng() < 0.7) extra = 1500 + rng() * 2000;
+          else { res.misses = 2; res.help = p.recall ? 3 : 2; extra = 5000 + rng() * 3000; }
+        }
+      } else if (grade === 2 && think > Math.min(10000, Math.max(6000, 2 * par.usual))) res.help = 1;      // 小2：手が止まって、考え方が自動で出た
+      else if (grade === 5 && think > 12000 && rng() < 0.25) res.help = 1;                                 // 小5：自分でヒントを押した
+      res.revealed = res.help === 3; res.assisted = res.help === 2;
       res.firstKeyMs = Math.round(think);
       res.ms = Math.round(think + type + extra);
       ns[id] = s + 1; nk[p.key] = k + 1;
@@ -225,30 +231,31 @@ function planner(mode, st, rng, per) {
   if (mode === 'zuba') {
     const duel = st.grade >= 5 ? 4 : 3;
     return function (i, now, ctx) {
-      if (i === 0) return { tier: 'sure' };
+      if (i === 0) return { role: 'first' };
       if (i <= 7) return { tier: 'easy' };
-      if (i <= 7 + duel) return { tier: 'core' };
-      if (i <= 13 + duel) return { tier: 'easy', maxKeys: st.grade >= 5 ? 5 : 3 };
+      if (i <= 7 + duel) return { role: 'duel' };
+      if (i <= 13 + duel) return { role: 'rush', maxKeys: st.grade >= 5 ? 5 : 3 };
       if (i < per - 5) {
         if (ctx.reviewsLeft > 0 && L.peekDue(st, now) > 0 && rng() < 0.3) { ctx.reviewsLeft--; return { tier: 'review', fallback: 'core' }; }
         return { tier: rng() < 0.7 ? 'easy' : 'core' };
       }
       if (i < per - 2) return { tier: st.grade >= 5 ? 'core' : 'easy' };
-      if (i === per - 2) return L.peekDue(st, now) > 0 ? { tier: 'review', fallback: 'hard' } : { tier: 'hard' };
-      return { tier: 'sure' };
+      if (i === per - 2) return L.peekDue(st, now) > 0 ? { tier: 'review', fallback: 'hard' } : { role: 'calm' };
+      return { role: 'finish' };
     };
   }
   let left = 0, kind = 'launch', from = null;
   return function (i, now) {
-    if (i === 0) { kind = 'launch'; left = 4; from = null; return { tier: 'sure' }; }
+    if (i === 0) { kind = 'launch'; left = 4; from = null; return { role: 'first' }; }
+    if (L.morning(st, now) > 0 && (i === 3 || i === 5 || i === 8)) { left = 0; return { tier: 'review', fallback: 'easy' }; }      // 朝の「きのうの問題」
     if (left <= 0) {
       if (kind !== 'step') { kind = 'step'; left = rng() < 0.4 ? 2 : 1; }
       else if (rng() < 0.6) { kind = 'chain'; left = 4 + Math.floor(rng() * 3); from = null; }
       else { kind = 'dash'; left = 5; }
     }
     left--;
-    if (kind === 'step') return L.peekDue(st, now) > 0 ? { tier: 'review', fallback: 'core' } : { tier: rng() < 0.8 ? 'core' : 'hard' };
-    if (kind === 'dash') return { tier: 'easy', maxKeys: st.grade >= 5 ? 5 : 3 };
+    if (kind === 'step') return L.peekDue(st, now) > 0 ? { tier: 'review', fallback: 'core' } : { role: 'calm' };
+    if (kind === 'dash') return { role: 'rush', maxKeys: st.grade >= 5 ? 5 : 3 };
     return { tier: kind === 'launch' ? 'sure' : 'easy', chain: true, getFrom: () => from, setFrom: (v) => { from = v; }, cut: () => { left = 0; } };
   };
 }
@@ -303,10 +310,10 @@ function simulate(id, opts) {
       const ask = plan(i, now, ctx);
       let prob = null;
       if (ask.chain) {
-        prob = L.nextChain(st, { from: ask.getFrom(), tier: ask.tier, rng, now, maxKeys: ask.maxKeys });
+        prob = L.nextChain(st, { from: ask.getFrom(), wide: true, tier: ask.tier, rng, now, maxKeys: ask.maxKeys });
         if (!prob) { ask.cut(); prob = L.next(st, { tier: 'easy', rng, now }); ask.setFrom(null); } else ask.setFrom(prob.answer.text);
       } else {
-        prob = L.next(st, { tier: ask.tier, rng, now, maxKeys: ask.maxKeys });
+        prob = L.next(st, { tier: ask.tier, role: ask.role, rng, now, maxKeys: ask.maxKeys });
         if (!prob) prob = L.next(st, { tier: ask.fallback || 'core', rng, now });
       }
       const r = solveOne(prob, now, i === 0);
@@ -500,10 +507,10 @@ function build(o) {
 }
 
 function describe(p, end) {
-  const sm = L.summary(p.learn, end), stars = [0, 0, 0, 0];
-  sm.skills.forEach((s) => { stars[s.stars]++; });
-  return `${p.name}（小${p.grade}）: ${sm.totals.n} 問 / ${sm.totals.days} 日 / プレイ ${p.sessions.filter((s) => !s.mode).length} 回 / スキル ${sm.skills.length}（★0〜3: ${stars.join(' ')}）` +
-    ` / 復習待ち ${sm.weak.length} / 克服 ${sm.cleared.length} / うでだめし ${sm.drills.filter((d) => d.best).length} 種目 / きょう ${sm.today.n} 問「${sm.highlight.text}」/ ${(JSON.stringify(p).length / 1024).toFixed(0)}KB`;
+  const sm = L.summary(p.learn, end), stars = [0, 0, 0, 0], bolts = [0, 0, 0, 0];
+  sm.skills.forEach((s) => { stars[s.stars]++; bolts[s.bolt]++; });
+  return `${p.name}（小${p.grade}）: ${sm.totals.n} 問 / ${sm.totals.days} 日 / プレイ ${p.sessions.filter((s) => !s.mode).length} 回 / スキル ${sm.skills.length}（★正確さ 0〜3: ${stars.join(' ')}・⚡速さ 0〜3: ${bolts.join(' ')}・みがき直し ${sm.skills.filter((s) => s.polish).length}）` +
+    ` / 復習待ち ${sm.weak.length} / 弱点 ${sm.weakSkills.length} 種類 / 克服 ${sm.cleared.length} / うでだめし ${sm.drills.filter((d) => d.best).length} 種目 / きょう ${sm.today.n} 問「${sm.highlight.text}」/ ${(JSON.stringify(p).length / 1024).toFixed(0)}KB`;
 }
 
 if (require.main === module) {
