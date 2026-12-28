@@ -242,24 +242,6 @@
     });
   }
 
-  // おまもり（ミスを1回身代わり）
-  function charm() {
-    return mk(26, 30, function (g) {
-      g.strokeStyle = '#ffd23e';
-      g.lineWidth = 2.4;
-      g.beginPath(); g.arc(13, 6, 3.6, 0, TAU); g.stroke();
-      rrect(g, 3, 8, 20, 20, 5);
-      g.lineWidth = 4;
-      g.strokeStyle = INK;
-      g.stroke();
-      g.fillStyle = lin(g, 0, 8, 0, 28, [0, '#ff7d94', 1, '#e8456a']);
-      g.fill();
-      g.fillStyle = '#ffe9a6';
-      starPath(g, 13, 18.5, 6, 2.9, 5);
-      g.fill();
-    });
-  }
-
   // ゴースト（さっきの じぶん）の印
   function ghostMark() {
     return mk(26, 28, function (g) {
@@ -310,7 +292,6 @@
       s.coil = springCoil(60, 46);
       s.stepStar = stepStar(210, 120, ['#c9780c', '#a65a06', '#fff3c4', '#ffe07a', '#ffb52e', '#ff8f1f', 'rgba(120,60,0,0.28)']);
       s.rainbow = rainbow(360, 150);
-      s.charm = charm();
       s.ghost = ghostMark();
       s.wave = mk(8, 160, function (g) {
         g.fillStyle = lin(g, 0, 0, 0, 160, [0, 'rgba(255,255,255,0)', 0.42, 'rgba(255,255,255,0.55)', 0.5, 'rgba(255,255,255,0.95)', 0.56, 'rgba(255,255,255,0.4)', 1, 'rgba(255,255,255,0)']);
@@ -360,6 +341,7 @@
       Art.initSky();                     // artsky.js
       Art.initChara(color || '#ff6b9a'); // artchara.js
       if (Art.more) Art.more();          // art2.js
+      if (Art.wayMore) Art.wayMore();    // artways.js（道すじの足場・柱・よけるもの・なかま）
     },
   };
 

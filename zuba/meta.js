@@ -6,14 +6,18 @@
  * 保存（profile.games.zuba。v:3）：
  *   battles, bestStars（全ステージの最高）, best{ステージ: 星}, bestForm{short, full}（合戦の形ごとの自己ベスト。下の M.bestOf）,
  *   star3{ステージ: ★ 1〜3。★が1つでもあれば「とった」}, bestRush, bestQuick（「九九・たし算 1もん」のいちばん速い合戦の ms）, maxIkioi, pace,
- *   totalStars（経験値＝かえした星の合計）, fracOk, nakama[{k, n, t}], nigeWon,
+ *   totalStars（経験値＝かえした星の合計）, fracOk, nakama[{k: 式, n: 名前, t, c: にげモクの id}], nigeWon,
  *   took{国: 取った時刻 ms}, day{k: 日付の鍵, n: その日の合戦の数}, last{t, stage, k}（さいごに遊んだ合戦）,
- *   wear{w, s, h, t}（いま身につけている武器・マフラー・かぶと飾り・尾の色）, got（開いた解放の数）, seen（きがえの画面で見た数）,
+ *   hero（主人公 'girl'|'boy'|'fox'|'kage'。まだ えらんでいなければ null）, wear{w, s, h, t, c, p}（身につけている武器・マフラー・かぶりもの・尾の色・はおり・相棒）,
+ *   own{'h:ribbon': 1}（もらったもの）, fresh['h:ribbon']（もらって、まだ きがえの画面で見ていないもの）, giftN（もらった回数）, openAt（つぎに もらえる合戦の番号）, got（もらったものの数。前の版の名前）,
+ *   foe{にげモクの id: { m: 会った数, w: たおした数 }}（図鑑）, helpAt（なかまが さいごに助けに来た合戦）,
  *   slowMs{式: ms}（つまずいた式に まえに かかった時間。acts.js の compareMs）, slowMiss{式: 1}（そのとき まちがえていた）, slowDay{式: 通しの日数}（それは いつか）, saki（小5の先どりを さいごに出した日）,
- *   recent[{f: 合戦の形, s: 星, r: 流星の問数, q: 九九1もんの ms, m: まちがえた問題の数, c: いちばん長い れんぞく正解, k: しんそくの れんぞく, z: 総くずれ}]（さいきんの合戦。新しいものが後ろ）,
+ *   recent[{f: 合戦の形, s: 星, r: 流星の問数, q: 九九1もんの ms, m: まちがえた問題の数, c: いちばん長い れんぞく正解, k: 速さS の れんぞく, z: 総くずれ, p: はねかえした数}]（さいきんの合戦。新しいものが後ろ）,
  *   crown{ステージ: おうかんを取った回数}, odai{ステージ: 1}（おだいを たっせいした）, lap（いま何しゅうめ か。1〜）, lapSeen（はじまりの場面を見た しゅう）,
- *   gotAt（さいごに何かが開いた合戦の番号）, openAt（つぎの解放を「あと◯かっせん」と言った、その合戦の番号。ここまでに必ず開く）, noCrown（おうかんを続けて取れなかった合戦の数）,
+ *   gotAt（さいごに もらった合戦の番号）, noCrown（おうかんを続けて取れなかった合戦の数）,
  *   flagTop{計算: これまでに取った いちばん高い旗 1〜3}（旗ちょうに出すのは こちら。いまの星が下がっても、取った旗は消さない）, nigeMet（にげ武将に会った数。帯の知らせは はじめの数回だけ）, quick0[ms]（はじめの3合戦の 九九1もん）, rushV（流星の数え方の版）
+ *   beat（群れの幕で、1発に かかる ms。つぎの合戦の 群れ1つを何発で からっぽにするか）, order・oddAt・oddK（幕の順番の型と「今日はちがう」。plan.js）, oowaza（総大将の大技を教えたか）,
+ *   gate{ステージ: 1}（最後まで行ったが、自分で解けたのが6割に届かず まだ取れていない合戦。取ると消える）
  *   2しゅうめ からの ステージは id が 'kusa1_2' の形（stages.js）。star3・best・crown・odai は この id で持つので、前の しゅう の記録も のこる
  * 古い形を読んで直す：
  *   v なし（核の試作）… 星の数え方がちがうので、自己ベストは bestStarsV1 / bestRushV1 に残して 0 から。
@@ -27,10 +31,10 @@
   var Tune = ZB.Tune, Score = ZB.Score, Stages = ZB.Stages;
   var M = (ZB.Meta = {});
   var DAY = 86400000, DAY_SHIFT = 3 * 3600000;       // 日付の境目は午前3時（出題エンジンの「1日後」と同じ）
-  var SAVE0 = { v: 3, battles: 0, bestStars: 0, bestRush: 0, maxIkioi: 0, totalStars: 0, fracOk: 0, best: {}, star3: {}, nakama: [], nigeWon: 0,
+  var SAVE0 = { beat: 0, order: '', oddAt: 0, oddK: '', oowaza: 0, hero: null, v: 3, battles: 0, bestStars: 0, bestRush: 0, maxIkioi: 0, totalStars: 0, fracOk: 0, best: {}, star3: {}, nakama: [], nigeWon: 0,
     bestForm: { short: 0, full: 0 }, bestQuick: 0, slowMs: {}, slowMiss: {}, slowDay: {}, saki: '',
     recent: [], crown: {}, odai: {}, lap: 1, lapSeen: 1, gotAt: 0, openAt: 0, noCrown: 0, flagTop: {}, nigeMet: 0, quick0: [], rushV: 2,
-    took: {}, day: { k: '', n: 0 }, last: { t: 0, stage: '', k: '' }, wear: { w: 'fude', s: 'base', h: 'none', t: 'base' }, got: 0, seen: 0 };
+    took: {}, day: { k: '', n: 0 }, last: { t: 0, stage: '', k: '' }, wear: { w: 'fude', s: 'base', h: 'none', t: 'base', c: 'none', p: 'none' }, got: 0, own: {}, fresh: [], giftN: 0, foe: {}, helpAt: 0, kid: 1 };
 
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
@@ -69,7 +73,7 @@
       if (raw.star3.kusa3 > 0 && !(raw.star3.kusa2 > 0)) raw.star3.kusa2 = 1;
       if (raw.star3.kusa3 > 0) raw.took.kusa = raw.took.kusa || 1;
       raw.v = 3;
-      raw.got = unlockedBy(raw);                   // もう開いている分は、新しく開いた知らせを出さない
+      raw.got = oldCount(raw);                     // もう開いている分は、新しく開いた知らせを出さない
     }
     if (isObj(raw) && raw.v >= 3 && !isObj(raw.bestForm)) {   // 形ごとの自己ベストが無かったころの保存：ステージごとの記録から作る
       raw.bestForm = { short: 0, full: 0 };
@@ -81,18 +85,28 @@
       // 「九九・わり算 1もん」に入れる計算を名前どおりのものだけにした：前の「さいこう」は中身がちがうので、はじめから
       if (!Array.isArray(raw.quick0)) { raw.quick0 = []; raw.bestQuick = 0; }
       if (raw.gotAt == null) raw.gotAt = raw.battles | 0;
+      if (!isObj(raw.own)) fromOld(raw);           // レベルで開いていた版：持っているものは そのまま、つぎからは 新しい順番で もらう
       if (raw.nigeMet == null) raw.nigeMet = raw.battles > 2 ? Tune.nigeTeach : 0;
       if (!raw.lap) raw.lap = raw.lapSeen = 1;
     }
     s = KG.Store.game(profile, 'zuba', JSON.parse(JSON.stringify(SAVE0)));
+    s.kid = profile.grade >= 4 ? 0 : 1;            // もらえる順番（tune.gifts）は学年で ちがう
     if (!isObj(s.wear)) s.wear = JSON.parse(JSON.stringify(SAVE0.wear));
     if (!isObj(s.day)) s.day = { k: '', n: 0 };
     if (!isObj(s.last)) s.last = { t: 0, stage: '', k: '' };
     tidy(s);
     // その しゅう の 24 こを取り終えているのに、つぎの しゅう が始まっていない保存（2しゅうめ が無かったころ・途中で切れた保存）：つぎに地図を開いたとき始まる
     while (s.lap < 9999 && allOf(s, s.lap)) s.lap++;
+    if (!(s.openAt > s.battles) && nextGift(s)) s.openAt = s.battles + gapOf(s);
     return s;
   };
+  // 前の版：レベルと合戦の数で開いた数 → 持っているもの
+  function oldCount(raw) { var lv = Score.level(raw.totalStars | 0).lv, n = 0, L = [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 30, 33, 36, 39, 42, 45, 48, 51]; while (n < L.length && L[n] <= lv) n++; return n < 1 && (raw.battles | 0) >= 2 ? 1 : n; }
+  function fromOld(raw) {
+    var i, n = Math.min(Tune.oldUnlocks.length, Math.max(raw.got | 0, raw.battles > 0 ? oldCount(raw) : 0));
+    raw.own = {}; raw.fresh = []; raw.openAt = 0; raw.giftN = n;
+    for (i = 0; i < n; i++) raw.own[Tune.oldUnlocks[i]] = 1;
+  }
   function allOf(s, lap) { for (var i = 0; i < Stages.N; i++) if (!(s.star3[Stages.at(i, lap).id] > 0)) return false; return true; }
 
   // こわれた値を直す（手で書きかえた控えを読みこんだ・途中で切れた保存）。数は 0 以上の整数に、入れものは正しい形に。
@@ -100,11 +114,18 @@
   function num(v, max) { v = Math.floor(+v); return isFinite(v) && v > 0 ? Math.min(v, max || 1e9) : 0; }
   function tidy(s) {
     ['battles', 'bestStars', 'bestRush', 'bestQuick', 'totalStars', 'fracOk', 'nigeWon', 'gotAt', 'openAt', 'noCrown', 'nigeMet'].forEach(function (k) { s[k] = num(s[k]); });
-    s.maxIkioi = num(s.maxIkioi, 4); s.got = num(s.got, Tune.unlocks.length); s.seen = num(s.seen, Tune.unlocks.length);
+    s.maxIkioi = num(s.maxIkioi, 4); s.giftN = num(s.giftN); s.helpAt = num(s.helpAt);
+    if (!isObj(s.own)) s.own = {};
+    s.fresh = (Array.isArray(s.fresh) ? s.fresh : []).filter(function (x) { return typeof x === 'string' && s.own[x]; }); s.got = Object.keys(s.own).length;
+    if (typeof s.hero !== 'string') s.hero = null;
+    if (!isObj(s.foe)) s.foe = {};
+    Object.keys(s.foe).forEach(function (id) { var f = isObj(s.foe[id]) ? s.foe[id] : {}; s.foe[id] = { m: num(f.m), w: num(f.w), d: num(f.d), l: num(f.l) }; });
+    s.beat = num(s.beat, 20000); s.oddAt = num(s.oddAt); if (typeof s.order !== 'string') s.order = ''; if (typeof s.oddK !== 'string') s.oddK = '';
+    if (!isObj(s.gate)) s.gate = {};
     if (s.pace != null && !(typeof s.pace === 'number' && s.pace > 0 && isFinite(s.pace))) delete s.pace;
     s.lap = Math.max(1, num(s.lap, 9999)); s.lapSeen = Math.min(s.lap, Math.max(1, num(s.lapSeen, 9999)));
     s.recent = (Array.isArray(s.recent) ? s.recent : []).filter(isObj).slice(-Tune.recentKeep).map(function (x) {
-      return { f: x.f === 'short' ? 'short' : 'full', s: num(x.s), r: num(x.r), q: num(x.q, 600000), m: num(x.m), c: num(x.c), k: num(x.k), z: num(x.z) };
+      return { f: x.f === 'short' ? 'short' : 'full', s: num(x.s), r: num(x.r), q: num(x.q, 600000), m: num(x.m), c: num(x.c), k: num(x.k), z: num(x.z), p: num(x.p) };
     });
     s.quick0 = (Array.isArray(s.quick0) ? s.quick0 : []).map(function (v) { return num(v, 600000); }).filter(function (v) { return v > 0; }).slice(0, Tune.quickBase);
     if (!isObj(s.slowMiss)) s.slowMiss = {};
@@ -119,12 +140,16 @@
     Object.keys(s.slowMs).forEach(function (k) { s.slowMs[k] = num(s.slowMs[k], 600000); if (!s.slowMs[k]) delete s.slowMs[k]; });
     if (typeof s.saki !== 'string') s.saki = '';
     s.nakama = (Array.isArray(s.nakama) ? s.nakama : []).filter(function (x) { return isObj(x) && typeof x.k === 'string' && typeof x.n === 'string'; });
+    s.nakama.forEach(function (x) { if (ZB.Foes.list.indexOf(x.c) < 0) { x.c = ZB.Foes.guess(x.k + x.n); } });
     if (typeof s.day.k !== 'string') s.day.k = '';
     s.day.n = num(s.day.n);
     if (typeof s.last.k !== 'string') s.last.k = '';
     if (typeof s.last.stage !== 'string') s.last.stage = '';
     s.last.t = num(s.last.t, 1e14);
   }
+
+  // 主人公：えらんだ子。まだなら、あおい・友だち＝すず／ゆき＝ごう（ランチャーの絵と同じ決まり。launcher/games.js の heroOf）
+  M.heroOf = function (save, profile) { return (save && save.hero) || (profile && (profile.id === 'yuki' || profile.grade >= 5) ? 'boy' : 'girl'); };
 
   // ------------------------------------------------------------ 自己ベスト
   // くらべる相手は「合戦の形」ごと：④のない短い合戦どうし・5幕の合戦どうし。ステージごとにすると、次のステージへ進む子には
@@ -156,7 +181,7 @@
     if (!k) return null;
     if (k === 'rush') return { k: k, n: clamp(pickMax(a, 'r'), 3, 25) };                       // 流星タイムで ◯もん いじょう
     if (k === 'combo') return { k: k, n: clamp(mid('c'), 6, 20) };                      // ◯れんぞく せいかい
-    if (k === 'kami') return { k: k, n: clamp(mid('k'), 3, 10) };                       // しんそく ◯れんぞく
+    if (k === 'kaeshi') return { k: k, n: clamp(pickMax(a, 'p'), 2, 4) };                      // はねかえし ◯回
     if (k === 'kuzure') return { k: k, n: clamp(pickMax(a, 'z'), 1, 3) };                      // そうくずれ ◯回
     if (k === 'miss') return { k: k, n: clamp(a.length ? Math.round(Score.median(a.map(function (x) { return x.m; }))) : 2, 1, 4) };      // まちがい ◯つ まで
     if (k === 'quick') { q = mid('q'); if (q) return { k: k, n: q }; }                          // 九九を 1もん ◯びょう いない
@@ -201,34 +226,24 @@
   };
   M.odaiCount = function (save) { return countOf(save.odai); };
 
-  // ------------------------------------------------------------ レベルと解放
+  // ------------------------------------------------------------ レベルと ごほうび（きがえ）
   M.level = function (save) { return Score.level(save.totalStars | 0); };
-  // レベルで開いている数。最初の1つだけは、合戦の数でも開く（初日の2合戦目までに必ず1つ）
-  function unlockedBy(save) {
-    var lv = Score.level(save.totalStars | 0).lv, n = 0, list = Tune.unlocks;
-    while (n < list.length && list[n].lv <= lv) n++;
-    if (n < 1 && (save.battles | 0) >= Tune.unlockByBattle) n = 1;
-    return n;
-  }
-  M.unlocked = function (save) { return Math.max(save.got | 0, unlockedBy(save)); };
-  M.has = function (save, k, id) {
-    if (ZB.Wear.first[k] === id) return true;
-    var list = Tune.unlocks, n = M.unlocked(save), i;
-    for (i = 0; i < n && i < list.length; i++) if (list[i].k === k && list[i].id === id) return true;
-    return false;
-  };
-  // つぎに開くもの：{ item: { lv, k, id }, n: あと何合戦で開くか（1〜）, done: 前に開いてから何合戦たったか, of: 丸ポチの数（done + n）}。ぜんぶ開いていれば null。
-  // 星の数（あと 25172こ）では言わない：2週目からは星だけだと 10〜70 合戦ぶんの遠い数になるのに、本当は unlockEvery までに必ず開く。
-  // n ＝「さいきんの星のたまり方で届くまで」と「おそくとも開く合戦」の近いほう。一度言った数は openAt におぼえて、必ず守る（言った日までに開く・のびない）
+  // もらえる順番。小2の はじめの1つは、すず＝大きなリボン／ごう・コン・かげ＝きんの かぶと（リボンは あとで もらう）
+  var KID_B = Tune.gifts.kid.map(function (g) { return g[0] === 'h:ribbon' ? ['h:kabuto'] : g[0] === 'h:kabuto' ? ['h:ribbon', 's:momo'] : g; });
+  function gifts(save) { return save.kid === 0 ? Tune.gifts.big : save.hero && save.hero !== 'girl' ? KID_B : Tune.gifts.kid; }
+  function part(key) { var q = key.split(':'); return { k: q[0], id: q[1], key: key }; }
+  // つぎに もらえる組（まだ持っていない「形の変わるもの」の、いちばん はじめ）。ぜんぶ持っていれば null
+  function nextGift(save) { var L = gifts(save), i; for (i = 0; i < L.length; i++) if (!save.own[L[i][0]]) return L[i]; return null; }
+  function gapOf(save) { var G = Tune.giftGap; return G[Math.min(G.length - 1, save.giftN | 0)]; }
+  M.has = function (save, k, id) { return ZB.Wear.first[k] === id || !!(save.own && save.own[k + ':' + id]); };
+  M.gotN = function (save) { return Object.keys(save.own || {}).length; };
+  // つぎに もらえるもの：{ item: { k, id }, n: あと何合戦か（1〜。いつも本当の数）, done: 前に もらってから何合戦たったか, of: 丸ポチの数 }。ぜんぶ もらっていれば null
   M.nextUnlock = function (save) {
-    var i = M.unlocked(save), it = Tune.unlocks[i], b = save.battles | 0, a = lastOf(save, 3), left, n, done;
+    var it = nextGift(save), b = save.battles | 0, of, n;
     if (!it) return null;
-    left = Score.levelAt(it.lv) - (save.totalStars | 0);
-    n = waitOf(save);
-    if (a.length) n = Math.min(n, Math.max(1, Math.ceil(left / Math.max(1, Tune.unlockEst * a.reduce(function (t, x) { return t + x.s; }, 0) / a.length))));
-    if (save.openAt > b) n = Math.min(n, save.openAt - b);
-    done = Math.max(0, Math.min(Tune.unlockEvery - n, b - (save.gotAt | 0)));
-    return { item: it, i: i, n: n, done: done, of: done + n };
+    of = gapOf(save); n = Math.max(1, save.openAt > b ? save.openAt - b : of);
+    of = Math.max(of, n);
+    return { item: part(it[0]), n: n, done: of - n, of: of };
   };
   // ぜんぶ開いたあとの めあて：いまの しゅう で、あと少しで「金の国」（3つとも おうかん）になる国。{ kuni, got: おうかんの数, left: あといくつ, gold: 金の国の数 }。ぜんぶ金なら kuni は ''
   M.goldNext = function (save, lap) {
@@ -260,23 +275,22 @@
   };
 
   // ------------------------------------------------------------ 合戦の結果を保存に足す
-  // r = { stage, stars, star3（★の数）, rush, quick（即答型1問の ms。無ければ 0）, maxIkioi, pace, nigeWon, nakama[],
-  //       miss（まちがえた問題の数）, streak（いちばん長い れんぞく正解）, kami（しんそくの れんぞく）, kuzure（総くずれの回数）, odai（おだいを たっせいしたか）,
+  // r = { stage, stars, star3（★の数。0 ＝ とりでは まだ取れない）, beat（1発に かかった ms）, plan（幕の順番。plan.js）, rush, quick（即答型1問の ms。無ければ 0）, maxIkioi, pace, nigeWon, nakama[],
+  //       miss（まちがえた問題の数）, streak（いちばん長い れんぞく正解）, kami（しんそくの れんぞく）, kuzure（総くずれの回数）, parry（はねかえした数）, odai（おだいを たっせいしたか）,
   //       flags{計算: いまの旗 0〜3}（省ける）}。戻り値＝知らせ：
   //   { first: このステージを初めて とったか, took: 取った国の id（無ければ ''）, all: 8つの国を ぜんぶ取ったか, lap: 始まった しゅう（ふだんは 0）, lvFrom, lvTo,
   //     crown: おうかんを もらったか, crownLine: その線, crownNew: この合戦では はじめてか, gold: これで その国の3つが ぜんぶ おうかんに なったか,
   //     odai: 'done'（はじめて たっせい）|'again'|'miss'|''（おだいの無い合戦）,
-  //     unlocks: [新しく開いたもの { lv, k, id }], daily: きょうの合戦の数, dailyDone: ちょうど きょうのぶんに届いたか, next: つぎに行くステージ }
+  //     unlocks: [もらったもの { k, id, plus: おまけか }], daily: きょうの合戦の数, dailyDone: ちょうど きょうのぶんに届いたか, next: つぎに行くステージ }
   M.apply = function (save, r, now) {
     var t = now == null ? Date.now() : now, s = save, st = Stages.get(r.stage) || Stages.list[0], key = M.dayKey(t), i, k, has = {}, form = M.form(st);
-    var lv0 = Score.level(s.totalStars | 0).lv, got0 = M.unlocked(s), first = !M.cleared(s, st.id);
+    var lv0 = Score.level(s.totalStars | 0).lv, won = r.star3 == null || r.star3 > 0, first = won && !M.cleared(s, st.id);
     var line = M.crownLine(s, st), crown = line > 0 && r.stars > line, crownNew = crown && !(s.crown[st.id] > 0), odai = st.odai ? (r.odai ? (s.odai[st.id] ? 'again' : 'done') : 'miss') : '';
-    var quiet = waitOf(s) <= 1 || (s.openAt > 0 && (s.battles | 0) + 1 >= s.openAt);      // この合戦で、レベルに届いていなくても1つ開けるか（合戦の前の地図で決める＝地図の「つぎの かっせんで ひらく！」と同じ）
     s.battles = (s.battles | 0) + 1;
     s.bestStars = Math.max(s.bestStars || 0, r.stars);
     s.best[st.id] = Math.max(s.best[st.id] || 0, r.stars);
     s.bestForm[form] = Math.max(M.bestOf(s, st), r.stars);
-    s.recent.push({ f: form, s: r.stars | 0, r: r.rush | 0, q: Math.round(r.quick) || 0, m: r.miss | 0, c: r.streak | 0, k: r.kami | 0, z: r.kuzure | 0 });
+    s.recent.push({ f: form, s: r.stars | 0, r: r.rush | 0, q: Math.round(r.quick) || 0, m: r.miss | 0, c: r.streak | 0, k: r.kami | 0, z: r.kuzure | 0, p: r.parry | 0 });
     trimRecent(s.recent);
     if (crown) s.crown[st.id] = (s.crown[st.id] | 0) + 1;
     if (line > 0) s.noCrown = crown ? 0 : (s.noCrown | 0) + 1;
@@ -286,7 +300,9 @@
       s.bestQuick = s.bestQuick > 0 ? Math.min(s.bestQuick, Math.round(r.quick)) : Math.round(r.quick);
       if (s.quick0.length < Tune.quickBase) s.quick0.push(Math.round(r.quick));
     }
-    s.star3[st.id] = Math.max(s.star3[st.id] || 0, r.star3 | 0, 1);
+    if (won) { s.star3[st.id] = Math.max(s.star3[st.id] || 0, r.star3 | 0, 1); delete s.gate[st.id]; } else if (!M.cleared(s, st.id)) s.gate[st.id] = 1;
+    if (r.beat > 0) s.beat = Math.round(s.beat > 0 ? s.beat * 0.5 + r.beat * 0.5 : r.beat);
+    if (r.plan) ZB.Plan.done(s, r.plan);
     s.bestRush = Math.max(s.bestRush || 0, r.rush | 0);
     s.maxIkioi = Math.max(s.maxIkioi || 0, r.maxIkioi | 0);
     if (r.pace) s.pace = Math.round(r.pace * 100) / 100;       // 次の合戦の群れの速さを、この子のペースから始める
@@ -299,14 +315,43 @@
     if (s.day.k !== key) s.day = { k: key, n: 0 };
     s.day.n++;
     s.last = { t: t, stage: st.id, k: key };
-    // 国とり。24 こ ぜんぶ取ったら、つぎの しゅう が始まる
-    var took = '', all = false, lap = 0;
-    if (st.n === 3 && first) { took = st.kuni; s.took[st.kuni] = t; }
-    if (took && st.lap === s.lap && allOf(s, s.lap)) { all = true; lap = s.lap = st.lap + 1; prune(s); }
-    var news = unlockNew(s, got0, quiet);
-    return { first: first, took: took, all: all, lap: lap, lvFrom: lv0, lvTo: Score.level(s.totalStars).lv,
+    var tk = takeKuni(s, st, first, t), took = tk.took, all = tk.all, lap = tk.lap;
+    if (!won && s.openAt > 0) s.openAt++;           // 取れなかった合戦は、ごほうびの数に入れない（でたらめに押しただけで もらえない）。なおして取ったら もどす
+    var news = won ? gift(s) : [];
+    return { won: won, gate: !won && !M.cleared(s, st.id), first: first, took: took, all: all, lap: lap, lvFrom: lv0, lvTo: Score.level(s.totalStars).lv,
       crown: crown, crownLine: line, crownNew: crownNew, gold: crownNew && M.kuni(s, st.kuni, st.lap).gold, odai: odai,
       unlocks: news, daily: s.day.n, dailyDone: s.day.n === Tune.dailyGoal, next: M.next(s) };
+  };
+  // 国とり。24 こ ぜんぶ取ったら、つぎの しゅう が始まる
+  function takeKuni(s, st, first, t) {
+    var o = { took: '', all: false, lap: 0 };
+    if (st.n === 3 && first) { o.took = st.kuni; s.took[st.kuni] = t; }
+    if (o.took && st.lap === s.lap && allOf(s, s.lap)) { o.all = true; o.lap = s.lap = st.lap + 1; prune(s); }
+    return o;
+  }
+  // 「なおして とる！」：取れなかった合戦の まちがいを、ぜんぶ自分で直せた → とりで（しろ）を取る（★1）。合戦の数・星・おうかんは もう数えてあるので 足さない。
+  // 戻り値 { took, all, lap, next }（もう取ってあれば null）
+  M.takeAfter = function (save, stageId, now) {
+    var st = Stages.get(stageId), o;
+    if (!st || M.cleared(save, stageId)) return null;
+    save.star3[stageId] = 1; delete save.gate[stageId];
+    if (save.openAt > 0) save.openAt = Math.max((save.battles | 0) + 1, save.openAt - 1);
+    o = takeKuni(save, st, true, now == null ? Date.now() : now);
+    o.next = M.next(save);
+    return o;
+  };
+  // なおしで直せたぶんの星を、いまの合戦に足す（記録・おうかんの線・合計ぜんぶ）。line = この合戦の おうかんの線。戻り値 { stars: 足したあとの この合戦の星, crown: これで おうかんを もらったか }
+  M.addStars = function (save, stageId, n, line) {
+    var st = Stages.get(stageId), rec = save.recent[save.recent.length - 1], was, now, out = { stars: 0, crown: false };
+    if (!st || !rec || !(n > 0)) return out;
+    was = rec.s; now = rec.s = was + n;
+    save.totalStars = (save.totalStars | 0) + n;
+    save.bestStars = Math.max(save.bestStars | 0, now);
+    save.best[st.id] = Math.max(save.best[st.id] | 0, now);
+    save.bestForm[M.form(st)] = Math.max(M.bestOf(save, st), now);
+    if (line > 0 && was <= line && now > line) { save.crown[st.id] = (save.crown[st.id] | 0) + 1; save.noCrown = 0; out.crown = true; }
+    out.stars = now;
+    return out;
   };
   // さいきんの合戦：recentKeep 回ぶん。ただし短い合戦（草原の とりで2つ）の記録も crownOf 回ぶんは残す（あとから おうかんを取りに もどれるように）
   function trimRecent(a) {
@@ -320,47 +365,74 @@
   // 古い しゅう の、合戦ごとの自己ベスト（どこにも出していない）は消す：保存が ふえつづけない
   function prune(s) { Object.keys(s.best).forEach(function (id) { var st = Stages.get(id); if (!st || (st.lap > 1 && st.lap < s.lap - 1)) delete s.best[id]; }); }
 
-  // しずかな合戦が続いたとき、おそくとも あと何合戦で次が開くか：前に開いてから unlockEvery 合戦。二のとりで なら unlockMid 合戦でよい（つぎの城＝国とりまで、1日あくことがある）
-  function waitOf(s) {
-    var j, g = (s.battles | 0) - (s.gotAt | 0), at = M.next(s).n;
-    for (j = 1; j < Tune.unlockEvery; j++) if (g + j >= Tune.unlockEvery || (g + j >= Tune.unlockMid && (at + j - 2) % 3 === 1)) return j;
-    return Tune.unlockEvery;
+  // ごほうび：約束の合戦（openAt）に来たら、つぎの組を もらう。形の変わるものは すぐ身につける（きがえの画面で もどせる）。おまけの色は、その場所が はじめのままのときだけ身につける
+  function gift(s) {
+    var it = nextGift(s), out = [];
+    if (!it) { s.openAt = 0; return out; }
+    if (!(s.openAt > 0)) s.openAt = s.battles;
+    if (s.battles < s.openAt) return out;
+    it.forEach(function (key, i) {
+      var q = part(key);
+      if (s.own[key]) return;
+      s.own[key] = 1; s.fresh.push(key);
+      if (!i || s.wear[q.k] === ZB.Wear.first[q.k]) s.wear[q.k] = q.id;
+      out.push({ k: q.k, id: q.id, plus: i > 0 });
+    });
+    s.got = M.gotN(s); s.gotAt = s.battles | 0; s.giftN = (s.giftN | 0) + 1;
+    s.openAt = nextGift(s) ? s.battles + gapOf(s) : 0;
+    return out;
   }
-  // 解放：新しく開いたものは、すぐ身につける（次の合戦で手ざわりが変わる。きがえの画面で もどせる）。戻り値＝新しく開いたもの
-  // quiet = しずかな合戦が続いたので、レベルに届いていなくても次を1つ開ける（waitOf と、前に言った約束 openAt）
-  function unlockNew(s, got0, quiet) {
-    var got1 = unlockedBy(s), news = [], i;
-    if (quiet && got1 <= got0 && got0 < Tune.unlocks.length) got1 = got0 + 1;
-    if (got1 > got0) s.gotAt = s.battles | 0;
-    for (i = got0; i < got1; i++) { news.push(Tune.unlocks[i]); s.wear[Tune.unlocks[i].k] = Tune.unlocks[i].id; }
-    s.got = Math.max(s.got | 0, got1);
-    // つぎの約束を言い直す（開いたら新しい数から。開いていなければ、前に言った数より のびない）
-    if (got1 > got0) s.openAt = 0;
-    var nu = M.nextUnlock(s); s.openAt = nu ? (s.battles | 0) + nu.n : 0;
-    return news;
-  }
-  // 合戦を途中でやめた：かえした星だけ持って帰る（計算したぶんは むだにしない）。合戦の数・自己ベスト・★・国とりには入れない。
-  // 戻り値 { stars, unlocks: [新しく開いたもの] }
+  // 合戦を途中でやめた：かえした星だけ持って帰る（計算したぶんは むだにしない）。合戦の数・自己ベスト・★・国とり・ごほうびには入れない
   M.bring = function (save, stars) {
-    var got0 = M.unlocked(save);
     save.totalStars = (save.totalStars || 0) + Math.max(0, stars | 0);
-    return { stars: Math.max(0, stars | 0), unlocks: unlockNew(save, got0) };
+    return { stars: Math.max(0, stars | 0), unlocks: [] };
   };
 
-  // ------------------------------------------------------------ 本陣・旗ちょう（出題エンジンの集計から）
-  // 本陣にならぶ顔ぶれ：なかま（卒業した相手）→ にげ武将のうち旗の高い順（もうすぐ なかま）。
-  // 戻り値 { nakama: 数, seats: [{ kind: 'nakama'|'nige', name, flag: 0〜3 }]（席の数まで）, nige: にげ武将の数, flags: [無, 銅, 銀, 金 の わざの旗の数] }
-  // なかまに いる式が また復習に戻っているとき（卒業のあとの見守りで まちがえた）は、なかまの側だけに出す（同じ相手が両方に ならばない）
+  // ------------------------------------------------------------ にげモク（図鑑）と なかま
+  M.met = function (save, id) { var f = save.foe[id] || (save.foe[id] = { m: 0, w: 0 }); f.m++; };
+  // つかまえた（自分で解けた）。d ＝ つかまえた日の数、l ＝ さいごに つかまえた日
+  M.beat = function (save, id, now) {
+    var f = save.foe[id] || (save.foe[id] = { m: 0, w: 0 }), t = M.dayN(now);
+    f.w++; if (!f.m) f.m = 1;
+    if ((f.l | 0) !== t) { f.l = t; f.d = (f.d | 0) + 1; }
+  };
+  // なかまに なるまで あと何日 つかまえればよいか（1〜）。もう なかまなら 0。today = きょうの ぶんは もう つかまえたか
+  M.friendLeft = function (save, id) { return M.friends(save).indexOf(id) >= 0 ? 0 : Math.max(1, Tune.friendDays - ((save.foe[id] && save.foe[id].d) | 0)); };
+  M.caughtToday = function (save, id, now) { return !!save.foe[id] && (save.foe[id].l | 0) === M.dayN(now); };
+  // 図鑑の1人ぶん：{ id, met: 会ったか, won: たおした数, heart: なかまの しるしの数（直しきった式の数。0 ＝ まだ なかまではない）, runs: いま にげている数 }
+  M.foes = function (save, sum) {
+    var hearts = {}, runs = {};
+    (save.nakama || []).forEach(function (x) { hearts[x.c] = (hearts[x.c] | 0) + 1; });
+    M.weakOf(save, sum).forEach(function (w) { var id = ZB.Foes.of(w.skill); runs[id] = (runs[id] | 0) + 1; });
+    return ZB.Foes.list.map(function (id) { var f = save.foe[id] || { m: 0, w: 0 }; return { id: id, met: f.m > 0 || hearts[id] > 0 || runs[id] > 0, won: f.w, heart: hearts[id] | 0, runs: runs[id] | 0, left: M.friendLeft(save, id) }; });
+  };
+  // なかまに なった子（新しい順・同じ子は1回）
+  M.friends = function (save) {
+    var out = [], nk = save.nakama || [], i;
+    for (i = nk.length - 1; i >= 0; i--) if (out.indexOf(nk[i].c) < 0) out.push(nk[i].c);
+    return out;
+  };
+  // この合戦で助けに来る子：なかまに なったばかりの子が先。そのあとは順番に。いなければ ''
+  M.helper = function (save) {
+    var a = M.friends(save), nk = save.nakama || [], last = nk[nk.length - 1], n = save.battles | 0;
+    if (!a.length) return '';
+    return last && !last.h ? last.c : a[n % a.length];
+  };
+
+  // ------------------------------------------------------------ 本陣・図鑑（出題エンジンの集計から）
+  // 本陣にならぶ顔ぶれ：なかま（新しい順）→ にげモクのうち旗の高い順（もうすぐ なかま）。同じ子は1つの席だけ。
+  // 戻り値 { nakama: なかまの人数, seats: [{ kind: 'nakama'|'nige', id, name, flag: 0〜3 }]（席の数まで）, nige: 復習待ちの式の数, flags: [無, 銅, 銀, 金 の わざの旗の数] }
   M.camp = function (save, sum) {
-    var seats = [], i, w, weak = M.weakOf(save, sum), flags = [0, 0, 0, 0], nk = save.nakama || [];
-    for (i = nk.length - 1; i >= 0 && seats.length < Tune.campSlots; i--) seats.push({ kind: 'nakama', name: nk[i].n, flag: 3 });
+    var seats = [], i, w, weak = M.weakOf(save, sum), flags = [0, 0, 0, 0];
+    var in1 = {};                                     // 同じ子は1つの席だけ
+    M.friends(save).forEach(function (id) { in1[id] = 1; if (seats.length < Tune.campSlots) seats.push({ kind: 'nakama', id: id, name: ZB.Text ? ZB.Text.foe(id) : id, flag: 3 }); });
     weak = weak.slice().sort(function (a, b) { return (a.left - b.left) || (b.box - a.box); });     // もうすぐ なかまになる順
     for (i = 0; i < weak.length && seats.length < Tune.campSlots; i++) {
       w = weak[i];
-      if (Score.flag(w.box, w.left) > 0) seats.push({ kind: 'nige', name: M.nigeName(w), flag: Score.flag(w.box, w.left) });
+      if (Score.flag(w.box, w.left) > 0 && !in1[ZB.Foes.of(w.skill)]) in1[ZB.Foes.of(w.skill)] = 1, seats.push({ kind: 'nige', id: ZB.Foes.of(w.skill), name: M.nigeName(w), flag: Score.flag(w.box, w.left) });
     }
     ((sum && sum.skills) || []).forEach(function (s) { flags[M.flagOf(save, s)]++; });
-    return { nakama: nk.length, seats: seats, nige: weak.length, flags: flags };
+    return { nakama: M.friends(save).length, seats: seats, nige: weak.length, flags: flags };
   };
   // にげ武将（復習待ち）のうち、まだ なかまに いない相手
   M.weakOf = function (save, sum) {
@@ -370,14 +442,22 @@
   };
   // 計算の旗（0〜3）：これまでに取った いちばん高い旗。s = summary().skills の1つ
   M.flagOf = function (save, s) { return Math.max(0, Math.min(3, Math.max(s.stars | 0, (save.flagTop && save.flagTop[s.id]) | 0))); };
-  // もうすぐ なかまになる相手（あと1回 勝てば なかま）を1人だけ：名前。いなければ ''
-  M.nearFriend = function (save, sum) {
-    var a = M.weakOf(save, sum).filter(function (w) { return w.left === 1; }).sort(function (p, q) { return (q.misses | 0) - (p.misses | 0) || (q.box - p.box); });
-    return a.length ? M.nigeName(a[0]) : '';
+  // あと1回 つかまえれば なかまになる子を1人だけ：{ id, name, today: きょうの ぶんは もう つかまえた（＝あした つかまえれば なかま） }。いなければ null。
+  // いま にげている子だけ（来ない子の話はしない）。きょう なかまに できる子が先
+  M.nearFriend = function (save, sum, now) {
+    var out = null, seen = {};
+    M.weakOf(save, sum).forEach(function (w) {
+      var id = ZB.Foes.of(w.skill), t;
+      if (seen[id]) return;
+      seen[id] = 1;
+      if (M.friendLeft(save, id) !== 1) return;
+      t = M.caughtToday(save, id, now);
+      if (!out || (out.today && !t)) out = { id: id, name: ZB.Text.foe(id), today: t };
+    });
+    return out;
   };
   // にげ武将の名前（復習待ちの項目から）
   M.nigeName = function (w) {
-    var sk = KG.Learn.skill ? KG.Learn.skill(w.skill) : null;
-    return ZB.Text.nigeName({ recall: !!(sk && sk.recall), text: w.text, key: w.key }, sk);
+    return ZB.Text.foe(ZB.Foes.of(w.skill));
   };
 })();

@@ -1,5 +1,5 @@
 /*
- * せいちょうノートのページ：はやさ（はじめ → いま と のびポイント）／うでだめし。グラフは Canvas に自前で描く。
+ * 成長ノートのページ：速さ（はじめ → いま と のびポイント）／うでだめし。グラフは Canvas に自前で描く。
  * 数え方の決まりは shared/growth.js の冒頭（KG.Growth.NOBI）。
  *
  * はやさのページで決めたこと:
@@ -255,9 +255,16 @@
     V.label(c, sec1(l.ms), X(hs.length - 1), above(l.ms), Math.max(14, 17 * u), '#2b2f5a', hs.length > 1 ? 'right' : 'center');
   }
 
-  PAGES.drill = function (body, m) {
+  PAGES.drill = function (body, m, ctx) {
     var k = m.kanji, list = h('div', 'gr-list kg-scroll'), grid = h('div', 'gr-dgrid'), rest = h('div', 'gr-dgrid'), draws = [];   // 記録のある種目と、まだの種目は高さがちがうので分ける
-    list.appendChild(h('p', 'gr-note', tx('drNote', k) + '　' + tx('drLine', k)));
+    var note = h('div', 'gr-drill-go');
+    list.appendChild(add(note, h('p', 'gr-note', tx('drNote', k) + '　' + tx('drLine', k))));
+    if (ctx.drill) {                                                  // 小5の自分のノートだけ：そのまま計りに行ける
+      var go = h('button', 'kg-btn kg-btn-small gr-go', tx('toDrill', k)); go.type = 'button'; go.setAttribute('data-kg-act', 'drill-go');
+      var off = V.onTap(go, function () { ctx.drill(go); });
+      ctx.cleanup = function () { off(); };
+      note.appendChild(go);
+    }
     var order = m.drills.slice().sort(function (a, b) { return (b.best ? 1 : 0) - (a.best ? 1 : 0); });
     order.forEach(function (d) {
       var card = h('div', 'gr-dr' + (d.best ? '' : ' gr-none')), a = h('div', 'gr-dr-a'), b = h('div', 'gr-dr-b');

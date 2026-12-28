@@ -169,11 +169,17 @@
   overflow: visible;
 }
 
+/* 式の下の行：つぎの予告と、助けの行（shared/help.js：考え方・ひとこと・ヒントのボタン）が同じ場所を使う */
 .nb-bar-foot {
   position: relative;
   flex: none;
-  height: calc(var(--kg-u) * 50);
-  margin: 0 12px 8px;
+  height: var(--kg-help-h);
+  margin: 0 12px 4px;
+}
+
+.nb-bar-foot.kg-help-busy .nb-next,
+.nb-bar-foot.kg-help-ask .nb-next {
+  visibility: hidden;
 }
 
 /* つぎの予告（連鎖のときだけ）：演算と数だけ */
@@ -199,6 +205,20 @@
   background: rgba(255, 255, 255, 0.86);
 }
 
+/* 前の答えとつながらない式のしるし（あたらしい くさり） */
+.nb-fresh {
+  padding: 0 0.7em;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 17);
+  line-height: calc(var(--kg-u) * 28);
+  color: #cfd8ff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.nb-fresh:empty {
+  display: none;
+}
+
 .nb-chip {
   display: inline-flex;
   align-items: center;
@@ -215,66 +235,14 @@
   box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.4);
 }
 
-.nb-chip:empty,
-.nb-chip:empty + .nb-next-arrow {
+.nb-chip:empty {
   visibility: hidden;
 }
 
-.nb-chip-2 {
-  font-size: calc(var(--kg-u) * 27);
-  line-height: calc(var(--kg-u) * 38);
-  height: calc(var(--kg-u) * 38);
-  color: rgba(255, 255, 255, 0.78);
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: none;
-}
-
-.nb-next-arrow {
-  width: 0;
-  height: 0;
-  border-left: 11px solid rgba(255, 255, 255, 0.7);
-  border-top: 8px solid transparent;
-  border-bottom: 8px solid transparent;
-}
-
-.nb-next-arrow.nb-off {
-  visibility: hidden;
-}
-
-/* ひとこと（やくぶん！・大きい くらいから！ など）。出ている間は予告を隠す */
-.nb-msg {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  font-size: calc(var(--kg-u) * 23);
-  white-space: nowrap;
-  color: #ffe78f;
-  background: #2b3392;
-}
-
-.nb-msg.nb-on {
-  display: flex;
-}
-
-.nb-msg[data-kind="charm"] {
-  color: #9dffd0;
-}
-
-.nb-msg[data-kind="final"] {
-  font-size: calc(var(--kg-u) * 25);
-  color: #ffffff;
-  background: #a87410;
-}
-
-.nb-msg[data-kind="soft"] {
-  color: #ffffff;
-  background: #4a55c8;
+/* さいごの1問：下の行の字を、金の式バーの上で読める色に */
+.nb-app[data-final="1"] .nb-bar-foot {
+  --kg-help-ink: #ffffff;
+  --kg-help-ink-big: #ffffff;
 }
 
 /* 延長フライトの猶予：式バーの下の光の線（みじかくなるほど、あせる色になる） */
@@ -541,6 +509,102 @@
   margin-top: calc(var(--kg-u) * 6);
 }
 
+/* いっしょに とぶ子（動く。つつくと こたえる）と、その ひとこと。場所は rendertitle.js が決める */
+.nb-title > .nb-title-chara {
+  position: absolute;
+  z-index: 2;
+}
+
+.nb-title > .nb-title-say {
+  position: absolute;
+  z-index: 3;
+  display: none;
+  padding: 0.28em 0.9em 0.34em;
+  border-radius: 999px;
+  font-size: calc(var(--kg-u) * 26);
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: #ffffff;
+  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.28);
+  transform: translate(0, -100%);
+  pointer-events: none;
+}
+
+.nb-title > .nb-title-say.nb-on {
+  display: block;
+}
+
+/* はじめての1回：だれと とぶ？（スタートのボタンのかわり） */
+.nb-pick {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--kg-u) * 14);
+}
+
+.nb-app[data-pick="1"] .nb-pick {
+  display: flex;
+}
+
+.nb-app[data-pick="1"] #btnStart,
+.nb-app[data-pick="1"] .nb-title-chara,
+.nb-app[data-pick="1"] .nb-todo-title,
+.nb-app[data-pick="1"] .nb-title-say {
+  display: none;
+}
+
+.nb-app[data-pick="1"] .nb-logo {
+  margin-bottom: calc(var(--kg-u) * 26);
+}
+
+.nb-pick-title {
+  padding: 0.1em 1.1em 0.16em;
+  border-radius: 999px;
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 36);
+  color: #ffffff;
+  background: rgba(30, 38, 110, 0.86);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.3);
+}
+
+.nb-pick-row {
+  display: flex;
+  gap: calc(var(--kg-u) * 18);
+}
+
+.nb-pickcard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: calc(var(--kg-u) * 208);
+  padding: calc(var(--kg-u) * 8) calc(var(--kg-u) * 6) calc(var(--kg-u) * 12);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 28);
+  font-family: var(--kg-font);
+  color: var(--nb-ink);
+  background: linear-gradient(180deg, #ffffff 0%, #dcecff 100%);
+  box-shadow: 0 8px 0 rgba(39, 51, 110, 0.45), inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 0 0 4px rgba(255, 255, 255, 0.55);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-pickcard canvas {
+  width: calc(var(--kg-u) * 190);
+  height: calc(var(--kg-u) * 186);
+}
+
+.nb-pickcard b {
+  font-size: calc(var(--kg-u) * 25);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.nb-pickcard.kg-pressed {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 rgba(39, 51, 110, 0.45), 0 0 0 5px #ffd84a;
+}
+
 /* ホームへもどる（左上。スタートボタンから はなす） */
 .nb-title > .nb-title-back {
   position: absolute;
@@ -722,4 +786,65 @@
 .nb-app[data-scene="pause"] .nb-bar-in,
 .nb-app[data-scene="pause"] .nb-bar-foot {
   visibility: hidden;
+}
+
+/* ---------------------------------------------------------------- つぎの道（待機・結果の左下。押すたびに替わる） */
+.nb-way {
+  position: absolute;
+  left: calc(var(--kg-u) * 26);
+  bottom: calc(96px + var(--kg-safe-b));
+  z-index: 6;
+  display: none;
+  align-items: center;
+  gap: calc(var(--kg-u) * 10);
+  box-sizing: border-box;
+  min-height: 76px;
+  padding: calc(var(--kg-u) * 6) calc(var(--kg-u) * 16) calc(var(--kg-u) * 6) calc(var(--kg-u) * 7);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 18);
+  font-family: var(--kg-font);
+  text-align: left;
+  white-space: nowrap;
+  color: var(--nb-ink);
+  background: linear-gradient(180deg, #ffffff 0%, #e6ecff 100%);
+  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.9);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-way canvas {
+  display: block;
+  width: calc(var(--kg-u) * 88);
+  height: calc(var(--kg-u) * 62);
+  border-radius: calc(var(--kg-u) * 13);
+}
+
+.nb-way small,
+.nb-way b {
+  display: block;
+  line-height: 1.25;
+}
+
+.nb-way small {
+  font-size: max(calc(var(--kg-u) * 14), 13px);
+  color: #5c67a4;
+}
+
+.nb-way b {
+  font-size: calc(var(--kg-u) * 22);
+  font-weight: inherit;
+}
+
+.nb-way.kg-pressed {
+  transform: translateY(3px);
+}
+
+.nb-app[data-hub="1"][data-scene="ready"] .nb-way.nb-on,
+.nb-app[data-hub="1"][data-scene="result"] .nb-way.nb-on {
+  display: flex;
+}
+
+.nb-app[data-side="left"] .nb-way {
+  left: auto;
+  right: calc(var(--kg-u) * 26);
 }

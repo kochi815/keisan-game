@@ -11,7 +11,7 @@
   var T = ZB.T, Art = ZB.Art, Stages = ZB.Stages;
   var L = (ZB.Lap = {});
   var $ = function (id) { return document.getElementById(id); };
-  var on = false, t0 = 0, raf = 0, cv = null, g = null, W = 0, H = 0, u = 1, dpr = 1, season = null, col = null, boss = null, done = null, friends = 0, timers = [];
+  var on = false, t0 = 0, raf = 0, cv = null, g = null, W = 0, H = 0, u = 1, dpr = 1, season = null, col = null, boss = null, done = null, friends = [], timers = [];
   var FACE = [0, 4, 2, 6, 3, 5, 1, 7];             // せり上がってくる大王（国の番号）：しゅうごとに ちがう相手（草原 → 噴火 → 雪だるま → かみなり …）
   var TURN = 3.0, READY = 4.6;                     // ② が始まる秒・ボタンが出る秒
 
@@ -26,7 +26,7 @@
   L.show = function (save, color) {
     var box = $('lapShow'), lap = save.lap, st = Stages.at(0, lap);
     if (on) return;
-    on = true; t0 = performance.now(); col = color; season = Stages.seasonOf(lap); friends = Math.min(6, (save.nakama || []).length);
+    on = true; t0 = performance.now(); col = color; season = Stages.seasonOf(lap); friends = ZB.Meta.friends(save).slice(0, 6);
     boss = Art.makeBoss('gen', '★', 0, Stages.at(FACE[(lap - 2) % FACE.length] * 3 + 2, lap).look);
     $('lapA').textContent = T('lapAll'); $('lapASub').textContent = T('lapAllSub', ZB.Meta.starCount(save), ZB.Meta.crownCount(save));
     $('lapCome').textContent = T('lapCome'); $('lapB').textContent = T('lapN', lap); $('lapSeason').textContent = T('season_' + season.id);
@@ -88,9 +88,13 @@
     g.globalAlpha = 1;
     // 主人公と なかま：①では とびはねる、②では ふんばって見上げる
     var hop = night < 0.5 ? Math.abs(Math.sin(t * 6)) * 34 * u * (1 - night * 2) : 0, gy = H * 0.9;
-    for (i = 0; i < friends; i++) { x = W * (0.2 + 0.12 * (i < 3 ? i : i + 1)); if (i >= 3) x = W * (0.6 + 0.12 * (i - 3)); Art.put(g, Art.friend, x, gy - (night < 0.5 ? Math.abs(Math.sin(t * 6.4 + i)) * 26 * u : 0), 2.1 * u); }
+    // なかま：①では 主人公の左右に3人ずつ、②では 左はしに 2列（まん中のボタンと 主人公に かくれない所）。うしろの列から描く
+    for (i = friends.length - 1; i >= 0; i--) {
+      x = (i < 3 ? 0.1 + 0.105 * i : 0.69 + 0.105 * (i - 3)) * (1 - night) + (0.055 + 0.088 * (i % 3) + (i < 3 ? 0 : 0.044)) * night;
+      Art.put(g, Art.foe(friends[i], 'joy'), W * x, gy + 24 * u - (i < 3 ? 0 : 66 * u * night) - (night < 0.5 ? Math.abs(Math.sin(t * 6.4 + i)) * 26 * u : 0), 0.6 * u);
+    }
     x = W * (0.5 + 0.34 * night);
-    ZB.MapArt.heroTo(g, x, gy - hop, 1.5 * u * (1 - 0.12 * night));
+    ZB.MapArt.heroTo(g, x, gy - hop, 1.5 * u * (1 - 0.12 * night), night < 0.5 ? (hop > 8 * u ? 'joy' : 'stand') : 'tame', night < 0.5 ? null : -1.9);
     // 季節の ふるもの
     if (night > 0) for (i = 0; i < 46; i++) {
       a = (i * 0.618034) % 1; k = 0.7 + 0.6 * ((i * 0.381966) % 1);

@@ -271,11 +271,13 @@
 
   Art.shade = shade;
   Art.zoo = {};
+  // 図鑑の絵の1まい。まわりに5%ずつ あける（つばさ・しっぽ・足が、わくの はしで まっすぐ切れて見えた）
+  Art.zooPic = function (draw) { return mk(96, 96, function (g) { g.translate(4.8, 4.8); g.scale(0.9, 0.9); draw(g); }); };
   Art.starLv = [];
   // art.js の init の最後に呼ばれる
   Art.more = function () {
     var s = Art.spr, k, i;
-    for (k in ZOO) Art.zoo[k] = mk(96, 96, ZOO[k]);
+    Object.keys(ZOO).forEach(function (id) { Art.zoo[id] = Art.zooPic(ZOO[id]); });
     s.stepCloudy = stepCloudy(210, 120);
     for (i = 0; i <= 5; i++) Art.starLv[i] = starLevel(i);
   };

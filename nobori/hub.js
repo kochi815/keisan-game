@@ -1,23 +1,23 @@
 /*
  * ほしのぼり — 待機・結果の画面からの寄り道（spec §8・§9・§10）。場面の切りかえだけを受け持つ。
  *   待機（ready）／結果（result）＝「もとの画面」。式バーには次の回の1問目が出たまま。
- *     → toku（とっくん＝自分で選ぶ。選ぶと すぐもどる。toku.js）
+ *     → toku（とっくん＝自分で選ぶ。選ぶと すぐもどり、1問目が 選んだ計算に替わる。toku.js）
  *     → drills（タイムアタックの種目）→ drill / drillend（タイムアタック。drill.js）
- *     → zukan（図鑑と たび）⇔ chara（キャラクター）⇔ hoshi（にがての星空）。上の見出しで行き来する
+ *     → zukan（図鑑と たび）⇔ chara（キャラクター）。上の見出しで行き来する
  *   どこからでも back で1つもどる。もとの画面にもどったら、答えるとそのまま発射できる。
  * 絵（DOM）は home.js、あつめるものの決まりは collect.js。
  *
  * 出題の後始末：タイムアタックを始めるとき、出しておいた次の回の1問目（とランチ連鎖の残り）を取り消す
  * （KG.Learn.discard は 13 問より前に出した問題を取り消せないので、タイムアタックの前に済ませる）。
- * もどったときに、次の回を用意しなおす。とっくん・図鑑・星空・キャラクターなら、1問目は出したままにする
- * （とっくんを選びなおしても、出ている1問目は さしかえない。打ちかけの答えが消えたり、答えるつもりの式が替わったりしない）。
+ * もどったときに、次の回を用意しなおす。図鑑・星空・キャラクターなら、1問目は出したままにする。
+ * ランチャーから直接入る入口（main.js）：?go=toku:pi / frac / ratio / rev（inv でも）/ trick …とっくんが そのまま始まる、?go=ta …タイムアタックの種目の一覧。
  */
 (function () {
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
   var I, S, C, L, Home, Drill, Sfx, UI, tx;
-  var SHEETS = { toku: 1, drills: 1, zukan: 1, hoshi: 1, chara: 1 }, TABS = { zukan: 1, chara: 1, hoshi: 1 };
+  var SHEETS = { toku: 1, drills: 1, zukan: 1, chara: 1 }, TABS = { zukan: 1, chara: 1 };
   var from = 'ready';            // もとの画面（ready か result）
   var info = null;               // きょうの やること（さいごに作ったもの）
   var rec = null;                // おすすめの種目（種目の一覧を作ったとき）
@@ -46,12 +46,11 @@
     var inv = name === 'drills' && info && info.invite, now = Date.now(), news = null;
     if (!tab) from = S.scene;
     if (name === 'zukan') news = C.freshZoo(S.save, now, !!(o && o.fresh), S.result);
-    C.markSeen(S.save, name, name === 'hoshi' ? L.summary(S.profile.learn, now).cleared.length : 0);
+    C.markSeen(S.save, name);
     KG.Store.saveSoon(S.profile);
     if (name === 'drills') drillSheet();
     else if (name === 'toku') Home.sheetToku(NB.Toku.list(S.save, S.profile.learn, S.profile.grade, now), info ? info.tokuNow : null);
     else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.save, news);
-    else if (name === 'hoshi') Home.sheetHoshi(L.summary(S.profile.learn, now), L.peekBack(S.profile.learn, now));
     else Home.sheetChara(C.charaList(S.save, S.profile.grade), NB.Render.charaId(), C.tabi(S.save, S.profile.grade), o && o.fresh && S.result && S.result.collect ? S.result.collect.charas : []);
     if (TABS[name]) Home.tabs(C.today(S.save, S.profile.learn, S.profile.grade, now, S.nextGhost).tabs);
     I.setScene(name);
@@ -65,7 +64,7 @@
     if (S.scene !== 'toku') return;
     NB.Toku.pick(S.save, id === 'auto' ? null : id, Date.now());
     KG.Store.saveSoon(S.profile);
-    NB.Game.setToku();
+    NB.Game.setToku();                 // 出しておいた1問目を、選んだ計算の1問目に入れかえる
     I.ev('toku', { id: id });
     Sfx.start();
     home(performance.now());
@@ -109,14 +108,22 @@
 
   function pickChara(id) {
     if (S.scene !== 'chara' || !C.charaOpen(S.save, id)) return;
+    wear(id);
+    Sfx.start();
+    home(performance.now());
+    NB.Render.joy(0.1);
+    Sfx.poke(id, 0);
+  }
+
+  // いっしょに とぶ子を決める（はじめの画面・キャラクターの画面）
+  function wear(id) {
     NB.Render.setChara(id);
     S.save.chara = id;
     KG.Store.saveSoon(S.profile);
-    Sfx.start();
-    home(performance.now());
   }
 
   NB.Hub = {
+    wear: wear,
     init: function () {
       I = NB.Game._; S = I.S; C = NB.Collect; L = KG.Learn; Home = NB.Home; Drill = NB.Drill; Sfx = NB.Sfx; UI = NB.UI;
       tx = NB.Text.get(S.profile.grade);

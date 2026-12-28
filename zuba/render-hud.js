@@ -1,5 +1,6 @@
 /*
- * ズバッと！ほしがえし — 戦場の上の表示（星カウンター・いきおい・前線ゲージ・流星タイムの残り・武将の名前）
+ * ズバッと！ほしがえし — 戦場の上の表示（星カウンター・いきおい・流星タイムの残り・武将の名前）
+ * 前線と はたの数は、戦場の はた3本そのもので見せる（ゲージや数字は出さない）。流星のゲージ・おまもり・前線の棒は なくした（だれも意味が分からなかった）。
  * Canvas に描く（DOM を毎フレームさわらない）。値は ZB.Game.hud を読むだけ。
  */
 (function () {
@@ -38,15 +39,6 @@
     Art.put(g, Art.star, x0 + 25 * u, y0 + 23 * u, 36 * u / 48 * (1 + 0.35 * k));
     g.textAlign = 'left';
     outlined(g, String(hud.stars), x0 + 50 * u, y0 + 24 * u - k * 3 * u, 28 * u, k > 0.05 ? '#ffe45c' : '#ffffff', 6 * u);
-    // ---- 流星ゲージ（たまると流星タイム）。流星タイム中は残り時間
-    y = y0 + 52 * u;
-    rrect(g, x0 + 4 * u, y, 134 * u, 9 * u, 4.5 * u); g.fillStyle = PLATE; g.fill();
-    k = hud.rushOn ? hud.rushLeft : hud.gauge;
-    if (k > 0.01) {
-      rrect(g, x0 + 4 * u, y, Math.max(9 * u, 134 * u * k), 9 * u, 4.5 * u);
-      g.fillStyle = hud.rushOn ? '#ffffff' : k >= 1 ? '#ffe45c' : '#ffb03a'; g.fill();
-    }
-
     // ---- おうかん（まだ線が無ければ自己ベスト）までの進み。ふだんは かんむりと細い棒だけ（始まった瞬間から「あと 4369」と出ると、やる気が出ない）。
     // 残りが tune.nearK まで近づいたら、数で言う。こえたら金色の1行に変わる。はじめの2合戦では出さない（hud.goalOn）。星カウンターの右どなり
     if (hud.goalOn && (hud.prevBest > 0 || hud.crown > 0) && !hud.rushOn) {
@@ -73,7 +65,8 @@
       }
     }
 
-    // ---- いきおい（4つの火）と おまもり
+    // ---- いきおい（4つの火）。生まれてはじめての合戦では、1つ目の火がともるまで出さない（はじめは 部品を へらす）
+    if (hud.goalOn || hud.ikioi > 0 || hud.old) {
     w = 204 * u; x = W - (mir ? 74 : 10) * u - w;
     plate(g, x, y0, w, 46 * u, 23 * u, u);
     var lb = Art.label(ZB.T('ikioi'), 'note');
@@ -92,21 +85,12 @@
         g.fillStyle = 'rgba(255,255,255,0.22)'; g.fill();
       }
     }
-    // おまもり（1合戦に1回、いきおいを守る）
-    x -= 34 * u;
-    g.globalAlpha = hud.omamori ? 1 : 0.32;
-    rrect(g, x, y0 + 7 * u, 24 * u, 32 * u, 5 * u);
-    g.strokeStyle = INK; g.lineWidth = 5 * u; g.stroke();
-    g.fillStyle = hud.omamori ? '#e8553d' : '#8088b8'; g.fill();
-    Art.put(g, Art.star, x + 12 * u, y0 + 25 * u, 15 * u / 48);
-    g.fillStyle = '#ffc93c'; g.fillRect(x + 8 * u, y0 + 3 * u, 8 * u, 5 * u);
-    g.globalAlpha = 1;
+    }
 
     // ---- 流星タイム：数と残り時間
     if (hud.rushOn) {
-      var cnt = Art.label(String(hud.rushCount), 'bannerGold');
       k = Math.max(0, 1 - hud.rushPulse * 5);
-      Art.put(g, cnt, W / 2, 74 * u, u * (1 + 0.4 * k));
+      if (hud.rushCount > 0) Art.put(g, Art.label(ZB.T('resQ', hud.rushCount), 'bannerGold'), W / 2, 74 * u, u * (1 + 0.4 * k));      // 1発目から「1もん」。大きな「0」は出さない（点が 0 になったように見えた）
       if (!hud.rushLast) { rrect(g, W / 2 - 90 * u, 108 * u, 180 * u, 12 * u, 6 * u); g.fillStyle = PLATE; g.fill(); }
       if (hud.rushLast) {                          // 12 秒たった：いま出ている1問が「ラスト1発」（時計は 0 で止まっている）
         var la = Art.label(ZB.T('rushLast'), 'bannerGold');
@@ -137,6 +121,12 @@
       var left = b.total - b.hits, pw = 22 * u, gap = 6 * u, tw = b.total * pw + (b.total - 1) * gap;
       var bw = Math.max(nm.w * u * fit, tw) + 34 * u;
       rrect(g, W / 2 - bw / 2, by - 20 * u, bw, 54 * u, 14 * u); g.fillStyle = PLATE; g.fill();
+      if (hud.bossTag) {                           // 計算の種類（小5だけ）か「かてば なかま！」：名札の右下に、小さな札
+        var want = hud.bossTag === ZB.T('nigeGoal') || hud.bossTag === ZB.T('nigePal'), tk = want ? 1 : 0.66;          // 「かてば なかま！」は 名札の下のまん中に、すこし大きく
+        var tg = Art.label(hud.bossTag, 'sign'), tw2 = tg.w * tk * u + 6 * u, tx = want ? W / 2 : W / 2 + bw / 2 - tw2 * 0.12, th = want ? 30 * u : 21 * u;
+        rrect(g, tx - tw2 / 2, by + (want ? 33 : 26) * u, tw2, th, 6 * u); g.fillStyle = want ? '#ffd1dc' : '#ffe9a0'; g.fill(); g.strokeStyle = INK; g.lineWidth = 2.6 * u; g.stroke();
+        Art.put(g, tg, tx, by + (want ? 48.5 : 36.5) * u, tk * u);
+      }
       Art.put(g, nm, W / 2, by, u * fit);
       for (i = 0; i < b.total; i++) {
         rrect(g, W / 2 - tw / 2 + i * (pw + gap), by + 19 * u, pw, 9 * u, 3.5 * u);
@@ -145,22 +135,5 @@
       }
     }
 
-    // ---- 前線ゲージ（左＝敵陣の門、右＝主人公）
-    if (hud.frontOn) {
-      var gx0 = 26 * u, gx1 = W - 26 * u, gy = H - 20 * u, gw = gx1 - gx0;
-      g.globalAlpha = hud.timed ? 1 : 0.55;
-      rrect(g, gx0, gy - 5 * u, gw, 10 * u, 5 * u); g.fillStyle = PLATE; g.fill();
-      // きき手が左のときは戦場の左右が入れかわるので、ゲージも入れかえる
-      var gate = mir ? gx1 + 1 * u : gx0 - 1 * u, me = mir ? gx0 - 3 * u : gx1 + 3 * u;
-      rrect(g, mir ? gx0 : gx0 + gw * 0.8, gy - 5 * u, gw * 0.2, 10 * u, 5 * u); g.fillStyle = 'rgba(232,85,61,0.7)'; g.fill();
-      g.fillStyle = INK; g.fillRect(gate - 6 * u, gy - 13 * u, 12 * u, 22 * u);
-      g.fillStyle = '#e8553d'; g.fillRect(gate - 3 * u, gy - 10 * u, 6 * u, 6 * u);
-      g.beginPath(); g.arc(me, gy, 9 * u, 0, 6.283);
-      g.strokeStyle = INK; g.lineWidth = 5 * u; g.stroke(); g.fillStyle = Art.color.main; g.fill();
-      k = Math.max(0, Math.min(1, hud.front));
-      x = mir ? gx1 - gw * k : gx0 + gw * k;
-      Art.put(g, Art.mobs[0], x, gy + 12 * u + (hud.timed ? Math.abs(Math.sin(t * 9)) * -3 * u : 0), 34 * u / 64);
-      g.globalAlpha = 1;
-    }
   };
 })();

@@ -1,17 +1,19 @@
 /*
- * せいちょうノートの画面（わく・タブ・共通の道具）。中身の集計は shared/growth.js（KG.Growth.model）、
- * 各ページは launcher/note-pages.js と note-speed.js、見た目は launcher/note.css、文言は launcher/text.js の note.* 。
+ * 成長ノートの画面（わく・タブ・共通の道具）。小5のノートと、おうちの人が見る くわしい記録に使う。小2までの子が見るのは えにっき（diary.js）。
+ * 中身の集計は shared/growth.js（KG.Growth.model）、各ページは launcher/note-pages.js と note-speed.js、見た目は launcher/note.css、文言は launcher/text.js の note.* 。
  *
- *   var note = KG.Growth.render(el, profile, { tab: 'mite', onBack: fn, now: Date.now(), sound: fn(kind) });
+ *   var note = KG.Growth.render(el, profile, { tab: 'skill', onBack: fn, now: Date.now(), sound: fn(kind) });
  *       el は大きさの決まった要素（その中いっぱいに描く）。onBack を渡すと「もどる」ボタンが出る。
- *       events（launcher/day.js の events(profile)）を渡すと、みてみてカードが ゲームのできごと（国をとった など）も題材にする。
+ *       events（launcher/day.js の events(profile)）を渡すと、今日の1枚が ゲームのできごと（国をとった など）も題材にする。
+ *       onToku(id, el) / onDrill(el) … 弱点から とっくんへ・腕だめしから タイムアタックへ。渡さなければ、ボタンは出ない
+ *       adult: true … おうちの人が見る形（どちらの子でも漢字まじり。ゲームへのボタンなし）
  *       → { el, tab(id), refresh(), model(), destroy() }
  *   KG.Growth.TABS   タブの id の一覧
  *   KG.GrowthView    ページを書くための道具（h / add / tx / prep / softStar …）と、ページの登録先 PAGES
  *
- * 押せるもの：data-kg-act = tab-mite / tab-log / tab-speed / tab-skill / tab-table / tab-drill（記録があるときだけ）/ tab-weak / back / table-<id> /
- *              card-today / card-<日付>（みてみてカードのアルバム）
- * うでだめしのタブは、記録が1つも無いあいだは出さない（記録はゲームB「ほしのぼり」のタイムアタックで付く）。
+ * 押せるもの：data-kg-act = tab-skill（できた計算）/ tab-weak（弱点と直し）/ tab-speed / tab-table / tab-drill（記録があるときだけ）/ tab-log（記録と 今日の1枚）/
+ *              back / table-<id> / card-today / card-<日付> / toku-<id> / drill-go
+ * タブは7つから6つに（「今日の1枚」と「記録」をまとめた）。並びは、できた計算 → 弱点 → 速さ の順（正確さが先）。
  */
 (function () {
   'use strict';
@@ -49,6 +51,19 @@
       el.appendChild(add(h('span', 'gr-frac'), h('i', '', m[1]), h('i', '', m[2])));
     });
     return el;
+  };
+  // 式と正しい答え。□の式は、□に答えを入れて見せる（「25 ÷ □ = 5 5」と、うしろに答えを足すと読めなかった）。make() ＝ 答えを入れる要素
+  V.solved = function (el, text, ans, make) {
+    var at = text.indexOf('\u25a1'), box;
+    if (!ans) return V.mathInto(el, text);
+    box = V.mathInto(make(), ans);
+    if (at >= 0 && text.indexOf('\u25a1', at + 1) < 0) {
+      box.classList.add('gr-inbox');
+      return V.mathInto(add(V.mathInto(el, text.slice(0, at)), box), text.slice(at + 1));
+    }
+    V.mathInto(el, text);
+    el.appendChild(doc.createTextNode(/=/.test(text) ? '\u3000' : ' = '));
+    return add(el, box);
   };
   // 長い式は字を小さくして、切らずに見せる（全角は 2 文字ぶんに数える）
   V.longCls = function (text) {
@@ -131,7 +146,6 @@
 
   // ---------------------------------------------------------------- タブの小さな絵
   var ICONS = {
-    mite: function (c, s) { softStar(c, s / 2, s / 2 + s * 0.02, s * 0.5, '#fff'); },
     log: function (c, s) {
       c.fillStyle = '#fff'; rr(c, s * 0.12, s * 0.18, s * 0.76, s * 0.7, s * 0.12); c.fill();
       c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(s * 0.12, s * 0.36, s * 0.76, s * 0.05);
@@ -143,14 +157,7 @@
       c.beginPath(); c.moveTo(s * 0.12, s * 0.78); c.lineTo(s * 0.38, s * 0.52); c.lineTo(s * 0.56, s * 0.64); c.lineTo(s * 0.86, s * 0.26); c.stroke();
       c.beginPath(); c.moveTo(s * 0.62, s * 0.22); c.lineTo(s * 0.88, s * 0.22); c.lineTo(s * 0.88, s * 0.48); c.stroke();
     },
-    skill: function (c, s) {
-      // メダル：リボンと、星の入った丸
-      c.fillStyle = 'rgba(255,255,255,.7)';
-      c.beginPath(); c.moveTo(s * 0.26, s * 0.06); c.lineTo(s * 0.46, s * 0.06); c.lineTo(s * 0.56, s * 0.4); c.lineTo(s * 0.4, s * 0.46); c.closePath(); c.fill();
-      c.beginPath(); c.moveTo(s * 0.74, s * 0.06); c.lineTo(s * 0.54, s * 0.06); c.lineTo(s * 0.44, s * 0.4); c.lineTo(s * 0.6, s * 0.46); c.closePath(); c.fill();
-      c.fillStyle = '#fff'; c.beginPath(); c.arc(s * 0.5, s * 0.62, s * 0.3, 0, 7); c.fill();
-      c.save(); c.globalCompositeOperation = 'destination-out'; softStar(c, s * 0.5, s * 0.63, s * 0.2, '#000'); c.restore();
-    },
+    skill: function (c, s) { softStar(c, s / 2, s / 2 + s * 0.02, s * 0.5, '#fff'); },
     table: function (c, s) {
       c.fillStyle = '#fff';
       for (var i = 0; i < 9; i++) { c.globalAlpha = [1, 0.55, 1, 0.55, 1, 1, 1, 0.55, 0.55][i]; rr(c, s * (0.12 + (i % 3) * 0.27), s * (0.12 + Math.floor(i / 3) * 0.27), s * 0.22, s * 0.22, s * 0.05); c.fill(); }
@@ -184,13 +191,12 @@
   }
 
   var TABS = [
-    { id: 'mite', t: 'tabMite', h: 'hMite', c: '#f0a81e' },
-    { id: 'log', t: 'tabLog', h: 'hLog', c: '#2fa87a' },
+    { id: 'skill', t: 'tabSkill', h: 'hSkill', c: '#f0a81e' },
+    { id: 'weak', t: 'tabWeak', h: 'hWeak', c: '#2aa5bd' },
     { id: 'speed', t: 'tabSpeed', h: 'hSpeed', c: '#3f82ee' },
-    { id: 'skill', t: 'tabSkill', h: 'hSkill', c: '#8a63e6' },
     { id: 'table', t: 'tabTable', h: 'hTable', c: '#e8793a' },
     { id: 'drill', t: 'tabDrill', h: 'hDrill', c: '#e25f86' },
-    { id: 'weak', t: 'tabWeak', h: 'hWeak', c: '#2aa5bd' }
+    { id: 'log', t: 'tabLog', h: 'hLog', c: '#2fa87a' }
   ];
   G.TABS = TABS.map(function (t) { return t.id; });
 
@@ -198,14 +204,15 @@
   // 各ページは V.PAGES[id](body, m, ctx) → 後から描く関数（大きさが決まってから Canvas を描く）か null
   G.render = function (container, profile, opts) {
     opts = opts || {};
-    var tx = V.tx, kanji = (profile.grade || 2) >= 5, more = { events: opts.events };
+    var tx = V.tx, kanji = !!opts.adult || (profile.grade || 2) >= 5, more = { events: opts.events };
     var root = h('div', 'gr'), rail = h('div', 'gr-rail'), tabsEl = h('div', 'gr-tabs'), page = h('div', 'gr-page');
     var head = h('div', 'gr-head'), title = h('h2'), sub = h('p'), body = h('div', 'gr-body');
-    var name = h('div', 'gr-name', tx('title', kanji));
-    name.appendChild(h('small', '', profile.name || ''));
-    var offs = [], btns = {}, m = G.model(profile, opts.now, more), cur = null, redrawFn = null, ctx = { state: { table: 'mul9' }, cleanup: null };
+    var name = h('div', 'gr-name', tx(opts.adult ? 'titleAdult' : 'title', kanji));
+    name.appendChild(h('small', '', KG.Away ? KG.Away.nameOf(profile) : profile.name || ''));
+    var offs = [], btns = {}, m = null, cur = null, redrawFn = null, ctx = { state: { table: '' }, cleanup: null, toku: opts.onToku || null, drill: opts.onDrill || null };
     var dead = false, ro = null;
-    m.unit = tx('sec', kanji);
+    function fresh() { m = G.model(profile, opts.now, more); m.kanji = kanji; m.unit = tx('sec', kanji); }
+    fresh();
     // うでだめしは、記録が1つも無いあいだはタブごと出さない（「まだ」だけの一覧を見せない）
     var tabs = TABS.filter(function (t) { return t.id !== 'drill' || m.drillDone > 0; });
     function has(id) { return tabs.some(function (t) { return t.id === id; }); }
@@ -242,8 +249,8 @@
     function paint() { if (!dead && redrawFn) { try { redrawFn(); } catch (e) { setTimeout(function () { throw e; }, 0); } } }
 
     function show(id, keep) {
-      if (!V.PAGES[id] || !has(id)) id = 'mite';
-      if (!m) { m = G.model(profile, opts.now, more); m.unit = tx('sec', kanji); }
+      if (!V.PAGES[id] || !has(id)) id = 'skill';
+      if (!m) fresh();
       if (ctx.cleanup) { ctx.cleanup(); ctx.cleanup = null; }
       cur = id;
       tabs.forEach(function (t) {
@@ -261,7 +268,7 @@
       if (typeof opts.onTab === 'function') opts.onTab(id);
     }
 
-    show(opts.tab || 'mite', true);
+    show(opts.tab || 'skill', true);
     // フォントが入ってから・大きさが変わったら Canvas を描き直す
     if (KG.Platform && KG.Platform.loadFonts) KG.Platform.loadFonts(['KG Round', 'KG Pop']).then(paint);
     if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(function () { paint(); }); ro.observe(body); }

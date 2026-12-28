@@ -17,17 +17,17 @@
 <link rel="stylesheet" href="shared/core.css">
 <link rel="stylesheet" href="launcher/launcher.css">
 <link rel="stylesheet" href="launcher/home.css">
-<link rel="stylesheet" href="launcher/warm.css">
+<link rel="stylesheet" href="launcher/diary.css">
 <link rel="stylesheet" href="launcher/note.css">
 <link rel="stylesheet" href="launcher/parent.css">
 <!--
-  ランチャー「ほしぞら けいさん」：だれが あそぶ？ → ホーム（ゲームA・B／せいちょうノート）→ おうちの人へ。
-  仕様は docs/spec-launcher.md。画面の中身は launcher/launcher.js が作る（文言は launcher/text.js）。
-  せいちょうノートは shared/growth.js（集計）＋ launcher/note*.js（画面）、おうちの人ページは launcher/parent.js。
+  ランチャー「ほしぞら けいさん」：だれが あそぶ？（あおい・ゆき・ともだち）→ ホーム（ゲームA・B／ノート）→ おうちの人へ。
+  仕様は docs/spec-final.md 9章と docs/spec-launcher.md。画面の中身は launcher/launcher.js が作る（文言は launcher/text.js）。
+  小2までのノートは 絵にっき（launcher/diary.js・scenes.js）、小5は 成長ノート（launcher/note*.js）。集計は shared/growth.js、おうちの人ページは launcher/parent.js。
   URL の指定（開発用）:
     ?scene=home|growth|parent   その場面から始める（今のプレイヤーが決まっているとき。?player=aoi と併用できる）
-    ?tab=speed                  せいちょうノートの最初のタブ
-    ?warm=1                     ゆびならしを必ず出す
+    ?scene=band                 ともだちの学年えらび（?player=guest といっしょに）
+    ?tab=speed                  ノートの最初のタブ（小2：nikki / table、小5：skill / weak / speed / table / drill / log）
     ?debug=1                    FPS などを表示
 -->
 </head>
@@ -36,8 +36,8 @@
   <div class="lc-bg"><canvas id="sky"></canvas></div>
   <div class="lc-bg"><canvas id="fx"></canvas></div>
   <section class="lc-scene lc-who" id="who"></section>
+  <section class="lc-scene lc-band-s" id="band"></section>
   <section class="lc-scene lc-home" id="home"></section>
-  <section class="lc-scene lc-warm" id="warm"></section>
   <section class="lc-scene lc-growth" id="growth"></section>
   <section class="lc-scene lc-parent" id="parent"></section>
   <div class="lc-toast" id="toast"></div>
@@ -46,7 +46,6 @@
 <script src="shared/platform.js"></script>
 <script src="shared/learn.js"></script>
 <script src="shared/audio.js"></script>
-<script src="shared/pad.js"></script>
 <script src="shared/growth.js"></script>
 <script src="launcher/text.js"></script>
 <script src="launcher/art.js"></script>
@@ -59,6 +58,7 @@
 <script src="zuba/text.js"></script>
 <script src="zuba/art.js"></script>
 <script src="zuba/art-chars.js"></script>
+<script src="zuba/art-bg.js"></script>
 <script src="nobori/tune.js"></script>
 <script src="nobori/stardata.js"></script>
 <script src="nobori/stars.js"></script>
@@ -69,8 +69,12 @@
 <script src="nobori/artsky.js"></script>
 <script src="nobori/artchara.js"></script>
 <script src="nobori/art2.js"></script>
+<script src="nobori/ways.js"></script>
+<script src="nobori/artways.js"></script>
 <script src="launcher/games.js"></script>
 <script src="launcher/day.js"></script>
+<script src="launcher/scenes.js"></script>
+<script src="launcher/diary.js"></script>
 <script src="launcher/note.js"></script>
 <script src="launcher/note-pages.js"></script>
 <script src="launcher/note-speed.js"></script>

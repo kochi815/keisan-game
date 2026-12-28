@@ -243,14 +243,16 @@
   };
 
   // ------------------------------------------------------------ 主人公（止め絵）。(x, y) = 足もと、k = 倍率
-  M.heroTo = function (g, x, y, k) {
-    var i, nx = x + Art.heroNeck.x * k, ny = y + Art.heroNeck.y * k, hx = x + Art.heroHand.x * k, hy = y + Art.heroHand.y * k, an = -1.05, b = Art.brush;
+  // pose = 姿勢（省くと かまえ）、an = 武器の角度
+  M.heroTo = function (g, x, y, k, pose, an) {
+    var A = Art.heroAt(pose || 'stand'), i, nx = x + A.neck.x * k, ny = y + A.neck.y * k, hx = x + A.hand.x * k, hy = y + A.hand.y * k, b = A.one ? Art.brush1 : Art.brush;
+    if (an == null) an = pose === 'joy' ? -1.3 : -1.05;
     var pts = [];
     g.lineCap = 'round'; g.lineJoin = 'round';
     for (i = 0; i < 8; i++) pts.push({ x: nx + i * 8.6 * k, y: ny + (i * 2.4 + Math.sin(i * 1.1) * 4) * k });
     Art.ribbon(g, pts, k, Art.scarf || Art.color.scarf);
-    Art.put(g, Art.hero, x, y, k);
-    Art.sleeve(g, x + Art.heroShoulder.x * k, y + Art.heroShoulder.y * k, hx + Math.cos(an) * 40 * k, hy + Math.sin(an) * 40 * k, k, Art.color);
+    Art.put(g, Art.heroPose(pose || 'stand'), x, y, k);
+    Art.sleeve(g, x + A.shoulder.x * k, y + A.shoulder.y * k, A.one ? hx : hx + Math.cos(an) * 40 * k, A.one ? hy : hy + Math.sin(an) * 40 * k, k, Art.color);
     g.save(); g.translate(hx, hy); g.rotate(an);
     g.globalAlpha = 0.7; Art.put(g, Art.glowP, Art.brushTip * k, 0, k * 1.8); g.globalAlpha = 1;
     g.drawImage(b.c, -b.ax * k, -b.ay * k, b.w * k, b.h * k);
@@ -277,25 +279,29 @@
       x = x0 + (x1 - x0) * (n > 1 ? i / (n - 1) : 0.5); seat = model.seats[i];
       T.ell(g, x, gy, h * 0.13, h * 0.04, seat ? '#e8553d' : 'rgba(255,255,255,0.16)', seat ? INK : 'rgba(255,255,255,0.4)', h * 0.016);    // ざぶとん
       if (!seat) continue;
-      if (seat.kind === 'nakama') { s = h * 0.4 / 44; Art.put(g, Art.friend, x, gy - h * 0.13, s); }
+      s = h * 0.42 / 220;
+      if (seat.kind === 'nakama') Art.foeTo(g, seat.id, 'joy', x, gy, s);
       else {
-        s = h * 0.4 / 64;
-        if (seat.flag > 0) Art.put(g, Art.flags[seat.flag], x + h * 0.1, gy - h * 0.06, h * 0.42 / 48);
-        Art.put(g, Art.nigeMob, x - h * 0.03, gy + h * 0.01, s);
+        if (seat.flag > 0) Art.put(g, Art.flags[seat.flag], x + h * 0.12, gy - h * 0.06, h * 0.42 / 48);
+        g.globalAlpha = 0.85; Art.foeTo(g, seat.id, 'beh', x - h * 0.02, gy + h * 0.01, s * 0.86); g.globalAlpha = 1;
       }
     }
-    M.heroTo(g, w * 0.17, h * 0.95, h * 0.56 / 150);
+    M.heroTo(g, w * 0.17, h * 0.95, h * 0.56 / 150, model.pose);
+    M.pet(g, w * 0.3, h * 0.97, h * 0.3 / 110, model.pose === 'joy');
   };
 
   // きがえの画面：主人公を大きく（身につけているものが見える）
-  M.portrait = function (cv, w, h, dpr) {
-    var g = fit(cv, w, h, dpr), k = Math.min(h * 0.66 / 150, w * 0.62 / 150), i, s;
+  M.portrait = function (cv, w, h, dpr, pose) {
+    var g = fit(cv, w, h, dpr), k = Math.min(h * 0.62 / 150, w * 0.64 / 150), i, s;
     g.clearRect(0, 0, w, h);
     T.ell(g, w * 0.46, h * 0.9, w * 0.4, h * 0.06, 'rgba(10,12,50,0.45)');
     // 斬撃の ひとふり（尾の色が分かるように、うしろに うすく）
     s = Math.min(w, h) * 0.9 / 256;
     g.globalAlpha = 0.9; g.drawImage(Art.crescent.c, w * 0.02, h * 0.1, 256 * s, 256 * s); g.globalAlpha = 1;
     for (i = 0; i < 3; i++) Art.put(g, Art.spark, w * (0.12 + 0.1 * i), h * (0.22 + 0.2 * i), k * (1.1 - 0.2 * i));
-    M.heroTo(g, w * 0.52, h * 0.9, k);
+    M.heroTo(g, w * 0.5, h * 0.88, k, pose);
+    M.pet(g, w * 0.84, h * 0.93, k * 0.62, pose === 'joy');
   };
+  // 相棒（つれていれば）
+  M.pet = function (g, x, y, k, joy) { var id = Art.wear.p; if (id && id !== 'none') Art.petTo(g, id, !!joy, x, y - (Art.petFly[id] ? 40 * k : 0), k); };
 })();

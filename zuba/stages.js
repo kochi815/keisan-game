@@ -272,8 +272,8 @@
   // 敵4種の割合：1しゅうめ と並びが変わる（一のとりで＝たて と はたが半々／二のとりで＝はたの むれ／城＝たての かべ）
   var LAP_MIX = [[0.28, 0.3, 0.3, 0.12], [0.16, 0.18, 0.54, 0.12], [0.18, 0.56, 0.18, 0.08]];
   // おだい：合戦ごとに1つ。達成の線は、その子の さいきんの記録から（meta.js の odaiLine）。いつも同じ合戦に同じ おだい が来ないように、しゅうごとにずらす
-  //   rush 流星タイムの問数 / miss まちがいの数 / combo れんぞく正解 / quick 九九1もんの秒 / kuzure 総くずれの回数 / duel 武将をノーミスで / kami しんそくの れんぞく
-  var ODAI = ['rush', 'combo', 'duel', 'miss', 'kami', 'kuzure', 'quick'];
+  //   rush 流星タイムの問数 / miss まちがいの数 / combo れんぞく正解 / quick 九九1もんの秒 / kuzure 総くずれの回数 / duel 武将をノーミスで / kaeshi 突撃・大技を はねかえした数
+  var ODAI = ['rush', 'combo', 'duel', 'miss', 'kaeshi', 'kuzure', 'quick'];
 
   var LIST = [], byId = {}, kuniById = {}, N = 3 * KUNI.length;
   KUNI.forEach(function (k, ki) {
@@ -314,6 +314,38 @@
     m = /^([a-z]+[1-3])_(\d{1,4})$/.exec(String(id || ''));
     return m && byId[m[1]] && +m[2] >= 2 ? lapStage(byId[m[1]], +m[2]) : null;
   }
+
+  // ============================================================ にげモク（まちがえた問題を持って にげる いたずらもの。12人）
+  // どの計算を持って にげるかは決まっている（同じ計算なら 必ず同じ子が来る → つかまえたくなる）。名前・せいかくは text.js、絵は art-foe.js。
+  // 直しきると なかま。なかまの記録（save.nakama）の c に この id が入る。前の版の記録（c が無い）は、式から だれかを決める（Foes.guess）
+  var FOE_LIST = ['moku', 'pyon', 'tsubo', 'teru', 'onigiri', 'donguri', 'kasa', 'neko', 'daruma', 'nemu', 'hanabi', 'koma'];
+  var FOE_OF = {
+    moku: 'add_10 comp_10 add_3 add_2d2d_5 sub_2d2d_5 add_3d sub_3d sub_1000 div_rem_5',
+    pyon: 'add_carry add_2d1d_c mul_2d1d mul_round mul_teens mul_3d1d mul_2d2d',
+    tsubo: 'sub_10 sub_tens sub_2d1d_nb pct_easy pct_dec percent ratio_easy ratio',
+    teru: 'sub_borrow sub_2d1d_b dec_shift dec_add dec_sub unit_easy unit_metric unit_time',
+    onigiri: 'mul_1 mul_2 mul_5 mul_mix_5 div_basic_5 inv_easy',
+    donguri: 'mul_3 mul_4 t25_easy trick_25 dist_easy trick_dist sq',
+    kasa: 'mul_6 mul_7 dec_easy dec_mul_int dec_mul dec_div',
+    neko: 'mul_8 mul_9 mul_mix frac_easy frac_add_same frac_add_diff frac_sub_diff',
+    daruma: 'add_tens add_2d1d_nc add_2d2d_nc add_hundreds add_2d2d_c add_2d2d_100 add_3d_3 div_2d1d div_round div_3d1d gcd_lcm',
+    nemu: 'sub_2d2d_nb sub_2d2d_b sub_100 sub_3d_3 reduce_easy frac_reduce frac_dec',
+    hanabi: 'div_basic mul_tens mul_2d1d_easy div_rem mul_2d1d_3 frac_mul_int frac_mul frac_div pi_mul',
+    koma: 'add_blank sub_blank mul_blank inverse mixed_ops',
+  }, foeOf = {};
+  FOE_LIST.forEach(function (id) { FOE_OF[id].split(' ').forEach(function (k) { foeOf[k] = id; }); });
+  ZB.Foes = {
+    list: FOE_LIST,
+    of: function (skill) { return foeOf[skill] || 'moku'; },
+    // 前の版の なかま（式と名前だけ）→ だれか。同じ式なら いつも同じ子
+    guess: function (key) {
+      var t = String(key || ''), m = /([2-9])\s*×\s*([2-9])/.exec(t), i, h = 0;
+      if (m) return foeOf['mul_' + m[1]];
+      if (/[□？?]/.test(t)) return 'koma';
+      for (i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+      return FOE_LIST[h % FOE_LIST.length];
+    },
+  };
 
   ZB.Stages = {
     PAL: PAL, MOBS: MOBS, KUNI: KUNI, list: LIST,

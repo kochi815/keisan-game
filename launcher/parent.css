@@ -159,13 +159,14 @@
 
 .pr-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin: 8px 0 4px;
 }
 
 .pr-stat {
-  padding: 6px 8px 8px;
+  min-width: 0;
+  padding: 6px 4px 8px;
   border-radius: 10px;
   background: #fff;
   box-shadow: inset 0 0 0 1px #e1e4f2;
@@ -328,4 +329,95 @@
   color: #8a8db0;
   font-size: 0.85em;
   text-align: center;
+}
+
+/* おうちでできること：このページで いちばん先に読む所 */
+.pr-do {
+  margin: 0 0 12px;
+  padding: 10px 14px 12px;
+  border-radius: 12px;
+  background: #fff6dc;
+  box-shadow: inset 0 0 0 2px #f2cf7a;
+}
+
+.pr-sec .pr-do h3 {
+  margin: 0 0 4px;
+  color: #8a5200;
+}
+
+.pr-sec .pr-do p {
+  margin: 0 0 6px;
+  line-height: 1.55;
+  color: #3a2c14;
+}
+
+.pr-sec .pr-do p:last-child {
+  margin: 0;
+}
+
+.pr-sec p.pr-eqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.pr-eq {
+  display: inline-flex;
+  align-items: center;
+  white-space: pre;                     /* flex の中では、行末の空白が消えて「20% =60」になる */
+}
+
+.pr-eqs .pr-eq {
+  padding: 2px 12px 3px;
+  border-radius: 9px;
+  font-size: 1.1em;
+  color: #1f2350;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #dfe2f0;
+}
+
+.pr-eq .gr-mnote {
+  margin-left: 0.3em;
+  font-size: 0.8em;
+  color: #4b4f78;
+}
+
+.pr-eq b {
+  font-weight: normal;
+  color: #17795a;
+}
+
+.pr-eqs .pr-eq small.pr-fixed {
+  margin-left: 0.6em;
+  padding: 0 0.5em;
+  border-radius: 999px;
+  font-size: 0.78em;
+  color: #fff;
+  background: #2fa87a;
+}
+
+.pr-sec .pr-do p.pr-ans {
+  font-size: 0.88em;
+  color: #8a7a56;
+}
+
+.pr-ans .pr-eq {
+  margin: 0 1px;
+}
+
+.pr-list li b.pr-low {
+  color: #c2410c;
+}
+
+.pr-detail {
+  display: block;
+  margin: 14px 0 6px;
+}
+
+.pr-note {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
 }

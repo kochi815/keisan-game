@@ -1,5 +1,5 @@
 /*
- * ズバッと！ほしがえし — ホーム（国とり地図と本陣）とレベルの棒。旗ちょう・きがえ・タイトルの「つづき」は sheet.css
+ * ズバッと！ほしがえし — ホーム（国とり地図と本陣）。図鑑・きがえ・タイトルの「つづき」は sheet.css
  * 左：地図（Canvas の絵の上に、押せる国と名前を DOM で重ねる）／右：本陣の列（合戦の右の列と同じ幅。大きい「しゅつじん！」は指の位置）。
  * 光や ゆれは CSS のアニメーション（毎フレームの JS はない）。
  */
@@ -81,7 +81,7 @@
   background: rgba(20, 24, 74, 0.7);
 }
 
-/* もどる（地図 → ランチャー、旗ちょう・きがえ → 地図） */
+/* もどる（地図 → ランチャー、図鑑・きがえ → 地図） */
 .zb-back {
   position: absolute;
   left: 10px;
@@ -386,7 +386,7 @@
 
 .zb-next-name {
   overflow: hidden;
-  font-size: max(16px, calc(var(--kg-u) * 19));
+  font-size: max(17px, calc(var(--kg-u) * 21));
   line-height: 1.3;
   white-space: nowrap;
 }
@@ -431,7 +431,7 @@
   --kg-btn-size: max(17px, calc(var(--kg-u) * 20));
 }
 
-/* 新しく開いたものがある */
+/* 新しく もらったものがある */
 .zb-camp-btns .kg-btn.zb-new::after {
   content: "";
   position: absolute;

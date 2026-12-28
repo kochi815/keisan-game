@@ -4,14 +4,15 @@
  *   0.03s  三日月形の斬撃が主人公から左へ
  *   0.05〜 当たったモクモクが手前から順に ぺちゃんこ → 斜め上へ（field.js）、スタンプが叩きつけられる
  *   0.20〜 宙で「ぽんっ」と星になって空へ。着くたびに「キラン」（fx.js → game.js）
- *   0.45〜 穴のあいた所に土けむり。後ろの列が詰めてくる（field.js）
- * どの関数も入力を止めない。倒す数（＝かえした星）は game.js / score.js が決めて渡す。ここは絵と音だけで、数を変えない
- * （画面にいる数より多いぶんは、左の画面外から星だけが飛んでくる）。
+ *   0.45〜 穴のあいた所に土けむり。穴は 次の一撃まで そのまま残る（field.js）。群れは 補充しない
+ * どの関数も入力を止めない。倒す数（＝かえした星。hit.n）は game.js / score.js が、群れから へる数（hit.cut / hit.goal）は war.js が決めて渡す。ここは絵と音だけで、数を変えない
+ * （星の数のほうが多いときは 左の画面外から星だけが飛んでくる。へる数のほうが多いときは、星を出さずに 小雲になる）。
  * 考えている間に 星の玉がたまっていたら（hit.power 1〜4。idle.js）、玉が飛んで一撃が派手になる（unleash）。星の数は同じ。
- * hit = { vr: 見た目のランク 'S'|'A'|'B'|null, n: 倒す数, ms: かかった時間（スタンプ用。無ければ null）, combo: 連続正解,
- *         stamp: { key, n, style, fancy, noSec }（score.js の stamp）, tier: 段 0〜3, pw: なめらかな強さ 0〜1, power: たまった段 0〜4,
- *         note: スタンプの下に出す ひとこと（「5.7 → 2.0びょう！」「おしかえした！」。無ければ秒）, back: 前線の あぶない所から押し返した一撃か }
+ * hit = { vr: 見た目の強さ 'S'|'A'|'B'|null, n: 倒す数, cut / goal: 群れから へる数・のこる数, clear: からっぽになったか, ms: 出してよい秒（word が best・swift のときだけ。無ければ null）, combo: れんぞく正解,
+ *         stamp: { key, n, style, fancy }（score.js の stamp。言葉は出題エンジンの word）, tier: 段 0〜3, pw: なめらかな強さ 0〜1, power: たまった段 0〜4,
+ *         note: スタンプの下に出す ひとこと（「はねかえした！」）, back: 来ていた突撃・大技を はねかえした一撃か, guard: がんこものと つばぜり合いをしていたか }
  * 技の形は演算で変わる：＋ 横なぎ / − つきぬけ / × 三連斬り / ÷ 地面を割る衝撃波。
+ * 国ごとの決まり（rules.js）が、群れの へり方と おまけの絵を変える。れんぞく 25 から上は、斬撃に金のかげが重なる。
  * 同じ絵を続けない：横なぎは3つの角度、つきは3つの高さ、大きい一撃のしあげ（輪・十文字・光の柱）も順に変える。
  * ナイスとはやいの差：はやい以上は、スタンプの下に筆のひとはけ・時間の表示・たての破片・残像。ナイスは小さな白い字だけ。
  * 武器（解放で開く。Art.wear.w）で技の形と音が変わる：大筆＝横なぎ／やり＝つきぬけ（ひとつき・二段づき・三段づき）／
@@ -58,30 +59,23 @@
   }
   // 少しあとに起こす（実時間）。斬撃の列に「絵のない1件」として積む
   function later(sec, fn) { Fx.slash({ k: 'none', d: 0.01, delay: sec, onStart: fn }); }
-  // n 体を吹き飛ばす。画面にいる数より多いぶんは、星だけが飛んでくる（返す星の数は、いつも n）
-  function blow(shape, n, o) {
-    var res = F.strike(shape, n, o);
-    if (res.hit < n) F.extraStars(n - res.hit, 0.3);
-    return res;
-  }
 
   // ランクのスタンプ（「しんそく！ 1.8びょう」）。主人公の頭の上＝目がテンキーと式を往復する通り道のすぐ横。
   // 言葉と絵は hit.stamp（同じランクが続いた回数で変わる）。ナイスは小さい白い字だけ・時間なし
-  var ROT = { stampS: -0.09, stampS2: 0.07, stampS3: -0.05, stampA: -0.04, stampA2: 0.04, stampB: 0 };
+  var ROT = { stampS: -0.09, stampS2: 0.07, stampS3: -0.05, stampA: -0.04, stampA2: 0.04, stampB: 0, stampG: -0.05 };
   function stamp(hit, k) {
     var st = hit.stamp;
-    if (!hit.vr || !st) return;
-    // 力をためた一撃（しんそく以外）：速さの言葉より「ためぎり！」。ゆっくり考えて正解した子の、いちばん大きい一撃に小さな「ナイス」を付けない
-    if (hit.power >= 2 && hit.vr !== 'S' && hit.clean) st = { key: 'tame', n: 0, style: hit.power >= 3 ? 'stampS3' : 'stampS2', fancy: hit.power >= 3, noSec: true };
-    var u = F.u, h = F.hero, big = hit.vr === 'S' || st.key === 'tame', spr = Art.label(ZB.T(st.key, st.n), st.style);
-    var sec = hit.note || (hit.ms != null && hit.vr !== 'B' && !st.noSec ? ZB.sec(hit.ms) : '');
+    if (!st) return;
+    var u = F.u, h = F.hero, big = st.style !== 'stampB' && st.style !== 'stampA', spr = Art.label(ZB.T(st.key, st.n), st.style);
+    var sec = hit.note || (hit.ms != null ? ZB.sec(hit.ms) : '');       // 秒は、自分の最速と 本物の神速のときだけ（game.js が res.showSec を見て渡す）
     k = (k || 1) * Math.min(1, F.W * 0.66 / (spr.w * u));                // 長い言葉は戦場の幅の 2/3 に収める（「+18」や武将にかぶらない）
     var x = h.x * F.W - 64 * u, y = F.gy(h.z) - Tune.heroH * u - 68 * u, half = spr.w * 0.5 * k * u + 8 * u;
     x = Math.max(half, Math.min(x, F.W - half));                          // 右の列（式のパネル）にはみ出さない
     Fx.text('stamp', spr, x, y, {
-      sub: sec ? Art.label(sec, hit.note ? 'timeGold' : 'time') : null, rot: ROT[st.style] || 0, burst: big, k: k, d: hit.note ? 1.35 : big ? 0.95 : hit.vr === 'A' ? 0.8 : 0.6,
-      plate: st.style === 'stampS2' || st.style === 'stampS3' ? Art.ribbonS : hit.vr === 'A' ? Art.ribbonA : null,
+      sub: sec ? Art.label(sec, hit.note ? 'timeGold' : 'time') : null, rot: ROT[st.style] || 0, burst: big, k: k, d: hit.note ? 1.3 : big ? 1.0 : st.style === 'stampA' ? 0.85 : 0.6,
+      plate: st.style === 'stampS2' || st.style === 'stampS3' ? Art.ribbonS : st.style === 'stampA' || st.style === 'stampA2' ? Art.ribbonA : st.style === 'stampG' ? Art.ribbonG : null,
     });
+    if (hit.combo >= 50) { S.shoot(4); Fx.lines(0.5); }
     if (big) Fx.sparks(x, y, u, st.fancy ? 22 : 10, st.fancy ? 1.4 : 0.9, st.fancy ? Art.star : null);
     if (st.fancy) Fx.slash({ k: 'ring', d: 0.5, x: x, y: y, r0: 30, r1: 240, flat: 0.5, gold: true });
   }
@@ -189,57 +183,98 @@
 
   // ------------------------------------------------------------ ふつうの一撃（先陣・大乱戦）
   S.normal = function (c, hit, now) {
-    var tier = hit.tier, pw = hit.pw, n = hit.n, shape = S.shapeOf(c.p), u = F.u, v = variant++ % 3, fast = hit.vr === 'S' || hit.vr === 'A';
+    var tier = hit.tier, pw = hit.pw, n = hit.n, shape = S.shapeOf(c.p), u = F.u, v = variant++ % 3, fast = hit.vr === 'S' || hit.vr === 'A', o = origin(), g, res, R = ZB.Rules;
     var fm = formOf(shape);                        // 武器で、ふり方と飛び方が変わる（数は同じ）
+    var how = R.strike({ shape: hit.clear ? 'all' : fm[1], n: Math.max(4, hit.clear ? 999 : F.alive - hit.goal), clear: hit.clear, v: v });       // 国ごとの決まり
     F.heroSwing(fm[0], v);
-    F.hole(Tune.holeSec[tier]);                    // 大きい一撃ほど、群れの穴が長く残る（すぐ元どおりの壁にもどると「いくら倒しても減らない」に見える）
-    var res = blow(fm[1], n, { pw: pw, k: LAUNCH[tier], tilt: v === 1 ? 1 : v === 2 ? -1 : 0 });
+    if (hit.guard && (g = F.guardBlow())) {        // つばぜり合いに勝った：がんこものが、群れのまん中を まっすぐ吹っとんでいく
+      if (!hit.clear) { how.shape = 'bowl'; how.carve = 'thrust'; how.value = null; }
+      Fx.slash({ k: 'ring', d: 0.36, x: g.x, y: g.y, r0: 30, r1: 260, flat: 1, gold: true }); Fx.sparks(g.x, g.y, u, 16, 1.5); Fx.slash({ k: 'thrust', d: 0.26, x0: o.x + 20 * u, y0: g.y, x1: -60 * u, size: 130 });
+      Sfx.armor();
+    }
+    res = F.strike(how.shape, how.n, { pw: pw, k: LAUNCH[tier], tilt: v === 1 ? 1 : v === 2 ? -1 : 0, stars: n, carve: how.carve, value: how.value });
+    if (res.hit < n) F.extraStars(n - res.hit, 0.3);
+    if (how.after) how.after(res);
     slashFx(shape, tier, pw, v, res, fast);
-    Fx.hitstop(Tune.hitstop[tier], now);
+    comboFx(res);
+    Fx.hitstop(Tune.hitstop[tier] + (hit.back ? 50 : 0), now);
     Fx.shake(Tune.shake[tier]);
     Fx.flash(Tune.flash[tier]);
     Fx.dust(res.cx, res.cy + 34 * u, u, DUST[tier], 1 + 0.4 * pw);
-    if (SHARDS[tier] || fast) Fx.shards(res.cx + 30 * u, res.cy, u, Math.max(SHARDS[tier], fast ? 6 : 0));     // たてごと割る（はやい以上）
-    if (hit.back) {                                // あぶない所から押し返した：足もとから大きな輪が走り、群れがどっと下がる（game.js の backUntil）
-      Fx.slash({ k: 'ring', ground: true, d: 0.6, delay: 0.02, x: F.hero.x * F.W - 40 * u, y: F.gy(Tune.heroZ), r0: 60, r1: 620, flat: 0.36, gold: true });
-      Fx.lines(0.5); Fx.sparks(F.hero.x * F.W - 60 * u, F.gy(Tune.heroZ) - 60 * u, u, 20, 1.4, Art.star);
-    }
-    // 0.45 秒〜：穴のあいた所に土けむりの輪（そこへ後ろの列が詰めてくる）
+    if (SHARDS[tier] || fast) Fx.shards(res.cx + 30 * u, res.cy, u, Math.max(SHARDS[tier], fast ? 6 : 0));     // たてごと割る
+    if (hit.back) back(o);
+    // 0.45 秒〜：穴のあいた所に土けむりの輪
     later(0.42, function () { Fx.dust(res.cx - 20 * u, res.cy + 40 * u, u, 4 + tier * 2, 0.8); });
     unleash(hit, res.cx, res.cy);
     stamp(hit, 1);
     plus(n, res.cx, res.cy - 40 * u);
-    Sfx.strike({ rank: hit.vr || 'B', tier: tier, combo: hit.combo, n: n, shape: shape, fancy: !!(hit.stamp && hit.stamp.fancy), weapon: weapon() });
+    Sfx.strike({ rank: hit.vr || 'B', tier: tier, combo: hit.combo, n: n, shape: shape, fancy: !!(hit.stamp && hit.stamp.fancy), weapon: weapon(), clear: hit.clear });
     Sfx.step();
     if (S.fresh) { Fx.setBanner(Art.label(S.fresh + '！', 'bannerGold'), null, 1.1); S.fresh = ''; }      // 新しい武器の、はじめての一撃
     return n;
   };
+  // はねかえした：足もとから大きな金の輪が走り、はたの列から 光のかべが 敵のほうへ
+  function back(o) {
+    var u = F.u, i, x = Tune.flagX * F.W;
+    Fx.slash({ k: 'ring', ground: true, d: 0.6, delay: 0.02, x: F.hero.x * F.W - 40 * u, y: F.gy(Tune.heroZ), r0: 60, r1: 660, flat: 0.36, gold: true });
+    for (i = 0; i < 5; i++) Fx.slash({ k: 'sweep', d: 0.3, delay: 0.02 + i * 0.018, x0: x, y0: F.gy(0.08 + 0.21 * i) - 30 * u, x1: x - 330 * u, y1: F.gy(0.08 + 0.21 * i) - 30 * u, size: 150, tall: 1.5, a: 0.85 });
+    Fx.lines(0.55); Fx.sparks(F.hero.x * F.W - 60 * u, F.gy(Tune.heroZ) - 60 * u, u, 20, 1.4, Art.star);
+  }
+  // れんぞく 25 から：金のかげの斬撃、50 から：もう1本と光の柱
+  function comboFx(res) {
+    var u = F.u, o, mid, i;
+    if (F.comboT < 2) return;
+    o = origin(); mid = F.gy(0.5) - 24 * u;
+    Fx.slash({ k: 'goldarc', d: 0.3, delay: 0.07, x0: o.x, y0: mid, x1: -60 * u, y1: mid, size: 380 });
+    if (F.comboT > 2) { Fx.slash({ k: 'goldarc', d: 0.34, delay: 0.14, x0: o.x, y0: mid, x1: -90 * u, y1: mid, size: 520 }); for (i = 0; i < 5; i++) Fx.slash({ k: 'pillar', d: 0.4, delay: 0.06 + i * 0.03, x: F.W * (0.08 + 0.13 * i), y: F.gy(0.1 + 0.2 * i), h: 420, w: 28 }); }
+  }
 
   // 答えを見て打ったときの小突き（3体だけ）。onBoss = 武将が相手（よろいは割れる）
-  S.small = function (n, onBoss, last) {
-    var u = F.u, o = origin(), res;
+  S.small = function (hit, onBoss, last) {
+    var u = F.u, o = origin(), res, n = hit.n, k;
     F.heroSwing('sweep', 0);
+    F.clash('');
     if (onBoss && F.boss) { res = F.bossPos(); F.bossHit(n, !!last); res = { near: res.x / F.W, cy: res.y }; }
-    else res = blow('sweep', n);
+    else { k = hit.clear ? F.alive : hit.goal > 0 ? Math.max(n, F.alive - hit.goal) : Math.max(n, 8); res = F.strike(hit.clear ? 'all' : 'sweep', k, { stars: n, k: 0.7 }); if (hit.clear) ZB.Rules.clear(); }
     Fx.slash({ k: 'sweep', d: 0.14, x0: o.x, y0: o.y + 20 * u, x1: res.near * F.W - 20 * u, y1: res.cy, size: 90, tall: 1 });
     Fx.shake(2);
     Sfx.strike({ small: true });
     return n;
   };
 
-  // 総くずれボーナス（前線を押し込みきった）
+  // 総くずれ：群れが からっぽになった。地面に朝の光がさして、しばらく だれもいない（星の数は n）
   S.kuzure = function (n) {
-    var u = F.u, x = F.frontX() * F.W, i;
-    blow('sweep', n, { pw: 0.7 });
-    Fx.slash({ k: 'ring', ground: true, d: 0.7, x: x, y: F.gy(0.5), r0: 60, r1: 620, flat: 0.4, gold: true });
-    for (i = 0; i < 5; i++) Fx.dust(x - i * 46 * u, F.gy(0.12 + 0.19 * i), u, 5, 1.5);
-    Fx.lines(0.55); Fx.shake(12);
+    var u = F.u, x = F.W * 0.34, i;
+    F.extraStars(n, 0.2);
+    ZB.Rules.clear();
+    Fx.slash({ k: 'ring', ground: true, d: 0.8, x: x, y: F.gy(0.5), r0: 60, r1: 700, flat: 0.4, gold: true });
+    for (i = 0; i < 6; i++) Fx.dust(x + (i - 3) * 70 * u, F.gy(0.12 + 0.15 * i), u, 4, 1.4);
+    later(0.12, function () { Fx.setBanner(Art.label(ZB.T('kuzure') + ' +' + n, 'bannerGold'), null, 0.95); });
+    Fx.lines(0.5); Fx.shake(12);
+  };
+  // 流星タイムの さいご：のこりも ぜんぶ 星になる
+  S.sweepUp = function () { F.strike('all', 9999, { stars: 12, delay: 0.1 }); };
+
+  // 必殺技「ほしあらし」：筆を高くかかげて、星の雨。いま来ている大技も ふきとばす。式と テンキーは そのまま
+  S.waza = function (n, r) {
+    var u = F.u, i, res, b = F.boss, x = F.W * 0.36, now = performance.now();
+    F.heroSwing('meteor', 0);
+    Fx.setBanner(Art.label(ZB.T('wazaGo'), 'bannerGold'), null, 0.9);
+    if (r) { res = F.strike(r.clear ? 'all' : 'meteor', r.clear ? 9999 : Math.max(4, F.alive - r.goal), { stars: n, pw: 1 }); if (res.hit < n) F.extraStars(n - res.hit, 0.3); }
+    else if (b && b.dying < 0) { b.flinch = 1; b.wind = 0; F.extraStars(n, 0.25); Fx.shards(b.x * F.W, F.gy(b.z) - 100 * u, u, 14, 1.6); x = b.x * F.W; F.startle(1); } else F.extraStars(n, 0.25);
+    for (i = 0; i < 20; i++) Fx.slash({ k: 'meteor', d: 0.17, delay: 0.04 + i * 0.022, x: F.W * rnd(-0.05, 0.72), y: F.gy(rnd(0.02, 0.98)) - 10 * u, fall: 380, size: rnd(120, 230) });
+    for (i = 0; i < 6; i++) Fx.slash({ k: 'pillar', d: 0.55, delay: 0.08 + i * 0.04, x: F.W * (0.06 + 0.12 * i), y: F.gy(0.15 + 0.16 * i), h: 470, w: 36 });
+    Fx.slash({ k: 'ring', ground: true, d: 0.9, delay: 0.05, x: x, y: F.gy(0.5), r0: 60, r1: 900, flat: 0.36, gold: true });
+    Fx.hitstop(110, now); Fx.slow(0.5, 420, now); Fx.shake(18); Fx.flash(0.2); Fx.lines(0.8); S.shoot(4);
+    Sfx.waza();
   };
 
   // ------------------------------------------------------------ 武将への一撃（よろい割り。合戦でいちばん重い）
   S.boss = function (c, hit, now, last) {
     var shape = S.shapeOf(c.p), u = F.u, o = origin(), bp = F.bossPos(), sp = Tune.special.boss, n = hit.n;
     F.heroSwing(formOf(shape)[0], 0);
+    F.clash('');
+    if (hit.back) reflect(o, bp);
     F.bossHit(n, last);
     accent(o, bp, 1);
     Fx.slash({ k: 'sweep', d: 0.18, delay: 0.02, x0: o.x, y0: bp.y, x1: bp.x - 70 * u, y1: bp.y, size: 330, tall: 1.15, rot: shape === 'triple' ? -0.4 : 0 });
@@ -260,6 +295,14 @@
     Sfx.armor();
     return n;
   };
+  // 大技を はねかえした：来ていた赤い玉が、武将へ まっすぐ もどっていく
+  function reflect(o, bp) {
+    var u = F.u, i;
+    Fx.slash({ k: 'redorb', d: 0.16, x0: o.x - 20 * u, y0: o.y, x1: bp.x, y1: bp.y, r: 44 });
+    for (i = 0; i < 3; i++) Fx.slash({ k: 'ring', d: 0.5, delay: 0.1 + i * 0.07, x: bp.x, y: bp.y, r0: 30, r1: 260 + 110 * i, flat: 1, gold: i !== 1 });
+    later(0.12, function () { Fx.sparks(bp.x, bp.y, u, 26, 1.7, Art.star); Fx.shake(17); Fx.flash(0.16); Fx.lines(0.6); });
+    back(o);
+  }
   // 武将への一撃に足す、武器ごとの絵（やり＝つらぬく光／大うちわ＝足もとから たつまき）
   function accent(o, bp, k) {
     var u = F.u, wp = weapon();
@@ -271,8 +314,7 @@
   S.bossDown = function (n) {
     var u = F.u, b = F.boss, bx = b ? b.x * F.W : F.W * 0.5, by = F.gy(Tune.heroZ) - 46 * u;
     F.bossDie();
-    F.arena = false;
-    var res = F.strike('bowl', n, { delay: 0.1, pw: 0.8 });
+    var res = F.strike('all', 9999, { delay: 0.12, pw: 0.8, stars: n });      // 手下ごと なぎ倒して、からっぽに
     if (res.hit < n) F.extraStars(n - res.hit, 0.5);
     Fx.slash({ k: 'bigstar', d: 0.5, delay: 0.1, x0: bx, y0: by, x1: -70 * u, y1: by, arc: 26, size: 64 });
     Fx.sparks(bx, by - 40 * u, u, 26, 1.6, Art.star);
@@ -287,6 +329,7 @@
   S.nige = function (c, hit, now, win) {
     var shape = S.shapeOf(c.p), u = F.u, o = origin(), bp = F.bossPos(), sp = Tune.special.nige, n = hit.n;
     F.heroSwing(formOf(shape)[0], 0);
+    F.clash('');
     F.bossHit(n, win);
     accent(o, bp, 0.8);
     Fx.slash({ k: 'sweep', d: 0.18, delay: 0.02, x0: o.x, y0: bp.y, x1: bp.x - 60 * u, y1: bp.y, size: 260, tall: 1.15 });
@@ -302,12 +345,12 @@
     return n;
   };
   // にげ武将に勝った：星になって空へ。旗が上がる（銅・銀・金）。卒業なら なかまになって、主人公のほうへ
-  S.nigeDown = function (nakama, flag) {
+  S.nigeDown = function (nakama, flag, id) {
     var u = F.u, b = F.boss, bx = b ? b.x * F.W : F.W * 0.5, by = F.gy(Tune.heroZ) - 40 * u, slot = F.starSlot(), hx = F.hero.x * F.W - 96 * u;
     F.bossDie();
     Fx.slash({ k: 'bigstar', d: 0.45, delay: 0.06, x0: bx, y0: by, x1: slot.x, y1: slot.y, arc: 60, size: 40 });
     Fx.sparks(bx, by - 30 * u, u, 16, 1.3, Art.star);
-    if (nakama) S.friendIn();
+    if (nakama) S.friendIn(id);
     else if (flag > 0) Fx.slash({ k: 'icon', spr: Art.flags[flag], d: 1.4, delay: 0.2, x: hx, y: by - 4 * u, rise: 54, size: 2.1 });
   };
   // にげ武将の結果を、主人公の足もとに小さな字で（「どうの はた！　あした また くる」）。帯にすると、次の一撃の絵がかくれる
@@ -317,33 +360,38 @@
     if (s2) Fx.text('num', s2, x, y + 64 * u, { k: 1, d: 1.6 });
   };
   // なかまに なった！：白い小雲になって、主人公のとなりで2回はねる（まちがえた問題が友だちになる、このゲームの柱。大きく見せる）
-  S.friendIn = function () {
-    var u = F.u, x = F.hero.x * F.W - 176 * u, y = F.gy(Tune.heroZ) - 46 * u;
-    Fx.slash({ k: 'join', d: 2.5, delay: 0.16, x: x, y: y, size: 3.6, label: Art.label(ZB.T('nakamaSub'), 'bannerGold') });
+  S.friendIn = function (id) {
+    var u = F.u, x = F.hero.x * F.W - 190 * u, y = F.gy(Tune.heroZ) - 46 * u;
+    Fx.slash({ k: 'join', d: 2.5, delay: 0.16, x: x, y: y, id: id, label: Art.label(ZB.T('nakamaSub'), 'bannerGold') });
     later(0.2, function () { Fx.sparks(x, y - 30 * u, u, 20, 1.3, Art.star); });
   };
   // 武将の問題として解いた復習で、旗が上がった（銅・銀・金）
   S.flagUp = function (flag) { Fx.slash({ k: 'icon', spr: Art.flags[flag], d: 1.4, delay: 0.2, x: F.hero.x * F.W - 96 * F.u, y: F.gy(Tune.heroZ) - 44 * F.u, rise: 54, size: 2.1 }); };
-  // まちがえた問題を持って、覆面のモクモクが逃げる（左の門へ）。頭の上に式の札。
-  // peek = まちがえてはいない（ゆっくりだった）：逃げずに、地面から顔を出して見ている
-  // quiet = すぐ帯が出る：字は出さない（式の札を持って逃げていく絵だけ）
-  S.flee = function (name, peek, quiet) {
-    var u = F.u, x = Math.max(0.3, Math.min(0.6, F.frontX() + 0.04)), z = 0.78, spr = Art.label(ZB.T(peek ? 'nigePeek' : 'nigeFled', name), 'name');
-    if (peek) x = Math.max(0.42, x);
-    F.runner(peek ? 'peek' : 'nige', x, z, Art.label(name, 'sign'));
+  // 助けに来た なかま（1合戦に1回）：だれが来たか、名前の札と ふきだしで。guard = はたを まもった
+  S.help = function (id, name, guard) {
+    var u = F.u;
+    F.helpIn(id, guard);
+    later(0.1, function () { Fx.setBanner(Art.label(ZB.T(guard ? 'helpFlag' : 'helpIn', name), 'bannerGold'), null, 1.3); });
+    if (guard) { Fx.lines(0.4); Fx.flash(0.1); }
+  };
+  // 答えを写した問題を持って、にげモクが「べー！」と にげる（左の門へ）。quiet = すぐ帯が出る：字は出さない（絵と ふきだしだけ）
+  S.flee = function (id, name, quiet) {
+    var u = F.u, x = Math.max(0.3, Math.min(0.6, F.frontX() + 0.04)), z = 0.78, spr = Art.label(ZB.T('nigeFled', name), 'name');
+    F.runner('nige', x, z, null, 0, id);
     Fx.dust(x * F.W, F.gy(z), u, 6, 1.1);
     if (quiet) return;
-    // 字は、左の はしと主人公にかからない所に。武将・総大将が立っている間は、顔にかぶらないように足もとの下へ（「いまだ！ じっくり ねらえ」と同時に出ることが多い）
+    // 字は、左の はしと主人公にかからない所に。武将・総大将が立っている間は、顔にかぶらないように足もとの下へ
     var low = F.boss && F.boss.kind !== 'nige' && F.boss.dying < 0;
     Fx.text('num', spr, Math.max(spr.w * 0.5 * u + 8 * u, Math.min(x * F.W - 40 * u, F.hero.x * F.W - (64 + spr.w * 0.5) * u)), Math.min(F.gy(z) + (low ? 92 : -150) * u, F.H - (ZB.Game && ZB.Game.hud.odai ? 116 : 60) * u), { k: 1, d: 1.7 });
   };
 
   // ------------------------------------------------------------ 流星タイムの1発（画面全体に流星がふりそそぐ）
   // step = 何発目か（0〜）：つづけて打つほど、流星が多く・大きくなる（1〜2発目 7本 → 3〜4発目 11本 → 5発目から 18本と、画面いっぱいの光）
-  S.rush = function (c, hit, now, step) {
+  S.rush = function (c, hit, now, step, last) {
     var u = F.u, i, fx = Math.max(160 * u, F.frontX() * F.W), sp = Tune.special.rush, n = hit.n, at = Tune.rushArt, lv = step >= at[2] ? 2 : step >= at[1] ? 1 : 0, cnt = [7, 11, 18][lv], sz = [0.86, 1, 1.18][lv];
     F.heroSwing('meteor', 0);
-    var res = blow('meteor', n, { pw: 0.6 });
+    var left = Math.max(0, 1 - (step + 1) / 8), res = F.strike(last ? 'all' : 'meteor', last ? 9999 : Math.max(12, Math.min(F.alive - Tune.waveSize.rush * left, 46)), { pw: 0.6, stars: n });      // 1発ごとに 地面が見えてきて、ラスト1発で からっぽ
+    if (res.hit < n) F.extraStars(n - res.hit, 0.3);
     for (i = 0; i < cnt; i++) {
       Fx.slash({
         k: 'meteor', d: 0.15, delay: i * 0.264 / cnt, x: (i + rnd(0.1, 0.9)) / cnt * fx, y: F.gy(rnd(0.05, 0.95)) - 10 * u, fall: 330, size: (i % 4 === 0 ? rnd(170, 210) : rnd(96, 140)) * sz,
@@ -362,21 +410,23 @@
       for (i = 0; i < 4; i++) Fx.slash({ k: 'pillar', d: 0.36, delay: 0.1 + i * 0.05, x: fx * (0.14 + 0.24 * i), y: F.gy(0.35 + 0.5 * ((i * 0.6) % 1)), h: 380, w: 30 });
       S.shoot(2); Fx.lines(0.45);
     }
-    if (hit.vr !== 'B') stamp(hit, 0.85);
+    if (hit.stamp && hit.stamp.style !== 'stampB') stamp(hit, 0.85);
     plus(n, res.cx, res.cy - 40 * u);
     Sfx.meteor(hit.combo, n, lv);
     return n;
   };
 
   // ------------------------------------------------------------ 総大将への連撃（後ろの群れごと。step が進むほど大きい）
-  // heavy = じっくりの1問（気絶している総大将への、よろい割り）
+  // heavy = じっくりの1問（つばぜり合いに 押し勝った、よろい割り）
   S.general = function (c, hit, now, heavy) {
     var tier = Math.max(1, hit.tier), pw = hit.pw, n = hit.n, shape = S.shapeOf(c.p), u = F.u, o = origin(), bp = F.bossPos(), sp = Tune.special.boss;
     var own = heavy ? n : Math.round(n * 0.3), res = { cx: bp.x, cy: bp.y, far: 0 };
     F.heroSwing(formOf(shape)[0], 0);
+    F.clash('');
+    if (hit.back) reflect(o, bp);
     F.bossHit(own, false);
     accent(o, bp, heavy ? 1 : 0.8);
-    if (!heavy) res = blow('thrust', n - own, { pw: pw });
+    if (!heavy) { res = F.strike('bowl', Math.min(F.alive > 14 ? F.alive - 10 : 0, 13), { pw: pw, stars: n - own, carve: 'thrust' }); if (res.hit < n - own) F.extraStars(n - own - res.hit, 0.3); if (!res.hit) { res.cx = bp.x - 90 * u; res.cy = bp.y; } }      // うしろの手下も へっていく
     Fx.slash({ k: 'sweep', d: 0.22, delay: 0.02, x0: o.x, y0: bp.y + 10 * u, x1: heavy ? bp.x - 80 * u : -60 * u, y1: bp.y + 10 * u, size: heavy ? 360 : 220 + 200 * pw, tall: 1.2 });
     Fx.slash({ k: 'ring', d: 0.36, delay: 0.03, x: bp.x, y: bp.y, r0: 40, r1: heavy ? 320 : 220, flat: 1 });
     Fx.hitstop(heavy ? sp.hitstop : Tune.hitstop[tier] + 20, now);
@@ -394,13 +444,14 @@
   };
 
   // ------------------------------------------------------------ とどめ：スローモーションの大爆発 → 総くずれ → 夜明け
-  // total = この一撃で返す星（正解のぶん＋総大将がのみこんでいた星＋総くずれ）。friends = 駆け抜ける なかまの数、before = この一撃の前までに かえした星
-  S.finisher = function (c, hit, total, now, friends, before) {
+  // total = この一撃で返す星（正解のぶん＋総大将がのみこんでいた星＋総くずれ）。friends = 駆け抜ける なかま（id の並び）、before = この一撃の前までに かえした星
+  // gate = 自分で解けた問題が足りなかった：大将は 門の中へ にげこむ。夜は まだ明けない（責めない。「門が あと すこし」）
+  S.finisher = function (c, hit, total, now, friends, before, gate) {
     var u = F.u, o = origin(), bp = F.bossPos(), gy = F.gy(Tune.heroZ), sp = Tune.special.fin, i, own = hit.n + Tune.genBonus;
     F.heroSwing('sweep', 0);
-    F.bossHit(own, true, 0.5);
-    F.bossDie();
-    F.arena = false; F.dense = false;
+    if (hit.waza) later(0.3, function () { S.shoot(4); });
+    F.bossHit(own, !gate, 0.5);
+    if (gate) F.bossFlee(); else F.bossDie();
     var res = F.strike('all', 9999, { delay: 0.02, pw: 1 });       // 残りの敵が全部ひとりでに星になる
     if (res.hit < total - own) F.extraStars(total - own - res.hit, 0.4);
     Fx.slash({ k: 'sweep', d: 0.5, delay: 0.02, x0: o.x, y0: bp.y + 10 * u, x1: -120 * u, y1: bp.y + 10 * u, size: 600, tall: 1.15 });
@@ -410,7 +461,7 @@
     // 総大将がのみこんでいた大きな星が、次々に空へ飛び出す
     for (i = 0; i < 5; i++) Fx.starFly(bp.x + rnd(-30, 30) * u, bp.y, F.W * (0.12 + 0.19 * i), F.hz * rnd(0.12, 0.4), rnd(11, 15), 0.03 + i * 0.05, true);
     // なかまが駆け抜ける
-    for (i = 0; i < (friends | 0); i++) F.runner('friend', 1.04 + rnd(0, 0.1), rnd(0.25, 0.95), null, 0.35 + i * 0.09);
+    friends.slice(0, 6).forEach(function (id, j) { F.runner('friend', 1.04 + rnd(0, 0.1), rnd(0.25, 0.95), null, 0.35 + j * 0.12, id); });
     Fx.hitstop(sp.hitstop, now);
     Fx.slow(0.25, sp.hitstop + 850, now);
     Fx.shake(sp.shake);
@@ -423,31 +474,22 @@
     // 数字は、この一撃のぶんではなく合戦の合計が一気に回る（合戦でいちばん大きい数字になる）
     unleash(hit, bp.x, bp.y);
     Fx.text('roll', null, F.W * 0.47, F.H * 0.4, { from: before | 0, to: (before | 0) + total, k: 1.35, d: 1.9 });
+    if (gate) { F.dawnT = 0.28; Sfx.finisher(); return total; }
     F.dawnT = 1;
     F.hero.victory = 1;
-    F.spawning = false;
     F.party = 0.6;
     Sfx.finisher();
     return total;
   };
 
   // ------------------------------------------------------------ 結果の画面（左の戦場に、ごほうびを絵で見せる）
-  // 開いたもの items = [{k, id, name}]：空から落ちてきて、主人公が受け取る（その瞬間に身につく：onLand）。続けて開いたら順番に
-  // told = 結果の画面の見出しが もう言っている（帯は出さない。絵だけ）
-  S.prize = function (items, onLand, told) {
-    var u = F.u, x = Math.min(F.hero.x * F.W, F.W - 170 * u), y1 = F.gy(F.hero.z) - (Tune.heroH + 118) * u;
-    items.slice(0, 3).forEach(function (it, i) {
-      var d = 0.25 + i * 2.1, spr = it.spr, sz = Math.min(F.H * 0.2 / spr.h, F.W * 0.44 / spr.w);
-      var y = Math.max(y1, F.H * 0.255 + 62 * u + spr.h * sz * 0.5);        // 上の帯（名前）に かくれない高さ
-      Fx.slash({ k: 'prize', d: 2.3, delay: d, x: x, y0: -120 * u, y1: y, spr: spr, size: sz, tilt: it.k === 'w' ? -0.5 : 0 });
-      later(d + 0.45, function () {
-        Fx.shake(9); Fx.flash(0.14); Fx.sparks(x, y, u, 26, 1.5, Art.star);
-        F.hero.victory = 1; F.hero.focusPulse = 1;
-        Sfx.unlock();
-        if (!told || i) Fx.setBanner(Art.label(it.name + '！', 'bannerGold'), Art.label(ZB.T('unlockedSub'), 'sub'), 1.8);
-        if (onLand) onLand(it);
-      });
-    });
+  // もらったもの it = { k, id, name, spr }：空から落ちてきて（0.45秒）、主人公が身につける（onLand）→ 身につけた姿を大きく見せる「もらった！」（render-x.js の dressup）
+  S.prize = function (it, onLand) {
+    var u = F.u, x = Math.min(F.hero.x * F.W, F.W - 170 * u), y1 = F.gy(F.hero.z) - (Tune.heroH + 118) * u, spr = it.spr, sz = Math.min(F.H * 0.2 / spr.h, F.W * 0.44 / spr.w), d = 0.25;
+    Fx.slash({ k: 'prize', d: 0.85, delay: d, x: x, y0: -120 * u, y1: Math.max(y1, F.H * 0.255 + 62 * u + spr.h * sz * 0.5), spr: spr, size: sz, tilt: it.k === 'w' ? -0.5 : 0 });
+    later(d + 0.45, function () { Fx.shake(9); Fx.flash(0.14); Fx.sparks(x, y1, u, 22, 1.5, Art.star); F.hero.victory = 1; F.hero.focusPulse = 1; Sfx.unlock(); if (onLand) onLand(it); });
+    Fx.slash({ k: 'dressup', d: 2.7, delay: d + 0.72, name: Art.label(it.name, 'banner'), word: Art.label(ZB.T('unlockedSub'), 'bannerGold') });
+    later(d + 0.8, function () { Fx.sparks(F.W * 0.5, F.H * 0.5, u, 34, 1.9, Art.star); Fx.shake(6); });
   };
   // 全問正解：左の戦場に大きな金の札と、星の雨（told = 見出しが もう言っている：星の雨だけ）
   S.perfect = function (delay, told) {
@@ -456,7 +498,6 @@
 
   // タイトルのタップの直後に、よく出る文字の絵を先に作っておく（最初の一撃のフレームを長くしない）
   S.warm = function () {
-    ['rankS', 'rankA', 'rankB', 'rankB2', 'rankB3'].forEach(function (k, i) { Art.label(ZB.T(k), ['stampS', 'stampA', 'stampB', 'stampB', 'stampB'][i]); });
-    Art.label(ZB.T('rankS'), 'stampS2'); Art.label(ZB.T('rankA'), 'stampA2');
+    [['w_swift', 'stampS'], ['w_fast', 'stampA'], ['w_ok0', 'stampB'], ['w_ok1', 'stampB'], ['w_ok2', 'stampB'], ['w_ok3', 'stampB'], ['w_again', 'stampG'], ['charge', 'warn'], ['kuzure', 'bannerGold']].forEach(function (q) { Art.label(ZB.T(q[0]), q[1]); });
   };
 })();

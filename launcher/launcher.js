@@ -1,29 +1,31 @@
 /*
- * ランチャー「ほしぞら けいさん」の本体。仕様は docs/spec-launcher.md。
- *   場面（__KG.state().scene）: who（だれが あそぶ？）/ warmup（ゆびならし）/ home / growth（せいちょうノート）/ parent（おうちの人へ）
+ * ランチャー「ほしぞら けいさん」の本体。仕様は docs/spec-final.md 9章（正）と docs/spec-launcher.md。
+ *   場面（__KG.state().scene）: who（だれが あそぶ？）/ band（ともだちの学年えらび）/ home / growth（小2まで＝絵にっき・小5＝成長ノート）/ parent（おうちの人へ）
  *   押せるもの（data-kg-act）: player-aoi / player-yuki / player-guest / hint-close / parent /
- *                              game-zuba / game-nobori / growth / switch / skip / back / confirm-yes / confirm-no
+ *                              band-12 / band-34 / band-56 / band-keep / band（学年を かえる）/
+ *                              game-zuba / game-nobori / toku-<id> / drill-go（小5の近道）/ growth / switch / back / confirm-yes / confirm-no
  *
  * ここで決めたこと:
  * - 起動したら「だれが あそぶ？」。ゲームから帰ってきたとき（このタブから きょうゲームへ出かけた印が sessionStorage にある、
  *   または URL に #home か ?player= がある）は、えらび直さずにその人のホームを出す。
+ * - 名前を押したら、すぐホーム（ゆびならしは やめた：6人中4人が、ここで「べんきょうだ」と気づいた。指の速さは、ゲームの1問目から KG.Learn が測る）。
  * - プレイヤーのカードは指を離したときに決まる（iOS が音を鳴らしてよいと認めるのは指を離した瞬間から）。
  *   音は KG.Audio.ready を見ずに頼む（解錠と同じタップで鳴る）。
- * - ゆびならし：3けた・3けた・4けたの数（10打。0〜9 が1回ずつ）。画面の数字をそのまま打つ。判定は本物の KG.Judge（まちがえたら最初から）。
- *   数字の台とテンキーは、ズバッとの式・テンキーと同じ場所・同じ大きさ（ほしのぼりとも 15px まで）。指に おぼえさせた場所が、次の画面でずれない。
- *   2つ目からの「キーとキーの間隔」の中央値を profile.learn.keyMs に入れる（1つ目はキーの場所を光らせて教えるので測らない）。
- *   すんだ印は profile.games.launcher.warm。もう記録のある人（10問以上）には出さない。
+ * - カードは3枚：あおい・ゆき・ともだち（保存は今までの guest）。ともだちは はじめに1回だけ、学年を絵のボタンでえらぶ（KG.Learn.trial）。
+ *   同じ日のうちは つづきから、日が変わったら「まえの つづき」と学年えらびを出す（別の友だちかもしれない）。学年を えらぶと、いつも まっさらから始まる。
  * - 「だれが あそぶ？」のカードに数字は出さない（きょうだいを並べて比べさせない）。きょう遊んだ人に小さな星のしるしが付くだけ。
- *   「おためし」の学年は おうちの人ページだけで選ぶ（ここに「2年生」と書いたボタンがあると、2年生の子が押して、何も起きない）。
+ * - ホームのいちばん上に、だれの画面か（しるしと名前）と「ひとを かえる」を ならべる（友だちが まちがえて姉妹の名前を押しても、すぐ気づいて もどれる）。
  * - ホームのカードは「きょうの手がら」と「つぎの めあて」を出す所。何を言うかは launcher/day.js（1枚に めあて1行と札1つ。ズバッとだけ復習の札）：
- *     2行目 … はじめての子には説明、遊んだことのある子には つぎの めあて（KG.LauncherGames.next。「つぎは くさはら・二の とりで」「きのうの じぶん 517mを こえよう」）。
+ *     2行目 … はじめての子には説明、遊んだことのある子には つぎの めあて（KG.LauncherGames.next）。
  *             ほしのぼりの なかまが遠い日は、たびの進みを細い棒で添える（右はしに、つぎの なかまの絵）。
  *     札   … きょう 自己ベストを こえた日は、金色の「しんきろく！」が1日残る。低い回の数は出さない（ホームを「負けを見せる所」にしない）。
- *   見出し絵には、ゲーム本体の主人公・キャラクターが、いまの着がえで出る（KG.LauncherGames.look）。
- * - 名前の横は、きょうの問題数。朝は「きのう：2のだん 3.2 → 2.6びょう！」（きのうの みてみてカードの1行。良い知らせの無い日だけ問題数）。
+ *   見出し絵には、ゲーム本体の主人公・キャラクターが、いまの着がえで出る（KG.LauncherGames.look）。うしろの空と見出し絵は、小2＝さくらの朝、小5＝天の川の夜。
+ * - 小5のホームには、はじめの日から「特訓」5つと「タイムアタック」への近道（nobori/index.html?go=toku:<id>・?go=ta。受けるのは ほしのぼり）。
+ * - 小2のホームには、秒・正答率・計算の名前を出さない（day.js）。
  * - 名前を1回おしただけでゲームまで進まない：ホームの絵を描き終えてから、もう一度 入力を止める（重い画面では、同じタップの click が
  *   1〜2秒おくれて届き、同じ場所に出たゲームのカードを押したことになっていた。P.tapGuard は「いまの時刻」から数えるので、描いている間に切れる）。
- * - 「せいちょうノート」のボタンは、きょうの良い知らせのカードができて まだ見ていないあいだ「きょうの カード：◯◯」。
+ * - ノートのボタンは、1回あそんでから出す（はじめの日に押すと、空のページばかりだった）。小2は「絵にっき」（まだ はっていないシールがあれば「あたらしい シール 3まい！」）、
+ *   小5は「成長ノート」（できるようになった計算の数。きょう ふえた日は「今日 +2」）。
  * - 開いたまま置いた iPad：さいごに さわってから20分以上たつか日付が変わったら「だれが あそぶ？」から（姉妹が代わっても、前の子のまま遊ばない）。
  *   決まりは launcher/away.js の1か所（2本のゲームでも同じ）。それより短ければ、ホームを今の数で描き直す。おうちの人のページは、そのまま（控えの貼り付けの途中で戻さない）。
  * - ゲームへ行く前に、そのページがあるかを確かめる（無いときは「じゅんびちゅう」と出して、行き止まりのページへ行かない）。
@@ -52,8 +54,6 @@
     return b;
   }
   function ico(name, color, cls) { var c = h('canvas', cls || ''); Art.icon(c, name, color); return c; }
-  function comma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function now() { return performance.now(); }
   function safe(fn) { try { return fn(); } catch (e) { return null; } }
   function grade() { return profile ? profile.grade : 2; }
@@ -64,8 +64,7 @@
   var profile = null;
   var events = [];
   var stats = { n: 0, ok: 0, miss: 0, combo: 0, score: 0 };
-  var warm = null;                       // ゆびならしの状態
-  var note = null;                       // せいちょうノート（KG.Growth.render の戻り値）
+  var note = null;                       // 絵にっき（KG.Diary.open）か 成長ノート（KG.Growth.render）の戻り値
   var parentFrom = 'who';
   var sky = null;
   var artJobs = [];                      // 大きさが変わったら描き直す絵
@@ -84,17 +83,12 @@
   window.__KG = {
     game: 'launcher',
     state: function () {
-      var pr = null, w = warm;
-      if (scene === 'warmup' && w && w.problem) {
-        pr = { key: w.problem.key, text: w.problem.text, keys: w.problem.answer.keys.slice(), tier: 'sure', review: false,
-          skill: 'warmup', revealed: false, shownAt: w.shownAt, timed: false };
-      }
       return {
         scene: scene,
         player: profile ? profile.id : null,
-        problem: pr,
-        typed: pr && w.judge ? w.judge.count : 0,
-        accepting: !!pr && w.accepting && !P.paused && now() >= w.judge.ignoreUntil,
+        problem: null,
+        typed: 0,
+        accepting: false,
         stats: { n: stats.n, ok: stats.ok, miss: stats.miss, combo: stats.combo, score: stats.score },
       };
     },
@@ -120,10 +114,11 @@
       A.hit({ kind: 'pop', power: 0.8, combo: 5 });
       A.run('C5', 7, 0.04, { preset: 'bell', vol: 0.2, cresc: 0.5, delay: 0.04 });
     },
-    key: function (i) { A.key(i); },
-    numDone: function (k) { A.hit({ kind: 'chime', power: 0.45 + k * 0.1, combo: k * 2 }); },
-    warmDone: function () { A.phrase('C5 E5 G5 C6 | E6+G6+C7! - - .', { bpm: 168, div: 2, inst: 'bell', vol: 0.9 }); },
-    miss: function () { A.miss({ vol: 0.8 }); },
+    // 絵にっき：シールを はがす・はる、ページを めくる、さわると はねる
+    peel: function () { A.noise({ dur: 0.05, release: 0.05, vol: 0.07, filter: { type: 'highpass', freq: 2600, q: 0.8, slideTo: 5200 } }); },
+    stick: function () { A.hit({ kind: 'pop', power: 0.7, combo: 6 }); A.arp(['E6', 'A6'], 0.05, { preset: 'bell', vol: 0.16 }); },
+    page: function () { A.noise({ color: 'pink', dur: 0.05, attack: 0.02, release: 0.16, vol: 0.12, filter: { type: 'bandpass', freq: 1500, q: 0.8, slideTo: 3800 } }); },
+    boing: function () { A.arp(['C5', 'G5', 'E5'], 0.045, { preset: 'marimba', vol: 0.24 }); },
     open: function () { A.arp(['G4', 'C5', 'E5'], 0.05, { preset: 'marimba', vol: 0.24 }); },
   };
   Object.keys(sfx).forEach(function (k) {
@@ -153,7 +148,7 @@
   KG.Away.watch(longAway);
 
   // ------------------------------------------------------------ 場面の切り替え
-  var SECTION = { who: 'who', home: 'home', warmup: 'warm', growth: 'growth', parent: 'parent' };
+  var SECTION = { who: 'who', band: 'band', home: 'home', growth: 'growth', parent: 'parent' };
   function setScene(name) {
     if (scene === name && app.getAttribute('data-scene') === name) return;
     scene = name;
@@ -163,7 +158,8 @@
     void sec.offsetWidth;                  // アニメーションをかけ直す
     sec.classList.add('lc-enter');
     P.tapGuard(300);                       // 切り替え直後に、同じ場所へ出たボタンを押してしまわないように
-    if (sky) sky.setActive(true);
+    if (sky) { sky.setActive(true); sky.mood(name === 'who' || name === 'band' || name === 'parent' || !profile ? 'who' : profile.grade >= 5 ? 'yoru' : 'asa'); }
+    app.setAttribute('data-mood', name === 'home' || name === 'growth' ? grade() >= 5 ? 'yoru' : 'asa' : 'who');
     log('scene', { scene: name });
     requestAnimationFrame(function () { redrawArt(); P.tapGuard(300); });      // 絵を描くのに時間がかかっても、描き終わりから数える
   }
@@ -260,13 +256,13 @@
     var logo = h('div', 'lc-logo'), lc = h('canvas');
     add(logo, art(lc, Art.logoStar), h('span', '', TX.t('app')));
     var players = h('div', 'lc-players');
-    ['aoi', 'yuki'].forEach(function (id) {
-      var pl = S.player(id), p = safe(function () { return S.load(id); });
+    ['aoi', 'yuki', 'guest'].forEach(function (id) {
+      var p = id === 'guest' ? null : safe(function () { return S.load(id); });
       var sm = p ? safe(function () { return L.summary(p.learn, Date.now()); }) : null;
       var card = btn('lc-player', 'player-' + id), em = h('canvas', 'lc-emblem');
       card.setAttribute('data-p', id);
       art(em, function (c) { Art.emblem(c, id); });
-      add(card, em, h('div', 'lc-pname', pl.name));
+      add(card, em, h('div', 'lc-pname', KG.Away.nameOf(S.player(id))));
       // きょう遊んだ人に、小さな星のしるし（数字は出さない。数字は、えらんだあとのホームとノートにだけ）
       if (sm && sm.today.n > 0) {
         var mark = h('canvas', 'lc-today');
@@ -280,12 +276,7 @@
       players.appendChild(card);
     });
 
-    // おためし（学年は おうちの人ページで えらぶ）
-    var guest = h('div', 'lc-guest'), gb = btn('kg-btn kg-btn-small', 'player-guest', TX.t('guest'));
-    P.onTap(gb, function () { choose('guest', gb); }, { on: 'up', sound: false });
-    guest.appendChild(gb);
-
-    add(root, logo, h('div', 'lc-ask', TX.t('who')), players, guest, parentLink('who'));
+    add(root, logo, h('div', 'lc-ask', TX.t('who')), players, parentLink('who'));
 
     // 記録が残せない設定のときは、いちばん上で知らせる（理由と直し方は おうちの人へ のページ）
     if (!S.canSave()) root.appendChild(h('div', 'lc-hint lc-warn', TX.t('noSave')));
@@ -306,30 +297,60 @@
     S.setCurrentId(id);
     profile = S.load(id);
     log('player', { player: id, grade: profile.grade });
-    afterChoose();
+    app.setAttribute('data-p', id);
+    applyVolume();
+    if (id === 'guest' && !sameFriend()) openBand(); else enterHome();
   }
 
-  function launcherData() { return S.game(profile, 'launcher', { warm: 0 }); }
+  // ------------------------------------------------------------ ともだち：学年えらび
+  function solved() { return safe(function () { return L.summary(profile.learn, Date.now()).totals.n; }) || 0; }
+  function sameFriend() { var a = profile.sessions || [], last = a[a.length - 1]; return !!last && solved() > 0 && dayOf(last.t) === dayOf(Date.now()); }
+  function bandName() { var b = L.BANDS.filter(function (x) { return x.id === (profile.learn && profile.learn.band); })[0]; return b ? b.name : profile.grade >= 5 ? L.BANDS[2].name : ''; }
+  function openBand() {
+    var root = $('band'), row = h('div', 'lc-bands'), n = solved(), top = h('div', 'lc-bandtop'), back = btn('kg-btn kg-btn-sub kg-btn-small', 'back', TX.t('back'));
+    root.textContent = '';
+    P.onTap(back, function () { sfx.back(); switchPlayer(); }, { sound: false });
+    L.BANDS.forEach(function (b, i) {
+      var card = btn('lc-band lc-band-' + b.id, 'band-' + b.id), cv = h('canvas');
+      art(cv, function (c) { Art.band(c, i, Games.friendPic(i)); });
+      add(card, cv, h('b', '', b.name));
+      P.onTap(card, function () { sfx.player('guest'); burstAt(card, { n: 26, color: 'mint', power: 1.2, y: 0.4 }); startBand(b); }, { on: 'up', sound: false });
+      row.appendChild(card);
+    });
+    add(top, back, h('div', 'lc-ask', TX.t('band')));
+    add(root, top, h('div', 'lc-bandnote', TX.t(n ? 'bandNew' : 'bandNote')), row);
+    if (n) {
+      var keep = btn('kg-btn lc-keep', 'band-keep', TX.t('bandKeep', 2, { b: bandName() || TX.t('guest') }));
+      P.onTap(keep, function () { sfx.select(); enterHome(); }, { sound: false });
+      root.appendChild(keep);
+    }
+    setScene('band');
+  }
+  // 学年を えらんだ：いつも まっさらから（前の友だちの記録と混ざらない）。音量・テンキーの左右は そのまま
+  function startBand(b) {
+    var set = profile.settings;
+    profile = solved() > 0 ? S.reset('guest', { grade: b.grade }) : profile;
+    profile.settings = set;
+    profile.grade = b.grade;
+    profile.learn = L.trial(b.id);
+    S.save(profile);
+    log('band', { band: b.id });
+    enterHome();
+  }
+
+  function launcherData() { return S.game(profile, 'launcher', {}); }
   function dayOf(ms) { return KG.Growth.util.dayKey(ms); }
 
   // 長く はなれていた（launcher/away.js）：だれが遊ぶかを聞き直す。おうちの人のページと、もう出ている「だれが あそぶ？」は そのまま
   function longAway() {
     if (launching || scene === 'parent' || scene === 'who') return false;
-    closeNote(); closeWarmup(); switchPlayer();
+    closeNote(); switchPlayer();
     return true;
   }
   // 画面を隠して もどってきた：数と「きょう遊んだ」の星を、いまのものに描き直す
   function comeBack() {
     if (launching) return;
     if (scene === 'who') buildWho(); else if (scene === 'home') enterHome();
-  }
-
-  function afterChoose() {
-    app.setAttribute('data-p', profile.id);
-    applyVolume();
-    var d = launcherData(), n = safe(function () { return KG.Learn.summary(profile.learn, Date.now()).totals.n; }) || 0;
-    if (P.query('warm') === '1' || (!d.warm && n < 10)) startWarmup();
-    else enterHome();
   }
 
   // ------------------------------------------------------------ ホーム
@@ -376,20 +397,30 @@
 
   function enterHome() {
     var root = $('home'), now = Date.now(), d = launcherData(), key = dayOf(now), G = KG.Growth;
+    if (Games.renew(profile)) S.saveSoon(profile);                               // ゲームの版が上がった：保存の直しを先に（数の物差しを そろえる）
     if (!d.base || d.base.k !== key) { d.base = { k: key, v: Games.base(profile) }; S.saveSoon(profile); }    // 日付の無い数（おうかん・たおした人数）の朝の控え
     if (d.due) delete d.due;                                                     // 前の版の、復習の控え（いまは KG.Growth が持つ）
     if (safe(function () { return G.snapshot(profile, now, growthOpts()); })) S.saveSoon(profile);
-    var m = G.model(profile, now, growthOpts()), say = Day.home(profile, m, now, d.base.v), cards = (profile.games.growth || {}).cards || [];
+    var kid = profile.grade < 5, played = false;
+    if (kid && safe(function () { return KG.Diary.keep(profile, now); })) S.saveSoon(profile);
+    var m = G.model(profile, now, growthOpts()), say = Day.home(profile, m, now, d.base.v);
+    played = m.totals.n > 0;
     root.textContent = '';
     root.setAttribute('data-p', profile.id);
+    root.setAttribute('data-kid', kid ? 'small' : 'big');
 
     var bar = h('div', 'lc-hbar'), me = h('div', 'lc-me'), em = h('canvas');
     art(em, function (c) { Art.emblem(c, profile.id); });
-    add(me, em, h('b', '', profile.name));
+    add(me, em, h('b', '', KG.Away.nameOf(profile)));
     var sw = btn('kg-btn kg-btn-sub kg-btn-small', 'switch');
     add(sw, ico('people', '#2a3063', 'lc-btn-ico'), h('span', '', t('switchPlayer')));
     P.onTap(sw, function () { sfx.back(); switchPlayer(); }, { sound: false });
-    add(bar, me, say.head ? fitLine(h('span', 'lc-chip', say.head), 21, 21) : null, sw);
+    add(bar, me, sw);
+    if (profile.id === 'guest') {
+      var bc = btn('kg-btn kg-btn-sub kg-btn-small lc-bandchange', 'band', (bandName() ? bandName() + '　' : '') + TX.t('bandChange'));
+      P.onTap(bc, function () { sfx.select(); openBand(); }, { sound: false });
+      bar.appendChild(bc);
+    } else if (say.head) bar.appendChild(fitLine(h('span', 'lc-chip', say.head), 21, 21));
 
     var games = h('div', 'lc-games'), party = [];
     d.cele = d.cele || {};
@@ -400,26 +431,51 @@
       if (g.gold && d.cele[q.id] !== g.score) { d.cele[q.id] = g.score; party.push(g.gold); S.saveSoon(profile); }
     });
 
-    var foot = h('div', 'lc-hfoot'), nb = btn('kg-btn lc-note', 'growth'), label = h('span', '', t('growth'));
-    // きょうの良い知らせのカードができていて、まだ見ていなければ、その1行を出す（遊んだことが、ノートにつながって見える。毎日ちがう文になる）。
-    // ノートの説明は、はじめの日だけ
-    var top = cards[0], mark = top && top.d === key ? JSON.stringify(top) : '', fresh = !!mark && d.card !== mark;
-    if (fresh) label.appendChild(h('small', 'lc-fresh', t('growthNew', { s: Day.cardLine(top, m.kanji) })));
-    else if (m.totals.days <= 1) label.appendChild(h('small', '', t('growthSub')));
-    add(nb, ico('note', '#e2620a'), label);
-    P.onTap(nb, function () { sfx.open(); if (fresh) { d.card = mark; S.saveSoon(profile); } openGrowth(); }, { sound: false });
-    add(foot, nb, parentLink('home'));
+    // 小5：はじめの日から、とっくんとタイムアタックへの近道
+    var quick = null;
+    if (!kid) {
+      var list = Games.toku(profile.grade);
+      if (list.length) {
+        quick = h('div', 'lc-quick');
+        quick.appendChild(h('span', 'lc-quick-t', t('quickT')));
+        list.forEach(function (g) { quick.appendChild(goBtn('toku-' + g.id, g.name, 'toku:' + g.id)); });
+        quick.appendChild(goBtn('drill-go', t('quickTa'), 'ta', 'lc-q-ta'));
+      }
+    }
 
-    add(root, bar, games, foot);
+    var foot = h('div', 'lc-hfoot');
+    if (played) {
+      var nb = btn('kg-btn lc-note', 'growth'), label = h('span', '', t('growth')), page = kid ? KG.Diary.pages(profile)[0] : null;
+      // 小2：いちばん新しい1まいの、はっていないシールの数。小5：できるようになった計算の数（きょう ふえていれば、それを）
+      var seals = page ? KG.Diary.fresh(page) : 0, q = m.mastered;
+      if (seals) label.appendChild(h('small', 'lc-fresh', t('growthSeal', { n: seals })));
+      else if (!kid && q.today) label.appendChild(h('small', 'lc-fresh', t('growthNew', { n: q.today })));
+      else if (!kid && q.n) label.appendChild(h('small', '', t('growthNum', { n: q.n })));
+      else if (m.totals.days <= 1) label.appendChild(h('small', '', t('growthSub')));
+      add(nb, ico('note', kid ? '#e8528c' : '#e2620a'), label);
+      P.onTap(nb, function () { sfx.open(); openGrowth(); }, { sound: false });
+      foot.appendChild(nb);
+    }
+    foot.appendChild(parentLink('home'));
+
+    add(root, bar, games, quick, foot);
     setScene('home');
     if (party.length) setTimeout(function () {
       if (scene === 'home') party.forEach(function (e) { e.classList.add('lc-pop'); burstAt(e, { n: 34, color: 'gold', power: 1.3 }); });
     }, 450);
   }
 
+  // ほしのぼりへ そのまま入る近道（go ＝ 'toku:<id>' か 'ta'）
+  function goBtn(act, text, go, cls) {
+    var b = btn('lc-q' + (cls ? ' ' + cls : ''), act, text);
+    P.onTap(b, function () { launch('nobori/index.html?go=' + go, b, 'b'); }, { sound: false });
+    return b;
+  }
+
   function switchPlayer() {
     KG.Away.forget();
     S.flush();
+    profile = null;
     buildWho();
     setScene('who');
   }
@@ -456,154 +512,27 @@
     });
   }
 
-  // ------------------------------------------------------------ ゆびならし
-  // 3けた・3けた・4けたの3つ。0〜9 が ちょうど1回ずつ出る（同じ数の中に同じ数字は無い）。0 から始めない
-  var WARM = [3, 3, 4];
-  function warmNumbers() {
-    var ds = '0123456789'.split(''), i, j, x;
-    for (i = ds.length - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); x = ds[i]; ds[i] = ds[j]; ds[j] = x; }
-    return WARM.map(function (n) {
-      var g = ds.splice(0, n);
-      if (g[0] === '0') { g[0] = g[1]; g[1] = '0'; }
-      return g.join('');
-    });
-  }
-
-  function startWarmup() {
-    var root = $('warm');
-    root.textContent = '';
-    root.setAttribute('data-side', profile.settings.padSide === 'left' ? 'left' : 'right');
-    var main = h('div', 'lc-wmain'), panel = h('div', 'lc-wpanel'), msg = h('div', 'lc-wmsg'), prog = h('div', 'lc-wprog');
-    var side = h('div', 'lc-wside'), padBox = h('div', 'lc-wpad'), padIn = h('div', 'lc-wpad-in'), skip = btn('kg-btn kg-btn-sub kg-btn-small lc-wskip', 'skip', t('skip'));
-    WARM.forEach(function (n) { var g = h('span'); for (var i = 0; i < n; i++) g.appendChild(h('i')); prog.appendChild(g); });
-    add(main, h('div', 'lc-wtitle', t('warmTitle')), h('div', 'lc-wsub', t('warmSub')), prog, msg, skip);
-    add(root, main, add(side, panel, add(padBox, padIn)));
-    stats = { n: 0, ok: 0, miss: 0, combo: 0, score: 0 };
-    warm = { nums: warmNumbers(), i: -1, problem: null, judge: null, accepting: false, shownAt: 0, lastKeyAt: 0, gaps: [],
-      panel: panel, msg: msg, prog: prog, tiles: [], pad: null, token: 0, pausedAt: 0 };
-    setScene('warmup');
-    warm.pad = KG.Pad.mount(padIn, { layout: profile.settings.padLayout, symbols: KG.Pad.symbolsFor(profile) });
-    warm.pad.onKey(onWarmKey);
-    P.onTap(skip, function () { sfx.back(); endWarmup(true); }, { sound: false });
-    showWarm(0);
-  }
-
-  function showWarm(i) {
-    var w = warm, s = w.nums[i];
-    w.i = i;
-    w.problem = { key: 'warm' + i + ':' + s, text: s, skill: 'warmup', tier: 'sure', answer: { type: 'int', keys: s.split(''), text: s, unit: '' } };
-    w.judge = KG.Judge.create(w.problem);
-    w.panel.textContent = '';
-    w.panel.setAttribute('data-n', s.length);
-    w.tiles = s.split('').map(function (d) { var tile = h('div', 'lc-wd', d); w.panel.appendChild(tile); return tile; });
-    w.tiles[0].classList.add('lc-next');
-    w.lastKeyAt = 0;
-    w.shownAt = now();
-    w.accepting = true;
-    w.token++;
-    w.pad.hint(i === 0 ? w.judge.expected : null);                // 1つ目だけ、キーの場所を光らせて教える
-    log('problem', { key: w.problem.key, text: s, tier: 'sure', skill: 'warmup' });
-  }
-
-  function warmTiles(count, ng) {
-    var w = warm;
-    w.tiles.forEach(function (tile, j) {
-      tile.className = 'lc-wd' + (j < count ? ' lc-done' : j === count ? ' lc-next' : '') + (ng ? ' lc-ng' : '');
-    });
-    for (var j = 0; j < w.tiles.length; j++) w.prog.children[w.i].children[j].classList.toggle('lc-on', j < count);
-    if (ng) setTimeout(function () { if (warm === w) w.tiles.forEach(function (tile) { tile.classList.remove('lc-ng'); }); }, 260);
-  }
-
-  function onWarmKey(key) {
-    var w = warm;
-    if (scene !== 'warmup' || !w || !w.accepting || P.paused) { log('key', { key: key, accepted: false }); return; }
-    var tm = now(), r = w.judge.press(key, tm);
-    log('key', { key: key, accepted: r.status === 'ok' });
-    if (r.status === 'ok') {
-      warmTiles(w.judge.count, false);
-      sfx.key(w.judge.count - 1);
-      burstAt(w.tiles[w.judge.count - 1], { n: 5, color: 'gold', power: 0.6, size: 0.8 });
-      if (w.lastKeyAt && w.i > 0) w.gaps.push(tm - w.lastKeyAt);
-      w.lastKeyAt = tm;
-      w.msg.textContent = '';
-      if (w.i === 0) w.pad.hint(r.done ? null : w.judge.expected);
-      if (r.done) warmCorrect(tm);
-    } else if (r.status === 'miss') {
-      stats.miss++;
-      stats.combo = 0;
-      w.lastKeyAt = 0;
-      warmTiles(0, true);
-      w.pad.flash(key, 'ng');
-      sfx.miss();
-      w.msg.textContent = t('warmMiss');
-      if (w.i === 0) w.pad.hint(w.judge.expected);
-      log('miss', { key: key, problemKey: w.problem.key, expected: r.expected, misses: w.judge.misses });
-    } else if (r.status === 'order') {
-      w.lastKeyAt = 0;
-      warmTiles(0, false);
-      w.msg.textContent = t('warmOrder');
-      log('order', { key: key });
-    } else if (r.status === 'ignored') log('ignored', { key: key });
-  }
-
-  function warmCorrect(tm) {
-    var w = warm, clean = w.judge.misses === 0;
-    w.accepting = false;
-    stats.n++;
-    if (clean) { stats.ok++; stats.combo++; } else stats.combo = 0;
-    sfx.numDone(w.i);
-    burstAt(w.panel, { n: 14, color: 'gold', power: 1 });
-    var last = w.i >= WARM.length - 1;
-    w.msg.textContent = last ? t('warmDone') : t('warmGood');
-    log('correct', { key: w.problem.key, ms: Math.round(tm - w.shownAt), rank: null, misses: w.judge.misses });
-    var token = w.token;
-    if (!last) setTimeout(function () { if (warm === w && w.token === token && scene === 'warmup') showWarm(w.i + 1); }, 120);
-    else {
-      w.problem = null;
-      sfx.warmDone();
-      burstAt(w.prog, { n: 40, color: 'gold', power: 1.6 });
-      setTimeout(function () { if (warm === w) endWarmup(false); }, 850);
-    }
-  }
-
-  function closeWarmup() {
-    var w = warm;
-    warm = null;
-    if (w && w.pad) safe(function () { w.pad.destroy(); });
-    return w;
-  }
-  function endWarmup(skipped) {
-    var d = launcherData(), w = closeWarmup();
-    if (!w) return;
-    d.warm = 1;
-    if (!skipped && w.gaps.length >= 3) {
-      var g = w.gaps.slice().sort(function (a, b) { return a - b; }), med = g[g.length >> 1];
-      var keyMs = Math.round(clamp(med, 150, 900));
-      profile.learn.keyMs = keyMs;
-      d.keyMs = keyMs;
-      log('warmup', { keyMs: keyMs, samples: g.length });
-    } else log('warmup', { skipped: !!skipped, samples: w.gaps.length });
-    S.save(profile);
-    enterHome();
-  }
-
-  // 一時停止をまたいだ間隔は測らない
-  P.onResume(function () { if (warm) { warm.lastKeyAt = 0; warm.shownAt = now(); } });
-
-  // ------------------------------------------------------------ せいちょうノート
+  // ------------------------------------------------------------ 絵にっき（小2まで）・成長ノート（小5）
   function closeNote() { if (note) { note.destroy(); note = null; } }
   function openGrowth(tab) {
-    var root = $('growth');
+    var root = $('growth'), box = h('div');
     closeNote();
     root.textContent = '';
-    var box = h('div');
     root.appendChild(box);
     setScene('growth');
+    function sound(kind) { (sfx[kind] || sfx.tap)(); }
+    function back() { closeNote(); enterHome(); }
+    if (profile.grade < 5) {
+      note = KG.Diary.open(box, profile, { tab: tab, onBack: back, sound: sound, save: function () { S.saveSoon(profile); }, burst: function (x, y) { if (sky) sky.burst(x, y, { n: 10, color: 'gold', power: 0.7 }); } });
+      return;
+    }
     note = KG.Growth.render(box, profile, {
-      tab: tab || 'mite',
+      tab: tab || 'skill',
       events: growthOpts().events,
-      onBack: function () { closeNote(); enterHome(); },
-      sound: function (kind) { (sfx[kind] || sfx.tap)(); },
+      onBack: back,
+      sound: sound,
+      onToku: function (id, el) { launch('nobori/index.html?go=toku:' + id, el, 'b'); },
+      onDrill: function (el) { launch('nobori/index.html?go=ta', el, 'b'); },
     });
   }
 
@@ -660,9 +589,9 @@
     app.setAttribute('data-p', profile.id);
     applyVolume();
     var want = P.query('scene');
-    if (P.query('warm') === '1') startWarmup();
-    else if (want === 'growth') { enterHome(); openGrowth(P.query('tab')); }
+    if (want === 'growth') { enterHome(); openGrowth(P.query('tab')); }
     else if (want === 'parent') { enterHome(); openParent('home'); }
+    else if (want === 'band' && cur === 'guest') openBand();
     else enterHome();
   })();
 

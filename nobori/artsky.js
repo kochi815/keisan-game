@@ -46,6 +46,8 @@
     return cv;
   }
 
+  H.skyStrip = skyStrip;           // artways.js（道すじの空の色）も使う
+
   // ---------------------------------------------------------------- 雲
   // もこもこ：[x, y, rx, ry]（幅 1・高さ 1 の箱の中。奥から順）
   var CUMULUS = [
@@ -57,6 +59,8 @@
   var TINT = {
     day: { hi: '#ffffff', mid: '#f1f8ff', sh: '#c2dcf7', base: '168,200,240', far: ['#eaf6ff', '#cfe7fd'], a: 1, fa: 0.75 },
     dusk: { hi: '#fff6e6', mid: '#ffd9cf', sh: '#e58fb0', base: '176,110,190', far: ['#ffc7cf', '#d79ad6'], a: 1, fa: 0.7 },
+    candy: { hi: '#ffffff', mid: '#ffe3f0', sh: '#ffa9cc', base: '236,120,176', far: ['#fff0f7', '#ffd0e4'], a: 1, fa: 0.8 },     // わたあめの雲（おかしの国）
+    leaf: { hi: '#f6ffe0', mid: '#cdeeb0', sh: '#7fc48c', base: '70,150,104', far: ['#d9f2c0', '#9fd8a8'], a: 1, fa: 0.7 },         // 木の葉の雲（ほたるの森）
     night: { hi: '#98a6f0', mid: '#6f7dd6', sh: '#454fa8', base: '40,44,120', far: ['#4a57b4', '#343c92'], a: 0.62, fa: 0.4 },
   };
   function cumulus(w, h, shape, t, ss) {

@@ -134,16 +134,19 @@
   }
 
   // ------------------------------------------------------------ 立ち方：絵の位置・大きさ・かたむきを変える。out = { x, y, sx, sy, rot }（加える量・倍率）
+  // 大王の体つき（横・たて）：たけやぶ＝ひょろ長い ／ うずしお＝平べったい ／ ふんか＝どっしり ／ ちょうちん＝たて長 ／ かみなり＝小さくて すばやい ／ ほしの大王＝いちばん大きい
+  var SHAPE = { take: [0.84, 1.2], umi: [1.24, 0.9], kazan: [1.16, 1.06], machi: [0.9, 1.1], kumo: [0.94, 0.92], hoshi: [1.1, 1.14], kusa: [1.04, 0.98] };
   L.pose = function (b, t, out) {
     var w = b.w, way, k = b.size * F.u / 220, kick;
     out.x = out.y = out.rot = 0; out.sx = out.sy = 1;
     if (!w) return;
     way = wayOf(b); kick = w.kick;
+    if (SHAPE[b.way]) { out.sx = SHAPE[b.way][0]; out.sy = SHAPE[b.way][1]; }
     if (b.way === 'yuki') { out.sx = out.sy = w.size * (1 + 0.1 * Math.sin(kick * 18) * kick); }
-    if (b.stun || b.dying >= 0) return;
+    if (b.stun || b.dying >= 0 || (F.clashOn === 'boss' && F.gapA < 0.02) || b.wind) return;
     if (way === 'umi') { out.x = Math.sin(w.t * 1.5) * 62 * k; out.y = -(16 + 9 * Math.sin(w.t * 3)) * k; out.rot = Math.cos(w.t * 1.5) * 0.13; }
-    else if (way === 'kazan') { out.x = Math.sin(t * 46) * 3.2 * k * (0.35 + kick); out.sy = 1 + 0.1 * Math.sin(kick * 3.14); }
-    else if (way === 'kumo') { if (w.land > 0) { out.sx = 1 + 0.2 * w.land; out.sy = 1 - 0.2 * w.land; } else if (w.j < 0 && w.next < 0.25) { out.sy = 0.88; out.sx = 1.08; } }
+    else if (way === 'kazan') { out.x = Math.sin(t * 46) * 3.2 * k * (0.35 + kick); out.sy *= 1 + 0.1 * Math.sin(kick * 3.14); }
+    else if (way === 'kumo') { if (w.land > 0) { out.sx *= 1 + 0.2 * w.land; out.sy *= 1 - 0.2 * w.land; } else if (w.j < 0 && w.next < 0.25) { out.sy = 0.88; out.sx = 1.08; } }
     else if (way === 'machi') out.x = Math.sin(w.t * 1.7) * 26 * k;
     else if (way === 'duelR') { out.x = -Math.sin(kick * 3.14) * 34 * k; out.rot = -0.12 * Math.sin(kick * 3.14); }
     else if (way === 'duelB') { out.x = Math.sin(w.t * 2.3) * 30 * k; out.rot = 0.05; }
@@ -151,6 +154,7 @@
     else if (way === 'duelG') { out.sx = 1.07; out.rot = -0.22 * Math.sin(kick * 3.14); }
     else if (way === 'duelP') { out.y = -(20 + 12 * Math.sin(w.t * 1.9)) * k; out.rot = Math.sin(w.t * 1.2) * 0.06; }
     if (b.way === 'hoshi') out.y -= (8 + 6 * Math.sin(w.t * 2)) * k;
+    if (F.clashOn === 'boss') { out.x *= F.gapA; out.y *= F.gapA; out.rot *= F.gapA; }      // 押し合いから はなれている間だけ、自分の動きを見せる
   };
 
   // ------------------------------------------------------------ 体のうしろに描くもの（x, y = 足もと・k = 大きさ）

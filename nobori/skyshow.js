@@ -1,13 +1,11 @@
 /*
- * ほしのぼり — 計算が空に描くもの（星座さがし・流星ダッシュの しめ・考えるほど ふえる輪）と、町〜夕やけの 回ごとの ちがい。絵だけで、数字は変えない。
- * render.js の frame() から look（雲のあと）と draw（キャラクターの手前）が呼ばれる。決まりは stars.js（星座）と flow.js（ダッシュ）。
+ * ほしのぼり — 計算が空に描くもの（星座さがし・流星の組の しめ）。絵だけで、数字は変えない。
+ * render.js の frame() から draw（キャラクターの手前）が呼ばれる。決まりは stars.js（星座）と flow.js（組）。どちらも 3回目のプレイから出る（tune.js の SHOW_FROM）。
  *
  *   ・星座さがし：空の左下に、星座の点が うすく うかぶ。きれいに答えるたびに、キャラクターから光がとんで 星がともり、線がつながる。
  *     ぜんぶ ともると、まん中へ大きく出て 名前が出る（金＝まちがえずに つないだ・銀＝まちがえた）。
  *   ・流星ダッシュ：式バーのすぐ横に、流れ星の入れものが 問題の数だけならぶ（あと何問か見える）。答えるたびに1つともり、
  *     組が終わると いっせいに空を流れる（「りゅうせい 5れんぱつ！」）。
- *   ・ふみきり星で考えている間：8 秒ごとに光の輪が1つ ふえ、答えた瞬間に ふえたぶんだけ はじける（高さと音は変えない。秒数も出さない）。
- *   ・空の ちがい（S.look＝通算の回数）：雪・風船・入道雲・シャボン玉・花びら。前の回が ノーミスなら 大きな にじ。
  */
 (function () {
   'use strict';
@@ -21,7 +19,7 @@
   var meteors = [];              // いっせいに流れる流れ星 { x, y, t, len, d }
   var slotIn = 0;                // 流れ星の入れものの出入り（0〜1）
   var lastDash = null, dashPop = 0;
-  var bubble = null, petal = null, towers = {};
+  var bubble = null, towers = {};
   var card = null, cardKey = '';  // 途中の星座を描いておく1まい
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -179,24 +177,7 @@
     ctx.globalAlpha = 1;
   }
 
-  // ------------------------------------------------------------------ ふみきり星で考えている間の輪
-
-  function stage(ms) { return clamp(Math.floor(ms / 8000), 0, 3); }
-  function drawRings() {
-    if (S.scene !== 'play' || !S.item || !S.clockStopped || S.final) return;
-    var n = stage(S.gt - S.shownGt), i, u = geo.u, RC = NB.RenderChara, x = RC.charX(), y = RC.charY() + 4 * u, age, r;
-    for (i = 0; i < n; i++) {
-      age = clamp((S.gt - S.shownGt - 8000 * (i + 1)) / 400, 0, 1);
-      r = (96 + 30 * i + 5 * Math.sin(time * 2.2 + i)) * u * (0.6 + 0.4 * age);
-      ctx.globalAlpha = age * (0.75 + 0.2 * Math.sin(time * 3 + i));
-      ctx.strokeStyle = ['#ffe066', '#ffd0ec', '#bff0ff'][i];
-      ctx.lineWidth = 5 * u;
-      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.34, 0, 0, TAU); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  // ------------------------------------------------------------------ 町〜夕やけの、回ごとの ちがい
+  // ------------------------------------------------------------------ sky.js に貸す絵（入道雲・シャボン玉）
 
   // 入道雲の1まい：大きい雲を5つ重ねるので、毎フレームは描かずに控えを写す（雲の色が変わる空・画面の大きさごとに1まい。雲の上で 60 → 45fps に落ちた）
   function tower(set, w, h) {
@@ -215,71 +196,9 @@
     }
     return (towers[key] = o);
   }
-  function drawLook() {
-    if (!(T.SKY_LOOKS > 0) || S.scene === 'title') return;
-    var a = 1 - NB.Sky.into(3), kind = S.cleanSky ? 6 : S.look % 6, u = geo.u, w = geo.vis, h = geo.h, sp = Art.spr, i, x, y, s, ph, dir = geo.flip ? 1 : -1;
-    if (a <= 0.02 || kind === 0) return;
-    if (kind === 1) {
-      // 雪
-      for (i = 0; i < 30; i++) {
-        ph = (time * (0.05 + 0.04 * hash(i, 1)) + hash(i, 2) + S.camAlt * 0.004 * (0.5 + hash(i, 3))) % 1;
-        s = (3.5 + 4.5 * hash(i, 4)) * u;
-        x = geo.left + w * hash(i, 5) + Math.sin(time * 0.9 + i) * 16 * u; y = -10 * u + (h + 20 * u) * ph;
-        ctx.globalAlpha = a * (0.6 + 0.35 * hash(i, 6));
-        ctx.drawImage(sp.dot, x - s, y - s, s * 2, s * 2);
-      }
-    } else if (kind === 2) {
-      // 風船の群れ：いっしょに のぼっていく
-      for (i = 0; i < 6; i++) {
-        var bs = sp[i % 2 ? 'balloonA' : 'balloonB'], bw = bs.w * u * (0.42 + 0.3 * hash(i, 11));
-        ph = (time * (0.03 + 0.014 * hash(i, 12)) + hash(i, 13)) % 1;
-        x = geo.left + w * (0.08 + 0.78 * hash(i, 14)) + Math.sin(time * 0.7 + i * 2) * 10 * u; y = h * (1.1 - 1.25 * ph);
-        ctx.globalAlpha = a * 0.95;
-        ctx.drawImage(bs, x - bw / 2, y - bw * 0.7, bw, bw * bs.h / bs.w);
-      }
-    } else if (kind === 3) {
-      // 入道雲：もくもくと高い雲が、横に立っている。のぼるほど下へ遠ざかり、夕やけに着くころには 足もとの下（追いこした、と分かる。雲の上で重ねて描く量も へる）
-      var tw = tower(Art.cloudSet(NB.Sky.zoneId(S.camAlt)), w, h), dq = NB.Render.dpr();
-      ctx.globalAlpha = a;
-      x = geo.left + w * (geo.flip ? 0.8 : 0.2) - tw.w / 2; y = h * 0.86 - tw.h + tw.below + h * 0.62 * Math.max(0, S.camAlt) / S.zones.list[2].from;
-      if (y < h) ctx.drawImage(tw.cv, Math.round(x * dq) / dq, Math.round(y * dq) / dq, tw.w, tw.h);
-    } else if (kind === 4) {
-      // シャボン玉
-      for (i = 0; i < 13; i++) {
-        ph = (time * (0.05 + 0.03 * hash(i, 21)) + hash(i, 22)) % 1;
-        s = (12 + 20 * hash(i, 23)) * u;
-        x = geo.left + w * hash(i, 24) + Math.sin(time * 1.1 + i * 1.7) * 18 * u; y = h * (1.05 - 1.15 * ph);
-        ctx.globalAlpha = a * 0.9 * Math.min(1, (1 - ph) * 5);
-        ctx.drawImage(bubble, x - s, y - s, s * 2, s * 2);
-      }
-    } else if (kind === 5) {
-      // 花びら：風にのって、ひらひら ななめに流れていく
-      for (i = 0; i < 18; i++) {
-        ph = (time * (0.07 + 0.05 * hash(i, 31)) + hash(i, 32)) % 1;
-        s = (8 + 6 * hash(i, 33)) * u;
-        x = geo.left + (((hash(i, 34) + dir * ph * 0.7) % 1 + 1) % 1) * w; y = -14 * u + (h + 28 * u) * ph + Math.sin(time * 1.6 + i) * 14 * u;
-        ctx.save();
-        ctx.translate(x, y); ctx.rotate(time * (0.8 + hash(i, 35)) + i); ctx.scale(1, 0.45 + 0.55 * Math.abs(Math.sin(time * 1.4 + i * 1.3)));
-        ctx.globalAlpha = a * 0.95;
-        ctx.drawImage(petal, -s, -s, s * 2, s * 2);
-        ctx.restore();
-      }
-    } else {
-      // 前の回が ノーミスだった：大きな にじ
-      var rb = sp.rainbow, rw = w * 0.82, rh = rw * rb.h / rb.w * 1.15;
-      ctx.globalAlpha = a * 0.7;
-      ctx.drawImage(rb, geo.left + w * 0.5 - rw / 2 + dir * w * 0.12, h * 0.36 + S.camAlt * geo.ppm * 0.05, rw, rh);
-    }
-    ctx.globalAlpha = 1;
-  }
-
   NB.SkyShow = {
     init: function (o) {
       ctx = o.ctx; geo = o.geo; tx = o.tx; Art = NB.Art; T = NB.Tune; S = NB.Game.S; Fx = NB.Fx;
-      petal = mk(24, 24, function (g) {
-        g.fillStyle = '#ffd3e4'; g.beginPath(); g.moveTo(12, 22); g.bezierCurveTo(1, 15, 3, 3, 10, 2.5); g.lineTo(12, 5.5); g.lineTo(14, 2.5); g.bezierCurveTo(21, 3, 23, 15, 12, 22); g.fill();
-        g.fillStyle = 'rgba(255,140,185,0.5)'; g.beginPath(); g.moveTo(12, 22); g.bezierCurveTo(8.5, 16, 10, 11, 12, 9); g.bezierCurveTo(14, 11, 15.5, 16, 12, 22); g.fill();
-      });
       bubble = mk(48, 48, function (g) {
         var r = g.createRadialGradient(24, 24, 12, 24, 24, 22);
         r.addColorStop(0, 'rgba(255,255,255,0.04)'); r.addColorStop(0.7, 'rgba(200,235,255,0.22)'); r.addColorStop(0.92, 'rgba(255,200,240,0.6)'); r.addColorStop(1, 'rgba(255,255,255,0)');
@@ -288,11 +207,11 @@
         g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.ellipse(16, 14, 4.6, 2.6, -0.7, 0, TAU); g.fill();
       });
     },
-    look: function (dt, t) { time = t; drawLook(); },
+    bubble: function () { return bubble; },
+    tower: tower,
     draw: function (dt, t) {
       time = t;
       if (S.stats !== lastStats) { lastStats = S.stats; show = null; pops.length = 0; meteors.length = 0; grow = 0; slotIn = 0; lastDash = null; }      // 新しい回
-      drawRings();
       drawCon(dt);
       drawDash(dt);
     },
@@ -323,7 +242,6 @@
       if (clean) Fx.wave('190,225,255');
       NB.Hud.banner(tx.dashEnd(hit), 'dash', { life: 1.15, color: clean ? '#ffe066' : null });
     },
-    stage: stage,
     // 図鑑・結果の知らせに使う小さな絵（紺の夜空に、線でつないだ星座）。gold / 銀 / null＝まだ（影）
     icon: function (id, w, h, gold) {
       var c = NB.Stars.get(id), cv = document.createElement('canvas'), g, i, keep = pops;

@@ -8,9 +8,18 @@
  *       nobori → 'chara'（なかま s）・'beat'（m: bronze|silver, far）・'zoo'（ずかん s）・'con'（見つけた星座 s。often: true ＝ ほとんど毎回あるので、ほかの話と かわりばんこに）
  *   KG.LauncherGames.base(profile)            朝の控え（日付の無い数だけ：おうかんの数・たおした にげぶしょうの数）。facts・won の base にわたす
  *   KG.LauncherGames.won(profile, base)       きょう ズバッとで たおした にげぶしょうの数（結果の画面の「◯人 たおした」の合計）
- *   KG.LauncherGames.nigeName(w)              復習の式の、ズバッとでの呼び名（「7×8丸」）。分からなければ ''
+ *   KG.LauncherGames.toku(grade)              ほしのぼりの とっくんの組 → [{ id（nobori/tune.js の id のまま）, name, skills }]。小5のホームと成長ノートの近道
+ *   KG.LauncherGames.tokuOf(skill, grade)     その計算が入っている組の id（無ければ ''）
+ *   KG.LauncherGames.renew(profile)           ゲームの版が上がって保存の形が変わったとき、ゲーム本体の直し（meta.js の load / open）を先に済ませる → 変わったら true。
+ *       ランチャーがホームを開く前に呼ぶ（そのゲームを まだ開いていない間、ホームの高さだけ新しい物差し・ノートの高さは古い物差し になっていた）
+ *   KG.LauncherGames.charaName(profile)       ほしのぼりで いっしょに飛んでいる子の名前（無ければ ''）
+ *   KG.LauncherGames.day(profile, key)        その日の絵日記の材料（launcher/diary.js が1日1まいの記録にする）→ { z, b, ev } か、遊んでいなければ null
+ *       z ＝ ズバッと { s: さいごの合戦の ばしょ（ステージの id）, k: 国の id, h: 主人公, w: 着がえ }／b ＝ ほしのぼり { z: 届いた空 0〜5, c: 飛んだ子, r: 道すじ（あれば） }
+ *       ev ＝ その日のできごと [[種類, 名前の id]]：kuni 国をとった・chara なかま・zoo ずかん・con 星座・perfect ぜんぶ せいかい・clear できるように なった・medal メダル・nige にげた てきが なかまに
+ *   KG.LauncherGames.friendPic(i)             ともだちの学年えらびの絵に出す子（はじめから えらべる子だけ）を描く関数 | null
+ *   KG.LauncherGames.label(kind, id, grade)   ev の名前（「くさはら」「ペンギン」…）
  *   KG.LauncherGames.prepare()                見出し絵の部品を先に作っておく（1回だけ。ひまな間に呼ぶ）
- *   KG.LauncherGames.look(id, profile)        見出し絵に入れるもの
+ *   KG.LauncherGames.look(id, profile, on)    見出し絵に入れるもの。on ＝ 絵日記の1まい { w: その日の着がえ, h: その日の主人公 }（ズバッとだけ。省くと いまの着がえ）
  *       zuba   → { hero(c, x, y, k, かたむき), mob(c, x, y, k, かたむき), flags, gold }（いまの着がえの主人公・モクモクを描く関数。とった国の数 0〜8・そのうち 金の国の番号）
  *       nobori → { chara(c, x, y, k, かたむき), zone, news(c, x, y, r) | null }（えらんだキャラクターを描く関数。届いたことのある いちばん上の空 0〜5。
  *                 いちばん新しく会った なかま・ずかん・星座を、半径 r の丸の中に描く関数）
@@ -19,7 +28,7 @@
  * ここで決めたこと:
  * - 地図の道順・ゾーンの境目・文言・主人公の絵は、ゲーム本体のファイル（DOM にさわらない tune.js / stages.js / meta.js / text.js と、
  *   絵の art.js / art-chars.js / artsky.js / artchara.js / art2.js）をそのまま使う。ランチャーに写しを持つと、ゲームを直したときに話や絵がずれるため。
- * - ゲームの meta.js は保存を開くときに古い形を直すので、必ず写しをわたす（ランチャーが、ゲームの保存を書きかえない）。
+ * - ゲームの meta.js は保存を開くときに古い形を直すので、写しをわたす（ランチャーが、ゲームの保存を書きかえない）。例外は renew だけ（版が上がったとき、ゲームを開いたのと同じ直しを1回）。
  * - ゲームのファイルが読めない・形が変わったときは、何も返さない（カードは、説明の文と背景だけの絵になる。ホームは止まらない）。
  * - ほしのぼりの めあては、1〜3回で届くものだけを出す（近い順：つぎの1回で なかまになる → もう少しの はじめての空 → もうすぐの なかま → あと1日で ふえる ずかん → つぎの相手）。
  *   なかままでの高さは 13〜17 回ぶん先の日が多く（5日目から）、15,322m が 14,800m に減っても近づいた気がしない。遠い日は細い棒で添えるだけにする。
@@ -58,7 +67,8 @@
     NB.Collect.ZOO.slice().reverse().forEach(function (e) { see(save.zoo[e.id], function () {
       return function (c, x, y, r) {                               // 描くときに用意する（ホームが出るのを待たせない）
         prepare();
-        if (e.zone === 'sunset') ground(c, x, y, r, '#ff9a7c', '#ffe6b4'); else if (e.zone !== 'town' && e.zone !== 'cloud') ground(c, x, y, r, '#141d58', '#3c4cab');     // 地は、会った空の色（図鑑の画面と同じ）
+        var zone = e.zone || ['town', 'cloud', 'sunset', 'stars', 'aurora', 'moon'][e.tier];
+        if (zone === 'sunset') ground(c, x, y, r, '#ff9a7c', '#ffe6b4'); else if (zone !== 'town' && zone !== 'cloud') ground(c, x, y, r, '#141d58', '#3c4cab');     // 地は、会った空の色（図鑑の画面と同じ）
         if (A.zoo[e.id]) inside(A.zoo[e.id])(c, x, y, r);
       };
     }); });
@@ -94,6 +104,9 @@
     return Math.max(50, a.length >= 3 ? a[a.length >> 1] : save.best * 0.65);
   }
 
+  // ズバッとの主人公：ゲームの中で えらんだ子（profile.games.zuba.hero）。まだなら、あおい＝女の子・ゆき＝もう1つの絵（絵が まだ1つしか無い版では、同じ絵になる）
+  function heroOf(profile, save) { return (save && typeof save.hero === 'string' && save.hero) || (profile.id === 'yuki' || profile.grade >= 5 ? 'boy' : 'girl'); }
+
   var GAMES = {
     zuba: {
       open: function (profile) { var p = copyOf(profile, 'zuba'); return p ? window.ZB.Meta.load(p) : null; },
@@ -119,13 +132,14 @@
         if (n > 0) out.push({ k: 'crown', n: n });
         return out;
       },
-      look: function (save, profile) {
-        var ZB = window.ZB, A = ZB.Art, wear = save ? ZB.Meta.wear(save) : ZB.Wear.first;
+      look: function (save, profile, on) {                         // on ＝ その日の着がえと主人公（絵日記の前の日。{ w, h }）
+        var ZB = window.ZB, A = ZB.Art, wear = on && on.w && typeof on.w === 'object' ? on.w : save ? ZB.Meta.wear(save) : ZB.Wear.first, who = (on && on.h) || heroOf(profile, save);
         var col = ZB.Colors[profile.id] || ZB.Colors.guest, scarf = ZB.Wear.s[wear.s] || col.scarf;
         A.setMobs('kusa');
         A.buildChars();
-        A.buildHero(col, scarf, wear);
+        A.buildHero(col, scarf, wear, who);
         return {
+          id: who,
           flags: save ? ZB.Meta.kuniCount(save) : 0,
           gold: save ? safe(function () {                          // 3つとも おうかんの国（どの しゅうでも）
             return ZB.Stages.KUNI.map(function (k) { for (var L = 1; L <= (save.lap || 1); L++) if (ZB.Meta.kuni(save, k.id, L).gold) return true; return false; });
@@ -222,14 +236,88 @@
     }
   };
 
+  // ------------------------------------------------------------ 絵日記の材料（その日に あったこと）
+  // 日付のある記録だけを使う：遊んだ記録（sessions）・国をとった時刻・なかま／ずかん／星座の日付・こくふくの日付・タイムアタックの記録。
+  // 前の日のぶんも作れるので、この しくみの前から遊んでいる子にも、はじめから何枚も にっきがある
+  function dayPage(profile, key) {
+    var runs = (Array.isArray(profile.sessions) ? profile.sessions : []).filter(function (s) { return s && s.t > 0 && dayOf(s.t) === key; });
+    if (!runs.length) return null;
+    var out = { ev: [] }, zr = runs.filter(function (s) { return s.game === 'zuba' && s.mode !== 'drill'; }), br = runs.filter(function (s) { return s.game === 'nobori' && s.mode !== 'drill'; });
+    function add(k, id) { out.ev.push(id == null ? [k] : [k, id]); }
+    if (zr.length) safe(function () {
+      var ZB = window.ZB, save = GAMES.zuba.open(profile), last = zr[zr.length - 1], best = zr.slice().sort(function (a, b) { return (b.score | 0) - (a.score | 0); })[0], st = ZB.Stages.get(String((last.stage && last.stage.id) || last.stage || best.stage || '')), id;
+      out.z = { s: st ? st.id : '', k: st ? st.kuni : 'kusa', h: String(last.hero || heroOf(profile, save)), w: ZB.Meta.wear(save) };
+      for (id in save.took) if (save.took[id] > 1e12 && dayOf(save.took[id]) === key) { add('kuni', id); out.z.k = id; out.z.s = (ZB.Stages.get(id + '3') || { id: out.z.s }).id; }
+      (save.nakama || []).filter(function (x) { return x && x.t > 1e12 && dayOf(x.t) === key; }).slice(0, 1).forEach(function () { add('nige'); });
+    });
+    if (br.length) safe(function () {
+      var NB = window.NB, save = GAMES.nobori.open(profile), top = 0, last = br[br.length - 1], id, zone;
+      br.forEach(function (s) { top = Math.max(top, +s.score || 0); });
+      zone = br.reduce(function (a, s) { return typeof s.zone === 'number' ? Math.max(a, s.zone) : a; }, -1);
+      if (zone < 0) zone = top > 0 ? NB.Meta.zoneOf(NB.Meta.zones(save, profile.grade).list, top) : 0;
+      out.b = { z: Math.max(0, Math.min(5, zone | 0)), c: String(last.chara || (NB.Collect.charaOpen(save, save.chara) ? save.chara : profile.grade >= 4 ? 'hoshi' : 'usagi')) };
+      // とんだ道すじ：遊んだ記録に way があれば それ。無ければ、きょうのぶんだけ、さいごに とんだ道の控えから
+      if (typeof last.way === 'string' && last.way) out.b.r = last.way;
+      else if (key === dayOf(Date.now()) && save.way && Array.isArray(save.way.last) && typeof save.way.last[save.way.last.length - 1] === 'string') out.b.r = save.way.last[save.way.last.length - 1];
+      for (id in save.charas) if (save.charas[id] === key) { add('chara', id); out.b.c = id; }
+      for (id in save.zoo) if (save.zoo[id] === key) add('zoo', id);
+      Object.keys(save.stars || {}).filter(function (k) { return save.stars[k] && save.stars[k].d === key && starOf(k); }).slice(-1).forEach(function (k) { add('con', k); });
+    });
+    if (runs.some(function (s) { return (!s.mode || s.mode === 'toku') && s.n >= 10 && s.ok === s.n; })) add('perfect');
+    return out;
+  }
+  function label(kind, id, grade) {
+    return safe(function () {
+      var NB = window.NB, tx = NB.Text.get(grade);
+      if (kind === 'kuni') { window.ZB.Text.use(grade); return window.ZB.Text.kuniName(id); }
+      if (kind === 'chara') return tx.charas[id];
+      if (kind === 'zoo') return tx.zoo[id];
+      if (kind === 'place') return tx.places[id[0]][id[1]];            // 道すじと段 → 「わたあめの くも」
+      if (kind === 'zone') return tx.zones[['town', 'cloud', 'sunset', 'stars', 'aurora', 'moon'][id]];
+      if (kind === 'con') return grade >= 5 ? starOf(id).kanji : starOf(id).kana;
+      return '';
+    }, '');
+  }
+
+  // ------------------------------------------------------------ とっくんの組（ほしのぼりの本物の一覧から。id が変わっても近道が切れない）
+  function toku(grade) {
+    return safe(function () {
+      var NB = window.NB, g5 = grade >= 5, tx = NB.Text.get(grade).toku || {}, list = g5 ? NB.Tune.TOKU.g5 : NB.Tune.TOKU.g2;
+      return list.map(function (g) {
+        // 名前は ホームの近道の言葉で（中の計算から見分ける）。ゲームの名前より短い
+        var k = g.skills.indexOf('pi_mul') >= 0 ? 'pi' : g.skills.indexOf('frac_add_diff') >= 0 ? 'frac' : g.skills.indexOf('percent') >= 0 ? 'ratio' : g.skills.indexOf('inverse') >= 0 ? 'rev' : g.skills.indexOf('trick_25') >= 0 ? 'trick' : '';
+        return { id: g.id, name: k ? TX.t('toku.' + k, grade) : String(tx[g.id] || ''), skills: g.skills.slice() };
+      }).filter(function (g) { return g.name; });
+    }, []);
+  }
+  // 一覧に無くても、同じ仲間の組へ（「約分（かんたん）」→ 分数の組）
+  function tokuOf(skill, grade) {
+    var list = toku(grade);
+    function find(id) { return list.filter(function (x) { return x.skills.indexOf(id) >= 0; })[0]; }
+    var g = find(skill) || (/^(frac_|reduce_easy)/.test(skill) ? find('frac_add_diff') : null);
+    return g ? g.id : '';
+  }
+
   function open(id, profile, fn, def) { return safe(function () { var s = GAMES[id].open(profile); return s ? fn(GAMES[id], s) : def; }, def); }
   KG.LauncherGames = {
     next: function (id, profile, now) { return open(id, profile, function (g, s) { return g.next(s, profile.grade, now || Date.now()); }, null) || { text: '', best: false, tabi: null }; },
     won: function (profile, base) { return open('zuba', profile, function (g, s) { return g.won(s, base && base.zuba); }, 0); },
     facts: function (id, profile, now, base) { return open(id, profile, function (g, s) { return g.facts(s, profile.grade, now || Date.now(), base && base[id]); }, []); },
     base: function (profile) { var o = {}; Object.keys(GAMES).forEach(function (id) { o[id] = open(id, profile, function (g, s) { return g.base(s); }, {}); }); return o; },
-    nigeName: function (w, grade) { return safe(function () { window.ZB.Text.use(grade); return window.ZB.Meta.nigeName(w); }, ''); },
+    toku: toku, tokuOf: tokuOf, label: label,
+    friendPic: function (i) { return safe(function () { var pic = KG.LauncherScenes.chara(['usagi', 'neko', 'hikouki'][i]); return pic && inside(pic); }, null); },
+    renew: function (profile) {
+      var done = false;
+      Object.keys(GAMES).forEach(function (id) { safe(function () {
+        var g = profile.games[id], c = GAMES[id].open(profile);     // 写しを開いてみて、版の数が変わるときだけ
+        if (c && c.v !== g.v) { if (id === 'zuba') window.ZB.Meta.load(profile); else window.NB.Meta.open(profile); done = true; }
+      }); });
+      return done;
+    },
+    day: function (profile, key) { return safe(function () { return dayPage(profile, key); }, null); },
+    charaName: function (profile) { return safe(function () { var s = GAMES.nobori.open(profile), id = s && window.NB.Collect.charaOpen(s, s.chara) ? s.chara : profile.grade >= 4 ? 'hoshi' : 'usagi'; return window.NB.Text.get(profile.grade).charas[id]; }, ''); },
+    inside: inside, constellation: function (id) { return safe(function () { return constellation(starOf(id)); }, null); },
     prepare: function () { safe(prepare); },
-    look: function (id, profile) { var g = GAMES[id]; return safe(function () { return g.look(g.open(profile), profile); }, null); }
+    look: function (id, profile, on) { var g = GAMES[id]; return safe(function () { return g.look(g.open(profile), profile, on); }, null); }
   };
 })();

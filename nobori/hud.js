@@ -1,7 +1,7 @@
 /*
- * ほしのぼり — 空の上に重ねる表示（Canvas）：時計の月・高度・ギア（ながれ星モードの燃料）・大きなことば・
- * 正解のひとこと・高度ものさし（じぶん・ゴースト・自己ベスト・ゾーンの境目）。render.js の frame() から呼ばれる。
- * 式バーとテンキー（DOM）の上には何も描かない。数字のタイマーは出さない（時計は空を渡る月）。
+ * ほしのぼり — 空の上に重ねる表示（Canvas）：時計（はっきりしたゲージ。さいごの10秒は数字）・高度・いきおいと 流れ星モードの残り（別のゲージ）・
+ * 大きなことば・正解のひとこと。render.js の frame() から呼ばれる。式バーとテンキー（DOM）の上には何も描かない。
+ * はじめての回に出すのは、時計と高度だけ（tune.js の SHOW_FROM）。
  */
 (function () {
   'use strict';
@@ -10,10 +10,9 @@
   var ctx, geo, Art, T, S, tx, Fx;
   var color = '#ff6b9a';
   var time = 0;
-  var st = { altPop: 0, gearPop: 0, overPop: 0, ghostPop: 0, banner: null, queue: [], lastAlt: 0, runAt: 0 };
-  var MEDAL = { bronze: ['#e9a05c', '#a8612a'], silver: ['#eef3fb', '#8f9fba'], gold: ['#ffe066', '#d99a12'] };
-  // 高度ものさしの色：そのゾーンの空の色
-  var ZONE_COL = { town: '#58b4fb', cloud: '#e6f5ff', sunset: '#ff9db2', stars: '#3b3a94', aurora: '#27a394', moon: '#ffe9a6' };
+  var st = { altPop: 0, gearPop: 0, overPop: 0, gain: null, banner: null, queue: [], lastAlt: 0, runAt: 0 };
+  var MEDAL = { bronze: ['#e9a05c', '#a8612a'], silver: ['#eef3fb', '#8f9fba'], gold: ['#ffe066', '#d99a12'], rainbow: ['#ffffff', '#ff8fc8'], kiwami: ['#3a2f7a', '#ffd84a'] };
+  var ARC = ['#ff7d8f', '#ffc05c', '#ffee80', '#8ee59c', '#6cc8ff', '#c09cff'];
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 
@@ -56,6 +55,9 @@
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
     ctx.fillStyle = c[0];
     ctx.beginPath(); ctx.arc(x, y - r * 0.12, r * 0.78, 0, TAU); ctx.fill();
+    // 虹：ふちが 6色の輪／極：夜の色に 金の星
+    if (kind === 'rainbow') { ctx.lineCap = 'butt'; ctx.lineWidth = r * 0.42; for (var i = 0; i < 6; i++) { ctx.strokeStyle = ARC[i]; ctx.beginPath(); ctx.arc(x, y, r * 0.78, i * TAU / 6 - 1.6, (i + 1.06) * TAU / 6 - 1.6); ctx.stroke(); } }
+    else if (kind === 'kiwami') ctx.drawImage(Art.spr.starSmall, x - r * 0.95, y - r * 1.05, r * 1.9, r * 1.9);
   }
 
   // ------------------------------------------------------------------ 正解のひとこと（はやい！ 1.8びょう）
@@ -75,119 +77,120 @@
     ctx.globalAlpha = 1;
   }
 
-  // ------------------------------------------------------------------ 時計・高度・ギア・大きなことば
+  // ------------------------------------------------------------------ 時計・高度・いきおい・大きなことば
+
+  // 時計の丸い絵（針が回る。止まっている間は「‖」）
+  function clockFace(x, y, r, frac, stop, col) {
+    ctx.fillStyle = Art.INK; ctx.beginPath(); ctx.arc(x, y, r + 3.5 * geo.u, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r * 0.86, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(frac, 0.001, 0.9999)); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = Art.INK;
+    if (stop) { ctx.fillRect(x - r * 0.4, y - r * 0.46, r * 0.26, r * 0.92); ctx.fillRect(x + r * 0.14, y - r * 0.46, r * 0.26, r * 0.92); }
+    else { ctx.strokeStyle = Art.INK; ctx.lineWidth = 3 * geo.u; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(TAU * frac) * r * 0.62, y - Math.cos(TAU * frac) * r * 0.62); ctx.stroke(); }
+  }
+
+  // 残り時間：はっきりした横のゲージ。のこりが減ると左へ ちぢむ。さいごの10秒は、数字も出る。止まっている間は むらさき＋「とけい ストップ」。
+  // とっくんでは、時計のかわりに「なん問目か」。延長では、数えた数
+  function drawClock(dt) {
+    var u = geo.u, pad = 104 * u, x0 = geo.flip ? geo.left + 30 * u : geo.left + pad, x1 = geo.left + geo.vis - (geo.flip ? pad : 30 * u), y = 30 * u, r = 20 * u, h = 23 * u, bx = x0 + r * 2 + 6 * u, w = Math.min(x1 - bx, 430 * u);
+    var leftMs = T.PLAY_SEC * 1000 - S.clockMs, f = clamp(leftMs / (T.PLAY_SEC * 1000), 0, 1), stop = S.clockStopped && S.scene === 'play' && !S.final, sec = Math.ceil(leftMs / 1000), i;
+    if (S.scene === 'result') return;
+    var toku = S.scene === 'ready' ? !!S.nextToku : S.mode === 'toku';
+    if (toku) {
+      // とっくん：15 このしるしが、解くたびに うまっていく
+      var n = T.TOKU_N, done = S.stats ? S.stats.n : 0, gap = Math.min(30 * u, (x1 - x0 - 110 * u) / n);
+      for (i = 0; i < n; i++) { var px = x0 + 12 * u + i * gap, on = i < done, rr = (i === done ? 9.5 + 1.5 * Math.sin(time * 6) : 8.5) * u; ctx.fillStyle = Art.INK; ctx.beginPath(); ctx.arc(px, y, rr + 2.6 * u, 0, TAU); ctx.fill(); ctx.fillStyle = on ? '#ffd84a' : i === done ? '#ffffff' : 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(px, y, rr, 0, TAU); ctx.fill(); }
+      text(tx.tokuCount(Math.min(n, done + (S.scene === 'play' ? 1 : 0)), n), x0 + 12 * u + n * gap + 8 * u, y + 1 * u, 21 * u, '#ffffff', 5.5 * u, null, 'left');
+      return;
+    }
+    if (S.over || S.final) {
+      st.overPop = Math.max(0, st.overPop - dt * 4);
+      if (S.over) { var hi = S.over.n > (S.save.overBest || 0) && S.save.flights > 0 && S.over.n > 1; text(hi ? tx.overHi(S.over.n) : tx.overCount(S.over.n), x0 + 4 * u, y + 4 * u, (28 + 12 * st.overPop) * u, hi ? '#fff6c2' : '#ffd23e', 7 * u, "'KG Pop', 'KG Round', sans-serif", 'left'); }
+      return;
+    }
+    var col = stop ? '#c3aeff' : sec <= 10 ? '#ff8a4a' : sec <= 20 ? '#ffd84a' : '#7fe0ff', show = sec <= 10 && S.scene === 'play';
+    pill(bx - 3.5 * u, y - h / 2 - 3.5 * u, w + 7 * u, h + 7 * u, Art.INK);
+    pill(bx, y - h / 2, w, h, 'rgba(255,255,255,0.3)');
+    if (f > 0.004) { ctx.save(); ctx.beginPath(); ctx.rect(bx, y - h, Math.max(h * 0.6, w * f), h * 2); ctx.clip(); pill(bx, y - h / 2, w, h, col); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(bx + 8 * u, y - h / 2 + 3 * u, w - 16 * u, 4 * u); ctx.restore(); }
+    // 10 秒ごとの きざみ
+    ctx.fillStyle = 'rgba(39,51,110,0.35)'; for (i = 1; i < 6; i++) ctx.fillRect(bx + w * i / 6 - 1 * u, y - h / 2, 2 * u, h);
+    clockFace(x0 + r, y, r, f, stop, col);
+    if (stop) { ctx.globalAlpha = 0.75 + 0.25 * Math.sin(time * 4); text(tx.clockStop, bx + w * 0.5, y + 1 * u, 19 * u, '#ffffff', 5 * u); ctx.globalAlpha = 1; }
+    if (show && !stop) {
+      // さいごの10秒：ゲージのすぐ下に、大きな数字（1秒ごとに はずむ）
+      var beat = 1 - (leftMs / 1000 - Math.floor(leftMs / 1000)), k = 1 + 0.4 * Math.max(0, 1 - beat * 4);
+      text(String(sec), bx + w * f + 20 * u, y + 2 * u, 34 * u * k, '#ffffff', 8 * u, "'KG Impact', 'KG Round', sans-serif", 'left');
+    }
+    // はじめの1回だけ：これが とけい（はじめの5秒。時計が止まっていても消える。右はしに寄せて、「+44m」と重ねない）
+    if (S.run === 1 && S.scene === 'play') { if (st.tipOf !== S.stats) { st.tipOf = S.stats; st.tip = 0; } st.tip += dt; }
+    if (S.run === 1 && S.scene === 'play' && st.tip < 5) {
+      var a = clamp((5 - st.tip) / 0.5, 0, 1), by = y + 42 * u, tw = textW(tx.clockIs, 21 * u) + 34 * u, px0 = bx + w * 0.92, bxx = Math.min(px0 - tw * 0.5, x1 + 16 * u - tw);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(px0 - 10 * u, by - 14 * u); ctx.lineTo(px0, by - 30 * u); ctx.lineTo(px0 + 10 * u, by - 14 * u); ctx.fill();
+      pill(bxx, by - 19 * u, tw, 38 * u, '#ffffff');
+      ctx.font = Math.round(21 * u) + "px 'KG Round', sans-serif"; ctx.textAlign = 'left'; ctx.fillStyle = Art.INK; ctx.fillText(tx.clockIs, bxx + 17 * u, by + 1 * u);
+      ctx.globalAlpha = 1;
+    }
+  }
 
   function draw(dt) {
     var u = geo.u, x = geo.hudX, i;
     time += dt;
     var play = S.scene === 'play' || S.scene === 'pause' || S.scene === 'result' || S.scene === 'ready';
     if (!play) return;
-
-    // ---- 時計：月が空を左から右へ渡る（数字は出さない）。止まっている間は月が光る
-    var x0 = geo.left + (geo.flip ? 56 : 128) * u, x1 = geo.left + geo.vis - (geo.flip ? 128 : 56) * u, f = clamp(S.clockMs / (T.PLAY_SEC * 1000), 0, 1);
-    var mx = x0 + (x1 - x0) * f, my = 46 * u - Math.sin(f * Math.PI) * 18 * u, cm = Art.spr.clockMoon, ms = cm.w * u * 1.02;
-    ctx.strokeStyle = S.phase === 'main' ? 'rgba(255,255,255,0.4)' : 'rgba(255,226,120,0.7)';
-    ctx.lineWidth = 2.5 * u;
-    ctx.setLineDash([2 * u, 9 * u]);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (i = 0; i <= 24; i++) {
-      var ff = i / 24, px = x0 + (x1 - x0) * ff, py = 46 * u - Math.sin(ff * Math.PI) * 18 * u;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.beginPath(); ctx.arc(x1, 46 * u, 4.5 * u, 0, TAU); ctx.fill();
-    if (S.clockStopped && S.scene === 'play') {
-      var pg = 0.6 + 0.4 * Math.sin(time * 4);
-      ctx.globalAlpha = 0.55 + 0.35 * pg;
-      ctx.drawImage(Art.spr.glowWarm, mx - ms * (0.95 + 0.18 * pg), my - ms * (0.95 + 0.18 * pg), ms * (1.9 + 0.36 * pg), ms * (1.9 + 0.36 * pg));
-      ctx.globalAlpha = 1;
-      text(tx.clockStop, mx + (f > 0.6 ? -1 : 1) * (ms * 0.5 + 4 * u), my - 2 * u, 17 * u, '#fff3b0', 5 * u, null, f > 0.6 ? 'right' : 'left');
-    } else if (S.over) {
-      ctx.globalAlpha = 0.5 + 0.4 * Math.sin(time * 9);
-      ctx.drawImage(Art.spr.glowWarm, mx - ms, my - ms, ms * 2, ms * 2);
-      ctx.globalAlpha = 1;
-    }
-    ctx.drawImage(cm, mx - ms / 2, my - ms / 2, ms, ms);
+    drawClock(dt);
 
     if (S.scene === 'result' && !(S.ending > 0)) return;      // 結果のカードが同じ数字を大きく出している
 
-    // ---- 高度（大きく。跳ぶたびに高速で回る）
+    // ---- 高度（大きく。跳ぶたびに高速で回る）。いちばん大事な数字なので、いちばん大きい
     var shown = Math.round(S.camAlt);
     if (shown !== st.lastAlt) { st.altPop = Math.min(1, st.altPop + 0.5); st.lastAlt = shown; }
     st.altPop = Math.max(0, st.altPop - dt * 5);
-    st.ghostPop = Math.max(0, st.ghostPop - dt * 1.8);
-    var as = (50 + 7 * st.altPop) * u, str = tx.meters(shown), impact = "'KG Impact', 'KG Round', sans-serif";
+    var as = (56 + 9 * st.altPop) * u, str = tx.meters(shown), impact = "'KG Impact', 'KG Round', sans-serif";
     var tw = textW(str, as, impact);
-    text(str, x - 12 * u, 92 * u, as, '#ffffff', 9 * u, impact);
-    text('m', x - 12 * u + tw / 2 + 16 * u, 98 * u, 26 * u, '#ffffff', 7 * u, impact);
-    // ラストスパートと延長フライトの間は、高さが 1.5 倍（かせぎ時）だと、ずっと出しておく
-    if (S.phase !== 'main' && S.scene === 'play' && S.item) {
-      text(tx.spurtTag, x - 12 * u + tw / 2 + 70 * u, 90 * u, (27 + 2.5 * Math.sin(time * 9)) * u, '#ffd23e', 6.5 * u, "'KG Pop', 'KG Round', sans-serif");
-    }
-
-    // ---- ギア：5つの粒。いまのギアまで色がつき、次の粒に「粒」がたまっていく。
-    //      ギア5（ながれ星モード）は金色。燃料がへるにつれて、右から消えていく
-    st.gearPop = Math.max(0, st.gearPop - dt * 2.2);
-    var pw = 36 * u, phh = 18 * u, gap = 6 * u, gx = x - (pw * 5 + gap * 4) / 2 + 22 * u, gy = geo.gearY;
-    var fever = S.gear >= T.GEAR_MAX;
-    var grain = NB.Game.grainsNow() / (T.GEAR_NEED[Math.min(S.gear, T.GEAR_MAX - 1)] || 1);
-    var fuel = fever ? (S.phase === 'main' ? clamp(S.fuel / T.FEVER_MS, 0, 1) : 1) : 0;
-    var low = fever && S.phase === 'main' && fuel < 0.3 ? 0.55 + 0.45 * Math.sin(time * 14) : 1;
-    var bp = NB.Sfx.beatPhase(), beat = bp == null ? Math.max(0, Math.sin(time * 5.8)) * 0.6 : (1 - bp) * (1 - bp);
-    text(tx.gearLabel, gx - 32 * u, gy + phh / 2 + 1 * u, 20 * u, '#ffffff', 5.5 * u);
-    for (i = 0; i < 5; i++) {
-      var bx = gx + i * (pw + gap), on = i < S.gear, by = gy - (on && i === S.gear - 1 ? st.gearPop * 8 * u : 0);
-      pill(bx - 2.5 * u, by - 2.5 * u, pw + 5 * u, phh + 5 * u, Art.INK);
-      if (fever) {
-        // 燃料：5つの粒ぜんたいを 1 本のゲージとして、左から fuel の所まで金色
-        var part = clamp(fuel * 5 - i, 0, 1);
-        pill(bx, by, pw, phh, 'rgba(255,255,255,0.28)');
-        if (part > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.rect(bx, by - 1, pw * part, phh + 2); ctx.clip();
-          ctx.globalAlpha = low;
-          pill(bx, by, pw, phh, '#ffe066');
-          ctx.restore();
-          ctx.globalAlpha = 1;
-        }
-      } else {
-        pill(bx, by, pw, phh, on ? color : 'rgba(255,255,255,0.28)');
-        if (i === S.gear && grain > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.rect(bx, by, pw * clamp(grain, 0, 1), phh); ctx.clip();
-          pill(bx, by, pw, phh, 'rgba(255,255,255,0.95)');
-          ctx.restore();
-        }
-      }
-      if (on && !fever) { ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(bx + 5 * u, by + 3 * u, pw - 10 * u, 2.5 * u); }
-      // ギアの光は BGM の拍で脈打つ（考えている間も、止まって見せない）
-      if (on && beat > 0.02 && S.scene === 'play' && (!fever || clamp(fuel * 5 - i, 0, 1) >= 1)) { ctx.globalAlpha = 0.5 * beat; pill(bx, by, pw, phh, '#ffffff'); ctx.globalAlpha = 1; }
-    }
-    geo.gearX = gx + Math.min(S.gear, 4) * (pw + gap) + pw / 2;
-    if (fever && T.GLOW_SCALE > 0) {
-      ctx.globalAlpha = (0.35 + 0.25 * Math.sin(time * 6)) * T.GLOW_SCALE;
-      ctx.drawImage(Art.spr.glowWarm, gx - 20 * u, gy - 22 * u, pw * 5 + gap * 4 + 40 * u, phh + 44 * u);
+    text(str, x - 12 * u, 94 * u, as, '#ffffff', 9 * u, impact);
+    text('m', x - 12 * u + tw / 2 + 17 * u, 101 * u, 27 * u, '#ffffff', 7 * u, impact);
+    // この1問で のぼった高さ（+43m）。ずり落ちたときは −（すぐ もどせる）
+    if (st.gain && st.gain.t < 0.95) {
+      var g = st.gain, ga = g.t > 0.65 ? (0.95 - g.t) / 0.3 : 1, gs = (g.v >= 30 ? 34 : 27) * (g.t < 0.1 ? 0.7 + 4.5 * g.t : 1.15 - 0.15 * Math.min(1, (g.t - 0.1) * 10));
+      g.t += dt;
+      ctx.globalAlpha = clamp(ga, 0, 1);
+      // 数字の右に。右に入りきらないとき（左きき・せまい画面）は、数字の左に
+      var gt = (g.v < 0 ? '−' : '+') + tx.meters(Math.abs(g.v)) + 'm', pop = "'KG Pop', 'KG Round', sans-serif", gx0 = x - 12 * u + tw / 2 + 36 * u, over = gx0 + textW(gt, (g.v >= 30 ? 39 : 31) * u, pop) > geo.left + geo.vis - 10 * u;
+      text(gt, over ? x - 12 * u - tw / 2 - 10 * u : gx0, (84 - 16 * g.t) * u, gs * u, g.v < 0 ? '#d6e4ff' : '#ffe066', 6 * u, pop, over ? 'right' : 'left');
       ctx.globalAlpha = 1;
     }
-    // おまもり（1プレイに1回、ミスを身代わり）
-    if (S.charm && S.scene === 'play') {
-      var ox = gx + 5 * (pw + gap) + 14 * u, oy = gy + phh / 2;
-      ctx.drawImage(Art.spr.charm, ox - 13 * u, oy - 15 * u, 26 * u, 30 * u);
+
+    // ---- いきおい：●4つ ＋ 星。星が満ちると流れ星モード（下に、別のゲージ）。2回目のプレイから出る
+    st.gearPop = Math.max(0, st.gearPop - dt * 2.2);
+    var fever = S.gear >= T.GEAR_MAX, gy = geo.gearY;
+    if (NB.Game.shows('gear')) {
+      var pw = 34 * u, phh = 16 * u, gap2 = 6 * u, gx = x - (pw * 4 + gap2 * 4 + 28 * u) / 2, lit = Math.min(S.gear, 4), grain = fever ? 0 : S.grains / (T.GEAR_NEED[Math.min(S.gear, T.GEAR_MAX - 1)] || 1);
+      var bp = NB.Sfx.beatPhase(), beat2 = bp == null ? Math.max(0, Math.sin(time * 5.8)) * 0.6 : (1 - bp) * (1 - bp);
+      for (i = 0; i < 4; i++) {
+        var bx = gx + i * (pw + gap2), on = i < lit, by2 = gy - (on && i === lit - 1 ? st.gearPop * 8 * u : 0);
+        pill(bx - 2.5 * u, by2 - 2.5 * u, pw + 5 * u, phh + 5 * u, Art.INK);
+        pill(bx, by2, pw, phh, on ? color : 'rgba(255,255,255,0.28)');
+        if (i === S.gear && grain > 0) { ctx.save(); ctx.beginPath(); ctx.rect(bx, by2, pw * clamp(grain, 0, 1), phh); ctx.clip(); pill(bx, by2, pw, phh, 'rgba(255,255,255,0.95)'); ctx.restore(); }
+        if (on) { ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(bx + 5 * u, by2 + 3 * u, pw - 10 * u, 2.5 * u); }
+        if (on && beat2 > 0.02 && S.scene === 'play') { ctx.globalAlpha = 0.5 * beat2; pill(bx, by2, pw, phh, '#ffffff'); ctx.globalAlpha = 1; }
+      }
+      // 星：いきおいが4つ そろってから、下から金色が たまっていく
+      var sx = gx + 4 * (pw + gap2) + 15 * u, sy = gy + phh / 2, fill = fever ? 1 : S.gear === 4 ? clamp(grain, 0, 1) : 0, ss = (21 + (fever ? 3 * Math.sin(time * 8) : 0) + 6 * st.gearPop * (S.gear >= 4 ? 1 : 0)) * u;
+      ctx.globalAlpha = 0.4; ctx.drawImage(Art.spr.starPale, sx - ss, sy - ss, ss * 2, ss * 2); ctx.globalAlpha = 1;
+      if (fill > 0) { ctx.save(); ctx.beginPath(); ctx.rect(sx - ss, sy + ss * 0.8 - ss * 1.6 * fill, ss * 2, ss * 2); ctx.clip(); ctx.drawImage(Art.spr.star, sx - ss, sy - ss, ss * 2, ss * 2); ctx.restore(); }
+      geo.gearX = S.gear >= 4 ? sx : gx + S.gear * (pw + gap2) + pw / 2;
     }
-    // ギアの下の1行：延長フライトの回数（いちばん叫ぶ所）／ながれ星モードのしるし
-    var tagY = gy + phh + 19 * u, tagX = gx + (pw * 5 + gap * 4) / 2;
-    st.overPop = Math.max(0, st.overPop - dt * 4);
-    if (S.over && S.scene === 'play') {
-      text(tx.overCount(S.over.n), tagX, tagY + 4 * u, (27 + 12 * st.overPop) * u, '#ffd23e', 7 * u, "'KG Pop', 'KG Round', sans-serif");
-    } else if (fever && S.scene === 'play') {
-      ctx.drawImage(Art.spr.starSmall, tagX - textW(tx.gearMaxTag, 18 * u) / 2 - 24 * u, tagY - 11 * u, 22 * u, 22 * u);
-      text(tx.gearMaxTag, tagX + 6 * u, tagY, 18 * u, '#ffe066', 5 * u);
+    if (fever && S.scene === 'play') {
+      // 流れ星モードの残り：いきおいとは別の、金色のゲージ。時計が止まっている間は止まる（むらさき）。さいごの10秒と延長では減らない
+      var fy = gy + 34 * u, fw = 190 * u, fx = x - fw / 2 + 12 * u, fu = S.phase === 'main' ? clamp(S.fuel / T.FEVER_MS, 0, 1) : 1, low = fu < 0.3 && !S.clockStopped ? 0.6 + 0.4 * Math.sin(time * 14) : 1;
+      pill(fx - 3 * u, fy - 3 * u, fw + 6 * u, 20 * u, Art.INK);
+      if (fu > 0.02) { ctx.save(); ctx.beginPath(); ctx.rect(fx, fy - 2 * u, fw * fu, 20 * u); ctx.clip(); ctx.globalAlpha = low; pill(fx, fy, fw, 14 * u, S.clockStopped ? '#d9c4ff' : '#ffd84a'); ctx.restore(); ctx.globalAlpha = 1; }
+      ctx.drawImage(Art.spr.star, fx - 26 * u, fy - 12 * u, 36 * u, 36 * u);
+      text(tx.gearMaxTag, fx + fw / 2, fy + 7.5 * u, 15.5 * u, '#ffffff', 4.5 * u);
     }
 
-    // ---- 大きなことば（ラストスパート・ギアアップなど）。重なったら順番に出す。キャラクターにはかぶせない
+    // ---- 大きなことば（着いた空・ばね雲・よけた…）。重なったら順番に出す。キャラクターにはかぶせない
     if (!st.banner && st.queue.length) st.banner = st.queue.shift();
     if (st.banner) {
       var b = st.banner;
@@ -201,103 +204,16 @@
         var bw = textW(b.text, bs, bfont);
         if (bw > avail) bs *= avail / bw;
         var bxc = geo.flip ? geo.left + geo.vis - 50 * u - avail / 2 : geo.left + 50 * u + avail / 2;   // 高度のものさし（端の線と、じぶんの印）にかけない
-        text(b.text, bxc, geo.gearY + 96 * u, bs * sc, b.color, 9 * u, bfont);
+        text(b.text, bxc, geo.gearY + 100 * u, bs * sc, b.color, 9 * u, bfont);
         if (b.sub) {
           // ラストジャンプの2行目（たびに足した高さ）：少しおくれて、下から上へ のぼりながら出る
           var su = clamp((b.t - 0.18) / 0.22, 0, 1), ss = Math.min(27 * u, 27 * u * avail / Math.max(1, textW(b.sub, 27 * u)));
           ctx.globalAlpha *= su;
-          text(b.sub, bxc, geo.gearY + (156 - 8 * su - 4 * clamp(b.t - 0.4, 0, 1)) * u, ss, '#ffe066', 7 * u);
+          text(b.sub, bxc, geo.gearY + (160 - 8 * su - 4 * clamp(b.t - 0.4, 0, 1)) * u, ss, '#ffe066', 7 * u);
         }
         ctx.globalAlpha = 1;
       }
     }
-  }
-
-  // ------------------------------------------------------------------ 高度ものさし
-
-  // じぶん・ゴースト（相手）・自己ベストの星・ゾーンの境目（印だけ。m の数字は出さない）
-  function ruler() {
-    // 上のはしは、ギアの行（高い画面では はしに寄る）より下から
-    var u = geo.u, x = geo.flip ? geo.left + geo.vis - 26 * u : geo.left + 26 * u, y0 = geo.h * 0.94, y1 = Math.max(geo.h * 0.2, geo.gearY + 36 * u), i;
-    var best = S.save ? S.save.best || 0 : 0, playing = S.scene === 'play' || S.scene === 'pause';
-    var gh = S.scene === 'ready' || (S.scene === 'result' && !(S.ending > 0)) ? S.nextGhost : S.ghost;
-    var z = S.zones ? S.zones.list : [];
-    // ものさしの上の端：月の境目が入る高さ（その子の基準高度の 1.45 倍の少し上）。それをこえて登ったら伸びる
-    var top = Math.max(200, z.length ? z[z.length - 1].from * 1.06 : 0, gh ? gh.alt * 1.1 : 0, best * 1.04, S.alt * 1.1);
-    function yy(m) { return y0 + (y1 - y0) * clamp(m / top, 0, 1); }
-    var dir = geo.flip ? -1 : 1, zi, za, zb;
-    // 台（紺のふち）
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = Art.INK;
-    ctx.lineWidth = 15 * u;
-    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-    // ゾーンごとの空の色（これから行く空が、下から順に見えている）。上と下のはしは丸く
-    ctx.lineWidth = 9.5 * u;
-    ctx.lineCap = 'butt';
-    var topCol = ZONE_COL.town;
-    for (zi = 0; zi < Math.max(1, z.length); zi++) {
-      za = z.length ? z[zi].from : 0;
-      if (za > top) break;
-      zb = zi + 1 < z.length ? Math.min(top, z[zi + 1].from) : top;
-      topCol = ctx.strokeStyle = ZONE_COL[z.length ? z[zi].id : 'town'] || '#ffffff';
-      ctx.beginPath(); ctx.moveTo(x, yy(za) + 0.5); ctx.lineTo(x, yy(zb)); ctx.stroke();
-    }
-    ctx.fillStyle = ZONE_COL.town;
-    ctx.beginPath(); ctx.arc(x, y0, 4.75 * u, 0, TAU); ctx.fill();
-    ctx.fillStyle = topCol;
-    ctx.beginPath(); ctx.arc(x, y1, 4.75 * u, 0, TAU); ctx.fill();
-    ctx.lineCap = 'round';
-    // まだ登っていない所は、少し暗くしておく（登ったぶんだけ、色があざやかになる）
-    ctx.strokeStyle = 'rgba(22,28,90,0.24)';
-    ctx.lineWidth = 9.5 * u;
-    if (yy(S.camAlt) - 4 * u > y1) { ctx.beginPath(); ctx.moveTo(x, yy(S.camAlt) - 4 * u); ctx.lineTo(x, y1); ctx.stroke(); }
-    // のぼったぶん：まん中に、プレイヤーの色のしん
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 4 * u;
-    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, yy(S.camAlt)); ctx.stroke();
-    // ゾーンの境目（白い きざみ）。いちばん上は月
-    for (i = 1; i < z.length; i++) {
-      if (z[i].from > top) break;
-      var zy = yy(z[i].from);
-      ctx.fillStyle = Art.INK;
-      ctx.fillRect(x - 10.5 * u, zy - 2.5 * u, 21 * u, 5 * u);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x - 9 * u, zy - 1.2 * u, 18 * u, 2.4 * u);
-    }
-    // いちばん上は、めざす月
-    if (z.length) ctx.drawImage(Art.spr.moon, x - 13 * u, y1 - 15 * u, 26 * u, 26 * u);
-    if (best > 0) {
-      var by = yy(best);
-      ctx.drawImage(Art.spr.starSmall, x - 11 * u, by - 11 * u, 22 * u, 22 * u);
-    }
-    if (gh) {
-      var gy = yy(playing ? S.ghostAlt : gh.alt), gxc = x + dir * 19 * u;
-      // 相手のしるし：メダルの色の丸の上にゴースト（さっきの じぶん は白いまま）。もう一度ぬいたときは、印がはねるだけ
-      gxc += dir * Math.sin(st.ghostPop * Math.PI) * 14 * u;
-      var gk = (1 + 0.45 * st.ghostPop) * u;
-      if (MEDAL[gh.kind]) medalDot(gxc, gy, 12.5 * gk, gh.kind);
-      ctx.globalAlpha = 0.95;
-      ctx.drawImage(Art.spr.ghost, gxc - 13 * gk, gy - 14 * gk, 26 * gk, 28 * gk);
-      ctx.globalAlpha = 1;
-      // 相手の名前：待機の間と、発射して 5 秒のあいだ（結果の画面では、カードの下の「つぎの あいて」が同じことを言っている）
-      // （待機の間は、左の「きょうの やること」が相手を言っている）
-      var showName = S.scene === 'play' && S.clockMs < 5000;
-      if (showName) {
-        var name = tx.ghostName(gh.kind, gh.far, gh.old);
-        ctx.globalAlpha = playing ? clamp((5000 - S.clockMs) / 600, 0, 1) : 1;
-        text(name, gxc + dir * 20 * u, gy + 1 * u, 17 * u, '#ffffff', 5 * u, null, geo.flip ? 'right' : 'left');
-        ctx.globalAlpha = 1;
-      }
-    }
-    var my = yy(S.camAlt);
-    ctx.fillStyle = Art.INK;
-    ctx.beginPath(); ctx.arc(x, my, 12.5 * u, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(x, my, 10 * u, 0, TAU); ctx.fill();
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, my, 7.2 * u, 0, TAU); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.beginPath(); ctx.arc(x - 2.2 * u, my - 2.6 * u, 2.2 * u, 0, TAU); ctx.fill();
   }
 
   // 大きなことばは、1回の正解に1つ。SAY_GAP 秒のうちに重なったら、大事なほうだけを残す（tune.js の SAY_RANK）
@@ -314,24 +230,27 @@
     st.queue.push(b);
   }
 
-  var SIZE = { zone: 30, zonefx: 30, air: 30, found: 36, ahead: 36, toku: 36, spring: 40, star: 40, gear: 38 };
-  var COLOR = { spurt: '#ffd23e', pass: '#bfffd9', fever: '#ffe066', feverend: '#ffe066', spring: '#ffe066', found: '#ffe066', ahead: '#ffe066', toku: '#bff0ff', star: '#ffe066', dash: '#bff0ff', air: '#bff0ff', zonefx: '#bff0ff' };
+  var SIZE = { zone: 38, found: 36, ahead: 36, spring: 40, star: 40, close: 40, dodge: 40, pass: 44, fresh: 26 };
+  var COLOR = { spurt: '#ffd23e', pass: '#bfffd9', fever: '#ffe066', feverend: '#ffe066', spring: '#ffe066', found: '#ffe066', ahead: '#ffe066', star: '#ffe066', dash: '#bff0ff', close: '#bfffd9', dodge: '#bff0ff', fresh: '#d6e4ff' };
   NB.Hud = {
     init: function (o) { ctx = o.ctx; geo = o.geo; Art = NB.Art; T = NB.Tune; S = NB.Game.S; Fx = NB.Fx; tx = o.tx; color = o.color; },
     draw: draw,
-    ruler: ruler,
     labels: labels,
     text: text,
     medalDot: medalDot,
     // 大きなことば。kind（tune.js の SAY_RANK と同じ名前）で、色・大きさ・大事さが決まる
     banner: function (label, kind, o) {
       o = o || {};
-      push({ text: label, t: 0, pr: T.SAY_RANK[kind] || 0, life: o.life || (kind === 'gear' ? 1.0 : 1.3), size: o.size || SIZE[kind] || 38, color: o.color || COLOR[kind] || '#ffffff' });
+      push({ text: label, t: 0, pr: T.SAY_RANK[kind] || 0, life: o.life || 1.3, size: o.size || SIZE[kind] || 38, color: o.color || COLOR[kind] || '#ffffff' });
     },
     busy: function () { return !!st.banner && st.banner.t < 0.8; },
+    // 高さ y に、いま大きなことばが出ているか（ロープの「自己ベスト」と重ねない）
+    over: function (y) { return !!st.banner && Math.abs(y - geo.gearY - 100 * geo.u) < 44 * geo.u; },
     // ほかの言葉を消して、これだけを出す（ラストジャンプ）
     only: function (label, sub) { st.queue.length = 0; st.banner = { text: label, sub: sub || '', t: 0, at: time, pr: 100, life: 1.25, size: 46, color: '#ffe066' }; },
-    pop: function (what) { if (what === 'alt') st.altPop = 1; else if (what === 'gear') st.gearPop = 1; else if (what === 'over') st.overPop = 1; else if (what === 'ghost') st.ghostPop = 1; },
+    pop: function (what) { if (what === 'alt') st.altPop = 1; else if (what === 'gear') st.gearPop = 1; else if (what === 'over') st.overPop = 1; },
+    // この1問で のぼった高さ（m。ずり落ちたら −）
+    gain: function (m) { m = Math.round(m); if (m) st.gain = { v: m, t: 0 }; },
     MEDAL: MEDAL,
   };
 })();

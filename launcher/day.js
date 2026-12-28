@@ -9,13 +9,15 @@
  *   KG.LauncherDay.widthOf(text)   全角いくつぶんの幅か
  *
  * ここで決めたこと:
+ * - 小2のホームには、秒・計算の名前・まちがえた式を出さない（「○びょうって出るの、やだ」「てきの なまえまで べんきょうじゃん」）。学習の記録からの札は「九九を 3こ おぼえた！」だけ。
+ *   朝の1行は、絵にっきの さいごの1まいから 本当にあったこと1つ（国・なかま・ずかん・星座）→ 無ければ「うさぎが まってるよ！」。
  * - 1枚のカードは「めあて1行 ＋ 札1つ」。ズバッとだけ、復習の札が もう1つ付く。前は9〜10この札と文（約113字）で、小2が ぜんぶ読むと30秒かかり、
  *   いちばん言いたい1つ（しんきろく・つぎの めあて）が うもれていた。札は 新記録 ＞ あと◯で しんきろく ＞ きょうのできごと ＞ 自己ベスト の順に1つだけ。
  *   「きのう ◯m」の札は無い（めあての「きのうの じぶん 262m」のすぐ下に「きのう 651m」と ちがう数が並ぶ朝が 10〜15% あった）。
  *   めあてが「じこベスト ◯mを こえよう」の日は、自己ベストの札を出さない（同じ数を2回 書かない）。
  * - できごとを出すのは、きょう遊んで、新記録も「あと ◯で しんきろく」も出ないカードだけ。言えることが無ければ出さない。
  *   ゲームごとのできごと（国・おうかん・なかま・相手に勝った・ずかん・ぜんぶ せいかい・メダル）を先に、無ければ学習の記録（KG.Growth.facts）から。
- *   学習の記録と、ほとんど毎回あるもの（見つけた星座）は、解いた数で始まりを回す（毎日「ほしが ついた」だけにならないように）。ノートのボタンに出ているカードと同じ種類の話・もう1枚のカードと同じ話は、しない（かわりに自己ベスト）。
+ *   学習の記録と、ほとんど毎回あるもの（見つけた星座）は、解いた数で始まりを回す（毎日「ほしが ついた」だけにならないように）。もう1枚のカードと同じ話は しない（かわりに自己ベスト）。
  * - 復習の札は、ズバッとのカードだけに出す（ズバッとを遊んだことが無い子だけ、ほしのぼりに）。復習は2本のゲームで共通で、両方に同じ数が出ていた。
  *   朝は もどってくる式の名前、遊んだあとは「きょう 3人 たおした！」（ズバッとの結果の人数の合計）。のこりの人数は、どこにも書かない：
  *   2〜3週目は朝の半分が「6人 いじょう」で、毎日やっても宿題が へらないように見えた。はじめて遊んだ日は出さない（だれが もどってくるのか、まだ知らない）。
@@ -41,7 +43,7 @@
     if (m.totals.days <= 1) return null;
     if (won > 0) return { kind: 'won', text: T(rv.back > 0 || won < 2 ? 'dueWonA' : 'dueAllA', g, { n: won }) };
     if (!(rv.back > 0)) return rv.n > 0 ? { kind: 'won', text: T('dueDone' + X, g) } : null;
-    q = rv.who ? (X === 'A' && !m.kanji ? KG.LauncherGames.nigeName(rv.who, g) : math(rv.who.text)) : '';
+    q = rv.who && m.kanji ? math(rv.who.text) : '';                 // 小2には式を書かない
     if (q && D.widthOf(q) <= (m.kanji ? 9 : 6)) return { kind: 'due', text: T((played ? 'dueNext' : 'dueWho') + X, g, { q: q }) };
     return played ? null : { kind: 'due', text: T('due' + X, g) };
   }
@@ -56,6 +58,7 @@
     if (rec.perfect) out.push({ id: 'perfect', text: T('fact.perfect', grade, { n: rec.perfect }) });
     if (id === 'nobori' && m.news.medal) out.push({ id: 'medal', text: T('fact.medal', grade, { s: nm(m.news.medal.name, grade), m: T('note.medal', grade)[MEDAL[m.news.medal.medal]] }) });
     KG.Growth.facts(m).forEach(function (f) {
+      if (!m.kanji && f.k !== 'lit') return;
       turnBy.push({ id: f.k, text: T('fact.' + (f.k === 'won' ? 'won' + X : f.k === 'star' && f.n < 2 ? 'star1' : f.k), grade, { s: f.s && nm(f.s, grade), q: f.q && math(f.q), n: f.n }) });
     });
     var turn = turnBy.length ? m.totals.n % turnBy.length : 0;
@@ -64,7 +67,6 @@
   // カードごとに1つ。won ＝ 復習の札が もう「たおした」と言っている
   function facts(profile, recs, m, now, base, won) {
     var out = {}, used = {};
-    used[m.mite.kind === 'event' ? (/^(bronze|silver)/.test(m.mite.ev) ? 'beat' : m.mite.ev) : m.mite.kind] = 1;      // ノートのボタンに出ているカード
     if (won > 0) used.won = 1;
     IDS.slice().sort(function (a, b) { return recs[b].at - recs[a].at; }).forEach(function (id) {       // さいごに遊んだほうから選ぶ
       var r = recs[id], list, x;
@@ -79,7 +81,9 @@
 
   D.home = function (profile, m, now, base) {
     var recs = {}, g = m.grade, Games = KG.LauncherGames, cards = {}, won = Games.won(profile, base), said;
-    IDS.forEach(function (id) { recs[id] = KG.Growth.gameRecord(profile, id, now); });
+    IDS.forEach(function (id) {
+      recs[id] = KG.Growth.gameRecord(profile, id, now);
+    });
     said = facts(profile, recs, m, now, base, won);
     function known(id) { return recs[id].plays > 0 || recs[id].best > 0; }
     IDS.forEach(function (id) {
@@ -93,7 +97,7 @@
       if (known(id) && (X === 'A' || !known('zuba')) && (d = due(X, m, r.at > 0, X === 'A' ? won : 0))) chips.push(d);
       cards[id] = { goal: next.text, tabi: next.tabi, chips: chips, isNew: r.isNew, best: r.best };
     });
-    return { head: head(m, (profile.games.growth || {}).cards || [], now), cards: cards };
+    return { head: head(m, (profile.games.growth || {}).cards || [], now, profile), cards: cards };
   };
 
   // ゲームのできごとを、みてみてカードの題材に（うれしい順。big ＝ めったに無い話）
@@ -129,10 +133,19 @@
     }
   };
 
-  // 名前の横の1行：きょうの数。まだなら、前に遊んだ日の良い知らせ（1週間まで）→ きのうの数 →「きょうも がんばろう」（小5は出さない）
-  function head(m, cards, now) {
+  // 名前の横の1行。小5：きょうの数。まだなら、前に遊んだ日の良い知らせ（1週間まで）→ きのうの数。小2は数のかわりに、きのうのできごと →「うさぎが まってるよ！」
+  function head(m, cards, now, profile) {
     var U = KG.Growth.util, top = cards[0], ago = top ? U.keyNum(m.dayKey) - U.keyNum(top.d) : 99, s = '', g = m.grade;
     if (!(m.totals.n > 0)) return '';                              // まっさらの画面には、絵と ▶ と説明の1行だけ
+    if (!m.kanji) {
+      if (m.today.n > 0) return '';                                  // 小2：きょうのことは、カードの札と 絵にっきが言う
+      top = KG.Diary ? KG.Diary.pages(profile)[0] : null;
+      ago = top ? U.keyNum(m.dayKey) - U.keyNum(top.d) : 99;
+      s = ago >= 1 && ago <= 7 ? KG.Diary.news(top, g) : '';
+      if (s) return T(ago === 1 ? 'homeYestCard' : 'homeLastCard', g, { s: s });
+      s = KG.LauncherGames.charaName(profile);
+      return s ? T('homeFirst', g, { c: s }) : T('homeFirst0', g);
+    }
     if (m.today.n > 0) return T('homeToday', g, { n: m.today.n });
     var yest = m.sm.days.filter(function (x) { return x.date === U.dayKey(now - 86400000) && x.n > 0; })[0];
     if (ago === 1 || (ago <= 7 && !yest)) s = D.cardLine(top, m.kanji);

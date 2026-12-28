@@ -12,19 +12,20 @@
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-  // 連続正解 → いきおい（0〜4）
-  S.ikioiLevel = function (streak) {
-    var lv = 0, a = Tune.ikioiAt;
+  // 連続正解 → いきおい（0〜4）。weapon = 武器（大ふで は いきおいが早くたまる：tune.weapon）
+  function steps(weapon) { var w = Tune.weapon[weapon]; return (w && w.ikioi) || Tune.ikioiAt; }
+  S.ikioiLevel = function (streak, weapon) {
+    var lv = 0, a = steps(weapon);
     while (lv < a.length && streak >= a[lv]) lv++;
     return lv;
   };
-  // いきおいが lv のとき、連続正解は少なくともいくつか（ミスで1段さがったあとの数え直し用）
-  S.streakAt = function (lv) { return lv > 0 ? Tune.ikioiAt[lv - 1] : 0; };
+  // いきおいが lv のとき、連続正解は少なくともいくつか（1段さがったあとの数え直し用）
+  S.streakAt = function (lv, weapon) { return lv > 0 ? steps(weapon)[lv - 1] : 0; };
 
   // 1問の正解で倒す数（＝かえした星）。
   // o = { w: par().w, rank: 'S'|'A'|'B'|null, ikioi: 0〜4, revealed, rush: 流星タイム中か, rushStep: 流星タイムの何発目か（0〜）,
   //       comboStep: 総大将の連撃の何発目か（0〜。「じっくり」は連撃の次の段。無ければ null）,
-  //       first: 合戦の1問目か, loose: 生まれて初めての合戦か }
+  //       first: 合戦の1問目か, loose: 生まれて初めての合戦か, weapon: 武器, boss: 武将・総大将が相手か（武器の得意な相手だと、少し多い）}
   S.kill = function (o) {
     if (o.revealed) return Tune.killRevealed;
     // 生まれて初めての合戦は、目安がまだゆるく S が出やすい。速さの倍率を一定にして、1合戦目だけ高く出ないようにする
@@ -32,6 +33,8 @@
     var n = Tune.killBase * clamp(o.w || 1, 0.6, 3) * sp * Tune.ikioiMul[clamp(o.ikioi | 0, 0, 4)];
     if (o.rush) n = clamp(n * Tune.rushMul * (1 + Tune.rushStep * (o.rushStep | 0)), Tune.killRush[0], Tune.killRush[1]);   // 流星は1発ごとに大きく
     if (o.comboStep != null) n *= 1 + Tune.comboStep * o.comboStep;       // 連撃は1発ごとに大きく
+    var wp = Tune.weapon[o.weapon];
+    if (wp && !o.rush) n *= (o.boss ? wp.boss : wp.horde) || 1;            // 得意な相手
     n = Math.max(Tune.killMin, Math.round(n));
     if (o.first) n = Math.max(n, Tune.killFirst);                          // 最初の1問は必ず「中」
     return n;
@@ -45,32 +48,24 @@
   S.tierOf = function (n, gk) { var a = Tune.tierAt[gk] || Tune.tierAt[2]; return n >= a[2] ? 3 : n >= a[1] ? 2 : n >= a[0] ? 1 : 0; };
   S.powOf = function (n) { return clamp((n - Tune.killMin) / (Tune.powFull - Tune.killMin), 0, 1); };
 
-  // スタンプの言葉と絵。run = 同じランクが続いた回数（1〜）。同じ言葉・同じ絵が3回続かないようにする。
-  // ms = かかった時間（省けば 0）。6秒以上かかった「はやい」は、言葉と秒が食いちがって見えるので、ほかのほめ言葉にして秒を出さない（ランクと星の数は同じ）
-  // 戻り値 { key: text.js の鍵, n: 言葉に入れる数（無ければ 0）, style: 絵の種類, fancy: 節目か, noSec: 秒を出さないか }
-  var S_MILE = { 3: 'runS3', 5: 'runS5', 7: 'runS7', 10: 'runS10', 15: 'runS15', 20: 'runS20' };
-  var B_WORDS = ['rankB', 'rankB2', 'rankB3'];
-  var A_SLOW = ['rankA2', 'rankA3'];
-  S.stamp = function (rank, run, ms) {
-    run = Math.max(1, run | 0);
-    if (rank === 'S') {
-      if (run <= 2) return { key: 'rankS', n: 0, style: run === 1 ? 'stampS' : 'stampS2', fancy: false };
-      if (S_MILE[run]) return { key: S_MILE[run], n: run, style: 'stampS3', fancy: true };
-      return { key: 'runS', n: run, style: run % 2 ? 'stampS2' : 'stampS', fancy: false };
-    }
-    if (rank === 'A') {
-      if (ms >= Tune.stampSlow) return { key: A_SLOW[run % 2], n: 0, style: run % 2 ? 'stampA' : 'stampA2', fancy: false, noSec: true };
-      if (run <= 2) return { key: 'rankA', n: 0, style: run === 1 ? 'stampA' : 'stampA2', fancy: false };
-      return { key: 'runA', n: run, style: run % 2 ? 'stampA' : 'stampA2', fancy: false };
-    }
-    return { key: B_WORDS[(run - 1) % 3], n: 0, style: 'stampB', fancy: false };
+  // スタンプの言葉と絵。言葉は出題エンジンの word だけで決める（docs/spec-final.md 3章）。run = れんぞく正解の数・i = この合戦の何問目か（ふつうの正解の言いかえに使う）
+  //   best・again・fixed・hint・deep は、いつでも その言葉。ふつうの正解（ok・fast）と swift は、れんぞくの節目（5・10・15・20・25…）なら「10れんぞく！」
+  // 戻り値 { key: text.js の鍵, n: 言葉に入れる数（無ければ 0）, style: 絵の種類, fancy: 節目か }
+  var W_STYLE = { best: 'stampS3', swift: 'stampS', fast: 'stampA', again: 'stampG', fixed: 'stampG', hint: 'stampG', deep: 'stampG' };
+  var OK_WORDS = 4;
+  S.stamp = function (word, run, i) {
+    var mile = run >= 5 && run % 5 === 0;
+    if (word === 'copy') return null;
+    if (mile && (word === 'ok' || word === 'fast' || word === 'swift')) return { key: 'run', n: run, style: run >= 25 ? 'stampS3' : run % 10 === 0 ? 'stampS2' : 'stampA2', fancy: run % 10 === 0 || run === 25 };
+    if (word === 'ok') return { key: 'w_ok' + (i | 0) % OK_WORDS, n: 0, style: 'stampB', fancy: false };
+    return { key: 'w_' + word, n: 0, style: word === 'swift' && run % 2 ? 'stampS2' : W_STYLE[word] || 'stampB', fancy: word === 'best' };
   };
 
-  // 合戦の★3つ：勝ち／正答率／しんそく率（境目は tune の star3Acc・star3S・star3Early）。d = { n: 解いた数, ok: きれいな正解, s: しんそくの数, battles: これまでの合戦の数（省けば はじめの数合戦ではない）}
-  // needOk / needS = あといくつで届いたか（届いていれば 0）
+  // 合戦の★3つ（正確さだけ。速さと量は おうかん）：★1 とりでを取った ／ ★2 はじめの1回で正解が 90% ／ ★3 95%（問題の少ない合戦は、まちがい1つまで）。
+  // d = { n: 解いた数, ok: はじめの1回で正解した数, won: とりでを取ったか }。needOk = つぎの★まで あと何問 正解が要ったか（★3なら 0）
   S.stars3 = function (d) {
-    var n = Math.max(1, d.n | 0), needOk = Math.max(0, Math.ceil(Tune.star3Acc * n) - (d.ok | 0)), rate = d.battles != null && d.battles < Tune.star3Early.n ? Tune.star3Early.s : Tune.star3S, needS = Math.max(0, Math.ceil(rate * n) - (d.s | 0));
-    return { count: 1 + (needOk === 0 ? 1 : 0) + (needS === 0 ? 1 : 0), acc: needOk === 0, speed: needS === 0, needOk: needOk, needS: needS };
+    var n = Math.max(1, d.n | 0), ok = d.ok | 0, a2 = Math.ceil(Tune.star2Acc * n), a3 = n <= Tune.star3One ? n - 1 : Math.ceil(Tune.star3Acc * n), c = d.won === false ? 0 : ok >= a3 ? 3 : ok >= a2 ? 2 : 1;
+    return { count: c, gold: c === 3 && ok >= n, needOk: c === 3 ? 0 : c === 2 ? a3 - ok : Math.max(1, a2 - ok) };
   };
 
   // レベル（経験値＝かえした星の合計。開くのは見た目だけで、威力には影響しない）。
@@ -88,15 +83,11 @@
   // （「あと 2079」が毎回出ると、足りない話ばかりになる。遠い日は、結果の画面が自分の伸びのほうを見せる）。つぎに開くものは、下の丸ポチが言う
   // d = { stars, prevBest（同じ形の合戦の今までの自己ベスト。無ければ 0）, crown: おうかんの線（こえれば もらえる。まだ無ければ 0）, crowned: もらったか,
   //       star: stars3 の戻り値, n: 解いた数, shiro: つぎの合戦が城で、勝てば国を取れるか }
-  // 戻り値 { kind: 'crown'|'best'|'starS'|'starOk'|'kuni', n, to }（何も無ければ null）。距離は「あと何割か」でそろえて比べる
+  // 戻り値 { kind: 'crown'|'best'|'starOk'|'kuni', n, to }（何も無ければ null）。距離は「あと何割か」でそろえて比べる
   S.near = function (d) {
     var c = [], st = d.star, n = Math.max(1, d.n | 0), line = d.crown > 0 && !d.crowned ? d.crown : d.crown > 0 ? 0 : d.prevBest;
     if (line > 0 && d.stars <= line) c.push({ kind: d.crown > 0 ? 'crown' : 'best', n: line - d.stars + 1, dist: (line - d.stars + 1) / line });
-    if (st && st.count < 3) {
-      // ★が1つ足りないときだけ「あと◯で ★3つ」と言える。2つ足りないときは、近いほうで「★2つ」
-      if (st.needS > 0 && (st.needOk === 0 || st.needS <= st.needOk)) c.push({ kind: 'starS', n: st.needS, to: st.count + 1, dist: st.needS / n });
-      else if (st.needOk > 0) c.push({ kind: 'starOk', n: st.needOk, to: st.count + 1, dist: st.needOk / n });
-    }
+    if (st && st.count > 0 && st.count < 3) c.push({ kind: 'starOk', n: st.needOk, to: st.count + 1, dist: st.needOk / n });
     if (d.shiro) c.push({ kind: 'kuni', n: 1, dist: 0.1 });
     c = c.filter(function (x) { return x.dist <= Tune.nearK; }).sort(function (x, y) { return x.dist - y.dist; });
     return c.length ? c[0] : null;

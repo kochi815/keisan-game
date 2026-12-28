@@ -3,9 +3,10 @@
  *   twister … 大うちわの たつまき（解放で開く）
  *   shoot   … 夜空を走る流れ星（考えている間の「ため」）
  *   orb     … 主人公の頭の上にたまった星の玉が、敵へ飛んでいく（考えて打った一撃）
- *   join    … 「なかまに なった！」：ほっかむりが飛んで、白い小雲になったモクモクが主人公のとなりで はねる
+ *   join    … 「なかまに なった！」：にげモクが にこにこ顔になって、主人公のとなりで はねる
  *   bolt    … かみなり（かみなり大王の とび降り・一撃。lords.js）
- *   prize   … 結果の画面：開いた武器・マフラーなどが空から落ちてきて、主人公の頭の上で光る → 主人公が受け取る
+ *   prize   … 結果の画面：もらったものが空から落ちてきて、主人公の頭の上で光る → 主人公が受け取る
+ *   dressup … 身につけた主人公を、画面いっぱいに大きく（「もらった！」）
  * 毎フレームやるのは drawImage と少しの線だけ（事前に描いた輪と光のスプライトを重ねる）。
  */
 (function () {
@@ -37,6 +38,19 @@
     }
     ctx.globalAlpha = a * 0.5 * (o.a || 1);
     Art.putX(ctx, Art.glowP, x, o.y - hgt * 0.45, o.w * u / 36, hgt / 52);
+    ctx.globalAlpha = 1;
+  };
+
+  // 金のかげの斬撃（25 れんぞくから、いつもの一撃に重なる）
+  X.goldarc = function (ctx, o, k, e, a, u) {
+    var x = o.x0 + (o.x1 - o.x0) * e, y = o.y0 + (o.y1 - o.y0) * e, s = o.size * u / 256 * (0.7 + 0.6 * e);
+    if (!Art.crescentGold) Art.crescentGold = Art.crescentOf(ZB.Wear.t.kin);
+    ctx.globalAlpha = a * 0.85; ctx.drawImage(Art.crescentGold.c, x - 128 * s, y - 160 * s, 256 * s, 320 * s); ctx.globalAlpha = 1;
+  };
+  // はねかえされた 赤い玉：武将へ もどっていく
+  X.redorb = function (ctx, o, k, e, a, u) {
+    var i, q, x, y, r;
+    for (i = 5; i >= 0; i--) { q = Math.max(0, k - i * 0.08); x = o.x0 + (o.x1 - o.x0) * q; y = o.y0 + (o.y1 - o.y0) * q; r = o.r * u * (1 - i * 0.12); ctx.globalAlpha = i ? 0.42 - i * 0.06 : 1; ctx.fillStyle = i ? '#ff7a4a' : '#ff3b2f'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); if (!i) { ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, 6.283); ctx.fill(); } }
     ctx.globalAlpha = 1;
   };
 
@@ -78,7 +92,7 @@
 
   // なかまに なった：ぽんと出て、2回はねて、少し とどまる。下に金の字
   X.join = function (ctx, o, k, e, a, u) {
-    var t = o.t, s = o.size * u * (t < 0.14 ? 0.3 + 5 * t : 1), hop = t < 1.5 ? Math.abs(Math.sin(t * Math.PI / 0.62)) * 64 * u * (t < 0.62 ? 1 : 0.62) : 0, y = o.y - hop, sq, out = Math.min(1, (o.d - t) / 0.3), i, an;
+    var t = o.t, s = 168 * u / 220 * (t < 0.14 ? 0.3 + 5 * t : 1), hop = t < 1.5 ? Math.abs(Math.sin(t * Math.PI / 0.62)) * 64 * u * (t < 0.62 ? 1 : 0.62) : 0, y = o.y - hop, sq, out = Math.min(1, (o.d - t) / 0.3), i, an;
     sq = hop < 7 * u && t > 0.3 && t < 1.6 ? 0.86 : 1;                       // 着地で つぶれる
     ctx.save(); upright(ctx, o.x);
     ctx.globalAlpha = 0.9 * out;
@@ -86,13 +100,7 @@
     Art.put(ctx, Art.glow, o.x, y - 20 * u, 5.4 * u);
     ctx.globalAlpha = out;
     ctx.fillStyle = 'rgba(22,24,72,0.3)'; ctx.beginPath(); ctx.ellipse(o.x, o.y + 40 * u, 60 * u, 10 * u, 0, 0, 6.283); ctx.fill();
-    Art.putX(ctx, Art.friend, o.x, y + (1 - sq) * 30 * u, s * (2 - sq), s * sq);
-    if (t < 0.9) {                                 // ほっかむりが ひらひら飛んでいく
-      an = t * 7; ctx.save(); ctx.translate(o.x - 130 * u * t, o.y - 90 * u - 260 * u * t + 220 * u * t * t); ctx.rotate(-an);
-      ctx.fillStyle = '#2f7a55'; ctx.strokeStyle = ZB.Ink; ctx.lineWidth = 4 * u; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(-38 * u, 10 * u); ctx.quadraticCurveTo(0, -34 * u, 38 * u, 10 * u); ctx.lineTo(18 * u, 4 * u); ctx.lineTo(0, 16 * u); ctx.lineTo(-18 * u, 4 * u); ctx.closePath(); ctx.stroke(); ctx.fill();
-      ctx.restore();
-    }
+    Art.putX(ctx, Art.foe(o.id || 'moku', 'joy'), o.x, y + 44 * u, s * (2 - sq), s * sq);
     for (i = 0; i < 8; i++) { an = i * 0.785 + t * 1.4; ctx.globalAlpha = out * (0.5 + 0.5 * Math.sin(t * 9 + i)); Art.put(ctx, i % 2 ? Art.star : Art.spark, o.x + Math.cos(an) * 96 * u, o.y - 24 * u + Math.sin(an) * 66 * u, (i % 2 ? 0.45 : 0.9) * u); }
     ctx.globalAlpha = out;
     if (o.label) Art.put(ctx, o.label, o.x, o.y + 72 * u, Math.min(1, t / 0.12) * u * Math.min(0.82, 250 / o.label.w));
@@ -100,7 +108,7 @@
     ctx.globalAlpha = 1;
   };
 
-  // 開いたもの：空から回りながら落ちてきて（0.45秒）、頭の上で光り、主人公に吸いこまれる
+  // もらったもの：空から回りながら落ちてきて（0.45秒）、頭の上で光り、主人公に吸いこまれる
   X.prize = function (ctx, o, k, e, a, u) {
     var t = o.t, f = Math.min(1, t / 0.45), g = f * f, y = o.y0 + (o.y1 - o.y0) * g, out = t > o.d - 0.35 ? Math.max(0, (o.d - t) / 0.35) : 1, s = o.size * (f < 1 ? 1 : 1 + 0.22 * Math.max(0, 1 - (t - 0.45) / 0.18)), i, an;
     if (f >= 1) y += Math.sin((t - 0.45) * 3) * 5 * u + (1 - out) * 90 * u;
@@ -116,6 +124,35 @@
     ctx.globalAlpha = Math.min(1, out * 1.5);
     ctx.translate(o.x, y); ctx.rotate(f < 1 ? (1 - f) * -7 : Math.sin(t * 2.4) * 0.06 + (o.tilt || 0));
     ctx.drawImage(o.spr.c, -o.spr.w / 2 * s * out, -o.spr.h / 2 * s * out, o.spr.w * s * out, o.spr.h * s * out);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  };
+
+  // つついたときの ふきだし（touch.js）
+  X.bubble = function (ctx, o, k, e, a, u) {
+    var t = o.t, s = t < 0.12 ? 0.5 + 0.6 * t / 0.12 : 1.1 - 0.1 * Math.min(1, (t - 0.12) / 0.1);
+    ctx.globalAlpha = Math.min(1, (o.d - t) / 0.18);
+    R.bubble(ctx, o.spr, Math.max(o.spr.w * 0.6 * u, Math.min(ZB.Field.W - o.spr.w * 0.6 * u, o.x)), Math.max(30 * u, o.y - 10 * u * k), u * s, 1);
+    ctx.globalAlpha = 1;
+  };
+
+  // もらったものを身につけた姿：うしろを暗くして、主人公を画面いっぱいに。下に名前と「もらった！」
+  var big = null, bigKey = '';
+  X.dressup = function (ctx, o, k, e, a, u) {
+    var t = o.t, W = ZB.Field.W, H = ZB.Field.H, inn = Math.min(1, t / 0.22), out = t > o.d - 0.3 ? Math.max(0, (o.d - t) / 0.3) : 1, q = inn * inn * (3 - 2 * inn), key = Art.heroId + JSON.stringify(Art.wear), s = Math.min(H * 0.62, W * 0.8) / 175, bob = Math.abs(Math.sin(t * 5.2)) * 12 * u, i, an, x = W * 0.5, y = H * 0.76;
+    if (bigKey !== key) { bigKey = key; big = Art.tools.sprite(340, 300, 160, 262, function (g) { Art.heroSample(g, Art.heroId, Art.color, Art.wear, 'joy', 160, 262, 1, -1.3); }, 3); }
+    ctx.save(); upright(ctx, x);
+    ctx.globalAlpha = 0.72 * out * inn; ctx.fillStyle = '#141a4a'; ctx.fillRect(-30, -30, W + 60, H + 60);
+    ctx.globalAlpha = 0.5 * out * inn; ctx.save(); ctx.translate(x, y - 80 * s); ctx.rotate(t * 0.3); ctx.fillStyle = '#ffe98a'; ctx.beginPath();
+    for (i = 0; i < 12; i++) { an = i * 0.5236; ctx.moveTo(Math.cos(an) * 40 * s, Math.sin(an) * 40 * s); ctx.lineTo(Math.cos(an - 0.09) * H, Math.sin(an - 0.09) * H); ctx.lineTo(Math.cos(an + 0.09) * H, Math.sin(an + 0.09) * H); ctx.closePath(); }
+    ctx.fill(); ctx.restore();
+    Art.put(ctx, Art.glow, x, y - 80 * s, s * 5.4);
+    for (i = 0; i < 12; i++) { an = i * 0.5236 + t * 0.7; ctx.globalAlpha = out * inn * (0.4 + 0.6 * Math.abs(Math.sin(t * 4 + i))); Art.put(ctx, i % 2 ? Art.star : Art.spark, x + Math.cos(an) * 132 * s, y - 84 * s + Math.sin(an) * 104 * s, (i % 2 ? 0.7 : 1.4) * u); }
+    ctx.globalAlpha = out;
+    Art.put(ctx, big, x, y - bob, s * (0.4 + 0.6 * q + 0.12 * Math.sin(q * 3.14)));
+    if (Art.wear.p && Art.wear.p !== 'none') Art.petTo(ctx, Art.wear.p, true, x + 92 * s, y - bob * 0.7 - (Art.petFly[Art.wear.p] ? 40 * s : 0), s * 0.62 * q);
+    i = Math.max(0, Math.min(1, (t - 0.16) / 0.12));
+    if (i > 0) { ctx.globalAlpha = out * i; Art.put(ctx, o.word, x, H * 0.115, u * (1.5 - 0.35 * i)); Art.put(ctx, o.name, x, y + 46 * u, u * Math.min(1, W * 0.86 / (o.name.w * u))); }
     ctx.restore();
     ctx.globalAlpha = 1;
   };

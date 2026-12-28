@@ -1,7 +1,13 @@
 /*
- * せいちょうノートのページ：みてみてカード／きろく（カレンダー）／スキル／九九の星空（おぼえる表）／にがて → こくふく。
+ * 成長ノート（小5と、おうちの人が見る くわしい記録）のページ：できた計算／弱点と直し／覚える表／記録（今日の1枚・カレンダー）。
  * どれも KG.GrowthView.PAGES[id](body, m, ctx) → 後から描く関数（大きさが決まってから Canvas を描く）か null。
- * m は KG.Growth.model() の戻り値（m.unit は「びょう／秒」）。はやさ・うでだめしは note-speed.js。
+ * m は KG.Growth.model() の戻り値（m.unit は「秒」）。速さ・腕だめしは note-speed.js。小2までの子が見るのは えにっき（diary.js）で、ここからは九九の表だけを借りる（m.kid）。
+ *
+ * 決めたこと（spec-final 4章・9章）:
+ * - いちばん上は「できるようになった計算の数」（★1つ以上＝正答率90%以上に なった計算の種類）。秒は「速さ」のページにだけ出す。
+ * - ★＝正確さ、⚡＝速さ。つぎの★までの目あては、秒でなく「あと◯問 続けて正解」で言う。直近が 90% を切った計算は「みがき直し」（★は消さない）。
+ * - 弱点は計算の種類で（summary().weakSkills。おうちの人ページと同じもの）。言い切りの「ない」は、解いた計算が足りていて、全部が 90% をこえたときだけ。
+ * - まちがえた式は、直したものも消さずに右の列へ残す。
  */
 (function () {
   'use strict';
@@ -10,10 +16,8 @@
   var h = V.h, add = V.add, tx = V.tx, star = V.star, arrow = V.arrow, withUnit = V.withUnit, mathInto = V.mathInto, longCls = V.longCls;
   var sec1 = V.sec1, comma = V.comma, clamp = V.clamp, nm = V.nm, X = '\u00d7';
 
-  // ---------------------------------------------------------------- みてみてカード（小5は「今日の1枚」）
-  // 良いことがあった日だけ、後光と星をちらす。無い日は数だけ（無理にほめない）。
-  // カードの下の札は2つまで：きょうの数と、カードにしなかった大きな知らせ1つ（前は同じ大きさの札が5つ並び、新記録や金メダルも うもれていた）。
-  // 下に、前の日のカードがならぶ（アルバム。押すと大きく出る）。きょう まだ遊んでいない日は、いちばん新しいカードから見せる
+  // ---------------------------------------------------------------- 今日の1枚（「記録」のページに置く小さなカード）
+  // その日の いちばん良かったこと1つ。良いことがあった日だけ、後光と星をちらす。無い日は数だけ（無理にほめない）。下に、前の日のカード（アルバム。押すと大きく出る）
   var HEAD = { grew: 'mSpeed', speed: 'mSpeed', star: 'mStar', cleared: 'mCleared', record: 'mRecord', lit: 'mLit', count: 'mCount', rest: 'mRest', 'new': 'mNew' };
   var MEDAL = { bronze: 1, silver: 2, gold: 3 };
   function medalName(card, k) { return tx('medal', k)[MEDAL[card.medal]] || ''; }
@@ -64,68 +68,10 @@
       default: return tx(card.kind === 'count' ? 'mCount' : 'mRest', k);
     }
   }
-  PAGES.mite = function (body, m, ctx) {
-    var k = m.kanji, G = KG.Growth, old = m.cards, today = m.mite, playedToday = m.today.n > 0;
-    var pick = ctx.state.card, card = null;
-    old.forEach(function (c) { if (c.d === pick) card = c; });
-    if (!card) card = pick === m.dayKey || playedToday || !old.length ? today : old[0];
-    var isToday = card === today, good = !!G.GOOD[card.kind], wrap = h('div', 'gr-fill gr-mite' + (old.length ? ' gr-has-old' : '')), el = h('div', 'gr-card'), cv = h('canvas');
-    var chips = h('div', 'gr-chips'), news = m.news, show = tx('mShow', k);
-    add(el, cv, h('div', 'gr-card-date', V.dateText(isToday ? m.dayKey : card.d, k, true) + '　' + m.name), h('div', 'gr-card-head', headText(card, k)));
-    cardBody(el, card, m);
-    function chip(label, val, unit, cls) {
-      var c = h('span', 'gr-chip' + (cls ? ' ' + cls : ''), label);
-      if (val != null) add(c, mathInto(h('b', 'gr-num'), String(val)));
-      if (unit) c.appendChild(doc.createTextNode(unit));
-      chips.appendChild(c);
-    }
-    if (isToday && playedToday) {
-      if (card.kind !== 'count') chip(tx('today', k), comma(m.today.n), tx('q', k));
-      // カードにしなかった、きょうの大きな知らせを1つ：新記録 → メダル → とり返した式
-      var rec = news.records.filter(function (r) { return !(card.kind === 'record' && card.game === r.game); })[0];
-      var won = news.won.filter(function (x) { return x.text.length <= 12 && !(card.kind === 'event' && card.ev === 'won'); })[0];
-      if (rec) chip(tx('chipRecord.' + rec.game, k), amount(rec, k), '', 'gr-chip-gold');
-      else if (news.medal && card.kind !== 'medal') chip(nm(news.medal.name, k), medalName(news.medal, k) + tx('chipMedal', k), '', 'gr-chip-gold');
-      else if (won) chip(tx('chipWon', k), won.text);
-    } else if (card.kind === 'rest') chip(tx('chipDays', k), m.totals.days, tx('days', k));
-    if (chips.firstChild) el.appendChild(chips);
-    add(wrap, el, good && show ? h('div', 'gr-mite-foot', show) : null);
 
-    // アルバム：きょう ＋ 前の日のカード（新しい順に5枚まで）
-    var offs = [];
-    if (old.length) {
-      var strip = h('div', 'gr-album');
-      [today].concat(old.slice(0, 5)).forEach(function (c) {
-        var b = h('button', 'gr-mini' + (c === card ? ' gr-on' : '') + (G.GOOD[c.kind] ? '' : ' gr-plain')), p = c === today ? null : G.util.keyParts(c.d);
-        b.type = 'button';
-        b.setAttribute('data-kg-act', c === today ? 'card-today' : 'card-' + c.d);
-        add(b, h('b', '', p ? p.m + '/' + p.d : tx('today', k)), h('span', '', miniText(c, k)));
-        offs.push(V.onTap(b, function () { if (c === card) return; ctx.state.card = c === today ? m.dayKey : c.d; ctx.sound('select'); ctx.redraw(); }));
-        strip.appendChild(b);
-      });
-      add(wrap, strip);
-      ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
-    }
-    body.appendChild(wrap);
-    return function () {
-      var p = V.prep(cv), c = p.c, w = p.w, hh = p.h, i;
-      if (!good) {
-        c.globalAlpha = 0.5;
-        V.softStar(c, w * 0.09, hh * 0.16, w * 0.028, '#f6d57a', 0.3); V.softStar(c, w * 0.91, hh * 0.84, w * 0.028, '#f6d57a', -0.2);
-        return;
-      }
-      c.save(); c.translate(w / 2, hh * 0.52);
-      c.fillStyle = 'rgba(255,214,92,.16)';
-      for (i = 0; i < 14; i++) { c.rotate(Math.PI * 2 / 14); c.beginPath(); c.moveTo(0, 0); c.lineTo(-w * 0.055, -w); c.lineTo(w * 0.055, -w); c.closePath(); c.fill(); }
-      c.restore();
-      var pos = [[0.07, 0.15, 0.036, 0.2], [0.09, 0.42, 0.018, -0.3], [0.93, 0.14, 0.03, -0.25], [0.905, 0.42, 0.016, 0.4], [0.055, 0.9, 0.024, -0.2], [0.945, 0.89, 0.034, 0.25], [0.85, 0.94, 0.015, 0], [0.15, 0.95, 0.013, 0.5]];
-      pos.forEach(function (q2, j) { V.softStar(c, w * q2[0], hh * q2[1], w * q2[2], j % 3 === 1 ? '#ff9f43' : '#ffc93c', q2[3]); });
-    };
-  };
-
-  // ---------------------------------------------------------------- きろく（きょう／これまで・カレンダー）
-  PAGES.log = function (body, m) {
-    var k = m.kanji, wrap = h('div', 'gr-fill gr-log'), tiles = h('div', 'gr-tiles');
+  // ---------------------------------------------------------------- 記録（今日とこれまで・カレンダー・今日の1枚とアルバム）
+  PAGES.log = function (body, m, ctx) {
+    var k = m.kanji, G = KG.Growth, wrap = h('div', 'gr-fill gr-log'), tiles = h('div', 'gr-tiles'), low = h('div', 'gr-log-low');
     function tile(label, val, unit, hot) {
       var t = h('div', 'gr-tile' + (hot ? ' gr-hot' : ''));
       add(t, h('span', '', label), val == null ? h('b', '', '-') : add(h('b', 'gr-num', val), unit ? h('span', 'gr-unit', unit) : null));
@@ -136,11 +82,9 @@
       list.forEach(function (t) { row.appendChild(t); });
       return add(g, h('span', '', title), row);
     }
-    // せいかい：小2は数（「62もん といて せいかい 54もん」）、小5は正答率
-    function right(x) { return k ? tile(tx('acc', k), x.acc, '%') : tile(tx('acc', k), x.n > 0 ? comma(x.ok) : null, tx('q', k)); }
     add(tiles,
-      group(tx('today', k), '', [tile(tx('solved', k), comma(m.today.n), tx('q', k), m.today.n > 0), right(m.today)]),
-      group(tx('total', k), 'gr-w3', [tile(tx('solved', k), comma(m.totals.n), tx('q', k)), right(m.totals), tile(tx('played', k), m.totals.days, tx('days', k))]));
+      group(tx('today', k), '', [tile(tx('solved', k), comma(m.today.n), tx('q', k), m.today.n > 0), tile(tx('acc', k), m.today.acc, '%')]),
+      group(tx('total', k), 'gr-w3', [tile(tx('solved', k), comma(m.totals.n), tx('q', k)), tile(tx('acc', k), m.totals.acc, '%'), tile(tx('played', k), m.totals.days, tx('days', k))]));
     var cal = h('div', 'gr-cal'), top = h('div', 'gr-cal-top'), grid = h('div', 'gr-cal-grid');
     add(top, h('b', '', tx('cal', k)), h('span', '', tx('calNote', k)));
     tx('wd', k).forEach(function (w) { grid.appendChild(h('div', 'gr-cal-wd', w)); });
@@ -150,87 +94,141 @@
         c.appendChild(h('em', '', d.d === 1 || (d === week[0] && week === m.calendar.weeks[0]) ? d.m + '/' + d.d : String(d.d)));
         if (d.n) {
           var s = star(true);
-          s.style.fontSize = 'calc(var(--u) * ' + [0, 20, 28, 37][d.level] + ')';
+          s.style.fontSize = 'calc(var(--u) * ' + [0, 17, 23, 30][d.level] + ')';
           add(c, s, add(h('u', 'gr-num', String(d.n)), h('small', '', tx('q', k))));
         }
         grid.appendChild(c);
       });
     });
-    add(body, add(wrap, tiles, add(cal, top, grid)));
-    return null;
+    // 今日の1枚（きょう まだ遊んでいなければ、いちばん新しい日のもの）と、前の日のカード
+    var old = m.cards, playedToday = m.today.n > 0, pick = ctx.state.card, card = null, album = h('div', 'gr-mites'), offs = [];
+    old.forEach(function (c) { if (c.d === pick) card = c; });
+    if (!card) card = pick === m.dayKey || playedToday || !old.length ? m.mite : old[0];
+    var good = !!G.GOOD[card.kind], el = h('div', 'gr-card' + (good ? '' : ' gr-plain')), cv = h('canvas');
+    add(el, cv, h('div', 'gr-card-date', V.dateText(card === m.mite ? m.dayKey : card.d, k, true)), h('div', 'gr-card-head', headText(card, k)));
+    cardBody(el, card, m);
+    album.appendChild(el);
+    if (old.length) {
+      var strip = h('div', 'gr-album');
+      (playedToday ? [m.mite] : []).concat(old).slice(0, 4).forEach(function (c) {
+        var b = h('button', 'gr-mini' + (c === card ? ' gr-on' : '') + (G.GOOD[c.kind] ? '' : ' gr-plain')), p = c === m.mite ? null : G.util.keyParts(c.d);
+        b.type = 'button';
+        b.setAttribute('data-kg-act', p ? 'card-' + c.d : 'card-today');
+        add(b, h('b', '', p ? p.m + '/' + p.d : tx('today', k)), h('span', '', miniText(c, k)));
+        offs.push(V.onTap(b, function () { if (c === card) return; ctx.state.card = p ? c.d : m.dayKey; ctx.sound('select'); ctx.redraw(); }));
+        strip.appendChild(b);
+      });
+      album.appendChild(strip);
+      ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
+    }
+    add(body, add(wrap, tiles, add(low, add(cal, top, grid), album)));
+    return function () {
+      var p = V.prep(cv), c = p.c, w = p.w, hh = p.h, i;
+      if (!good) return;
+      c.save(); c.translate(w / 2, hh * 0.56);
+      c.fillStyle = 'rgba(255,214,92,.16)';
+      for (i = 0; i < 14; i++) { c.rotate(Math.PI * 2 / 14); c.beginPath(); c.moveTo(0, 0); c.lineTo(-w * 0.07, -w); c.lineTo(w * 0.07, -w); c.closePath(); c.fill(); }
+      c.restore();
+      [[0.1, 0.12, 0.05, 0.2], [0.9, 0.11, 0.045, -0.25], [0.08, 0.9, 0.034, -0.2], [0.92, 0.88, 0.05, 0.25]].forEach(function (q2, j) { V.softStar(c, w * q2[0], hh * q2[1], w * q2[2], j % 3 === 1 ? '#ff9f43' : '#ffc93c', q2[3]); });
+    };
   };
 
-  // ---------------------------------------------------------------- スキル（星・秒・つぎの星までの近さ）
-  // いちばん上に「あと すこしで ほしが ふえる」計算を2つ（満点の計算の列から始めない）。そのあと、教わる順に仲間ごと。
-  // 星は「これまでの最高」。いま届いていないぶんは、わくだけの金色（黙って消さない）
-  function starRow(s) {
-    var box = h('span', 'gr-stars'), i, e;
-    for (i = 0; i < 3; i++) { e = star(i < s.stars); if (i >= s.stars && i < s.best) e.className += ' gr-kept'; box.appendChild(e); }
-    return box;
+  // ---------------------------------------------------------------- できた計算（★＝正確さ・⚡＝速さ）
+  // いちばん上に数、つぎに「あと少しで★が増える」計算を2つ。そのあと、受験 → 分数 → … の順に仲間ごと
+  function marks(s) {
+    var box = h('span', 'gr-marks'), a = h('span', 'gr-stars'), b = h('span', 'gr-bolts'), i;
+    for (i = 0; i < 3; i++) { a.appendChild(star(i < s.stars)); b.appendChild(h('i', 'gr-bolt' + (i < s.bolt ? ' gr-on' : ''))); }
+    return add(box, a, b);
+  }
+  function nextText(s, k) {
+    var nx = s.next;
+    return nx.kind === 'max' ? (s.recent.ok >= s.recent.n * 0.95 ? tx('skMax', k) : '') : nx.k ? tx(nx.kind === 'star2' ? 'skTo2' : 'skTo1', k, { n: nx.k }) : tx({ star3: 'skTo3', acc95: 'skAt2', acc90: 'skAt1' }[nx.kind], k);
   }
   function skillCard(s, m) {
-    var k = m.kanji, card = h('div', 'gr-sk'), a = h('div', 'gr-sk-a'), b = h('div', 'gr-sk-b'), nx = s.next, note = h('small', nx.kind === 'max' ? 'gr-good' : ''), fill = null;
-    add(a, h('b', '', nm(s.name, k)), starRow(s));
-    b.appendChild(s.sec != null ? add(h('strong', 'gr-num', sec1(s.sec)), h('span', 'gr-unit', m.unit)) : h('strong', '', '-'));
-    if (k && s.n > 0 && s.acc != null) b.appendChild(h('span', 'gr-sk-acc', tx('skRate', k) + ' ' + Math.round(s.acc * 100) + '%'));
-    if (s.gain) note.appendChild(h('i', 'gr-up'));            // はじめより はやい（のびポイントに数えている計算）
-    note.appendChild(doc.createTextNode(nx.kind === 'max' ? tx('skMax', k) : nx.kind === 'acc' ? tx('skAcc', k) : nx.kind === 'more' ? tx('skMore', k, { n: nx.n })
-      : tx(nx.kind === 'to2' ? 'skTo2' : 'skTo3', k) + ' ' + sec1(nx.ms) + m.unit));
+    var k = m.kanji, card = h('div', 'gr-sk'), a = h('div', 'gr-sk-a'), b = h('div', 'gr-sk-b'), r = s.recent, few = r.n < 8, pct = r.n ? Math.round(r.ok / r.n * 100) : null;
+    var note = h('small', s.next.kind === 'max' && !s.polish ? 'gr-good' : s.polish ? 'gr-polish' : '', s.polish ? tx('skPolish', k) : few && r.ok < r.n ? tx('skFew', k, { n: 8 - r.n }) : nextText(s, k));
+    add(a, h('b', '', nm(s.name, k)), marks(s));
+    // 8問までは割合を言わない（1問まちがえただけの はじめの日に「0%」「50%」と赤く出ていた）。問題数だけ
+    if (few) b.appendChild(add(h('strong', 'gr-num'), doc.createTextNode(String(r.ok)), h('span', 'gr-unit', tx('skOkN', k))));
+    else b.appendChild(add(h('strong', 'gr-num' + (pct < 90 ? ' gr-low' : '')), doc.createTextNode(String(pct)), h('span', 'gr-unit', '%')));
+    if (r.n && !few) b.appendChild(h('span', 'gr-sk-acc', tx('skRecent', k, { n: r.n, ok: r.ok })));
     b.appendChild(note);
     add(card, a, b);
-    // 棒は、下の文と同じものを指す：つぎの星までの近さ（はやさ）／あと何問（回数）。「まずは まちがえずに」のときは出さない
-    // （はやさは足りているので、いっぱいの棒なのに星 0 こ、に見える）
-    if (nx.kind === 'more') fill = clamp(s.n / (s.n + nx.n), 0.06, 1);
-    else if (nx.kind !== 'acc' && s.sec != null) fill = s.stars >= 3 ? 1 : clamp((s.stars >= 2 ? 0.7 : 1) * s.targetMs / s.ms, 0.06, 1);
-    if (fill != null) {
-      var meter = h('div', 'gr-meter' + (s.stars >= 2 ? ' gr-done' : '')), bar = h('i');
-      bar.style.width = fill * 100 + '%';
-      card.appendChild(add(meter, bar));
+    if (few) {                                                       // 判定まで あと何問か（8つの点）
+      var dots = h('div', 'gr-few');
+      for (var i = 0; i < 8; i++) dots.appendChild(h('i', i < r.ok ? 'gr-on' : i < r.n ? 'gr-half' : ''));
+      card.appendChild(dots);
+    } else {
+      // 正答率の棒（50〜100%）。90% と 95% の所に めもり
+      var meter = h('div', 'gr-meter' + (pct >= 90 && r.n >= 8 ? ' gr-done' : '')), bar = h('i');
+      bar.style.width = clamp((pct - 50) * 2, 3, 100) + '%';
+      card.appendChild(add(meter, bar, h('u', 'gr-t90'), h('u', 'gr-t95')));
     }
     return card;
   }
+  // 「1つ＝90%」の途中で行を折らない（全角の空白で区切った1かたまりずつ）
+  function keyLine(text) { var e = h('span'); text.split('　').forEach(function (s, i) { if (i) e.appendChild(doc.createTextNode(' ')); e.appendChild(h('span', 'gr-keep', s)); }); return e; }
   PAGES.skill = function (body, m) {
-    var k = m.kanji, kept = false;
+    var k = m.kanji, q = m.mastered;
     if (!m.skills.length) return V.emptyBox(body, tx('skNone', k));
-    var list = h('div', 'gr-list kg-scroll');
+    var list = h('div', 'gr-list kg-scroll'), top = h('div', 'gr-master'), num = h('div', 'gr-master-n'), key = h('div', 'gr-master-key');
+    // まだ1つも無いあいだは「0種類」と書かず、出てきた計算の数と、入り方を
+    add(num, add(h('b', 'gr-num', String(q.n || q.seen)), h('span', 'gr-unit', tx(q.n ? 'kinds' : 'mast0', k))), h('small', '', tx(q.n ? 'mastOf' : 'mast0Of', k, { n: q.seen })), q.week ? h('em', '', tx('mastWeek', k, { n: q.week })) : null);
+    add(key, add(h('p'), star(true), keyLine(tx('keyStar', k))), add(h('p'), h('i', 'gr-bolt gr-on'), h('span', '', tx('keyBolt', k))));
+    var bar = h('div', 'gr-bar'), fill = h('i');
+    fill.style.width = q.n / Math.max(1, q.seen) * 100 + '%';
+    add(num, add(bar, fill));
+    list.appendChild(add(top, num, key));
     function section(name, items, cls) {
       var grid = h('div', 'gr-sgrid');
-      items.forEach(function (s) { if (s.best > s.stars) kept = true; grid.appendChild(skillCard(s, m)); });
+      items.forEach(function (s) { grid.appendChild(skillCard(s, m)); });
       list.appendChild(h('div', 'gr-ghead' + (cls || ''), name));
       list.appendChild(grid);
     }
     if (m.almost.length) section(tx('skAlmost', k), m.almost, ' gr-almost');
-    m.skills.forEach(function (g) { section(nm(g.name, k), g.items); });
-    var lg = h('div', 'gr-legend', tx('skLegend', k) + '　');
-    if (kept) { var ks = star(false); ks.className += ' gr-kept'; add(lg, ks, doc.createTextNode(tx('skWas', k) + '　')); }
-    add(lg, h('i', 'gr-up'), doc.createTextNode(tx('skUp', k)));
-    list.insertBefore(lg, list.firstChild);
+    m.skills.forEach(function (g) {                                 // 上に出した2つは、下では くり返さない
+      var rest = g.items.filter(function (s) { return m.almost.indexOf(s) < 0; });
+      if (rest.length) section(nm(g.name, k), rest);
+    });
     body.appendChild(list);
     return null;
   };
 
+  // えにっきの九九：4×7 なら、4この星を7れつ ならべる（1つぶんの数 × いくつぶん。教科書のアレイ図と同じ向き）
+  function arrayPic(cv, it) {
+    var p = V.prep(cv), c = p.c, a = +it.label.split(X)[0], b = +it.label.split(X)[1], s = Math.min(p.w / 9.4, p.h / 9.4), i, j, x0 = (p.w - s * b) / 2, y0 = (p.h - s * a) / 2;
+    for (j = 0; j < b; j++) {
+      c.fillStyle = j % 2 ? 'rgba(127,162,242,.16)' : 'rgba(255,201,60,.2)';
+      c.fillRect(x0 + s * (j + 0.04), y0, s * 0.92, s * a);
+      for (i = 0; i < a; i++) V.softStar(c, x0 + s * (j + 0.5), y0 + s * (i + 0.52), s * 0.36, it.level >= 2 ? '#ffb52e' : '#a9b4e6', 0);
+    }
+  }
   // ---------------------------------------------------------------- 九九の星空（小5は 3.14・平方数・分数と小数 も）
   PAGES.table = function (body, m, ctx) {
     var k = m.kanji, wrap = h('div', 'gr-fill gr-table'), sky = h('div', 'gr-sky'), side = h('div', 'gr-side');
     var names = { mul9: tx('tMul', k), pi: tx('tPi', k), sq: tx('tSq', k), fd: tx('tFd', k) };
-    var cur = null, detail = h('div', 'gr-detail'), gold = h('div', 'gr-goldbox'), selEl = null, offs = [];
+    var cur = null, detail = h('div', 'gr-detail'), gold = h('div', 'gr-goldbox'), selEl = null, offs = [], dots = null;
     m.tables.forEach(function (t) { if (t.id === ctx.state.table) cur = t; });
-    if (!cur) cur = m.tables[0];
+    if (!cur) cur = m.tables[0];                                      // 小5は 3.14 から（九九は うしろ）
+    function kid(lv) { return lv === 3 ? 2 : lv; }                    // えにっきでは 4色（まだ・といた・おぼえた・ぴかぴか）。「はやい」とは言わない
     function show(it, caption) {
       detail.textContent = '';
-      if (!it) { detail.appendChild(h('small', '', tx('tbHow', k))); return; }
+      if (!it) { detail.appendChild(h('small', '', tx(m.kid ? 'tbHowKid' : 'tbHow', k))); return; }
       if (caption) detail.appendChild(h('em', '', caption));
       var eq = it.label + ' = ' + it.ans, b = h('b', eq.length > 13 ? 'gr-vlong' : eq.length > 9 ? 'gr-long' : '');
       mathInto(b, eq);
       detail.appendChild(b);
       if (!it.n) detail.appendChild(h('small', '', tx('tbNot', k)));
-      else {
+      else if (m.kid) detail.appendChild(h('small', '', tx('lvKid', k)[kid(it.level)]));
+      if (m.kid && it.a) { dots = [h('canvas', 'gr-dots'), it]; detail.insertBefore(dots[0], detail.firstChild); if (wrap.parentNode) arrayPic(dots[0], it); }
+      if (m.kid) return;
+      if (it.n) {
         detail.appendChild(it.sec ? add(h('span', 'gr-num', sec1(it.sec)), h('span', 'gr-unit', m.unit)) : h('span', '', tx('tbPractice', k)));
         detail.appendChild(h('small', '', tx('lv', k)[it.level] + '・' + it.n + tx('times', k)));
       }
     }
     function cell(it) {
-      var c = h('button', 'gr-cell gr-l' + it.level);
+      var c = h('button', 'gr-cell gr-l' + (m.kid ? [0, 1, 3, 3, 4][it.level] : it.level));
       c.type = 'button';
       return c;
     }
@@ -250,7 +248,8 @@
       for (b = cur.from; b <= 9; b++) grid.appendChild(h('div', 'gr-hd', String(b)));
       for (a = cur.from; a <= 9; a++) {
         // はじめより はやくなった だんは、見出しに ▲（その ますの秒でなく、だんごとの速さ。1つの ますは2週間に2〜3回しか とかない）
-        grid.appendChild(add(h('div', 'gr-hd' + (cur.ups[a] ? ' gr-hd-up' : ''), String(a)), cur.ups[a] ? h('i', 'gr-up') : null));
+        var full = m.kid && cur.rows[a - cur.from].every(function (q) { return q.level >= 2; });      // えにっき：だんを ぜんぶ おぼえたら、見出しが星に なる
+        grid.appendChild(add(h('div', 'gr-hd' + (cur.ups[a] && !m.kid ? ' gr-hd-up' : '') + (full ? ' gr-hd-full' : ''), String(a)), cur.ups[a] && !m.kid ? h('i', 'gr-up') : null));
         for (b = cur.from; b <= 9; b++) {
           var it = cur.rows[a - cur.from][b - cur.from], c = cell(it);
           c.textContent = it.ans;
@@ -283,20 +282,24 @@
       side.appendChild(subs);
     }
     // 見出しの大きな数は「おぼえた」（2回以上 せいかい。速さは問わない。数はへらない）。金の ますは あれば下の小さい行に、無いあいだは「といた ます」
-    var gb = h('b', 'gr-num', String(cur.known)), bar = h('div', 'gr-bar'), fill = h('i'), gline = h('em');
+    // （1つも おぼえていない はじめの日は「といた ます」を大きく。遊んだ日の いちばん大きい字が 0 にならないように）
+    var none = !(cur.known > 0) && cur.done > 0, gb = h('b', 'gr-num', String(none ? cur.done : cur.known)), bar = h('div', 'gr-bar'), fill = h('i'), gline = h('em');
     gb.appendChild(h('small', '', ' / ' + cur.total));
-    fill.style.width = (cur.known / cur.total * 100) + '%';
-    if (cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('tbGold', k)), h('b', 'gr-num', String(cur.gold)));
-    else add(gline, h('i', 'gr-l1'), doc.createTextNode(tx('tbDone', k)), h('b', 'gr-num', String(cur.done)));
-    add(gold, h('span', '', tx('tbKnown', k)), gb, add(bar, fill), gline);
+    fill.style.width = ((none ? cur.done : cur.known) / cur.total * 100) + '%';
+    if (none) bar.className += ' gr-bar-done';
+    if (m.kid) { if (cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('lvKid', k)[4]), h('b', 'gr-num', String(cur.gold))); }
+    else if (cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('tbGold', k)), h('b', 'gr-num', String(cur.gold)));
+    else if (!none) add(gline, h('i', 'gr-l1'), doc.createTextNode(tx('tbDone', k)), h('b', 'gr-num', String(cur.done)));
+    add(gold, h('span', '', tx(none ? m.kid ? 'tbDoneKid' : 'tbDone' : 'tbKnown', k)), gb, add(bar, fill), gline);
     // 色の見かた。▲のある日は「まだ」（見れば分かる）のかわりに、▲の意味を書く
-    var key = h('div', 'gr-key'), up = cur.ups && Object.keys(cur.ups).length > 0;
-    tx('lv', k).forEach(function (name, i) {
+    var key = h('div', 'gr-key'), up = !m.kid && cur.ups && Object.keys(cur.ups).length > 0;
+    if (m.kid) [4, 2, 1, 0].forEach(function (i) { key.appendChild(add(h('div'), h('i', 'gr-l' + (i === 2 ? 3 : i)), h('span', '', tx('lvKid', k)[i]))); });
+    else tx('lv', k).forEach(function (name, i) {
       if (i || !up) key.insertBefore(add(h('div'), h('i', 'gr-l' + i), h('span', '', name)), key.firstChild);
     });
     if (up) key.appendChild(add(h('div'), add(h('i', 'gr-key-up'), h('i', 'gr-up')), h('span', '', tx('tbUp', k))));
     // はじめは「とくいな ます」を出しておく（空の箱にしない。良い知らせから見せる）。まだ1つも おぼえて いないときは、おぼえ方
-    show(cur.star || null, cur.star ? tx('tbBest', k) : null);
+    show(cur.star || null, cur.star ? tx(m.kid ? 'tbBestKid' : 'tbBest', k) : null);
     add(side, gold, key, detail);
     add(body, add(wrap, sky, side));
     ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
@@ -305,53 +308,50 @@
       var bh = body.clientHeight, bw = body.clientWidth, u = V.unitPx(body);
       var sideMin = (m.tables.length > 1 ? 236 : 200) * u;
       sky.style.width = Math.max(200, Math.min(cur.kind === 'grid' ? bh * 1.06 : bw - sideMin - 16 * u, bw - sideMin - 16 * u)) + 'px';
+      if (dots) arrayPic(dots[0], dots[1]);
     };
   };
 
-  // ---------------------------------------------------------------- にがて → こくふく
-  // 3つの箱を左から右へ：れんしゅう中 → おぼえて きた → こくふく！（正解のたびに右へ進むのが見える）。
-  // 「こくふく」は小5の言葉。小2の画面では「できた もんだい」「できるように なった」
-  PAGES.weak = function (body, m) {
-    var k = m.kanji, wrap = h('div', 'gr-fill gr-weak'), cols = h('div', 'gr-wcols'), LIMIT = 40, slot = null;
-    function col(cls, title, count, items, none, each, sub, tail) {
-      var c = h('div', 'gr-wcol ' + cls), head = h('div', 'gr-wh', title), s = h('div', 'gr-wlist kg-scroll');
-      head.appendChild(h('b', 'gr-num', String(count)));
-      if (sub) s.appendChild(h('div', 'gr-wsub', sub));             // ゲームの中での呼び名（なかま・せいざ）とつなぐ
-      if (!items.length && !tail) {
-        var box = h('div', 'gr-wnone');
-        if (sub) { slot = h('canvas'); box.appendChild(slot); }
-        box.appendChild(doc.createTextNode(none));
-        s.appendChild(box);
-      }
-      if (tail) s.appendChild(h('div', 'gr-wtail', tail));
-      items.slice(0, LIMIT).forEach(function (it) { s.appendChild(each(it)); });
-      if (items.length > LIMIT) s.appendChild(h('div', 'gr-wnone', tx('wkMore', k, { n: items.length - LIMIT })));
-      return add(c, head, s);
+  // ---------------------------------------------------------------- 弱点と直し
+  // 上：計算の種類の弱点（正答率・問題数つき）と、とっくんへのボタン（小5の自分のノートだけ。ctx.toku）。下：まちがえた式（まだ → 直した）
+  PAGES.weak = function (body, m, ctx) {
+    var k = m.kanji, wrap = h('div', 'gr-fill gr-weak'), all = m.weakSkills, sure = all.filter(function (s) { return !s.few; }), few = all.filter(function (s) { return s.few; });
+    var ws = h('div', 'gr-ws'), rows = h('div', 'gr-ws-rows' + (ctx.toku ? '' : ' gr-nogo')), offs = [], show = sure.slice(0, 3);
+    show.forEach(function (s) {
+      var r = h('div', 'gr-wsk'), id = ctx.toku ? KG.LauncherGames.tokuOf(s.id, m.grade) : '', b;
+      add(r, h('b', '', nm(s.name, k)), add(h('span', 'gr-wsk-n'), h('small', '', tx('acc', k)), h('strong', 'gr-num', String(KG.Growth.util.rate(s))), h('span', 'gr-unit', '%')), h('small', '', tx('wsRecent', k, { n: s.n, ok: s.ok })));
+      if (id) {
+        b = h('button', 'kg-btn kg-btn-small gr-go', tx('toToku', k)); b.type = 'button'; b.setAttribute('data-kg-act', 'toku-' + id);
+        offs.push(V.onTap(b, function () { ctx.toku(id, b); }));
+        r.appendChild(b);
+      } else if (ctx.toku) r.appendChild(h('span', 'gr-go-no', tx('noToku', k)));
+      rows.appendChild(r);
+    });
+    ws.appendChild(h('div', 'gr-ghead', tx('wsT', k)));
+    if (show.length) ws.appendChild(rows);
+    else if (!few.length) ws.appendChild(h('p', 'gr-ws-none', tx(m.totals.n >= 60 && m.skillCount >= 8 ? 'wsNone' : 'wsWait', k)));
+    var more = sure.slice(3);
+    if (more.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsMore', k) + more.map(function (s) { return nm(s.short, k) + ' ' + KG.Growth.util.rate(s) + '%'; }).join('、')));
+    if (few.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsFew', k) + few.slice(0, 4).map(function (s) { return nm(s.short, k) + tx('wsFewN', k, { n: s.n, m: s.miss }); }).join('、') + (few.length > 4 ? tx('wsEtc', k) : '')));
+
+    if (m.ahead.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsAhead', k) + m.ahead.map(function (s) { return nm(s.short, k) + tx('wsAheadN', k, { n: s.n, ok: s.ok }); }).join('、')));
+
+    var yet = m.wrongs.filter(function (x) { return !x.fixed; }), done = m.wrongs.filter(function (x) { return x.fixed; }), cols = h('div', 'gr-wcols'), LIMIT = 60;
+    function row(x) {
+      var r = h('div', 'gr-witem' + (x.fixed ? ' gr-cl' : '')), eq = V.solved(h('b', longCls(x.text + x.answer)), x.text, x.answer, function () { return h('span', 'gr-ans'); });
+      return add(r, x.fixed ? h('i', 'gr-check') : null, eq, h('small', '', x.fixed && x.fd ? V.dateText(x.fd, k) : x.d ? V.dateText(x.d, k) : ''));
     }
-    function row(it) {
-      // 丸＝こくふくまでの正解の回数（式によって 2〜5。summary().weakAll[].left）。ぬれている丸が、もう正解したぶん
-      var r = h('div', 'gr-witem'), pips = h('span', 'gr-pips'), i, all = Math.min(5, it.box + it.left - 1);
-      for (i = 0; i < all; i++) pips.appendChild(h('i', i < it.box ? 'gr-on' : ''));
-      return add(r, mathInto(h('b', longCls(it.text)), it.text), it.left <= 1 ? h('em', '', tx('wkLast', k)) : pips);
+    function col(cls, title, items, none) {
+      var c = h('div', 'gr-wcol ' + cls), head = h('div', 'gr-wh', title), l = h('div', 'gr-wlist kg-scroll');
+      head.appendChild(h('b', 'gr-num', String(items.length)));
+      if (!items.length) l.appendChild(h('div', 'gr-wnone', none));
+      items.slice(0, LIMIT).forEach(function (x) { l.appendChild(row(x)); });
+      if (items.length > LIMIT) l.appendChild(h('div', 'gr-wnone', tx('wkMore', k, { n: items.length - LIMIT })));
+      return add(c, head, l);
     }
-    add(cols,
-      // 1回まちがえて すぐ直した・まよった問題（軽い復習）は一覧に入らない。「1人 にげた！」と言われて見に来た子に「いまは ないよ」と言わない
-      col('gr-wc1', tx('wkWeak', k), m.weak.length, m.weak, tx('wkNone', k), row, null, m.review.light > 0 ? tx('wkLight', k, { n: m.review.light }) : ''),
-      arrow(),
-      col('gr-wc2', tx('wkMid', k), m.near.length, m.near, tx('wkMidNone', k), row),
-      arrow(),
-      col('gr-wc3', tx('wkCleared', k), m.cleared.length >= 300 ? '300+' : m.cleared.length, m.cleared, tx('wkClNone', k), function (it) {
-        var r = h('div', 'gr-witem gr-cl');
-        return add(r, star(true), mathInto(h('b', longCls(it.text)), it.text), h('small', '', V.dateText(it.date, k)));
-      }, tx('wkSame', k)));
-    add(body, add(wrap, cols, h('p', 'gr-note', tx('wkNote', k))));
-    wrap.lastChild.style.margin = '0';
-    return function () {
-      // こくふくの箱がまだ空のとき：これから星が入る「わく」を描いておく
-      if (!slot) return;
-      var p = V.prep(slot), c = p.c, sz = p.w;
-      c.setLineDash([sz * 0.07, sz * 0.06]); c.lineWidth = sz * 0.035; c.strokeStyle = '#e6b84a'; c.lineJoin = 'round';
-      V.starPath(c, sz / 2, sz * 0.53, sz * 0.42, sz * 0.21, 0); c.stroke(); c.setLineDash([]);
-    };
+    add(cols, col('gr-wc1', tx('wrYet', k), yet, tx(done.length ? 'wrYetNone' : 'wrNone', k)), arrow(), col('gr-wc3', tx('wrDone', k), done, tx('wrDoneNone', k)));
+    add(body, add(wrap, ws, cols));
+    ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
+    return null;
   };
 })();

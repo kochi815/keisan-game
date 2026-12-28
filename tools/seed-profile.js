@@ -74,7 +74,7 @@ const SCORE = {
   zubaSpeed: { S: 2.0, A: 1.5, B: 1.0 }, zubaIkioi: [1.0, 1.2, 1.5, 1.8, 2.0], zubaRush: 38, zubaIntro: 2, star3Acc: 0.85, star3S: 0.25,
   // ゲームB：1問の高さ = BASE_M × par.w × ギア倍率 × 速さ。ギアは粒でたまるが、ここでは連続正解の数で代える。
   // ばね雲・ふみきり星・ラストスパートのぶんは、まとめて noboriBonus 倍
-  noboriAt: [2, 4, 7, 11], noboriBase: 3.4, noboriSpeed: { S: 1.5, A: 1.0, B: 0.7 }, noboriGear: [1, 1.5, 2, 3, 4], noboriBonus: 2.2,
+  noboriAt: [2, 4, 7, 11], noboriBase: 3.4, noboriSpeed: { S: 1.5, A: 1.0, B: 0.7 }, noboriGear: [1, 1.5, 2, 3, 4], noboriBonus: 2.2, noboriLift: [40, 85, 135, 165, 185, 200],
   noboriSec: [86, 100], noboriSeries: 70,
 };
 
@@ -358,6 +358,8 @@ function simulate(id, opts) {
     const rush = game === 'zuba' && !short && ok >= 12 ? fit.rush[0] + Math.floor(rng() * (fit.rush[1] - fit.rush[0] + 1)) : 0;
     score = Math.round((score + rush * SCORE.zubaRush) * fit[game]);
     marks.forEach((q) => { q[1] *= fit[game]; });
+    // ほしのぼり：打ち上げ（はじめの6問に、だれでも同じだけ足す高さ。nobori/tune.js の LIFT）
+    if (game === 'nobori') { marks.forEach((q, i) => { q[1] += SCORE.noboriLift[Math.min(5, i)]; }); score += marks.length ? SCORE.noboriLift[Math.min(5, marks.length - 1)] : 0; }
     best[game] = Math.max(best[game], score);
     total[game] += score;
     count[game]++;

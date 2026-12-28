@@ -1,17 +1,17 @@
 /*
  * ほしのぼり — 結果の画面（空の側のカード・主役の1つ・メダルの丸・図鑑にふえたものの札）。タイムアタックの結果のカードも、同じ部品を使う。
- * 言うことは3つまで（news.js）。いちばん大きい字は高度、その次が主役（ほかの行の 1.6 倍以上）。押せるものだけ、白くて影を付ける。
+ * いちばん大きい字は主役の1つ（news.js。できた話が先）、その次が高さ、ほかは小さく。押せるものだけ、白くて影を付ける。
  * 色や大きさの変数は style.css の .nb-app にある。
  */
 /* ---------------------------------------------------------------- 結果（空の側） */
 .nb-result {
   position: absolute;
   left: calc(var(--kg-u) * 58);
-  top: calc(var(--kg-u) * 70);
+  top: calc(var(--kg-u) * 60);
   z-index: 2;
   display: none;
-  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 262);
-  min-width: calc(var(--kg-u) * 340);
+  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 280);      /* キャラクターの手前まで */
+  min-width: calc(var(--kg-u) * 324);
   pointer-events: none;
 }
 
@@ -29,18 +29,30 @@
   display: block;
 }
 
-/* カードは、いちばん長い行（「きのうの じぶんに +41m かち！」）に合わせて横にのびる。空の幅はこえない */
+/* カードは、いちばん長い行に合わせて横にのびる。空の幅はこえない。上から：主役の1つ → 高さ → 正解の数 → なおし（か、つぎの めあて） */
 .nb-res-card {
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
-  max-width: calc(59vw - var(--kg-u) * 76);     /* 空の幅（100% − 右の列 41%）から、左右のあきを引いた分 */
-  padding: calc(var(--kg-u) * 14) calc(var(--kg-u) * 20) calc(var(--kg-u) * 16);
+  max-width: calc(59vw - var(--kg-u) * 76);     /* 空の幅（100% − 右の列 41%）から、左右のあきを引いた分（背の低いカードは、キャラクターの頭の上まで のびてよい） */
+  padding: calc(var(--kg-u) * 14) calc(var(--kg-u) * 18) calc(var(--kg-u) * 16);
   border-radius: calc(var(--kg-u) * 26);
   text-align: center;
   color: #ffffff;
   background: rgba(30, 38, 110, 0.94);
   box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.22), 0 8px 0 rgba(12, 18, 70, 0.4);
+}
+
+/* なおしの一覧が付いた 背の高いカードは、横にのびない（キャラクターに かからない） */
+.nb-res-card[data-nao="1"] {
+  width: auto;
+  max-width: 100%;
+}
+
+/* 全問正解：カードそのものが 金の輪 */
+.nb-res-card[data-perfect="1"] {
+  background: linear-gradient(180deg, rgba(84, 58, 20, 0.96) 0%, rgba(38, 38, 104, 0.95) 46%);
+  box-shadow: inset 0 0 0 7px #ffd23e, inset 0 0 0 10px rgba(255, 246, 190, 0.75), 0 8px 0 rgba(12, 18, 70, 0.4), 0 0 calc(var(--kg-u) * 34) rgba(255, 214, 92, 0.85);
 }
 
 .nb-res-label {
@@ -49,20 +61,47 @@
 }
 
 .nb-res-alt {
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
   font-family: var(--kg-font-impact);
-  line-height: 1.1;
-  color: #ffe066;
+  line-height: 1.12;
+  color: #ffffff;
 }
 
 .nb-res-alt b {
-  font-size: calc(var(--kg-u) * 76);
+  font-size: calc(var(--kg-u) * 58);
   font-weight: normal;
   font-variant-numeric: tabular-nums;
 }
 
 .nb-res-alt span {
   margin-left: 0.15em;
-  font-size: calc(var(--kg-u) * 34);
+  font-size: calc(var(--kg-u) * 29);
+}
+
+.nb-res-card[data-mode="toku"] .nb-res-alt span {
+  font-family: var(--kg-font);
+  font-size: calc(var(--kg-u) * 27);
+}
+
+/* 足した高さ（金の輪・なおし）：数字の右下に */
+.nb-res-alt em {
+  display: block;
+  width: max-content;
+  margin: calc(var(--kg-u) * -2) auto 0;
+  padding: 0 0.8em 0.1em;
+  border-radius: 999px;
+  font-family: var(--kg-font);
+  font-style: normal;
+  font-size: calc(var(--kg-u) * 21);
+  line-height: 1.45;
+  color: #5a3200;
+  background: linear-gradient(180deg, #fff3b0 0%, #ffd23e 100%);
+}
+
+.nb-res-alt em:empty {
+  display: none;
 }
 
 .nb-res-ghost {
@@ -98,37 +137,78 @@
   color: rgba(255, 255, 255, 0.85);
 }
 
-.nb-res-row b {
-  font-size: 1.4em;
-  font-weight: normal;
-  color: #ffffff;
-}
-
 .nb-res-row em {
   font-style: normal;
   color: rgba(255, 255, 255, 0.7);
 }
 
-#resRow {
-  display: none;
-}
-
-#resRow.nb-on {
+/* 正解の数と、さいこうと くらべた話：小さく1行 */
+.nb-res-line {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: calc(var(--kg-u) * 3);
+  font-size: calc(var(--kg-u) * 20);
+  line-height: 1.3;
+  white-space: nowrap;
+  color: #ffffff;
 }
 
-#resRow b:empty,
-#resRow span:empty {
+.nb-res-line span:empty {
   display: none;
 }
 
-/* 主役の1つ（news.js の head）：高度のすぐ下に、大きく。はなれて見ても分かる大きさ */
+.nb-res-cmp {
+  font-size: 0.86em;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.nb-res-cmp[data-kind="near"],
+.nb-res-cmp[data-kind="nearDay"] {
+  color: #ffe78f;
+}
+
+/* なおし（shared/naoshi.js の一覧）。押せるのは「なおす」だけ */
+.nb-res-nao {
+  display: none;
+  margin-top: calc(var(--kg-u) * 9);
+  pointer-events: auto;
+}
+
+.nb-res-nao.nb-on {
+  display: block;
+}
+
+.nb-res-nao .kg-naoshi {
+  --kg-naoshi-bg: rgba(10, 14, 60, 0.5);
+  --kg-naoshi-title: #ffe78f;
+  --kg-naoshi-size: calc(var(--kg-u) * 19);
+  padding: 0.3em 0.7em 0.35em;
+  text-align: left;
+}
+
+.nb-res-nao .kg-naoshi-row {
+  min-height: 1.62em;
+}
+
+.nb-res-goal {
+  margin-top: calc(var(--kg-u) * 9);
+  font-size: calc(var(--kg-u) * 20);
+  white-space: nowrap;
+  color: #ffe78f;
+}
+
+.nb-res-goal:empty {
+  display: none;
+}
+
+/* 主役の1つ（news.js の head）：カードのいちばん上に、いちばん大きく。はなれて見ても分かる大きさ */
 .nb-res-head {
   display: none;
   align-items: center;
   justify-content: center;
   gap: calc(var(--kg-u) * 10);
-  margin: calc(var(--kg-u) * 9) auto 0;   /* 高度の数字から はなす（くっついていると「329m ひき算」と つづけて読める） */
+  margin: 0 auto calc(var(--kg-u) * 4);
   color: #ffffff;
 }
 
@@ -140,14 +220,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: calc(var(--kg-u) * 20);      /* 中の字は、ぜんぶ これの倍数（長い知らせは、ここを縮めて入れる。ui.js の fitHead） */
+  font-size: calc(var(--kg-u) * 24);      /* 中の字は、ぜんぶ これの倍数（長い知らせは、ここを縮めて入れる。ui.js の fitHead） */
   line-height: 1.15;
   white-space: nowrap;
 }
 
 .nb-res-headtx small {
   font-size: 1em;
-  color: rgba(255, 255, 255, 0.9);
+  color: #ffffff;
 }
 
 .nb-res-headtx small:empty {
@@ -170,42 +250,63 @@
 }
 
 .nb-res-headpic .nb-ico {
-  width: calc(var(--kg-u) * 48) !important;
-  height: calc(var(--kg-u) * 48) !important;
+  width: calc(var(--kg-u) * 52) !important;
+  height: calc(var(--kg-u) * 52) !important;
+}
+
+.nb-res-headpic .nb-ring {
+  width: calc(var(--kg-u) * 94) !important;
+  height: calc(var(--kg-u) * 94) !important;
+  animation: nb-ringturn 9s linear infinite;
+}
+
+@keyframes nb-ringturn {
+  to { transform: rotate(360deg); }
 }
 
 .nb-res-headpic .nb-medal {
-  width: calc(var(--kg-u) * 38);
-  height: calc(var(--kg-u) * 38);
-  margin: 0 0 0 calc(var(--kg-u) * -6);
+  width: calc(var(--kg-u) * 46);
+  height: calc(var(--kg-u) * 46);
+  margin: 0;
 }
 
-/* うれしい知らせは金色、計算が速くなった話は緑、おしい・いつもの高さは白 */
 .nb-res-head b {
   color: #ffe066;
   text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65), 0 0 calc(var(--kg-u) * 18) rgba(255, 220, 110, 0.5);
 }
 
-.nb-res-head[data-kind="grew"] b,
-.nb-res-head[data-kind="low"] b,
-.nb-res-head[data-kind="faster"] b,
-.nb-res-head[data-kind="miss"] b,
-.nb-res-head[data-kind="ok"] b,
-.nb-res-head[data-kind="fast"] b {
+/* はじめて とけた・こんどは せいかい：その計算を 大きく見せる */
+.nb-res-head[data-kind="first"] b,
+.nb-res-head[data-kind="again"] b {
+  font-size: 1.32em;
+}
+
+.nb-res-head[data-kind="first"] small,
+.nb-res-head[data-kind="again"] small {
+  font-size: 1.4em;
+}
+
+/* できるようになった話は緑、正解の数・とっくんは白 */
+.nb-res-head[data-kind="clear"] b,
+.nb-res-head[data-kind="first"] b,
+.nb-res-head[data-kind="again"] b,
+.nb-res-head[data-kind="up"] b,
+.nb-res-head[data-kind="grew"] b {
   color: #9dffd0;
   text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65);
 }
 
-.nb-res-head[data-kind="lose"] b,
-.nb-res-head[data-kind="usual"] b {
+.nb-res-head[data-kind="solved"] b,
+.nb-res-head[data-kind="toku"] b {
   color: #ffffff;
   text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65);
 }
 
-/* なかまに なった：白いカードにして、押せる（キャラクターの画面へ） */
+/* 会えた なかま：白いカードにして、押せる（図鑑へ） */
 .nb-res-head.nb-press {
   width: max-content;
   min-height: 72px;
+  margin-bottom: calc(var(--kg-u) * 8);
   padding: calc(var(--kg-u) * 2) calc(var(--kg-u) * 22) calc(var(--kg-u) * 4) calc(var(--kg-u) * 12);
   border-radius: calc(var(--kg-u) * 24);
   background: linear-gradient(180deg, #ffffff 0%, #fff3c4 100%);
@@ -214,8 +315,8 @@
 }
 
 .nb-res-head.nb-press .nb-ico {
-  width: calc(var(--kg-u) * 64) !important;
-  height: calc(var(--kg-u) * 64) !important;
+  width: calc(var(--kg-u) * 68) !important;
+  height: calc(var(--kg-u) * 68) !important;
 }
 
 .nb-res-head.nb-press small {
@@ -230,26 +331,6 @@
 .nb-res-head.nb-press.kg-pressed {
   transform: translateY(4px);
   box-shadow: 0 1px 0 rgba(168, 112, 12, 0.6);
-}
-
-/* 日ごとの秒数の小さな線 */
-.nb-res-spark {
-  display: none;
-  align-self: center;
-  width: calc(var(--kg-u) * 72);
-  height: calc(var(--kg-u) * 27);
-}
-
-.nb-res-spark.nb-on {
-  display: block;
-}
-
-.nb-res-was.nb-up {
-  color: #9dffd0 !important;
-}
-
-.nb-res-was:empty {
-  display: none;
 }
 
 .nb-res-near {
@@ -290,7 +371,17 @@
   box-shadow: inset 0 0 0 0.1em #d99a12, 0 0.08em 0 rgba(39, 51, 110, 0.5);
 }
 
-/* カードのいちばん上の行：そらランクの印（左）・見出し（まん中）・きょうのメダル（右。3 つまで）。重ならないよう1行に並べる */
+.nb-medal.nb-on[data-kind="rainbow"] {
+  background: radial-gradient(circle at 50% 46%, #ffffff 0%, #fff6fb 38%, rgba(255, 255, 255, 0) 41%), conic-gradient(#ff7d8f, #ffc05c, #ffee80, #8ee59c, #6cc8ff, #c09cff, #ff7d8f);
+  box-shadow: 0 0 0 0.06em #ffffff, 0 0 0.5em rgba(255, 190, 240, 0.9);
+}
+
+.nb-medal.nb-on[data-kind="kiwami"] {
+  background: radial-gradient(circle at 50% 42%, #fff6c2 0%, #ffd23e 26%, #3a2f7a 30%, #1a1550 72%, #ffd23e 76%);
+  box-shadow: 0 0 0 0.06em #fff3b0, 0 0 0.55em rgba(255, 214, 92, 1);
+}
+
+/* タイムアタックの結果のいちばん上の行：種目の名前（まん中）・メダル（右） */
 .nb-res-top {
   display: flex;
   align-items: center;
@@ -302,25 +393,10 @@
   flex: 1 1 auto;
 }
 
-.nb-res-ranktag {
-  display: none;
-  flex: none;
-  padding: 0.12em 0.7em;
-  border-radius: 999px;
-  font-size: calc(var(--kg-u) * 16);
-  white-space: nowrap;
-  color: var(--nb-ink);
-  background: #ffe066;
-}
-
-.nb-res-ranktag.nb-on {
-  display: block;
-}
-
 .nb-res-medals {
   display: none;
   flex: none;
-  font-size: calc(var(--kg-u) * 22);
+  font-size: calc(var(--kg-u) * 24);
 }
 
 .nb-res-medals.nb-on {
@@ -331,7 +407,7 @@
   margin: 0 0 0 0.25em;
 }
 
-/* カードの下の札：図鑑に ふえたもの（見つけた星座・空のなかま）。白くて影がある＝押せる。押すと図鑑の その場所へ */
+/* カードの下の札：なかまになった子・図鑑に ふえたもの。白くて影がある＝押せる。押すと その場所へ */
 .nb-tag {
   display: none;
   align-items: center;
@@ -367,6 +443,17 @@
   box-shadow: 0 1px 0 rgba(39, 51, 110, 0.45), 0 0 0 3px rgba(255, 255, 255, 0.8);
 }
 
+.nb-tag.nb-friend {
+  font-size: calc(var(--kg-u) * 21);
+  background: linear-gradient(180deg, #fffdf0 0%, #ffe38a 100%);
+  box-shadow: 0 5px 0 rgba(168, 112, 12, 0.6), 0 0 calc(var(--kg-u) * 20) rgba(255, 220, 110, 0.8);
+}
+
+.nb-tag.nb-friend .nb-ico {
+  width: calc(var(--kg-u) * 58) !important;
+  height: calc(var(--kg-u) * 58) !important;
+}
+
 .nb-tag-pics {
   display: flex;
   flex: none;
@@ -398,4 +485,51 @@
   .nb-tag {
     max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 250);
   }
+}
+
+/* ---------------------------------------------------------------- なおしの画面（shared/naoshi.js）：空の色と、左に立つ子 */
+.kg-nao {
+  --kg-nao-bg: linear-gradient(180deg, #1c2468 0%, #3b3f9e 55%, #7a62c4 100%);
+  --kg-nao-side: 41%;
+  z-index: 40;
+}
+
+.nb-nao-chara {
+  position: absolute;
+  left: 3%;
+  bottom: 0;
+  width: calc(var(--kg-u) * 330);
+  height: calc(var(--kg-u) * 250);
+}
+
+/* 「おわる」は左上に（下は、いっしょに とんだ子の場所） */
+.kg-nao .kg-nao-quit {
+  top: calc(var(--kg-u) * 16 + var(--kg-safe-t));
+  bottom: auto;
+}
+
+/* ことば（「なおった！」）は、その子の となりに出す（重ならない） */
+.kg-nao .kg-nao-word {
+  padding-left: calc(var(--kg-u) * 250);
+  font-size: calc(var(--kg-u) * 38);
+  word-break: keep-all;          /* 「ヒントで とけ／た！」と、言葉の途中で折らない（空白で折る） */
+  overflow-wrap: break-word;
+}
+
+.kg-nao .kg-nao-word.kg-huge {
+  font-size: calc(var(--kg-u) * 48);
+}
+
+.kg-nao .kg-nao-word.kg-soft {
+  font-size: calc(var(--kg-u) * 26);
+}
+
+.kg-nao[data-side="left"] .kg-nao-word {
+  padding-right: calc(var(--kg-u) * 250);
+  padding-left: 0;
+}
+
+.kg-nao[data-side="left"] .nb-nao-chara {
+  left: auto;
+  right: 3%;
 }

@@ -1,5 +1,5 @@
 /*
- * ほしのぼり — 入口の先の画面（タイムアタックの種目・図鑑・わたしの星空・キャラクター）と、タイムアタック（もどる・吹き出し・結果）。
+ * ほしのぼり — 入口の先の画面（タイムアタックの種目・図鑑・キャラクター）と、タイムアタック（もどる・吹き出し・結果）。
  * 大きさは --kg-u（1024×768 での 1px）で決める。4 つの画面サイズ（1024×768 / 1180×820 / 1180×700 / 1366×1024）で崩れないこと。
  */
 
@@ -26,7 +26,6 @@
 .nb-app[data-scene="toku"] .nb-sheet,
 .nb-app[data-scene="drills"] .nb-sheet,
 .nb-app[data-scene="zukan"] .nb-sheet,
-.nb-app[data-scene="hoshi"] .nb-sheet,
 .nb-app[data-scene="chara"] .nb-sheet {
   display: flex;
 }
@@ -244,15 +243,68 @@
   height: calc(var(--kg-u) * 46) !important;
 }
 
-/* ---- 図鑑 */
-.nb-zoogrid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
+/* ---- 図鑑：道ごとに1段（左に道の絵と名前、右に その道の なかま） */
+.nb-zkway {
+  display: flex;
+  align-items: stretch;
   gap: calc(var(--kg-u) * 12);
-  padding-bottom: calc(var(--kg-u) * 16);
+  margin-bottom: calc(var(--kg-u) * 12);
+  padding: calc(var(--kg-u) * 8);
+  border-radius: calc(var(--kg-u) * 24);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.nb-zkway-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 4);
+  width: calc(var(--kg-u) * 132);
+  text-align: center;
+}
+
+.nb-zkway-head canvas {
+  width: calc(var(--kg-u) * 124);
+  height: calc(var(--kg-u) * 88);
+  border-radius: calc(var(--kg-u) * 16);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.5);
+}
+
+.nb-zkway-head b {
+  font-size: calc(var(--kg-u) * 20);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.nb-zkway-head small {
+  font-size: calc(var(--kg-u) * 13);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.nb-zkway.nb-yet .nb-zkway-head canvas {
+  opacity: 0.45;
+}
+
+.nb-zkway.nb-yet .nb-zoocard {
+  opacity: 0.6;
+}
+
+.nb-zk-top {
+  margin-top: 0;
+}
+
+.nb-zoogrid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: calc(var(--kg-u) * 9);
 }
 
 .nb-zoocard {
+  word-break: keep-all;          /* ことばの とちゅうで おらない（空白で おる） */
+  overflow-wrap: break-word;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -280,98 +332,28 @@
 }
 
 .nb-zoo-pic .nb-ico {
-  width: calc(var(--kg-u) * 84) !important;
-  height: calc(var(--kg-u) * 84) !important;
+  width: calc(var(--kg-u) * 74) !important;
+  height: calc(var(--kg-u) * 74) !important;
 }
 
 .nb-zoocard b {
-  font-size: calc(var(--kg-u) * 19);
+  font-size: calc(var(--kg-u) * 16.5);
   font-weight: normal;
-  white-space: nowrap;
+  line-height: 1.2;
 }
 
 .nb-zoocard span {
-  padding: 0 4px;
+  padding: 0 2px;
   font-size: calc(var(--kg-u) * 13.5);
   line-height: 1.25;
   color: rgba(255, 255, 255, 0.72);
   white-space: pre-line;
 }
 
-/* ---- わたしの星空 */
-.nb-hs-how {
-  margin: 0 0 calc(var(--kg-u) * 10);
-  font-size: calc(var(--kg-u) * 18);
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.nb-hs-cols {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: calc(var(--kg-u) * 14);
-  align-items: start;
-}
-
-.nb-hs-col {
-  padding: calc(var(--kg-u) * 10) calc(var(--kg-u) * 14) calc(var(--kg-u) * 12);
-  border-radius: calc(var(--kg-u) * 20);
-  background: rgba(14, 19, 78, 0.76);
-  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.16);
-}
-
-.nb-hs-done {
-  background: rgba(58, 48, 30, 0.72);
-  box-shadow: inset 0 0 0 2.5px rgba(255, 224, 102, 0.6);
-}
-
-.nb-hs-sky {
-  display: block;
-  width: 100%;
-  margin-bottom: calc(var(--kg-u) * 6);
-  border-radius: calc(var(--kg-u) * 12);
-  background: rgba(8, 11, 48, 0.55);
-}
-
-.nb-hs-col h3 {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 0 0 calc(var(--kg-u) * 6);
-  font-size: calc(var(--kg-u) * 22);
-  font-weight: normal;
-  color: #ffe78f;
-}
-
-.nb-hs-col h3 em {
-  font-style: normal;
-  font-size: 1.2em;
-  color: #ffffff;
-}
-
-.nb-hs-item {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--kg-u) * 8);
-  min-height: calc(var(--kg-u) * 40);
-  font-size: calc(var(--kg-u) * 23);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.nb-hs-item .nb-ico {
-  width: calc(var(--kg-u) * 34) !important;
-  height: calc(var(--kg-u) * 34) !important;
-}
-
-.nb-hs-empty {
-  font-size: calc(var(--kg-u) * 17);
-  color: rgba(255, 255, 255, 0.6);
-}
-
 /* ---- キャラクター */
 .nb-chgrid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: calc(var(--kg-u) * 10);
   padding: calc(var(--kg-u) * 8) 0 calc(var(--kg-u) * 18);
 }
@@ -381,8 +363,8 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  min-height: calc(var(--kg-u) * 180);
-  padding: calc(var(--kg-u) * 10) 2px calc(var(--kg-u) * 10);
+  min-height: calc(var(--kg-u) * 176);
+  padding: calc(var(--kg-u) * 8) 2px calc(var(--kg-u) * 10);
   border: 0;
   border-radius: calc(var(--kg-u) * 20);
   font-family: var(--kg-font);
@@ -408,8 +390,8 @@
 }
 
 .nb-chcard .nb-ico {
-  width: calc(var(--kg-u) * 104) !important;
-  height: calc(var(--kg-u) * 104) !important;
+  width: calc(var(--kg-u) * 116) !important;
+  height: calc(var(--kg-u) * 116) !important;
 }
 
 .nb-chcard b {
@@ -424,8 +406,12 @@
 }
 
 .nb-chcard span {
-  font-size: calc(var(--kg-u) * 13.5);
+  font-size: calc(var(--kg-u) * 15);
   line-height: 1.25;
+  color: #3f5aa8;
+}
+
+.nb-chcard.nb-lock span {
   color: rgba(255, 255, 255, 0.75);
 }
 
@@ -535,7 +521,6 @@
 .nb-app[data-scene="toku"] .nb-side,
 .nb-app[data-scene="drills"] .nb-side,
 .nb-app[data-scene="zukan"] .nb-side,
-.nb-app[data-scene="hoshi"] .nb-side,
 .nb-app[data-scene="chara"] .nb-side {
   visibility: hidden;
 }
@@ -631,20 +616,18 @@
   box-shadow: inset 0 0 0 4px #ffe066, 0 0 calc(var(--kg-u) * 18) rgba(255, 220, 110, 0.8);
 }
 
-/* ---------------------------------------------------------------- 図鑑・キャラクター・にがて の見出し（上に3つ。いま見ているものが白） */
+/* ---------------------------------------------------------------- 図鑑・キャラクター の見出し（上に2つ。いま見ているものが白） */
 .nb-tabs {
   display: none;
   gap: calc(var(--kg-u) * 10);
 }
 
 .nb-app[data-scene="zukan"] .nb-tabs,
-.nb-app[data-scene="hoshi"] .nb-tabs,
 .nb-app[data-scene="chara"] .nb-tabs {
   display: flex;
 }
 
 .nb-app[data-scene="zukan"] .nb-sheet-title,
-.nb-app[data-scene="hoshi"] .nb-sheet-title,
 .nb-app[data-scene="chara"] .nb-sheet-title {
   display: none;
 }
@@ -667,8 +650,7 @@
 }
 
 .nb-app[data-scene="zukan"] #tabZukan,
-.nb-app[data-scene="chara"] #tabChara,
-.nb-app[data-scene="hoshi"] #tabHoshi {
+.nb-app[data-scene="chara"] #tabChara {
   color: var(--nb-ink);
   background: #ffffff;
   box-shadow: 0 4px 0 rgba(8, 11, 48, 0.5);

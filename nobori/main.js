@@ -39,10 +39,15 @@
 
   Sfx.setVolume(settings);
   NB.Art.init(color);
-  G.init({ profile: profile, rng: rng });
+  // ランチャーから直接入る入口：?go=toku:pi（とっくんが そのまま始まる）・?go=ta（タイムアタックの種目の一覧）
+  var go = String(P.query('go') || ''), goToku = /^toku:([a-z]+)$/.exec(go), goId = goToku ? ({ rev: 'inv', gyaku: 'inv', kufu: 'trick' }[goToku[1]] || goToku[1]) : '';
+  if (goId && !NB.Toku.find(profile.grade, goId)) goId = '';
+  G.init({ profile: profile, rng: rng, way: P.query('way'), keepToku: false });      // ?way=umi は確認用（その道から始める）
   var save = G.S.save;
+  if (goId) NB.Toku.pick(save, goId, Date.now());
   // キャラクター：?chara= は確認用（まだ なかまでないキャラクターも出せる）。保存にあるものは、なかまになっているときだけ
-  var chara = NB.Art.chara[P.query('chara')] ? P.query('chara') : C.charaOpen(save, save.chara) ? save.chara : profile.grade >= 4 ? 'hoshi' : 'usagi';
+  var picked = C.charaOpen(save, save.chara), chara = NB.Art.chara[P.query('chara')] ? P.query('chara') : picked ? save.chara : C.starters(profile.grade)[0];
+  var pickFirst = (!picked && !P.query('chara')) || P.query('pick') === '1';      // まだ選んでいない子：タイトルに「だれと とぶ？」を出す（1タップで選んで、そのまま始まる）
   UI.init({ tx: tx, profile: profile, pad: pad, save: save });
   R.init($('sky'), { tx: tx, color: color, chara: chara });
   Home.init({ tx: tx, profile: profile });
@@ -57,31 +62,55 @@
   pad.onKey(G.onKey);
 
   // 最初のタップ：指を離した瞬間に音を解除する（iOS は pointerdown を「ユーザー操作」と認めない）
-  P.onTap($('btnStart'), function () {
+  function start() {
     Sfx.unlock();
     Sfx.start();
     G.start();
     requestAnimationFrame(G.holdStart);       // 待機の画面が1回 描かれてから、もう一度数えなおす（画面づくりが重い端末でも、2度たたきの守りが短くならない）
-  }, { on: 'up', sound: false });
+  }
+  P.onTap($('btnStart'), start, { on: 'up', sound: false });
+  if (pickFirst) {
+    app.setAttribute('data-pick', '1');
+    Home.pick(C.starters(profile.grade), function (id) {
+      if (G.S.scene !== 'title') return;
+      Hub.wear(id);
+      start();
+      Sfx.poke(id, 0);
+      R.joy(0.1);
+      app.removeAttribute('data-pick');
+      NB.Game._.ev('pick', { id: id });
+    });
+  }
+  // タイトルに立っている子を つつくと、その子が こたえる
+  P.onTap($('titleChara'), function () { NB.RenderTitle.poke(tx.pokeSay[R.charaId()], function (k) { Sfx.unlock(); Sfx.poke(R.charaId(), k); }); }, { on: 'up', sound: false });
   P.onTap($('btnPause'), function () { G.pause('button'); });
   P.onTap($('btnResume'), function () { G.resume(); }, { on: 'up' });
   P.onTap($('btnQuit'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnQuit2'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnTitleBack'), function () { G.quit(); }, { on: 'up' });
-  // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる。図鑑の中の見出し（ずかん・キャラ・にがて）も同じ
+  // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる。図鑑の中の見出し（ずかん・キャラ）も同じ
   ['toku', 'drills', 'zukan'].forEach(function (name) {
     P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
   });
-  ['zukan', 'chara', 'hoshi'].forEach(function (name) {
+  ['zukan', 'chara'].forEach(function (name) {
     P.onTap(document.querySelector('.nb-tabs [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
   });
   // 結果の知らせ：なかまになった子・図鑑に ふえたものは、押すと その場所へ行く
-  P.onTap($('resHead'), function () { if ($('resHead').classList.contains('nb-press')) Hub.open('chara', { fresh: true }); }, { on: 'up', sound: false });
-  P.onTap($('resTag'), function () { Hub.open('zukan', { fresh: true }); }, { on: 'up', sound: false });
+  P.onTap($('resHead'), function () { if ($('resHead').classList.contains('nb-press')) Hub.open('zukan', { fresh: true }); }, { on: 'up', sound: false });
+  P.onTap($('resTag'), function () { Hub.open($('resTag').getAttribute('data-kg-act') === 'new-chara' ? 'chara' : 'zukan', { fresh: true }); }, { on: 'up', sound: false });
   // タイトルの絵を押した子に、どこを押すのかを見せる（ボタンが1回はずむ）
-  P.onTap($('title'), function (e) { if (!e.target.closest || !e.target.closest('button')) UI.pokeStart(); }, { sound: false });
+  P.onTap($('title'), function (e) { if (e.target !== $('titleChara') && (!e.target.closest || !e.target.closest('button'))) UI.pokeStart(); }, { sound: false });
   P.onTap($('btnBack'), function () { Hub.back(); }, { on: 'up' });
   P.onTap($('btnDrillBack'), function () { Hub.back(); }, { on: 'up' });
+
+  // 直接入る入口：タイトルをとばして、すぐ始められる所へ。音は、最初に画面をさわって 指を離したときに解除される
+  function goStart() {
+    if (!goToku && go !== 'ta') return;                     // その学年に無い特訓なら、ふつうの回の待機の画面を出す
+    var off = function () { Sfx.unlock(); };
+    window.addEventListener('pointerup', off, { once: true });
+    G.start();
+    if (go === 'ta') Hub.open('drills', { force: true });
+  }
 
   window.__KG = {
     game: 'nobori',
@@ -102,6 +131,7 @@
   R.portrait($('titleArt'), chara);
   P.loadFonts(['KG Round', 'KG Impact', 'KG Pop'], 2500).then(function () {
     R.relayout();
+    goStart();
     P.loop(function (dt, now) {
       if (Drill.active()) {
         // タイムアタックの間は、階段の絵（drillview.js）
@@ -109,6 +139,8 @@
         NB.DrillView.frame(dt);
         return;
       }
+      NB.Puppet.tick(dt);
+      if (G.S.scene === 'title') { NB.RenderTitle.frame(dt); return; }        // タイトルの間は、かくれている空を描かない
       G.update(dt, now);
       UI.tick(dt);
       R.frame(dt);

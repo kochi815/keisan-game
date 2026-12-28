@@ -1,13 +1,12 @@
 /*
  * ほしのぼり — 自分で選ぶ「とっくん」。DOM に依存しない（Node からも require できる）。
- * 待機・結果の画面の下のボタンから、きょう多く出してほしい計算の組を1つ選ぶ（はじめは「おまかせ」。選ばなくても、答えれば始まる）。
- * 選んだ組の計算が、流星ダッシュと ふみきり星に はっきり多く出る（flow.js の toku）。期限の来た復習は、いつもどおり先に出る。
+ * 待機・結果の画面の下のボタン（小5は、ランチャーのホームからも ?go=toku:pi）で、練習したい計算の組を1つ選ぶ。はじめは「おまかせ」。
  *
- * 決まり（プレイテスト3周目）：
- *   ・組は tune.js の TOKU。まだ会っていない計算ばかりの組は出さない（合わせて TOKU_MIN_N 問）。DOCK_AT.toku 回目のプレイのあとから
- *   ・しばらく やっていない組が先頭（3週目になると、いちどできた計算は おまかせでは ほとんど出ない。そこへもどる道になる）
- *   ・選んだものは その日のあいだ続き、次の日は「おまかせ」にもどる
- *   ・結果の1行は、「いま のばしている計算」のかわりに、とっくんの問題数と秒数を言う（news.js）
+ * 決まり（仕上げの版。docs/spec-final.md 8.4）：
+ *   ・選ぶと、つぎの1回が「とっくん」になる：時計なし・TOKU_N 問・1問目から選んだ計算（flow.js の focus）。答えるたびに空をのぼる。
+ *     高さは たびに足すが、ベスト・相手・いつもの高さには入れない（meta.js の finishToku）
+ *   ・組は tune.js の TOKU。小2は、会ったことのある計算の組だけ（TOKU_MIN_N 問）
+ *   ・選んだものは、ゲームを閉じるまで続く。つぎに開いたら「おまかせ」（ふつうのフライト）
  *
  *   NB.Toku.list(save, learn, grade, now, sm)  → [{ id, skills, n（これまでに解いた数）, ago（何回ぶん やっていないか。Infinity＝控えが無い）, old（しばらく やっていない）}]
  *   NB.Toku.current(save, grade, now)          → null（おまかせ）| { id, skills }
@@ -23,14 +22,14 @@
   function find(grade, id) { return groups(grade).filter(function (g) { return g.id === id; })[0] || null; }
 
   function list(save, learn, grade, now, sm) {
-    if (!((save.flights || 0) >= T().DOCK_AT.toku)) return [];
+    if (!((save.flights || 0) >= (grade >= 4 ? T().DOCK_AT_G5 : T().DOCK_AT).toku)) return [];
     var by = {}, f = save.flights || 0;
     try { sm = sm || globalThis.KG.Learn.summary(learn, now); } catch (e) { return []; }
     sm.skills.forEach(function (s) { by[s.id] = s; });
     var out = groups(grade).map(function (g, i) {
       var n = g.skills.reduce(function (a, id) { return a + (by[id] ? by[id].n : 0); }, 0), at = save.tokuAt[g.id];
       return { id: g.id, skills: g.skills, n: n, ago: at != null ? f - at : Infinity, i: i, old: false };
-    }).filter(function (g) { return g.n >= T().TOKU_MIN_N; });
+    }).filter(function (g) { return g.n >= (grade >= 4 ? T().TOKU_MIN_N.g5 : T().TOKU_MIN_N.g2); });
     // しばらく やっていない組（TOKU_OLD 回ぶん より前）を先頭に。ほかは決まった順（毎回ならびが替わると、位置で覚えられない）
     out.forEach(function (g) { g.old = isFinite(g.ago) && g.ago >= T().TOKU_OLD; });
     return out.sort(function (a, b) { return (b.old - a.old) || (a.old ? b.ago - a.ago : 0) || a.i - b.i; });

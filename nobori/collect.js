@@ -9,17 +9,20 @@
  *   NB.Collect.tabi(save, grade)   → { total, goal, lap, into, left, frac, dest（いまの行き先の id）, marks:[{ id, at, open }] }
  *                                    はじめの行き先は月（goal＝TABI_PLAYS 回ぶん）。着いたら 火星 → 木星 → 土星 …（DESTS。1つ 10〜30 回ぶん）。lap＝着いた数、into・goal は いまの区間の中
  *   NB.Collect.destOf(i)           → { id, plays }   i 番目の行き先（0＝月）
- *   NB.Collect.zooList(save)       → [{ id, zone, kind, open, left（あと何日。kind が 'days' のとき）}]
- *   NB.Collect.charaList(save, grade) → [{ id, open, left（あと何 m）}]
+ *   NB.Collect.zooList(save)       → [{ id, way, tier, zone, kind, need, open, left（あと何回。visits のとき）, reached（その段に届いたことがある）, been（その道に行ったことがある）}]
+ *   NB.Collect.charaList(save, grade) → [{ id, open, left（あと何 m）}]   はじめから選べる子（学年で順がちがう）→ なかまになる順
+ *   NB.Collect.starters(grade)     → はじめに選ぶ画面に出す4人の id（先頭が、選ばないときの1人）
  *   NB.Collect.nearReward(save, grade) → { id（キャラクター。全部なかまになったら null）, left（あと何 m） }  たびの いちばん近い ごほうび
- *   NB.Collect.firstZoo(save, zone)    → id | null   そのゾーンに はじめて届いたら会える なかま（もう会っていれば null）
+ *   NB.Collect.meet(save, { way, tier, miss, combo, over, met, free }) → id | null   いま会える なかま（とんでいる間に frame.js が呼ぶ。free ＝ もう この回の数だけ会った：景色のものだけ）
  *   NB.Collect.addHalf(save, grade, alt, now, con) → { charas }   途中でやめた回の高さを、累計にだけ足す（ベスト・メダル・基準高度には使わない。星座さがしは つづきを持ちこす）
  *   NB.Collect.today(save, learn, grade, now, opp)  → { flights, ghost, cont, due, tabi, reward, usual（いつもの高さ）, medals, medalN（これまでの合計）, dock:{…}, fresh:{…}, tabs:{…}（ずかんの中の印）,
- *                                                      invite, toku（とっくんの組の一覧）, tokuNow（選んでいる組の id）, star（つぎに さがす星座の id）, starUp（それが銀→金の回か）}
+ *                                                      goal（つぎの回の めあて。aimOf）, invite, toku（とっくんの組の一覧）, tokuNow（選んでいる組の id）, star（つぎに さがす星座の id）, starUp（それが銀→金の回か）}
  *   NB.Collect.invite(learn, save, now, list)       → null | { id, name, kind:'medal'|'self'|'first', medal, gap, best, n }   タイムアタックへの さそい
  *   NB.Collect.drillList(learn, save, now)          → [{ id, name, n, best, medal, next, last, when, plays, rec }]（その子に合う種目だけ。
  *                                                      うしろに、まだ開いていない種目 { id, name, n, locked:true, need（あと何問） } がつく）
- *   NB.Collect.nextGoal(def, best)                  → 次の目標 { kind:'bronze'|'silver'|'gold'|'self', at, gap }（金のあとは自分のベストの少し先）
+ *   NB.Collect.nextGoal(def, best)                  → 次の目標 { kind:'bronze'|'silver'|'gold'|'rainbow'|'kiwami'|'self', at, gap }（つぎのメダルが遠いとき・ぜんぶ取ったあとは、自分のベストの少し先）
+ *   NB.Collect.medalAt(def, kind)                   → そのメダルの タイム（ms。虹・極は tune.js の DRILL_TOP から）／medalOf(def, ms) → そのタイムで取れる いちばん上のメダル | null
+ *   NB.Collect.aimOf(save, grade, now, way)        → つぎの回の めあて | null。{ kind:'chara'（つぎの1回で なかまになる id）|'zoo'（つぎの道で会えそう：how, z）|'over'（延長の記録 n）|'ring'（全問正解の金の輪）}
  *   NB.Collect.drillDone(save, id, run, rep)        タイムアタック1回ぶんを控える（ゴースト用の、1問ごとの通過タイム）
  *   NB.Collect.drillGhost(save, id, n, bestMs)      → [ms…] | null  ベストの回の通過タイム
  *
@@ -27,26 +30,33 @@
  *   zoo { id: はじめて会った日 }, zoneDays { zoneId: { n: 届いた日の数, d: さいごに届いた日 } },
  *   tabiGoal（たびのゴール m。はじめの1プレイの高度から決めて、動かさない＝「つきまで あと◯m」が遠ざからない）, charas { id: なかまになった日 },
  *   drills { id: { n, best:{ ms, splits, t }, last:{ ms, t } } },
- *   seen { drills, zukan, hoshi, chara, zoo, charas, cleared, stars, n:{ 入口: 結果の画面で見た回数 } }（入口の「あたらしい」印）
+ *   seen { drills, zukan, chara, zoo, charas, cleared, stars, n:{ 入口: 結果の画面で見た回数 } }（入口の「あたらしい」印）
  */
 (function () {
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
 
-  // 図鑑：ゾーンごとに 2 つ。first＝はじめて届いた、days＝届いた日が ZOO_DAYS[ゾーン] たまった
+  // 図鑑の なかま：道（ways.js）ごとに、会える段（tier 0〜5）と 会い方が決まっている。会うまでは、空にもタイトルにも出さない。
+  //   kind  'reach' はじめて その段に届いた／'visits' その段に need 回 届いた（同じ道に くり返し行くほど会える）／
+  //         'clean' まちがえずに その段まで来た／'combo' れんぞく need 問で その段にいる
+  //         'over' 延長フライトで need 問 とんだ（その段まで来た回で）
+  //   free ＝ 1回に会える数（MET_PER_RUN）に数えない：空の景色に見えるもの（オーロラ・ほたる・地球）は、見えたときに かならず会う（「さっき見たのに ？？？」にしない）。also ＝ ほかの道の、同じものが見える段
+  //   need の数は、2週間（1日3回）で全部は そろわないように置いた。腕前（clean・combo・over）なら、はじめの日からでも会える
   var ZOO = [
-    { id: 'bird', zone: 'town', kind: 'first' }, { id: 'balloon', zone: 'town', kind: 'days' },
-    { id: 'rainbow', zone: 'cloud', kind: 'first' }, { id: 'plane', zone: 'cloud', kind: 'days' },
-    { id: 'geese', zone: 'sunset', kind: 'first' }, { id: 'firststar', zone: 'sunset', kind: 'days' },
-    { id: 'meteor', zone: 'stars', kind: 'first' }, { id: 'sat', zone: 'stars', kind: 'days' },
-    { id: 'aurora', zone: 'aurora', kind: 'first' }, { id: 'comet', zone: 'aurora', kind: 'days' },
-    { id: 'moonrabbit', zone: 'moon', kind: 'first' }, { id: 'earth', zone: 'moon', kind: 'days' },
+    { id: 'bird', way: 'machi', tier: 0, kind: 'reach' }, { id: 'rainbow', way: 'machi', tier: 1, kind: 'reach' },
+    { id: 'ice', way: 'okashi', tier: 1, kind: 'reach' }, { id: 'gumi', way: 'okashi', tier: 2, kind: 'visits', need: 4 }, { id: 'balloon', way: 'okashi', tier: 2, kind: 'combo', need: 20 }, { id: 'konpei', way: 'okashi', tier: 4, kind: 'clean' }, { id: 'purin', way: 'okashi', tier: 5, kind: 'over', need: 8 },
+    { id: 'iruka', way: 'umi', tier: 1, kind: 'reach' }, { id: 'plane', way: 'umi', tier: 2, kind: 'visits', need: 3 }, { id: 'kujira', way: 'umi', tier: 3, kind: 'combo', need: 25 }, { id: 'kurage', way: 'umi', tier: 3, kind: 'visits', need: 6 }, { id: 'kame', way: 'umi', tier: 5, kind: 'clean' },
+    { id: 'kessho', way: 'yuki', tier: 1, kind: 'reach' }, { id: 'yukiusagi', way: 'yuki', tier: 2, kind: 'visits', need: 4 }, { id: 'aurora', way: 'yuki', tier: 3, kind: 'reach', free: true, also: { machi: 4, yoru: 4 } }, { id: 'shirokuma', way: 'yuki', tier: 4, kind: 'clean' }, { id: 'yukidaruma', way: 'yuki', tier: 3, kind: 'combo', need: 35 },
+    { id: 'hotaru', way: 'mori', tier: 0, kind: 'reach', free: true }, { id: 'fukuro', way: 'mori', tier: 3, kind: 'visits', need: 4 }, { id: 'firststar', way: 'mori', tier: 2, kind: 'combo', need: 15 }, { id: 'ryu', way: 'mori', tier: 4, kind: 'clean' }, { id: 'moonrabbit', way: 'mori', tier: 5, kind: 'reach' },
+    { id: 'kuroneko', way: 'yoru', tier: 1, kind: 'reach' }, { id: 'geese', way: 'yoru', tier: 2, kind: 'visits', need: 6 }, { id: 'meteor', way: 'yoru', tier: 3, kind: 'combo', need: 30 }, { id: 'ufo', way: 'yoru', tier: 4, kind: 'clean' }, { id: 'fune', way: 'yoru', tier: 5, kind: 'over', need: 12 },
+    { id: 'earth', way: 'uchuu', tier: 1, kind: 'reach', free: true, also: { machi: 4, umi: 4, mori: 4, yoru: 4 } }, { id: 'sat', way: 'uchuu', tier: 2, kind: 'visits', need: 3 }, { id: 'comet', way: 'uchuu', tier: 3, kind: 'visits', need: 8 }, { id: 'alien', way: 'uchuu', tier: 4, kind: 'clean' }, { id: 'hikoushi', way: 'uchuu', tier: 5, kind: 'reach' }, { id: 'robo', way: 'uchuu', tier: 3, kind: 'combo', need: 40 },
   ];
-  var BASE_CHARAS = ['usagi', 'hoshi', 'neko', 'hikouki'];        // 最初から選べる
-  var EXTRA_CHARAS = ['penguin', 'kitsune', 'rocket'];           // たびが進むと なかまになる
+  // はじめから選べる子（小5は、ロケットも）。はじめの画面に出す順。先頭が、選ばないときの1人
+  var BASE = { g2: ['usagi', 'neko', 'hoshi', 'hikouki'], g5: ['rocket', 'hikouki', 'hoshi', 'neko', 'usagi'] };
+  var BASE_CHARAS = BASE.g2, EXTRA_CHARAS = ['penguin', 'kitsune', 'doragon', 'glider', 'rocket'];      // どの学年でも選べる子／なかまになる子（ぜんぶ）
   // 学年のはじめの種目（まだ記録の少ない子にも、いつも出す）
   var DRILL_BASE = { 2: ['tashi10', 'hiki10'], 5: ['inv10', 'pi', 'kuku_all_5', 'div_all'] };
-  var MEDALS = ['bronze', 'silver', 'gold'];
+  var MEDALS = ['bronze', 'silver', 'gold', 'rainbow', 'kiwami'];      // タイムアタック。虹・極は、エンジンの3つの上にゲームで足したもの
 
   function T() { return NB.Tune; }
   function M() { return NB.Meta; }
@@ -58,6 +68,8 @@
     var k;
     g.zoo = obj(g.zoo);
     g.zoneDays = obj(g.zoneDays);
+    g.metN = obj(g.metN);
+    for (k in g.metN) if (!Array.isArray(g.metN[k])) delete g.metN[k];
     for (k in g.zoneDays) {
       var z = g.zoneDays[k];
       if (!z || typeof z !== 'object') { delete g.zoneDays[k]; continue; }
@@ -93,7 +105,9 @@
   function goalOf(save, grade) {
     return save.tabiGoal > 0 ? save.tabiGoal : goalFrom(save.ref, grade);
   }
-  function charaAt(goal, id) { return Math.max(100, Math.round(goal * T().TABI_CHARA[id] / 100) * 100); }
+  function rate(grade) { return grade >= 4 ? T().TABI_CHARA.g5 : T().TABI_CHARA.g2; }
+  function extras(grade) { return Object.keys(rate(grade)); }          // なかまになる順
+  function charaAt(goal, id, grade) { return Math.max(100, Math.round(goal * rate(grade)[id] / 100) * 100); }
 
   function legOf(goal, k) { return Math.max(500, Math.round(goal * destOf(k).plays / T().TABI_PLAYS / 100) * 100); }
   // 累計 total のとき、何番目の行き先へ向かっているか { lap, into, len }
@@ -107,29 +121,34 @@
     var goal = goalOf(save, grade), total = Math.max(0, save.total || 0), a = legAt(goal, total);
     return {
       total: total, goal: a.len, lap: a.lap, into: a.into, left: a.len - a.into, frac: a.into / a.len, dest: destOf(a.lap).id,
-      marks: EXTRA_CHARAS.map(function (id) { return { id: id, at: charaAt(goal, id), open: !!save.charas[id] }; }),
+      marks: extras(grade).map(function (id) { return { id: id, at: charaAt(goal, id, grade), open: !!save.charas[id] }; }),
     };
   }
 
   function charaList(save, grade) {
     var goal = goalOf(save, grade), total = save.total || 0;
-    return BASE_CHARAS.map(function (id) { return { id: id, open: true, left: 0 }; })
-      .concat(EXTRA_CHARAS.map(function (id) { return { id: id, open: !!save.charas[id], left: Math.max(0, charaAt(goal, id) - total) }; }));
+    return (grade >= 4 ? BASE.g5 : BASE.g2).map(function (id) { return { id: id, open: true, left: 0 }; })
+      .concat(extras(grade).map(function (id) { return { id: id, open: !!save.charas[id], left: Math.max(0, charaAt(goal, id, grade) - total) }; }));
   }
   function nearReward(save, grade) {
     var goal = goalOf(save, grade), total = save.total || 0, i;
-    for (i = 0; i < EXTRA_CHARAS.length; i++) if (!save.charas[EXTRA_CHARAS[i]]) return { id: EXTRA_CHARAS[i], left: Math.max(1, charaAt(goal, EXTRA_CHARAS[i]) - total) };
+    var ex = extras(grade);
+    for (i = 0; i < ex.length; i++) if (!save.charas[ex[i]]) return { id: ex[i], left: Math.max(1, charaAt(goal, ex[i], grade) - total) };
     return { id: null, left: tabi(save, grade).left };
   }
   // なかまになる高さに届いたキャラクターを開く
   function openCharas(save, grade, day) {
     var goal = goalOf(save, grade), got = [];
-    EXTRA_CHARAS.forEach(function (id) {
-      if (!save.charas[id] && (save.total || 0) >= charaAt(goal, id)) { save.charas[id] = day; got.push(id); }
+    extras(grade).forEach(function (id) {
+      if (!save.charas[id] && (save.total || 0) >= charaAt(goal, id, grade)) { save.charas[id] = day; got.push(id); }
     });
     return got;
   }
+  // 小5は ロケットが はじめから（meta.js の open が、save.charas.rocket に「前から」の印を入れる。ランチャーからは学年が分からないので、保存を見れば分かるように）
   function charaOpen(save, id) { return BASE_CHARAS.indexOf(id) >= 0 || (EXTRA_CHARAS.indexOf(id) >= 0 && !!save.charas[id]); }
+
+  function met1(save, id) { return !!save.charas[id] && save.charas[id] !== true; }        // たびで なかまになった（はじめから いる子は のぞく）
+  function starters(grade) { return (grade >= 4 ? BASE.g5 : BASE.g2).slice(0, 4); }
 
   // メダルの合計と、マフラーにつく金の星の数（tune.js の MEDAL_STARS）
   function medalTotal(save) { var m = save.medals || {}; return (m.bronze || 0) + (m.silver || 0) + (m.gold || 0); }
@@ -137,18 +156,28 @@
 
   // ---------------------------------------------------------------- 図鑑
 
+  // zone は 段の名前（ランチャーの絵が、地の色を決めるのに使う）
   function zooList(save) {
-    var need = T().ZOO_DAYS;
     return ZOO.map(function (e) {
-      var zd = save.zoneDays[e.zone], n = zd ? zd.n : 0;
-      return { id: e.id, zone: e.zone, kind: e.kind, open: !!save.zoo[e.id], left: e.kind === 'days' ? Math.max(0, need[e.zone] - n) : (n > 0 ? 0 : 1), reached: n > 0 };
+      var n = seenAt(save, e.way, e.tier), need = e.need || 1;
+      return { id: e.id, way: e.way, tier: e.tier, zone: M().ZONE_IDS[e.tier], kind: e.kind, need: need, open: !!save.zoo[e.id], left: e.kind === 'visits' ? Math.max(1, e.need - n) : 1, reached: n > 0, been: !!(save.way && save.way.seen && save.way.seen[e.way]) };
     });
   }
-  function firstZoo(save, zone) {
-    var got = null;
-    ZOO.forEach(function (e) { if (e.zone === zone && e.kind === 'first' && !(save.zoo && save.zoo[e.id])) got = e.id; });
-    return got;
+  // その道で、その段に届いた回の数
+  function seenAt(save, way, tier) { var w = save.metN && save.metN[way]; return w ? num(w[tier], 0) : 0; }
+  // いま会える なかま（まだ会っていないもの）。o = { way, tier, miss, combo, met:[この回に会った id] }
+  function meet(save, o) {
+    var i, e;
+    for (i = 0; i < ZOO.length; i++) {
+      e = ZOO[i];
+      if (save.zoo[e.id] || o.met.indexOf(e.id) >= 0 || (o.free && !e.free)) continue;
+      if (e.also && o.tier >= e.also[o.way]) return e.id;
+      if (e.way !== o.way || o.tier < e.tier) continue;
+      if (e.kind === 'reach' || (e.kind === 'visits' && seenAt(save, e.way, e.tier) + 1 >= e.need) || (e.kind === 'clean' && o.miss === 0) || (e.kind === 'combo' && o.combo >= e.need) || (e.kind === 'over' && o.over >= e.need)) return e.id;
+    }
+    return null;
   }
+  function isFree(id) { return ZOO.some(function (e) { return e.id === id && !!e.free; }); }
   function zooCount(save) { var n = 0, k; for (k in save.zoo) if (save.zoo[k]) n++; return n; }
 
   // ---------------------------------------------------------------- 1プレイの結果を入れたあと（meta.js の finish から）
@@ -165,18 +194,18 @@
       var zd = save.zoneDays[ids[i]] || (save.zoneDays[ids[i]] = { n: 0, d: '' });
       if (zd.d !== day) { zd.n++; zd.d = day; }
     }
-    ZOO.forEach(function (e) {
-      if (save.zoo[e.id]) return;
-      var z = save.zoneDays[e.zone];
-      if (z && (e.kind === 'first' ? z.n >= 1 : z.n >= tn.ZOO_DAYS[e.zone])) { save.zoo[e.id] = day; out.zoo.push(e.id); }
-    });
+    // 図鑑：とんでいる間に会った なかま（extra.met）。本物の回でないとき（作った保存）は、その段まで届いたものとして決める
+    var way = extra && extra.way ? extra.way : null, met = extra && extra.met ? extra.met : [];
+    if (!extra && NB.Ways) { way = NB.Ways.next(save, grade, now); NB.Ways.fly(save, way); var m1; while (met.length < tn.MET_PER_RUN && (m1 = meet(save, { way: way, tier: zone, miss: 1, combo: 0, met: met }))) met.push(m1); }
+    if (way) { var wn = save.metN[way] || (save.metN[way] = []); for (i = 0; i <= zone; i++) wn[i] = num(wn[i], 0) + 1; }
+    met.forEach(function (id) { if (!save.zoo[id]) { save.zoo[id] = day; out.zoo.push(id); } });
     var goal = goalOf(save, grade), total = save.total || 0, lap = legAt(goal, total).lap;
     if (lap > legAt(goal, Math.max(0, total - alt)).lap) out.moon = lap;
     out.charas = openCharas(save, grade, day);
     if (NB.Stars) {
       var con = extra ? extra.con : NB.Stars.arm(save, grade, now);        // extra が無い（作った保存）：1回に1つ見つけたことにする
       if (con && (con.done || !extra)) out.star = NB.Stars.found(save, con, day);
-      else save.con = con ? { id: con.id, k: con.k, need: con.need, miss: con.miss } : null;       // つづきは 次の回に
+      else if (con) save.con = { id: con.id, k: con.k, need: con.need, miss: con.miss };       // つづきは 次の回に
     }
     // 結果の画面で、まだ開いていない入口を見せた回数（赤い丸を いつまでも出さない）
     var f = save.flights || 0, sn = save.seen.n = obj(save.seen.n);
@@ -185,8 +214,9 @@
   }
 
   // 途中でやめた回：のぼった高さを、累計（たび）にだけ足す
-  function addHalf(save, grade, alt, now, con) {
+  function addHalf(save, grade, alt, now, con, met) {
     repair(save);
+    (met || []).forEach(function (id) { if (!save.zoo[id]) save.zoo[id] = M().dayKey(now); });
     if (con && NB.Stars) { if (con.done) NB.Stars.found(save, con, M().dayKey(now)); else save.con = { id: con.id, k: con.k, need: con.need, miss: con.miss }; }
     save.total = Math.max(0, Math.round((save.total || 0) + Math.max(0, alt)));
     return { charas: openCharas(save, grade, M().dayKey(now)) };
@@ -196,29 +226,28 @@
 
   // opp＝この回の相手（NB.Meta.opponent の戻り値）。cont＝前に遊んだのが きのう（'yesterday'）・もっと前（'far'）・きょう（null）
   function today(save, learn, grade, now, opp) {
-    var tn = T(), last = save.lastRun, cont = null, due = 0, sm = null, stars = 0, cleared = 0;
+    var tn = T(), last = save.lastRun, cont = null, due = 0, sm = null;
     if (last && M().dayKey(last.t) !== M().dayKey(now)) cont = M().dayKey(now - 86400000) === M().dayKey(last.t) ? 'yesterday' : 'far';
     // 相手が「きのう／このまえの じぶん」のときは、見出しも同じ言い方にそろえる（meta.js の far と同じ決まり）
-    if (cont && opp && opp.kind !== 'last') cont = opp.far ? 'far' : 'yesterday';
-    try { due = L().peekBack(learn, now) || 0; sm = L().summary(learn, now); cleared = sm.cleared.length; stars = sm.weakCount.total + cleared; } catch (e) { due = 0; }
+    if (cont && opp && opp.kind === 'silver') cont = opp.far ? 'far' : 'yesterday';
+    try { due = L().peekBack(learn, now) || 0; sm = L().summary(learn, now); } catch (e) { due = 0; }
     var f = save.flights || 0, seen = save.seen || {};
     var extra = 0, stN = NB.Stars ? NB.Stars.count(save) : 0;
-    EXTRA_CHARAS.forEach(function (id) { if (save.charas[id]) extra++; });
+    EXTRA_CHARAS.forEach(function (id) { if (met1(save, id)) extra++; });
     // 入口は、遊んだ回数で1つずつ出す（とっくんは、選べる組ができてから）。キャラクターと ほしぞらは「ずかん」の中
-    var toku = NB.Toku && f >= tn.DOCK_AT.toku ? NB.Toku.list(save, learn, grade, now, sm) : [], cur = NB.Toku ? NB.Toku.current(save, grade, now) : null;
-    var dock = { quit: true, toku: toku.length > 0, drills: f >= tn.DOCK_AT.drills, zukan: f >= tn.DOCK_AT.zukan };
+    var toku = NB.Toku && f >= (grade >= 4 ? tn.DOCK_AT_G5 : tn.DOCK_AT).toku ? NB.Toku.list(save, learn, grade, now, sm) : [], cur = NB.Toku ? NB.Toku.current(save, grade, now) : null;
+    var dk = grade >= 4 ? tn.DOCK_AT_G5 : tn.DOCK_AT, dock = { quit: true, toku: toku.length > 0, drills: f >= dk.drills, zukan: f >= dk.zukan || zooCount(save) > 0 };
     var inv = dock.drills ? invite(learn, save, now, sm) : null, fresh = {}, shown = seen.n || {}, k;
     var day = M().dayKey(now), newZoo = zooCount(save) > (seen.zoo || 0) && (!!seen.zukan || (shown.zukan || 0) <= tn.SEEN_SHOWS || Object.keys(save.zoo).some(function (x) { return save.zoo[x] === day; }));
-    var tabs = { chara: extra > (seen.charas || 0), zukan: newZoo || (!!seen.zukan && stN >= (seen.stars || 0) + 5), hoshi: cleared > (seen.cleared || 0) && !!seen.hoshi };
+    var tabs = { chara: extra > (seen.charas || 0), zukan: newZoo || (!!seen.zukan && stN >= (seen.stars || 0) + 5) };
     // 「あたらしい」の印は、同時に1つだけ（全部に付いていると、どれも新しく見えない）：図鑑・なかまに増えたもの ＞ まだ開いていない入口（SEEN_SHOWS 回まで）。
     // （前は、図鑑を開いたことの無い子で「ずかんに ふえた！」と言いながら、印がタイムアタックに付いていた）
-    k = tabs.chara || tabs.zukan || tabs.hoshi ? 'zukan' : ['drills', 'toku'].filter(function (x) { return dock[x] && !seen[x] && (shown[x] || 0) <= tn.SEEN_SHOWS && !(x === 'drills' && inv); })[0];
+    k = tabs.chara || tabs.zukan ? 'zukan' : ['drills', 'toku'].filter(function (x) { return dock[x] && !seen[x] && (shown[x] || 0) <= tn.SEEN_SHOWS && !(x === 'drills' && inv); })[0];
     if (k && dock[k]) fresh[k] = true;
     var star = NB.Stars && f > 0 ? (save.con && save.con.k > 0 ? save.con.id : NB.Stars.next(save, now).id) : null;
     return {
-      flights: f, ghost: opp || null, cont: cont, due: due, stars: stars, tabi: tabi(save, grade), reward: nearReward(save, grade), usual: f >= tn.USUAL_MIN ? M().usual(save) : 0,
+      flights: f, ghost: opp || null, cont: cont, due: due, goal: f > 0 ? aimOf(save, grade, now, save.way && save.way.next) : null, tabi: tabi(save, grade), reward: nearReward(save, grade), usual: f >= tn.USUAL_MIN ? M().usual(save) : 0,
       medals: save.today && save.today.medals ? save.today.medals.slice() : [],
-      rungs: M().rungs(save).map(function (r) { return r.kind; }),
       medalN: { bronze: save.medals ? save.medals.bronze || 0 : 0, silver: save.medals ? save.medals.silver || 0 : 0, gold: save.medals ? save.medals.gold || 0 : 0 },
       dock: dock, fresh: fresh, tabs: tabs, invite: inv, toku: toku, tokuNow: cur ? cur.id : null,
       star: star, starUp: !!star && !!save.stars[star] && !save.stars[star].g,       // つぎに さがす星座（ぜんぶ見つけたあとは、銀を金に）
@@ -232,12 +261,11 @@
     var star = res && res.star && (tapped || zoo.length) ? res.star.id : null;
     return zoo.length || star ? { zoo: zoo, star: star } : null;
   }
-  // 入口を開いた：「あたらしい」の印を消す（星空は、せいざの数を控える。ふえたら また印がつく）
-  function markSeen(save, what, cleared) {
+  // 入口を開いた：「あたらしい」の印を消す
+  function markSeen(save, what) {
     var s = save.seen = obj(save.seen);
     if (what === 'zukan') { s.zoo = zooCount(save); s.stars = NB.Stars ? NB.Stars.count(save) : 0; }
-    else if (what === 'chara') { var n = 0; EXTRA_CHARAS.forEach(function (id) { if (save.charas[id]) n++; }); s.charas = n; }
-    else if (what === 'hoshi') s.cleared = cleared || 0;
+    else if (what === 'chara') { var n = 0; EXTRA_CHARAS.forEach(function (id) { if (met1(save, id)) n++; }); s.charas = n; }
     s[what] = 1;
   }
 
@@ -246,13 +274,23 @@
   function medalRank(m) { return m ? MEDALS.indexOf(m) + 1 : 0; }
   // つぎのメダルと、そこまでの差（ms）。ベストがまだなら、銅メダルのタイムを見せる
   function nextMedal(def, best) {
-    var order = ['bronze', 'silver', 'gold'], i;
-    for (i = 0; i < order.length; i++) if (!(best > 0) || best > def.medal[order[i]]) return { kind: order[i], at: def.medal[order[i]], gap: best > 0 ? best - def.medal[order[i]] : null };
+    var i, at;
+    for (i = 0; i < MEDALS.length; i++) { at = medalAt(def, MEDALS[i]); if (!(best > 0) || best > at) return { kind: MEDALS[i], at: at, gap: best > 0 ? best - at : null }; }
     return null;
   }
-  // 次の目標：メダルが残っていれば つぎのメダル、金まで取ったら「自分のベストの少し先」（1回で全部とれた子の目標が無くならない）
+  // 虹・極のタイム：中身の けた数から（1回だけ数える）
+  var keysOf = {};
+  function medalAt(def, kind) {
+    if (def.medal[kind]) return def.medal[kind];
+    if (!keysOf[def.id]) { var g5 = def.grade >= 5; keysOf[def.id] = L().drill(L().create(g5 ? 5 : 2), def.id, function () { return 0.5; }).reduce(function (a, p) { return a + p.answer.keys.length; }, 0); }
+    var q = (def.grade >= 5 ? T().DRILL_TOP.g5 : T().DRILL_TOP.g2)[kind];
+    return Math.min(Math.round((q[0] * def.n + q[1] * keysOf[def.id]) * 2) * 500, Math.round(def.medal.gold * (kind === 'kiwami' ? 0.7 : 0.85) / 500) * 500);
+  }
+  function medalOf(def, ms) { var i; if (!(ms > 0)) return null; for (i = MEDALS.length - 1; i >= 0; i--) if (ms <= medalAt(def, MEDALS[i])) return MEDALS[i]; return null; }
+  // 次の目標：つぎのメダル。金まで取って 虹が遠い間は「自分のベストの少し先」
   function nextGoal(def, best) {
     var m = nextMedal(def, best);
+    if (m && best > 0 && m.gap > best * T().DRILL_NEXT_FAR && MEDALS.indexOf(m.kind) >= 3) m = null;      // 虹・極が まだ遠い：自分のベストの少し先を
     return m || { kind: 'self', at: Math.floor(best * T().DRILL_SELF_NEXT / 10) * 10, gap: best - Math.floor(best * T().DRILL_SELF_NEXT / 10) * 10 };
   }
 
@@ -264,14 +302,14 @@
     sm.drills.forEach(function (d) { hist[d.id] = d; });
     L().drillsFor(sm.grade).forEach(function (def) {
       var s = skills[def.skill], h = hist[def.id] || { best: null, medal: null, history: [] };
-      var open = base.indexOf(def.id) >= 0 || h.history.length > 0 || (!!s && (s.stars >= 1 || (s.n >= tn.DRILL_OPEN_N && s.acc >= tn.DRILL_OPEN_ACC)));
+      var open = sm.grade >= 5 || base.indexOf(def.id) >= 0 || h.history.length > 0 || (!!s && (s.stars >= 1 || (s.n >= tn.DRILL_OPEN_N && s.acc >= tn.DRILL_OPEN_ACC)));
       if (!open) { lock.push({ id: def.id, name: def.name, n: def.n, locked: true, need: Math.max(1, tn.DRILL_OPEN_N - (s ? s.n : 0)), rec: false }); return; }
       var last = h.history.length ? h.history[h.history.length - 1] : null, sk = L().skill(def.skill);
       var days = last ? Math.round((Date.parse(day) - Date.parse(last.date)) / 86400000) : null;
       out.push({
         id: def.id, name: def.name, n: def.n, skill: def.skill, order: sk ? sk.order : 999, def: def,
-        best: h.best, medal: h.medal, next: nextGoal(def, h.best), last: last, days: days, plays: h.history.length,
-        stars: s ? s.stars : 0, seen: !!s && s.n >= tn.DRILL_OPEN_N, rec: false,
+        best: h.best, medal: medalOf(def, h.best), next: nextGoal(def, h.best), last: last, days: days, plays: h.history.length,
+        stars: s ? s.stars : 0, bolt: s ? s.bolt || 0 : 0, seen: !!s && s.n >= tn.DRILL_OPEN_N, rec: false,
       });
     });
     out.sort(function (a, b) { return a.order - b.order; });
@@ -279,13 +317,13 @@
     var bestI = -1, bestS = -99, any = out.some(function (d) { return d.plays > 0; }), short = out.some(function (d) { return !d.plays && !long5(d); });
     out.forEach(function (d, i) {
       var sc;
-      // まだの種目：正確だが まだ速くないもの（★1・★2）を先に、同じなら むずかしいほう（教わる順のうしろ）。
+      // まだの種目：正確（★）だが まだ速くない（⚡3でない）ものを先に、同じなら むずかしいほう（教わる順のうしろ）。
       // （★が多いほど・教わる順の前ほど高い点だったので、九九を終えた子に ずっと「10までの たし算」をすすめていた）
       // その計算にまだ会っていない種目（小5の はじめの 3.14）は、少し下げる
       // はじめてのタイムアタックは、短い種目から（36 問の種目は、1分半ずっと同じことのくり返しに見えた）
       // 小5の 九九・わり算 36 問は、やっていない短い種目があるうちは すすめない（もう知っている数字を1分以上打ちつづける）
       if (long5(d) && short) sc = -10;
-      else if (!d.plays) sc = (d.seen ? 50 : 42) + (d.stars >= 3 ? 5 : d.stars * 10) + Math.min(9, d.order * 0.3) - (!any && d.n > tn.DRILL_FIRST_N ? 45 : 0);
+      else if (!d.plays) sc = (d.seen ? 50 : 42) + (d.bolt >= 3 ? 5 : Math.min(2, d.stars) * 10) + Math.min(9, d.order * 0.3) - (!any && d.n > tn.DRILL_FIRST_N ? 45 : 0);
       else if (d.days === 0) sc = 10;                        // きょうはもう遊んだ
       else sc = 60 + Math.min(10, d.days || 0) + (d.next && d.next.kind !== 'self' && d.next.gap != null && d.next.gap < d.next.at * 0.15 ? 30 : 0);
       if (sc > bestS) { bestS = sc; bestI = i; }
@@ -334,11 +372,26 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- つぎの回の めあて（待機の札と、結果のさいごの1行）
+  // 相手を弱くするのでなく、めあてを変える：つぎの1回で なかまになる ＞（回ごとに順に）つぎの道で会えそうな なかま・延長の記録・全問正解の金の輪
+  function aimOf(save, grade, now, way) {
+    var rew = nearReward(save, grade), alts = (save.recent || []).slice(-5).map(function (r) { return r.alt; }), list = [], z;
+    if (rew.id && alts.length && rew.left <= Math.min.apply(null, alts)) return { kind: 'chara', id: rew.id };
+    z = zooList(save).filter(function (e) { return !e.open && e.way === way && (e.left === 1 || e.kind !== 'visits') && (e.reached || e.kind === 'reach') && !(e.kind === 'reach' && e.tier === 0); });      // 出発の場所で会えるものは、めあてにしない（「まちまで いこう」になる）
+    z.sort(function (a, b) { return (b.kind === 'reach') - (a.kind === 'reach') || a.tier - b.tier; });
+    if (z.length) list.push({ kind: 'zoo', id: z[0].id, z: z[0] });
+    if (save.overBest >= 3) list.push({ kind: 'over', n: save.overBest });
+    // 金の輪を とったばかりの回のすぐあとには、同じことを言わない
+    var last = (save.recent || []).slice(-1)[0];
+    if (!(last && last.raw)) list.push({ kind: 'ring' });
+    return list.length ? list[(save.flights || 0) % list.length] : null;
+  }
+
   NB.Collect = {
-    ZOO: ZOO, BASE_CHARAS: BASE_CHARAS, EXTRA_CHARAS: EXTRA_CHARAS, CHARA_IDS: BASE_CHARAS.concat(EXTRA_CHARAS), MEDALS: MEDALS,
-    repair: repair, afterRun: afterRun, tabi: tabi, charaList: charaList, charaOpen: charaOpen, zooList: zooList, zooCount: zooCount,
+    ZOO: ZOO, starters: starters, extras: extras, aimOf: aimOf, isFree: isFree, medalAt: medalAt, medalOf: medalOf, BASE_CHARAS: BASE_CHARAS, EXTRA_CHARAS: EXTRA_CHARAS, CHARA_IDS: BASE_CHARAS.concat(EXTRA_CHARAS), MEDALS: MEDALS,
+    repair: repair, afterRun: afterRun, tabi: tabi, charaList: charaList, charaOpen: charaOpen, zooList: zooList, zooCount: zooCount, meet: meet,
     today: today, freshZoo: freshZoo, markSeen: markSeen, drillList: drillList, drillDone: drillDone, drillGhost: drillGhost, nextMedal: nextMedal, nextGoal: nextGoal, medalRank: medalRank,
-    destOf: destOf, medalTotal: medalTotal, medalStars: medalStars, nearReward: nearReward, firstZoo: firstZoo, addHalf: addHalf, invite: invite,
+    destOf: destOf, medalTotal: medalTotal, medalStars: medalStars, nearReward: nearReward, addHalf: addHalf, invite: invite,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = NB.Collect;
 })();

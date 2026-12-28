@@ -1,16 +1,16 @@
 /*
  * ズバッと！ほしがえし — 起動（プレイヤー・フォント・絵の準備・ループ・テスト用のフック）
- * 画面の流れ：タイトル →（はじめての子は そのまま最初の合戦／2回目からは 地図）→ 合戦 → 結果 →「つぎへ！・もう1回！」か「ちずへ」。
+ * 画面の流れ：タイトル →（まだ主人公を えらんでいない子だけ：主人公えらび）→（はじめての子は そのまま最初の合戦／2回目からは 地図）→ 合戦 → 結果 →「つぎへ！・もう1回！」か「ちずへ」。
  * 重い準備は合戦のはじめの1フレームに集めない：
  *   - タイトルを出している間に、1フレームに1つずつ：合戦の大きさの背景（タイトルは全画面、合戦は左 61%）・武将の絵・よく出る文字
  *   - タイトルのタップの直後に：音の解錠と BGM の譜面の読み取り。合戦の開始はその次のフレーム
  *   - 地図で合戦をえらんだとき・結果の画面の間に：次のステージの配色の背景
- * 地図・旗ちょう・きがえ の間は、戦場を描かない（絵の準備だけ1フレームに1つ進める）。
+ * 地図・図鑑・きがえ の間は、戦場を描かない（絵の準備だけ1フレームに1つ進める）。
  */
 (function () {
   'use strict';
   var ZB = window.ZB, KG = window.KG;
-  var P = KG.Platform;
+  var P = KG.Platform, Tune = ZB.Tune;
   var G = ZB.Game, R = ZB.Render, F = ZB.Field, Fx = ZB.Fx, Sfx = ZB.Sfx, UI = ZB.UI, Art = ZB.Art, Meta = ZB.Meta, Home = ZB.Home;
 
   P.init({ orientation: 'landscape' });
@@ -60,13 +60,13 @@
     R.prepare(s.w, s.h, stage.bg);
     R.later(function () { Art.label(ZB.T('battleGo'), 'banner'); Art.label(ZB.Text.stageName(stage), 'sub'); });
     R.later(function () { Art.warmBoss('gen', ZB.Stages.lookOf(stage)); ZB.Lords.warm(ZB.Stages.lookOf(stage)); });      // つぎのステージの総大将
-    if (warmed) return;                            // ここから下は1回だけ（ステージによらない絵）
+    if (warmed) { warmFoes(); return; }            // ここから下は1回だけ（ステージによらない絵）
     warmed = true;
-    R.later(function () { Art.warmBoss('nige'); });
+    warmHero(); warmFoes();
     // 一騎打ちの武将は、計算のしるしで色がちがう（acts.js の lookOf）。その学年で出る色を先に作る
     (profile.grade >= 4 ? ['duelR', 'duelB', 'duelY', 'duelG', 'duelP'] : ['duelR', 'duelB', 'duelY']).forEach(function (k) { R.later(function () { Art.warmBoss('duel', k); ZB.Lords.warm(k); }); });
     R.later(ZB.Strike.warm);
-    R.later(function () { Art.label(ZB.T('ikioi'), 'note'); Art.label(ZB.T('hudToBest'), 'note'); });
+    R.later(function () { Art.label(ZB.T('ikioi'), 'note'); Art.label(ZB.T('hudToBest'), 'note'); Art.label(ZB.T('pushBack'), 'timeGold'); Art.label(ZB.T('flagDown'), 'banner'); });
   }
 
   // 合戦をはじめる。音の準備（解錠・譜面の読み取り）を先に済ませ、合戦の開始は次のフレームに回す。
@@ -79,13 +79,24 @@
     // rAF 1回だと、タップと同じフレームの中で呼ばれる（入力の処理 → rAF の順）。2回で、確実に次のフレームへ
     requestAnimationFrame(function () { requestAnimationFrame(function () { starting = false; G.startBattle(fixed ? null : stageId); }); });
   }
-  function onMap() { var sc = G.scene; return sc === 'home' || sc === 'flags' || sc === 'dress'; }
+  // 戦場が見えない場面（描かない）
+  function onMap() { var sc = G.scene; return sc === 'home' || sc === 'flags' || sc === 'dress' || sc === 'pick' || !!KG.Naoshi.state(); }
+  // 主人公の姿勢の絵を、1フレームに1枚ずつ先に作る（はじめて斬る・のけぞるフレームを長くしない）
+  function warmHero() { Art.POSES.forEach(function (p) { R.later(function () { Art.heroPose(p); }); }); if (Art.wear.p !== 'none') R.later(function () { Art.pet(Art.wear.p, false); Art.pet(Art.wear.p, true); }); }
+  // 合戦に出てくる なかまと、もどってきそうな にげモクの絵も先に（出てきたフレームを長くしない）
+  function warmFoes() {
+    var ids = [];
+    try { Meta.weakOf(G.X.save, KG.Learn.summary(profile.learn, Date.now())).forEach(function (w) { var k = ZB.Foes.of(w.skill); if (ids.indexOf(k) < 0) ids.push(k); }); } catch (e) { ids = []; }
+    var pals = Meta.friends(G.X.save);
+    ids.slice(0, 4).forEach(function (k) { R.later(function () { Art.foe(k, pals.indexOf(k) >= 0 ? 'joy' : 'iji'); }); });
+    var id = Meta.helper(G.X.save); Meta.friends(G.X.save).slice(0, 4).concat(id ? [id] : []).forEach(function (k) { R.later(function () { Art.foe(k, 'joy'); }); });
+  }
 
   function boot() {
     if (started) return;
     started = true;
     var save0 = G.loadSave(profile), stage0 = ZB.Stages.pick(save0, fixed);
-    Art.build(profile.id, 2, stage0, Meta.wear(save0));
+    Art.build(profile.id, 2, stage0, Meta.wear(save0), Meta.heroOf(save0, profile));
     R.init(canvas);
     R.setStage(stage0);
     var fit = P.fitCanvas(canvas, { maxDpr: 2, onResize: function (w, h, dpr) {
@@ -97,51 +108,68 @@
     R.mirror = (P.query('side') || (profile.settings && profile.settings.padSide)) === 'left';
 
     UI.init(profile, {
-      key: G.onKey,
+      key: G.onKey, waza: G.waza,
+      help: function (lv, info) { G.onHelp(lv, info); }, erase: function () { G.onErase(); },      // 助けの段が上がった・わくを たたいて消した（音と演出だけ）
       // タイトルのタップ（音の解錠）：はじめての子は そのまま最初の合戦へ。2回目からは 地図へ
       start: function () {
         if (G.scene !== 'title' || starting) return;
-        if (G.X.save.battles > 0 && !fixed) { Sfx.enter(); G.toHome(null); } else begin(Sfx.start, null);
+        if (!G.X.save.hero) { Sfx.enter(); G.setScene('pick'); P.tapGuard(350); ZB.Pick.show(picked); return; }      // だれで たたかう？（1回だけ。もう遊んでいる子にも）
+        enter();
       },
-      retry: function () { if (G.scene === 'result') begin(Sfx.retry, lastD ? lastD.target : null); },             // つぎへ！・もう1回！・おいかける！
+      next: function () { if (G.scene === 'result') begin(Sfx.retry, lastD ? lastD.target : null); },             // つぎへ
       again: function () { if (G.scene === 'result') begin(Sfx.retry, lastD ? lastD.stage : null); },              // 同じ合戦を もう1回
-      map: function () { if (G.scene === 'result' && !starting) { Sfx.page(); G.toHome(G.lastNews); G.lastNews = null; } },
+      map: function () { if (G.scene === 'result' && !starting) { wearNow(); Sfx.page(); G.toHome(G.lastNews); G.lastNews = null; } },
       pause: G.pause,
       resume: G.resume,
       quit: function () { if (fixed) P.go('../index.html'); else G.quitBattle(); },                                // 合戦をやめて 地図へ
       leave: function () { if (G.scene === 'title' && !starting) P.go('../index.html'); },                         // タイトルから ランチャーへ（ちがう子のタイトルが開いていたとき）
-      retype: G.retype,                                                                                             // 答えの枠をさわった：分数の打ちかけを消す
     });
+    function enter() { if (G.X.save.battles > 0 && !fixed) { Sfx.enter(); G.toHome(null); } else begin(Sfx.start, null); }
+    function picked(id) {
+      if (G.scene !== 'pick') return;
+      G.X.save.hero = id; Art.setWear(Meta.wear(G.X.save), id); warmHero(); G.softSave();
+      G.log('hero', { id: id });
+      enter();
+    }
+    // もらったものが落ちてくる前に 先へ進んだ：ここで身につける
+    function wearNow() { if (wearLate) { wearLate = false; Art.setWear(Meta.wear(G.X.save)); warmHero(); } }
+    ZB.Touch.init(canvas);
     Home.init(profile, {
       go: function (stageId) { if (G.scene === 'home' && Meta.open(G.X.save, stageId)) begin(Sfx.go, stageId); },   // しゅつじん！
       back: function () { P.go('../index.html'); },                                                                // ランチャーへ
       picked: function (st) { prewarm(st); },                                                                      // えらんだ合戦の背景を先に作る
     });
     F.onStomp = function () { Sfx.stomp(); };
-    G.onBattle = function (st) {                                 // 配色・敵の見た目と割合をステージに合わせる
+    F.onClash = function (n) { Sfx.chip(1 + n % 3, true); };       // 押し合い：はなれたあと、また ぶつかった
+    G.onBattle = function (st, plan) {                           // 配色・敵の見た目と割合・国の決まりをステージに合わせる
       R.setStage(st);
       F.mix = st.mix || F.mix;
-      if (wearLate) { wearLate = false; Art.setWear(Meta.wear(G.X.save)); }        // 開いたものが落ちてくる前に「つぎへ！」を押した
+      F.localRate = Tune.localRate;
+      F.gold = plan.odd === 'kin';
+      ZB.Rules.use(st.kuni);
+      wearNow();
     };
     G.onHome = function (news, brought) { Home.show(news, brought); };
     G.onResult = function (d) {                                  // 結果の画面の間に、次のステージの絵を用意する
       lastD = d;
       var next = ZB.Stages.get(d.target), ups = (d.news && d.news.unlocks) || [];
       if (next && next !== G.X.stage) prewarm(next);
-      // なかまになった相手が、名札つきで主人公のとなりに立つ
-      d.friends.slice(0, 2).forEach(function (f, i) { F.runner('stand', 0.56 - i * 0.24, 0.62, Art.label(f.n, 'sign'), 0.1 + i * 0.12); });
-      // 新しく開いたものは、空から落ちてきて、すぐ身につく（きがえの画面で もどせる）
+      // なかまになった相手が、名札つきで主人公のとなりに立つ。「きょうの なおし」の札が高いときは、札の上に見えるよう 奥に
+      var back = [0.5, 0.5, 0.4, 0.24][Math.min(3, d.nao ? d.nao.count() : 0)];
+      d.friends.slice(0, 2).forEach(function (f, i) { F.runner('stand', 0.56 - i * 0.26, back, Art.label(f.n, 'sign'), 0.1 + i * 0.12, f.c); });
+      // もらったもの：空から落ちてきて、すぐ身につく（きがえの画面で もどせる）。おまけの色は、いっしょに身につく（別には言わない）
       if (ups.length) {
+        var it = ups[0];
         wearLate = true;
-        ZB.Strike.prize(ups.map(function (x) { return { k: x.k, id: x.id, name: ZB.Text.wearLong(x.k, x.id), spr: Art.prizeIcon(x.k, x.id, Art.color) }; }), function (it) {
-          wearLate = false;
-          Art.setWear(Meta.wear(G.X.save));
-          if (it.k === 'w') ZB.Strike.fresh = it.name;             // つぎの合戦の最初の一撃で、武器の名前をもう1回 言う
-        }, d.head.k === 'unlock');                                 // 見出しが「◯◯が ひらいた！」なら、左の帯では くり返さない
+        ZB.Strike.prize({ k: it.k, id: it.id, name: ZB.Text.wearLong(it.k, it.id), spr: Art.prizeIcon(it.k, it.id, Art.color) }, function () {
+          wearNow();
+          if (it.k === 'w') ZB.Strike.fresh = ZB.Text.wearLong(it.k, it.id);             // つぎの合戦の最初の一撃で、武器の名前をもう1回 言う
+        });
       }
-      if (d.perfect) ZB.Strike.perfect(ups.length ? 0.4 + 2.1 * Math.min(3, ups.length) : 0.6, d.head.k === 'perfect');
+      if (d.perfect) ZB.Strike.perfect(ups.length ? 4 : 0.6, true);
     };
-    G.init({ profile: profile, ui: UI, rng: rng, stage: fixed });
+    G.init({ profile: profile, ui: UI, help: UI.help, rng: rng, stage: fixed });
+    F.crowd(Tune.waveSize.van);
     Home.title();                                                // 2日目からは「きのうの つづき」と「きょうやること」
     P.onPause(G.onPause);
     P.onResume(G.onResume);
@@ -156,7 +184,7 @@
       last = now;
       var t = performance.now();
       G.update(dt, t);
-      if (onMap()) { R.pump(); return; }           // 地図・旗ちょう・きがえ：戦場は見えないので描かない
+      if (onMap()) { R.pump(); return; }           // 地図・図鑑・きがえ：戦場は見えないので描かない
       var simDt = dt * Fx.timeScale(t);
       F.update(dt, simDt);
       Fx.update(dt, simDt, F.u);

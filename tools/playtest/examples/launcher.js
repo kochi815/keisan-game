@@ -1,6 +1,6 @@
 'use strict';
 /*
- * ランチャー「ほしぞら けいさん」用の進め方：プレイヤーを選ぶ →（初めての人は）ゆびならしを打つ → ホーム → 寄り道。
+ * ランチャー「ほしぞら けいさん」用の進め方：プレイヤーを選ぶ →（ともだちは 学年を えらぶ）→ ホーム → 寄り道。
  *   node tools/playtest/run.js --url http://127.0.0.1:8080/ --persona aoi --player aoi --seconds 60 \
  *        --script tools/playtest/examples/launcher.js [--tour 1] [--then zuba|nobori] [--legs zuba:1,note,nobori:1] [--look 1500]
  *
@@ -8,29 +8,31 @@
  *                    zuba:N / nobori:N  そのゲームを N プレイ（結果を眺めて「もう1回」）
  *                    drill:<種目>       ほしのぼりのタイムアタックを1種目（例 drill:kuku_5）
  *                    toku:<組>          ほしのぼりの待機の画面で「とっくん」の組（kuku / pi / ratio …）を選んでから 1プレイ（例 toku:ratio）
- *                    note               せいちょうノートを開いて、全部のタブを見る（撮る）
+ *                    note               ノートを開いて、全部のタブを見る（撮る）。小2は 絵にっき（シールを1まい はる・前の日へ めくる・九九）、小5は 成長ノート
+ *                    quick:<id>         小5のホームの近道（pi / frac / ratio / inv / trick。ta ＝ タイムアタックの一覧）を押して、入った先で遊び始められるか（例 quick:pi）
  *                    switch:<人>        「ひとを かえる」で aoi / yuki に代わる。代わったあとは、その子のペルソナが遊ぶ（_slow は _slow どうし）。
  *                                       左右・並び・音量が人ごとに替わったかも記録する（例 zuba:1,switch:yuki,nobori:1,switch:aoi,note）
  *                    away:<所>:<分>     その所（home / zuba / nobori）を開いたまま iPad を置き、<分> たってから もどる。20 分からは「だれが あそぶ？」に
  *                                       もどっていれば合格。もどっていなければ ! を記録に残す（例 away:home:25,away:nobori:1200）
  *                                       うしろに :reload を付けると、置いてあった間に iPadOS がページを読み直した場合（例 away:nobori:60:reload）
  *                  ホームに着くたびに、書いてあること（札・つぎの めあて）を記録に残す
- *   --tour 1       ホームのあと「せいちょうノート」を開き、全部のタブを順に見て もどる（--legs note と同じ）
+ *   --band 12|34|56  ともだちの学年（省くと --grade 2 → 12・5 → 56。どちらも無ければ 34）
+ *   --tour 1       ホームのあとノートを開き、全部のタブを順に見て もどる（--legs note と同じ）
  *   --then zuba    そのあとゲームA（game-zuba）へ入り、残り時間は既定の進め方で遊ぶ（nobori ならゲームB）
  *   --look 1500    各画面を眺める時間（ms）
- *   何も付けなければ、ホームに着いたところで少し眺めて終わる（起動 → ホームの速さ・ゆびならしの確認用）。
+ *   何も付けなければ、ホームに着いたところで少し眺めて終わる（起動 → ホームの速さの確認用）。
  *
  * 既定の進め方（--script なし）との違い：
- *   - プレイヤーを --player（無ければ --persona）で選ぶ。おためしなら --grade 2|5 で学年を選べる（おうちの人ページの設定で変えてから始める）
+ *   - プレイヤーを --player（無ければ --persona）で選ぶ。ともだち（guest）は、出てきた学年えらびの画面で --band（--grade）の学年を押す
  *   - 起動から「ホームに着くまで」の時間とタップ数を記録に残す（log と session.shot）
  *   - ホームで勝手にゲームへ進まない（既定のボットは、4 秒進まないと見えているボタンを試す）
  *
- * 前提にしているのは docs/spec-launcher.md 4章と launcher/launcher.js・2本のゲームの index.html の名前：
- *   scene  who / warmup（problem 非 null）/ home / growth / parent
- *   act    player-aoi / player-yuki / player-guest / skip / game-zuba / game-nobori /
- *          growth / switch / back / tab-mite / tab-log / tab-speed / tab-skill / tab-table / tab-drill（記録があるときだけ）/ tab-weak
+ * 前提にしているのは launcher/launcher.js・2本のゲームの index.html の名前：
+ *   scene  who / band（ともだちの学年えらび）/ home / growth / parent
+ *   act    player-aoi / player-yuki / player-guest / band-12 / band-34 / band-56 / band-keep / game-zuba / game-nobori / toku-<id> / drill-go /
+ *          growth（1回あそんでから出る）/ switch / back / 小2 tab-nikki・tab-table・page-old・stick-<シール>・小5 tab-skill・tab-weak・tab-speed・tab-table・tab-drill（記録があるときだけ）・tab-log
  *   ゲーム start / battle / retry / map / back（ズバッと）、drills / drill-<種目> / back / quit（ほしのぼり）
- * 「おうちの人へ」（parent）は 1.5 秒の長押しで開く。子どもの役のボットは開かない（--grade のときだけ、大人の代わりに開いて set-who-guest → set-grade-N → back）。
+ * 「おうちの人へ」（parent）は 1.5 秒の長押しで開く。子どもの役のボットは開かない。
  */
 module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefault, args }) => {
   const str = (v, d) => (v != null && v !== true && v !== '' ? String(v) : d);
@@ -40,7 +42,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   const look = args.look != null ? Number(args.look) : 1500;
   const then = str(args.then, null);
   const cast = { [player]: persona };                        // 人ごとの遊び手（switch で代わる）
-  const other = (id) => cast[id] || (cast[id] = bot.persona(/_slow$/.test(personaName) ? id + '_slow' : id, { seed: 100 + Number(args.seed || 1) }));
+  const other = (id) => cast[id] || (cast[id] = bot.persona(((id === 'guest' ? (band === '56' ? 'yuki' : 'aoi') : id) + (/_slow$/.test(personaName) ? '_slow' : '')), { seed: 100 + Number(args.seed || 1) }));
   let me = persona;
   const legs = (str(args.legs, null) || (args.tour ? 'note' : '')).split(',').filter(Boolean);
   const t0 = Date.now();
@@ -51,63 +53,48 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
   const tap = async (name, o) => { const ok = await bot.tapAct(page, name, o); if (ok) taps++; else log(`${name} のボタンが無い @${at()}`); return ok; };
   const shot = (name) => session.shot(String(++shots).padStart(2, '0') + '-' + name);
 
-  // おためしの学年：大人が おうちの人ページを長押しで開いて変える
-  async function guestGrade(g) {
-    const r = await page.locator('[data-kg-act="parent"]').filter({ visible: true }).first().boundingBox(), cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] });
-    await bot.sleep(1800);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.detach();
-    if (!(await bot.waitScene(page, 'parent', 3000))) { log('! おうちの人ページが開かない'); return; }
-    await page.evaluate(() => { const e = document.querySelector('[data-kg-act="set-who-guest"]'); if (e) e.scrollIntoView({ block: 'center' }); });
-    await bot.sleep(500);
-    await bot.tapAct(page, 'set-who-guest');
-    await bot.sleep(300);
-    await bot.tapAct(page, 'set-grade-' + g);
-    await bot.sleep(300);
-    await bot.tapAct(page, 'back');
-    await bot.waitScene(page, 'who', 3000);
-    await bot.sleep(500);
+  // ともだちの学年えらび（はじめて・日が変わったとき）。前の つづきがあれば、それも押せる
+  const band = str(args.band, args.grade ? (Number(args.grade) >= 5 ? '56' : '12') : '34');
+  async function pickBand() {
+    await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
+    await shot('band');
+    await tap('band-' + band, { wait: 3000 });
+    return bot.waitScene(page, 'home', 5000);
   }
 
   // ---- だれが あそぶ？
-  await bot.waitScene(page, ['who', 'home', 'warmup'], 8000);
+  await bot.waitScene(page, ['who', 'home', 'band'], 8000);
   let st = await bot.state(page);
   if (st && st.scene === 'who') {
     await session.shot('01-who');
     await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
-    if (player === 'guest' && args.grade) await guestGrade(args.grade);
     if (!(await bot.tapAct(page, 'player-' + player, { wait: 3000 }))) throw new Error('player-' + player + ' のボタンが無い');
     taps++;
-    st = await bot.waitScene(page, ['warmup', 'home'], 5000);
+    st = await bot.waitScene(page, ['band', 'home'], 5000);
+    if (st && st.scene === 'band') st = await pickBand();
   }
 
-  // ---- ゆびならし（初めての人だけ）：出た数字をそのまま打つ
-  if (st && st.scene === 'warmup') {
-    const w0 = Date.now();
-    await session.shot('02-warmup');
-    const r = await bot.playProblems(page, persona, { until: { ms: Math.min(60000, timeLeft()), scene: 'home' } });
-    log(`ゆびならし: ${r.reason}（${r.solved} つ・${((Date.now() - w0) / 1000).toFixed(1)} 秒）`);
-    if (r.reason !== 'scene') {
-      // 打ち切れなかった（放置する子など）：とばす
-      await bot.tapAct(page, 'skip');
-      taps++;
-    }
-    st = await bot.waitScene(page, 'home', 6000);
-  }
   log(`ホームまで ${Date.now() - t0}ms・メニューのタップ ${taps} 回`);
   await bot.sleep(Math.min(600, timeLeft()));
-  await session.shot('03-home');
+  await session.shot('02-home');
   log(`ホーム :: ${await text('#home')}`);
   await bot.sleep(Math.min(look, timeLeft()));
 
-  // ---- せいちょうノートを見て回る
+  // ---- ノートを見て回る（小2＝絵にっき、小5＝成長ノート）
   async function note() {
     if (!(await tap('growth'))) return;
     await bot.waitScene(page, 'growth', 4000);
-    for (const tab of ['mite', 'log', 'speed', 'skill', 'table', 'drill', 'weak']) {
+    await bot.sleep(700);
+    if (await page.locator('.nk').count()) {
+      await shot('nikki');
+      log(`絵にっき ${(await text('.nk-left')).slice(0, 200)} ／ シール ${await page.locator('.nk-stick').count()} まい`);
+      const free = page.locator('.nk-slot .nk-stick').first();
+      if (await free.count()) { const b = await free.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await bot.sleep(600); await shot('nikki-seal'); log(`シールを はった ${await page.locator('.nk-left .nk-stick').count()} まい`); }
+      if (await bot.tapAct(page, 'page-old', { wait: 300 })) { await bot.sleep(700); await shot('nikki-old'); }
+      if (await bot.tapAct(page, 'tab-table', { wait: 1000 })) { await bot.sleep(500); await shot('nikki-table'); }
+    } else for (const tab of ['skill', 'weak', 'speed', 'table', 'drill', 'log']) {
       if (timeLeft() < 1500) break;
-      // 「うでだめし」のタブは、記録が1つも無いあいだは出ない（KG.Growth）
+      // 「腕だめし」のタブは、記録が1つも無いあいだは出ない（KG.Growth）
       if (!(await bot.tapAct(page, 'tab-' + tab, { wait: tab === 'drill' ? 300 : 2000 }))) continue;
       await bot.sleep(Math.min(Math.max(500, look), timeLeft()));
       await shot('note-' + tab);
@@ -118,12 +105,23 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
     await bot.sleep(Math.min(500, timeLeft()));
   }
 
+  // ---- 小5のホームの近道：押して、入った先で 1問目（または一覧）が出るまで
+  async function quick(id) {
+    const act = id === 'ta' ? 'drill-go' : 'toku-' + id, q0 = Date.now();
+    if (!(await tap(act))) return;
+    for (const end = Date.now() + 8000; Date.now() < end && (await gameOf()) !== 'nobori';) await bot.sleep(60);
+    await bot.sleep(1500);
+    const s = await bot.state(page);
+    await shot('quick-' + id);
+    log(`近道 ${id} → ${await gameOf()} scene=${s && s.scene} 問題=${s && s.problem ? s.problem.text : 'なし'} @${((Date.now() - q0) / 1000).toFixed(1)}s url=${page.url().replace(/^.*\/\/[^/]*/, '')}`);
+  }
+
   // ---- 「だれが あそぶ？」で人をえらぶ
   async function choose(id) {
     if (!(await tap('player-' + id, { wait: 3000 }))) return false;
     me = other(id);
-    const s = await bot.waitScene(page, ['warmup', 'home'], 5000);
-    if (s && s.scene === 'warmup') { await bot.playProblems(page, me, { until: { ms: Math.min(60000, timeLeft()), scene: 'home' } }); await bot.waitScene(page, 'home', 6000); }
+    const s = await bot.waitScene(page, ['band', 'home'], 5000);
+    if (s && s.scene === 'band') await pickBand();
     await bot.sleep(700);
     const st2 = await bot.state(page);
     const set = await page.evaluate((k) => { const q = JSON.parse(localStorage.getItem('kg1:p:' + k) || '{}').settings || {}; return `左右=${q.padSide} 並び=${q.padLayout} 音量=${q.sfx}/${q.bgm}`; }, id).catch(() => '');
@@ -192,6 +190,13 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
         continue;
       }
       if (s.scene === 'result' || s.problem) { await bot.sleep(100); continue; }
+      if (s.scene === 'pick') {                                // ズバッとの主人公えらび（はじめの1回）
+        await bot.sleep(persona.menuDelay());
+        await shot(game + '-pick');
+        await bot.tapAct(page, 'hero-' + str(args.hero, me === cast.aoi ? 'girl' : me === cast.yuki ? 'kage' : 'boy'));
+        await bot.sleep(300);
+        continue;
+      }
       await bot.sleep(persona.menuDelay());
       if (!(await bot.tapAct(page, 'start')) && !(await bot.tapAct(page, 'resume')) && !(await bot.tapAct(page, 'battle'))) await bot.sleep(200);
     }
@@ -241,6 +246,7 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
     const [kind, arg, arg2, arg3] = leg.split(':');
     await bot.sleep(Math.min(persona.menuDelay(), timeLeft()));
     if (kind === 'note') { await note(); continue; }
+    if (kind === 'quick') { await quick(arg || 'pi'); break; }
     if (kind === 'switch') { await change(arg); continue; }
     if (kind === 'away') { await away(arg || 'home', Number(arg2 || 25), arg3 === 'reload'); continue; }
     const game = kind === 'drill' || kind === 'toku' ? 'nobori' : kind, g0 = Date.now();

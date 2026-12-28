@@ -18,12 +18,11 @@
   はじめて遊ぶ子だけは、タイトルから直接 最初の合戦に入る（地図は そのあと）。
   URL の指定：?player=aoi|yuki|guest（遊ぶ人）／?seed=123（出題の乱数を固定）／?debug=1（FPS 表示）／?side=left（テンキーを左に）／
               ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。2しゅうめ は kusa1_2 … 。一覧は stages.js）
-  場面（window.__KG.state().scene）：title / home（地図）/ flags（旗ちょう）/ dress（きがえ）/ play / pause / result
-  ボタン（data-kg-act）：start（タイトル）/ battle（しゅつじん！）/ retry（結果の大きいボタン：つぎへ！・もう1回！・おいかける！）/ again（同じ合戦）/
-                        map（ちずへ）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
-                        back（旗ちょう・きがえ → 地図、地図・タイトル → ランチャー）/
-                        lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面の「うけて たつ！」）/
-                        kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）
+  場面（window.__KG.state().scene）：title / pick（主人公えらび。まだ えらんでいない子だけ）/ home（地図）/ flags（図鑑）/ dress（きがえ）/ play / pause / result / naoshi（なおし。shared/naoshi.js）
+  ボタン（data-kg-act）：start（タイトル）/ hero-girl・hero-boy・hero-fox・hero-kage（主人公）/ battle（しゅっぱつ！）/ retry（つぎへ）/ again（同じ合戦。もう1回・もう1回ねらう）/ naoshi（なおす・なおして とる）/
+                        map（ちずへ）/ waza（必殺技）/ hint（ヒント。shared/help.js）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
+                        back（図鑑・きがえ → 地図、地図・タイトル → ランチャー）/ lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面のボタン）/
+                        kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）/ foe（図鑑の1まい）
 -->
 </head>
 <body>
@@ -32,31 +31,32 @@
   <div class="zb-field" id="field">
     <canvas id="cv"></canvas>
     <button class="zb-pause" type="button" data-kg-act="pause" aria-label="ひとやすみ"><i></i><i></i></button>
+    <!-- 必殺技：いきおいが満タンのときだけ出る（国を1つ取ってから。1合戦に2回まで） -->
+    <button class="zb-waza" type="button" data-kg-act="waza" id="waza"><i></i><b id="wazaL"></b></button>
+    <!-- 結果の画面：まちがえた問題（きょうの なおし。shared/naoshi.js の一覧が入る） -->
+    <div class="zb-nao" id="resNao"></div>
   </div>
 
   <!-- 右の列：式のパネル（不透明・位置固定）とテンキー。結果のときは同じ場所に「つぎへ！／もう1回！」 -->
   <div class="zb-side" id="side">
     <div class="zb-panel" id="panel">
-      <div class="zb-ring" id="ring"></div>
+      <!-- 式と、その下の助けの行（考え方・ヒントボタン）は shared/help.js -->
       <div class="zb-eq"><div class="zb-eq-in" id="problem"></div></div>
-      <div class="zb-msg" id="msg"></div>
       <div class="zb-bar"><i id="bar"></i></div>
     </div>
     <div class="zb-padbox"><div class="zb-pad" id="pad"></div></div>
 
+    <!-- 結果：場所と正解の数・かえした星と★・いちばん大きいこと1つ・小さい1行・つぎに もらえるもの・ボタン（ui.js。中身は result.js） -->
     <div class="zb-result" id="result">
-      <div class="zb-res-stage" id="resStage"></div>
-      <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
-      <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i><u class="zb-crown" id="resCrown"></u><u class="zb-odai" id="resOdai"></u></div>
-      <!-- いちばん大きいこと1つ（国とり・じこベスト・おうかん・なかま・「あと少し」…。result.js の pickHead）と、小さい1行 -->
+      <div class="zb-res-stage"><span id="resStage"></span><em id="resAcc"></em></div>
+      <div class="zb-res-top">
+        <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
+        <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i><u class="zb-crown" id="resCrown"></u><u class="zb-odai" id="resOdai"></u></div>
+      </div>
       <div class="zb-res-head" id="resHead"><small id="resHeadS"></small><b id="resHeadB"></b></div>
       <div class="zb-res-line" id="resLine"></div>
-      <div class="zb-res-rows">
-        <div id="resPerRow"><span id="resPerL"></span><b id="resPer"></b></div>
-        <div><span id="resAccL"></span><b id="resAcc">-</b></div>
-      </div>
       <div class="zb-next" id="resNext"></div>
-      <!-- 大きいボタンは指のあるテンキーの位置。国を取った合戦のあとだけ、「ちずへ」と入れかわる（ui.js） -->
+      <!-- 大きいボタン（id="retry"）は指のあるテンキーの位置。役（data-kg-act）は回によって変わる：retry つぎへ／again もう1回・もう1回ねらう／naoshi なおして とる／map 地図を見る -->
       <div class="zb-res-btns" id="resBtns">
         <div class="zb-res-sub" id="resSub">
           <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="map" id="toMap"></button>
@@ -102,7 +102,7 @@
     </div>
   </div>
 
-  <!-- 旗ちょう・きがえ（地図の上に重ねる1枚。中身は home.js が作る） -->
+  <!-- 図鑑・きがえ（地図の上に重ねる1枚。中身は home.js・zukan.js が作る） -->
   <div class="zb-sheet" id="sheet">
     <div class="zb-sheet-head">
       <button class="zb-back" type="button" data-kg-act="back" id="sheetBack"><i></i><span id="sheetBackL"></span></button>
@@ -117,6 +117,13 @@
     <div class="zb-lap-a"><b id="lapA"></b><span id="lapASub"></span></div>
     <div class="zb-lap-b"><i id="lapCome"></i><b id="lapB"></b><strong id="lapSeason"></strong><span id="lapSub"></span>
       <button class="kg-btn kg-btn-big zb-lapgo" type="button" data-kg-act="next" id="lapGo"></button></div>
+  </div>
+
+  <!-- 主人公えらび：はじめに1回だけ（あとは きがえの画面で かえられる）。札は nao.js が作る -->
+  <div class="zb-pickhero" id="pickHero">
+    <b id="pickTitle"></b>
+    <div class="zb-hero-row" id="pickRow4"></div>
+    <span id="pickSub"></span>
   </div>
 
   <!-- タイトル：最初のタップで音を解錠。はじめての子は すぐ合戦、2回目からは 地図へ -->
@@ -149,6 +156,8 @@
 <script src="../shared/platform.js"></script>
 <script src="../shared/learn.js"></script>
 <script src="../shared/pad.js"></script>
+<script src="../shared/help.js"></script>
+<script src="../shared/naoshi.js"></script>
 <script src="../shared/audio.js"></script>
 <script src="tune.js"></script>
 <script src="text.js"></script>
@@ -159,22 +168,31 @@
 <script src="sfx-bgm.js"></script>
 <script src="art.js"></script>
 <script src="art-chars.js"></script>
+<script src="art-boss.js"></script>
+<script src="art-foe.js"></script>
 <script src="art-bg.js"></script>
 <script src="art-map.js"></script>
 <script src="fx.js"></script>
 <script src="field.js"></script>
 <script src="lords.js"></script>
+<script src="rules.js"></script>
 <script src="render.js"></script>
+<script src="render-war.js"></script>
 <script src="render-hud.js"></script>
 <script src="render-x.js"></script>
 <script src="strike.js"></script>
 <script src="ui.js"></script>
+<script src="nao.js"></script>
 <script src="home.js"></script>
+<script src="zukan.js"></script>
 <script src="lap.js"></script>
+<script src="plan.js"></script>
+<script src="war.js"></script>
 <script src="game.js"></script>
 <script src="acts.js"></script>
 <script src="idle.js"></script>
 <script src="result.js"></script>
+<script src="touch.js"></script>
 <script src="main.js"></script>
 <!-- 置いた iPad を、つぎに さわった子が前の子のまま遊ばないように（20 分以上たったら「だれが あそぶ？」へ。結果と ひとやすみ に名前の札） -->
 <script src="../launcher/away.js"></script>

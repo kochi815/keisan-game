@@ -309,10 +309,16 @@
     if (!bgm) return 0;
     try { return clamp(bgm.nextTime(mult || 1) - A.now(), 0, 0.6); } catch (e) { return 0; }
   };
+  // いまから sec 秒より あとの、いちばん近い 16 分音符まで何秒か（sec 秒のすぐ手前なら それでもよい）。BGM が鳴っていなければ sec のまま
+  Sfx.grid = function (sec) {
+    var d, s;
+    if (!bgm) return sec;
+    try { d = Sfx.beat(1); s = 15 / bgm.position().bpm; return d + Math.max(0, Math.ceil((sec - d) / s - 0.3)) * s; } catch (e) { return sec; }
+  };
   Sfx.scene = function () { return bgm ? mode : ''; };        // いまの幕（鳴っていなければ ''）。sfx.js の足ぶみが、曲にうもれない大きさを選ぶ
-  // 一撃のあと、次の拍で鳴る太鼓の合いの手（群れが押し寄せている幕だけ）
+  // 一撃のあと、次の拍で鳴る太鼓の合いの手（群れが押し寄せている幕だけ。群れが からっぽ・ほかの合図が重なる一撃では鳴らさない）
   Sfx.step = function () {
-    if (!bgm || (mode !== 'battle' && mode !== 'melee')) return;
+    if (!bgm || (mode !== 'battle' && mode !== 'melee') || kit.busy()) return;
     kit.taiko(0.5, 0.55, Sfx.beat(bgm.div), 0.2, 'sp');
   };
 })();

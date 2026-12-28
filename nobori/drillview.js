@@ -1,7 +1,7 @@
 /*
  * ほしのぼり — タイムアタックの絵（空の Canvas。本編の render.js のかわりに、タイムアタックの間だけ描く）。
  * 星空にかかる雲の階段：1問＝1段。正解のたびに1段跳びのぼり、いちばん上の星でゴール。
- * 自分のベストの回のゴーストが、同じ階段を実時間で登る。タイムは上に大きく 0.01 秒まで。
+ * 自分のベストの回のゴーストが、となりの階段を実時間で ならんで登る（上の細い みちのり でも、どちらが前か いつも見える）。タイムは上に大きく 0.01 秒まで。
  * ロジックは drill.js（NB.Drill.D を読むだけ）。キャラクター・粒・ことばは render.js / fx.js / hud.js の部品を使う。
  */
 (function () {
@@ -17,7 +17,11 @@
 
   // 階段の i 段目の、画面上の位置（足を置く所）
   // 立つ所：のぼる間は空のまん中。結果では、カードと重ならないよう本編と同じ側（テンキー寄り）へ寄る
-  function anchorX() { return D.state === 'end' && v.card ? geo.cx + (geo.flip ? -1 : 1) * 40 * geo.u : geo.left + geo.vis * 0.5; }
+  function anchorX() {
+    if (!(D.state === 'end' && v.card)) return geo.left + geo.vis * 0.5;
+    var r = geo.vis - 66 * geo.u, x = (geo.flip ? geo.left + geo.vis - geo.cx : geo.cx - geo.left) + 110 * geo.u;      // 記録のカードに かくれない所（空の はしから はみ出さない）
+    return geo.flip ? geo.left + geo.vis - Math.min(r, x) : geo.left + Math.min(r, x);
+  }
   function stepX(i) { return v.ax + (i - v.cam) * T.DRILL_STEP_DX * geo.u * (geo.flip ? -1 : 1); }
   function stepY(i) { return geo.h * 0.64 - (i - v.cam) * T.DRILL_STEP_DY * geo.u; }
   function charXY() {
@@ -25,6 +29,9 @@
     return { x: stepX(v.pos), y: stepY(v.pos) - hop };
   }
 
+  // となりの階段（ベストの じぶん）の、いまの階段からの ずれ：すすむ向きに 直角（手前の右下）
+  function laneX() { return 50 * geo.u * (geo.flip ? -1 : 1); }
+  function laneY() { return 78 * geo.u; }
   // ゴーストがいま何段目にいるか（通過タイムから。段の間は、通過の直前の 0.17 秒で跳ぶ）
   function ghostPos(ms) {
     var g = D.ghost, k = 0;
@@ -38,6 +45,7 @@
     if (!geo.w) return;
     var ctx = R.ctx(), u = geo.u, w = geo.w, h = geo.h, i, now = performance.now();
     time += dt;
+    R.env.time += dt;                    // キャラクターの しぐさの時計（本編の空を描いていない間も進める）
     // ---- うごき
     var axT = anchorX();
     v.ax = v.ax == null ? axT : v.ax + (axT - v.ax) * (1 - Math.exp(-dt * 7));
@@ -92,6 +100,12 @@
     // ---- 階段（雲）。ふんだ段は明るい雲、これからの段は夜の雲。いちばん上はゴールの星
     var n = D.n, cur = Math.round(v.pos), spr, pw, ph, x, y;
     var i0 = Math.max(0, Math.floor(v.cam - 6)), i1 = Math.min(n, Math.ceil(v.cam + 7));
+    if (D.ghost && D.state !== 'end') {
+      spr = night > 0.5 ? Art.spr.platNight : Art.spr.platDusk; pw = spr.w * u * 0.44; ph = spr.h * u * 0.44;
+      ctx.globalAlpha = 0.5;
+      for (i = i0 - 1; i <= i1; i++) if (i >= 0) { x = stepX(i) + laneX(); y = stepY(i) + laneY(); if (y < h + 40 * u) ctx.drawImage(spr, x - pw / 2, y - ph * 0.3, pw, ph); }
+      ctx.globalAlpha = 1;
+    }
     for (i = i0; i <= i1; i++) {
       x = stepX(i); y = stepY(i);
       var done = i <= cur && (running || D.state === 'end' || i === 0);
@@ -121,27 +135,16 @@
     }
     ctx.globalAlpha = 1;
 
-    // ---- つぎのメダルの雲：メダルのタイムで ちょうどゴールに着く速さで、同じ階段を登っていく（何秒、でなく「おいかける相手」になる）
-    if (D.target && D.target.kind !== 'self' && running) {
-      var mp = Math.min(n, n * ms / D.target.at), mx = stepX(mp) + (geo.flip ? -1 : 1) * 34 * u, my = stepY(mp) - 74 * u + Math.sin(time * 2.4) * 4 * u, mc = Art.spr.cloud.day[0], mw = 74 * u;
-      if (mx > geo.left - 40 * u && mx < geo.left + geo.vis + 40 * u && my > 0 && my < h) {
-        ctx.globalAlpha = 0.92;
-        ctx.drawImage(mc, mx - mw / 2, my - mw * mc.h / mc.w * 0.3, mw, mw * mc.h / mc.w);
-        ctx.globalAlpha = 1;
-        Hud.medalDot(mx, my, 13 * u, D.target.kind);
-      }
-    }
-
-    // ---- ゴースト（ベストの じぶん）。同じ階段の少し手前を登る
+    // ---- ゴースト（ベストの じぶん）。となりの階段を ならんで登る
     if (D.ghost && (running || D.state === 'ready')) {
       var gp = running ? v.gpos : 0, gf = gp - Math.floor(gp), ghop = gf > 0 ? Math.sin(gf * Math.PI) * 30 * u : 0;
-      var gx = stepX(gp) - (geo.flip ? -1 : 1) * (running ? 30 : 84) * u, gy = stepY(gp) - ghop;
+      var gx = stepX(gp) + laneX(), gy = stepY(gp) + laneY() - ghop;
       if (gx > geo.left - 60 * u && gx < geo.left + geo.vis + 60 * u && gy > -80 * u && gy < h + 80 * u) {
-        ctx.globalAlpha = 0.3;
-        ctx.drawImage(Art.spr.glow, gx - 54 * u, gy - 96 * u, 108 * u, 108 * u);
-        R.chara(gx, gy, 0.4, true, ghop > 2 * u ? 'up' : 'stand');
+        ctx.globalAlpha = 0.4;
+        ctx.drawImage(Art.spr.glow, gx - 58 * u, gy - 100 * u, 116 * u, 116 * u);
+        R.chara(gx, gy, 0.62, true, ghop > 2 * u ? 'up' : 'stand');
         // 名前は、はじめの間だけ（のぼりはじめたら、ことばが重ならないように消す）
-        if (!running || v.runT < 3) Hud.text(tx.drGhost, gx - (geo.flip ? -1 : 1) * 20 * u, gy - 122 * u, 15 * u, 'rgba(255,255,255,0.9)', 4 * u);
+        if (!running || v.runT < 3) Hud.text(tx.drGhost, gx, gy + 34 * u, 16 * u, '#ffffff', 5 * u);
       }
     }
 
@@ -170,12 +173,13 @@
       var tw = ctx.measureText(str).width;
       Hud.text(tx.drUnit, cx - 14 * u + tw / 2 + 8 * u, 76 * u, 22 * u, '#ffffff', 6 * u, null, 'left');
       // 何問目か
-      if (running) Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx, 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u);
+      if (running) { Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx - (D.target ? 70 * u : 0), 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u); race(ctx, cx, 152 * u, ms, n); }
       else Hud.text(n + ' / ' + n, cx, 118 * u, 28 * u, '#ffe066', 6.5 * u);          // ゴール：ぜんぶ やりきった
     }
     // つぎのメダルのタイム（目標。メダルの色の丸と秒数）
     if (D.target && D.state !== 'end') {
-      var ty = D.state === 'ready' ? 172 * u : 150 * u, label = tx.drSec(D.target.at), lw;
+      var ty = D.state === 'ready' ? 172 * u : 118 * u, label = tx.drSec(D.target.at), lw, tx0 = cx;
+      if (running) cx += 74 * u;
       ctx.font = Math.round(20 * u) + "px 'KG Round', sans-serif";
       lw = ctx.measureText(label).width;
       ctx.globalAlpha = running && ms > D.target.at ? 0.35 : 1;
@@ -183,12 +187,13 @@
       else Hud.medalDot(cx - lw / 2 - 12 * u, ty, 10 * u, D.target.kind);
       Hud.text(label, cx + 8 * u, ty + 1 * u, 20 * u, '#ffffff', 5 * u);
       ctx.globalAlpha = 1;
+      cx = tx0;
     }
     // ベストとの差（1段ごと。先なら明るい緑、後ろなら白。赤は使わない）
     if (v.diff != null && v.diffT < 1.1 && running) {
       var ahead = v.diff <= 0, a = v.diffT > 0.8 ? (1.1 - v.diffT) / 0.3 : 1, sc = v.diffT < 0.1 ? 0.6 + 4 * v.diffT : 1;
       ctx.globalAlpha = a;
-      Hud.text((ahead ? '\u2212' : '+') + tx.drSec(Math.abs(v.diff)), stepX(v.to), stepY(v.to) - 158 * u - v.diffT * 16 * u, 30 * u * sc, ahead ? '#9dffd0' : '#ffffff', 6.5 * u, impact);
+      Hud.text((ahead ? '\u2212' : '+') + tx.drSec(Math.abs(v.diff)), stepX(v.to) - (geo.flip ? -1 : 1) * 118 * u, stepY(v.to) - 74 * u - v.diffT * 16 * u, 30 * u * sc, ahead ? '#9dffd0' : '#ffffff', 6.5 * u, impact);
       ctx.globalAlpha = 1;
     }
     // 「ドン！」「ゴール！」
@@ -200,7 +205,7 @@
     // のぼる間のひとこと（はんぶん！・あと3もん・ベストを ぬいた！）
     if (v.note && v.noteT < 1.2 && running) {
       ctx.globalAlpha = v.noteT > 0.9 ? (1.2 - v.noteT) / 0.3 : 1;
-      Hud.text(v.note, cx, 196 * u, 34 * u * (v.noteT < 0.1 ? 0.6 + 4 * v.noteT : 1), v.noteKind === 'pass' ? '#bfffd9' : '#ffe066', 7 * u, pop);
+      Hud.text(v.note, cx, 204 * u, 34 * u * (v.noteT < 0.1 ? 0.6 + 4 * v.noteT : 1), v.noteKind === 'pass' ? '#bfffd9' : '#ffe066', 7 * u, pop);
       ctx.globalAlpha = 1;
     }
     // ゴールの瞬間を見せてから（T.DRILL_CARD_MS）、結果のカードを出す
@@ -213,6 +218,26 @@
     }
     geo.charX = c.x;
     geo.charY = c.y - 40 * u;
+  }
+
+  function C3(m) { return NB.Collect.medalRank(m) >= 3; }              // 金・虹・極
+  // みちのり：スタートからゴールの星まで。いまの じぶん・ベストの じぶん・つぎのメダルの はやさ が、どこにいるか
+  function race(ctx, cx, y, ms, n) {
+    var u = geo.u, w = Math.min(geo.vis - 130 * u, 400 * u), x0 = cx - w / 2, d = geo.flip ? -1 : 1, i, x;
+    function at(k) { return cx - d * w / 2 + d * w * clamp(k / n, 0, 1); }
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = Art.INK; ctx.lineWidth = 13 * u; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 7 * u; ctx.stroke();
+    ctx.strokeStyle = '#ffe066'; ctx.beginPath(); ctx.moveTo(at(0), y); ctx.lineTo(at(v.pos), y); ctx.stroke();
+    ctx.fillStyle = 'rgba(39,51,110,0.55)';
+    for (i = T.DRILL_FLOOR; i < n; i += T.DRILL_FLOOR) ctx.fillRect(at(i) - 1 * u, y - 4 * u, 2 * u, 8 * u);
+    ctx.drawImage(Art.spr.star, at(n) - 15 * u, y - 16 * u, 30 * u, 30 * u);
+    if (D.target && D.target.kind !== 'self') Hud.medalDot(at(n * ms / D.target.at), y + 1 * u, 7 * u, D.target.kind);
+    if (D.ghost) { x = at(v.gpos); ctx.drawImage(Art.spr.ghost, x - 12 * u, y - 14 * u, 24 * u, 26 * u); }
+    x = at(v.pos);
+    ctx.fillStyle = Art.INK; ctx.beginPath(); ctx.arc(x, y, 12.5 * u, 0, TAU); ctx.fill();
+    ctx.fillStyle = R.env.color; ctx.beginPath(); ctx.arc(x, y, 9.5 * u, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x - 3 * u, y - 3.4 * u, 2.8 * u, 0, TAU); ctx.fill();
   }
 
   NB.DrillView = {
@@ -261,6 +286,8 @@
       v.goalT = 0;
       v.card = false;
       v.pop = 1;
+      NB.RenderChara.joy(0.1);
+      if (D.result && D.result.newMedal && C3(D.result.medal)) { Fx.wave('255,190,230'); Fx.wave('190,240,255', 0.25); Fx.wave('255,236,150', 0.5); for (var i = 0; i < 4; i++) Fx.burst(geo.left + geo.vis * (0.14 + 0.24 * i), geo.h * 0.26, { n: 18, speed: 480 * u, life: 1.6, size: 18, spr: 'star', g: 300 * u, spin: 7, spread: TAU, world: false }); }
       Fx.flashSky(0.5, '255,244,200');
       Fx.burst(x, y, { n: 44, speed: 480 * u, life: 1.5, size: 16, spr: 'star', g: 300 * u, spin: 6, spread: TAU, world: false });
       Fx.ring(x, y, { r0: 30, r1: 320, life: 0.9, w: 12, color: '255,236,150', squash: 0.6, world: false });

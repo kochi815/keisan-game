@@ -35,6 +35,14 @@
   function rung(step) { return step <= TOP ? Math.max(0, step) : TOP - 4 + (step - TOP - 1) % 5; }
   function tone(set, i) { var l = LAD[set]; return l[clamp(LAD0[set] + i, 0, l.length - 1)]; }
   // m（調を足す前の MIDI）から、その音階を n 段上がった音
+  // Hz → いちばん近い、その音階の音（調を足す前の Hz）。キャラの声の「はじまり」と「おわり」を、鳴っている曲に合わせる
+  function voiceHz(set, hz) {
+    var m = Math.round(69 + 12 * Math.log(hz / 440) / Math.LN2), i, pc = PENTA[set];
+    for (i = 0; i < 3; i++) { if (pc.indexOf((m + i) % 12) >= 0) { m += i; break; } if (pc.indexOf((m - i) % 12) >= 0) { m -= i; break; } }
+    return 440 * Math.pow(2, (m - 69) / 12);
+  }
+  // メダルの「キラン」（待機の曲はハ長調なので、ド・ミ・ソだけ）。色が上がるほど高く、虹・極は音の数がふえる。てっぺんは 3.1kHz まで（それより上の鐘が続くと耳に痛い）
+  var MEDAL = { bronze: [84, 88, 91], silver: [88, 91, 96], gold: [91, 96, 100], rainbow: [84, 88, 91, 96, 100], kiwami: [79, 84, 88, 91, 96, 100, 103] };
   function above(set, m, n) { var l = LAD[set], i = 0; while (i < l.length - 1 && l[i] < m) i++; return l[Math.min(l.length - 1, i + n)]; }
 
   // ================================================================== 曲
@@ -137,7 +145,9 @@
     step: -1, combo: 0,          // れんさ音の段と、さいごに聞いた連続正解
     missed: 0,                   // いまの問題でミスしたか（1 = した／2 = おまもりが身代わりした）。キーの音が向かう段を決める
     last: 72, graceAt: 0, missAt: -9, launchAt: -9,
+    way: null,                   // 道ごとの曲の順（ways.js の bgm。段 → どの曲か）。null ＝ 段の番号のまま
     skyAt: -9, starAt: -9,       // さいごに「くもり星が星座になった」「星座が つながった」を鳴らした時刻
+    jumpAt: -9, jumpSec: 1.8,    // ラストジャンプを鳴らした時刻と、曲をしずめておく長さ（秒）
     bigAt: -9, big: 0,           // さいごに鳴らした大きい合図の時刻と、その大きさ（1 = ギアアップ／2 = ながれ星モード・ばね雲・ふみきり星）
   };
 
@@ -160,6 +170,7 @@
     st.jump = when === 'now';
     if (bgm) bgm.setPattern(name, when || 'bar');
   }
+  function tune(i) { return st.way && st.way[i] != null ? st.way[i] : i; }
   // プレイの曲へ。startBgm は「次に音が鳴るとき切りかえる」と覚えるだけで（armed）、待機・入口の先の画面では、すぐあとの calm が取り消す
   // （静かな曲が頭から鳴りなおさない）。プレイの最初の音（キー・正解）が鳴るその場で、町の空の曲の頭に切りかわる
   function play() {
@@ -169,7 +180,8 @@
     st.home = false;
     if (!bgm) return;
     bgm.setTranspose(0);
-    setPat('z0', 'now');
+    setPat('z' + tune(0), 'now');
+    if (SONG[st.pat]) { st.key = SONG[st.pat].key; st.pend = null; }      // 道によって1曲目の調がちがう：いま鳴らす音から、新しい曲の調で（小節の頭の知らせを待つと、1つめの正解だけ前の調になる）
     layers(0);
     tempo(0);
   }
@@ -203,6 +215,7 @@
   function big(n) { st.bigAt = A().now(); st.big = n; }
   function crowd() { return A().now() - st.bigAt < 0.06 ? st.big : 0; }
   function same(at) { var g = A().now() - at; return g >= 0 && g < 0.06; }      // 同じ瞬間に鳴らした合図か
+  function room(sec) { var g = A().now() - st.launchAt; return g >= 0 && g < sec ? sec - g : 0; }      // 正解の音から sec 秒たつまで、あと何秒か（正解の音を まるごと聞かせてから鳴らす合図に使う）
   // 大きい合図の余韻がまだ鳴っている間（1.2 秒）：とても速い子が、ながれ星モードの合図のすぐあとに ばね雲 をふむと、声の上限に届く
   function echo() { return A().now() - st.bigAt < 1.2 ? st.big : 0; }
 
@@ -325,12 +338,66 @@
       Sfx.setGear(4);
     },
 
+    // この道の曲の順（startPlay で1回）。つぎに音が鳴るとき、その道の1曲目から始まる
+    way: function (list) { st.way = Array.isArray(list) ? list : null; },
+
+    // ---- はらはら（thrill.js）
+    // ずり落ちて、下の雲がふわっと受けとめた：雲の「ふわ」＋ はずんで上がる「ぽよん」。下がるメロディ・ブザーは使わない（まちがいの「ボッ」のすぐあとに鳴る）
+    slip: function () {
+      var a = A(), f = Math.pow(2, keyNow() / 12);
+      a.noise({ color: 'pink', dur: 0.06, attack: 0.07, release: 0.26, vol: 0.2, filter: { type: 'bandpass', freq: 620, slideTo: 1500, slideTime: 0.3, q: 0.9 }, delay: 0.1, tag: 'fuwa' });
+      a.tone({ type: 'sine', freq: 294 * f, slideTo: 440 * f, slideTime: 0.12, dur: 0.05, attack: 0.012, release: 0.16, vol: 0.2, drive: 0.15, vibrato: { rate: 18, depth: 26 }, delay: 0.24, tag: 'poyo' });
+    },
+    // よけるものが横から来る：小さな「トン トン」（同じ高さ。おどかさない）。つぎの式といっしょに、正解の音と同じ瞬間に頼まれるので、そのあとに鳴らす
+    hazard: function () { var m = tone(chordNow()[2], 1) + keyNow(), a = A(), d = room(0.3); a.note(m, { preset: 'marimba', vol: 0.18, delay: d }); a.note(m, { preset: 'marimba', vol: 0.22, delay: d + 0.16, tag: 'hz2' }); },
+    // 横を通りすぎた・道を替えた：風
+    whoosh: function () { A().noise({ color: 'pink', dur: 0.1, attack: 0.06, release: 0.28, vol: 0.9, filter: { type: 'bandpass', freq: 700, slideTo: 2600, slideTime: 0.28, q: 0.8 }, pan: -0.6, panTo: 0.6, tag: 'pass' }); },
+    // 連続の段（10・25・50）：段が上がるほど音の数がふえて、高くひらく（大きい合図と同じ瞬間なら、和音は そちらに まかせる）
+    streak: function (stage) {
+      var a = A(), c = CH_now(), k = keyNow(), run = [], i, n = 3 + 2 * clamp(stage | 0, 1, 3);
+      for (i = 0; i < n; i++) run.push(tone(c.set, 2 + i) + k);
+      a.arp(run, 0.05, { preset: 'chime', vol: 0.13, cresc: 0.4, reverb: rv(0.35), delay: crowd() ? 0.34 : 0.12 });
+      if (stage >= 2 && !crowd()) a.chord([c.r, c.r + c.t, c.r + 7, c.r + 12], { preset: 'epiano', dur: 0.6, vol: 0.19, strum: 0.025, delay: 0.16 + 0.05 * n, reverb: rv(0.35) });
+    },
+    // 道で はじめて会った なかま：上がる3音
+    found: function () { var c = CH_now(), k = keyNow(); A().arp([3, 5, 7].map(function (d) { return tone(c.set, d) + k; }), 0.09, { preset: 'marimba', vol: 0.19, reverb: rv(0.3), delay: crowd() ? 0.75 : Math.max(0.08, room(0.28)) }); },
+    // つつかれた：その子の声（k ＝ 何番目の しぐさか。moves.js）。どれも みじかく小さく。計算の音のじゃまをしない
+    poke: function (id, k) {
+      var a = A(), f = Math.pow(2, keyNow() / 12), v = [1, 1.12, 0.89][(k | 0) % 3], c = CH_now();
+      function gl(type, f0, f1, t, d, vol, o) { a.tone(Object.assign({ type: type, freq: voiceHz(c.set, f0 * v) * f, slideTo: voiceHz(c.set, f1 * v) * f, slideTime: t, dur: t, attack: 0.008, release: 0.09, vol: vol, delay: d }, o || {})); }
+      if (id === 'usagi') { gl('sine', 784, 1175, 0.07, 0, 0.2); gl('sine', 988, 1480, 0.07, 0.13, 0.18); }                                    // ぴょん ぴょん
+      else if (id === 'neko') { gl('triangle', 560, 930, 0.11, 0, 0.2, { filter: { type: 'bandpass', freq: 1300, q: 1 } }); gl('triangle', 930, 520, 0.2, 0.12, 0.2, { filter: { type: 'bandpass', freq: 1300, slideTo: 700, slideTime: 0.2, q: 1 }, vibrato: { rate: 7, depth: 18 } }); }      // にゃー
+      else if (id === 'penguin') { gl('pulse25', 392, 523, 0.05, 0, 0.2); gl('pulse25', 392, 523, 0.05, 0.12, 0.2); if (k === 1) a.noise({ color: 'pink', dur: 0.1, attack: 0.05, release: 0.25, vol: 0.2, delay: 0.2, filter: { type: 'bandpass', freq: 2600, slideTo: 900, slideTime: 0.3, q: 1 }, tag: 'pk' }); }
+      else if (id === 'kitsune') { a.note(c.r + 12, { preset: 'marimba', vol: 0.22 }); a.note(c.r + 12, { preset: 'marimba', vol: 0.2, delay: 0.14, tag: 'pk2' }); if (k === 0) a.noise({ color: 'pink', dur: 0.03, attack: 0.02, release: 0.24, vol: 0.24, delay: 0.42, filter: { type: 'bandpass', freq: 1100, q: 0.7 }, tag: 'pk' }); }      // コン コン（どろん）
+      else if (id === 'doragon') { gl('sawtooth', 247, 175, 0.22, 0, 0.16, { drive: 0.4, vibrato: { rate: 24, depth: 40 }, filter: { type: 'bandpass', freq: 700, q: 0.8 } }); a.noise({ color: 'pink', dur: 0.12, attack: 0.05, release: 0.22, vol: 0.2, delay: 0.08, filter: { type: 'bandpass', freq: 900, slideTo: 2200, slideTime: 0.25, q: 0.8 }, tag: 'pk' }); }
+      else if (id === 'hoshi') a.arp([24, 31, 36].map(function (x) { return fold(c.r, 55) + x; }), 0.05, { preset: 'chime', vol: 0.15, decay: 0.4, release: 0.35, reverb: rv(0.3) });
+      else if (id === 'hikouki') { a.noise({ dur: 0.12, attack: 0.08, release: 0.24, vol: 0.5, filter: { type: 'bandpass', freq: 1500, slideTo: 4200, slideTime: 0.26, q: 0.9 }, pan: -0.4, panTo: 0.4, tag: 'pk' }); gl('sine', 1047, 1397, 0.2, 0.03, 0.12, { attack: 0.05 }); }      // ヒュー
+      else if (id === 'glider') { gl('sine', 1175, 1760, 0.14, 0, 0.13, { fm: { ratio: 2, index: 0.8, decay: 0.2 } }); a.note(c.r + 24, { preset: 'chime', vol: 0.12, delay: 0.18, tag: 'pk2' }); }
+      else { a.noise({ color: 'pink', dur: 0.2, attack: 0.03, release: 0.3, vol: 0.4, filter: { type: 'bandpass', freq: 380, slideTo: 1300, slideTime: 0.3, q: 0.7 }, tag: 'pk' }); gl('triangle', 196, 330, 0.24, 0, 0.14, { drive: 0.3 }); }      // シュゴー
+    },
+    // なおし：1問 直せた（k ＝ 何問目・n ＝ 全部で）。問ごとに1段ずつ上がり、さいごの1問で和音がひらく
+    naoOk: function (k, n) {
+      var a = A(), c = CH_now(), key = keyNow(), run = [0, 2, 4].map(function (d) { return tone(c.set, 2 * (k - 1) + d) + key; });
+      a.arp(run, 0.055, { preset: 'bell', vol: 0.18, cresc: 0.3, reverb: rv(0.3) });
+      a.note(c.r + 12, { preset: 'marimba', vol: 0.2 });
+      if (k >= n) a.chord([c.r, c.r + c.t, c.r + 7, c.r + 12], { preset: 'epiano', dur: 0.5, vol: 0.18, strum: 0.02, delay: 0.2, reverb: rv(0.35) });
+    },
+    // なおしが終わった：高さが のびる合図（かけ上がり）
+    naoDone: function (n) {
+      var a = A(), c = CH_now(), k = keyNow(), run = [], i;
+      for (i = 0; i < 4 + 2 * clamp(n | 0, 1, 3); i++) run.push(tone(c.set, i) + k);
+      a.arp(run, 0.045, { preset: 'marimba', vol: 0.2, cresc: 0.4, reverb: rv(0.25) });
+      a.chord([c.r + 12, c.r + 12 + c.t, c.r + 19], { preset: 'chime', vol: 0.15, strum: 0.03, delay: 0.05 * run.length, reverb: rv(0.35) });
+    },
+    // さいごの5秒：小さな「コッ」（1秒に1つ。だんだん大きく・高くはしない）
+    tick: function () { A().tone({ type: 'sine', freq: 1180 * Math.pow(2, keyNow() / 12), dur: 0.03, attack: 0.001, release: 0.09, vol: 0.21, fm: { ratio: 2.5, index: 1.2, decay: 0.02 }, tag: 'tk' }); },
+
     // 新しいゾーンに入った：風がぬける音（調のない音）→ 次の小節の頭で BGM がそのゾーンの調・音色に変わり、和音が1つ鳴る（onBar）
     zone: function (i) {
       play();
       st.zone = clamp(i | 0, 0, 5);
       if (st.home) return;
-      var name = (st.ot ? 'o' : 'z') + st.zone, a = A();
+      var name = (st.ot ? 'o' : 'z') + tune(st.zone), a = A();
       st.arrive = name;
       setPat(name, 'bar');
       a.noise({ color: 'pink', dur: 0.25, attack: 0.22, release: 0.5, vol: 0.17, filter: { type: 'bandpass', freq: 700, slideTo: 5200, slideTime: 0.6, q: 0.9 }, pan: -0.5, panTo: 0.5, tag: 'zone' });
@@ -401,16 +468,16 @@
       A().note(m, { preset: 'marimba', vol: 0.2 });
       A().note(m, { preset: 'marimba', vol: 0.16, delay: 0.1, tag: 's2' });
     },
-    // 固まったとき、次のキーが光った：小さく「ポン」
-    assist: function () { A().note(CH_now().r + 12, { type: 'glass', attack: 0.004, decay: 0.2, sustain: 0.1, release: 0.25, dur: 0.05, vol: 0.12, reverb: rv(0.2) }); },
+    // ヒントを おした・考え方が出た・次のキーが光った：やわらかく「ポーン」（ボタンを押した手応えになるので、曲にうもれない大きさに）
+    assist: function () { A().note(CH_now().r + 12, { type: 'glass', attack: 0.004, decay: 0.4, sustain: 0.15, release: 0.35, dur: 0.12, vol: 0.24, reverb: rv(0.2) }); },
     // 答えを見せた：やわらかく「ポロン」（上がる2音）
     reveal: function () {
       var c = CH_now();
       A().note(c.r + 7, { preset: 'epiano', vol: 0.18, dur: 0.2 });
       A().note(c.r + 12, { preset: 'epiano', vol: 0.16, dur: 0.3, delay: 0.12 });
     },
-    // おまもりが身代わりした：守りの「キラン」（れんさ音の段はそのまま）
-    charm: function () { var c = CH_now(), r = fold(c.r, 65) + 12; st.missed = 2; A().arp([r, r + c.t, r + 7], 0.05, { preset: 'chime', vol: 0.14, reverb: rv(0.3) }); },
+    // 半分まで来た（タイムアタック）：「キラン」
+    charm: function () { var c = CH_now(), r = fold(c.r, 65) + 12; A().arp([r, r + c.t, r + 7], 0.05, { preset: 'chime', vol: 0.14, reverb: rv(0.3) }); },
     // ゴーストをぬいた：風がすれちがって、4音かけ上がる
     passed: function () {
       var c = CH_now(), k = keyNow(), wait = crowd() ? 0.3 : 0;      // 大きい合図と重なったら、そのあとに続ける
@@ -434,7 +501,7 @@
       A().phrase('G5 C6 E6 G6!', { bpm: 200, div: 2, inst: { preset: 'bell', vol: 0.2 }, reverb: rv(0.3), transpose: keyNow() });
       st.boost = TU.BPM_OVER;
       st.ot = true;
-      if (!st.home) setPat('o' + st.zone, 'now');
+      if (!st.home) setPat('o' + tune(st.zone), 'now');
       tempo(0.8);
     },
     // 延長フライトの猶予（毎フレーム呼ばれる。0〜1）：残りが少なくなったら、小さな「コッ コッ」が速くなる
@@ -446,14 +513,17 @@
       a.tone({ type: 'sine', freq: 1320 * Math.pow(2, keyNow() / 12), dur: 0.01, attack: 0.001, release: 0.04, vol: 0.09 + 0.05 * (1 - u), fm: { ratio: 2.5, index: 1.2, decay: 0.02 }, tag: 'tk' });
     },
     // ラストジャンプ（スローモーション）：長いせり上がり＋2オクターブの駆け上がり＋てっぺんの星
-    lastJump: function () {
+    // clear ＝ 延長 30 問：てっぺんで、もう1回ファンファーレ
+    lastJump: function (clear) {
       var a = A(), c = CH_now(), k = keyNow(), run = [], i;
       for (i = 0; i < 12; i++) run.push(tone(c.set, i) + k);
-      a.tone({ type: 'sine', freq: 200, slideTo: 760, slideTime: 0.5, dur: 0.4, attack: 0.01, release: 0.3, vol: 0.26, drive: 0.2 });
-      a.arp(run, 0.05, { preset: 'bell', vol: 0.15, cresc: 0.7, reverb: rv(0.35) });
+      a.tone({ type: 'sine', freq: 200, slideTo: 760, slideTime: 0.5, dur: 0.4, attack: 0.01, release: 0.3, vol: 0.2, drive: 0.2 });
+      a.arp(run, 0.05, { preset: 'bell', vol: 0.14, cresc: 0.7, reverb: rv(0.35) });
       a.noise({ color: 'pink', dur: 0.4, attack: 0.3, release: 0.6, vol: 0.26, filter: { type: 'bandpass', freq: 400, slideTo: 3800, slideTime: 0.8, q: 1.1 }, tag: 'whoosh' });
       a.chord([c.r + 12, c.r + 19, c.r + 24], { preset: 'chime', vol: 0.2, strum: 0.03, delay: 0.62, reverb: rv(0.4) });
-      a.duck(0.6, 1.4);
+      if (clear) a.arp([84, 88, 91, 96], 0.09, { preset: 'chime', vol: 0.13, delay: 1.05, reverb: rv(0.4) });      // このころには曲が 待機（ハ長調）に替わっている
+      st.jumpAt = a.now(); st.jumpSec = clear ? 2.6 : 1.8;
+      a.duck(0.95, st.jumpSec);
     },
     // 結果：ゴーストに勝った（相手がいない回も）＝上がって主和音でおさまる。あと少し＝属和音でとまる（つづきがある感じ。しずまない）
     result: function (win, medal) {
@@ -467,7 +537,7 @@
         a.chord([55, 59, 62], { preset: 'epiano', dur: 0.4, vol: 0.14, delay: 0.2, reverb: rv(0.3) });
       }
       // メダルを取った：メダルの色ごとに高くなる「キラン」
-      if (medal) a.arp([91, 96, 100].map(function (x) { return x + (medal === 'gold' ? 5 : medal === 'silver' ? 2 : 0); }), 0.06, { preset: 'chime', vol: 0.16, delay: 0.75, reverb: rv(0.35) });
+      if (medal) a.arp(MEDAL[medal] || MEDAL.bronze, 0.06, { preset: 'chime', vol: 0.16, delay: 0.75, reverb: rv(0.35) });
     },
     count: function (i) { A().note(tone(0, (i | 0) % 10), { preset: 'marimba', vol: 0.1 }); },
 
@@ -549,7 +619,7 @@
     drillReady: function () { A().chord([67, 72, 77], { preset: 'epiano', dur: 0.5, vol: 0.16, strum: 0.05, reverb: rv(0.3) }); },
     drillGo: function () {
       var a = A();
-      st.zone = 0; st.over = 0; st.ot = false; st.boost = 0; st.key = 0; st.pend = null; st.step = -1; st.combo = 0;
+      st.zone = 0; st.over = 0; st.ot = false; st.boost = 0; st.key = 0; st.pend = null; st.step = -1; st.combo = 0; st.way = null;
       st.armed = 1;
       play();
       a.tone({ type: 'sine', freq: 200, slideTo: 80, slideTime: 0.12, dur: 0.03, attack: 0.001, release: 0.2, vol: 0.4, drive: 0.4, priority: 0.5 });
@@ -568,7 +638,8 @@
       for (i = 0; i < 11; i++) run.push(tone(0, i));
       a.arp(run, 0.04, { preset: 'bell', vol: 0.16, cresc: 0.7, reverb: rv(0.35) });
       a.phrase(best ? 'C5 E5 G5 C6+E6+G6! - - .' : 'E5 G5 C6+E6! - .', { bpm: 150, div: 4, inst: { preset: 'marimba', vol: 0.34 }, reverb: rv(0.25), delay: 0.3 });
-      if (medal) a.arp([91, 96, 100].map(function (x) { return x + (medal === 'gold' ? 5 : medal === 'silver' ? 2 : 0); }), 0.06, { preset: 'chime', vol: 0.16, delay: 1.0, reverb: rv(0.35) });
+      if (medal) a.arp(MEDAL[medal] || MEDAL.bronze, 0.06, { preset: 'chime', vol: 0.16, delay: 1.0, reverb: rv(0.35) });
+      if (medal === 'kiwami') a.chord([60, 67, 72, 76], { preset: 'epiano', dur: 0.8, vol: 0.2, strum: 0.03, delay: 1.44, reverb: rv(0.35) });      // いちばん上のメダルだけ、下から和音がささえる
       a.duck(0.4, 0.8);
     },
 
@@ -597,7 +668,8 @@
       st.step = -1; st.combo = 0; st.missed = 0;       // れんさ音は1段目から（結果の画面で打つ、次の回の1問目のキーの音も）
       if (!bgm) return;
       openUp(0.3);
-      if (was !== 'home') A().duck(0.85, 1.0);
+      // ラストジャンプ（とんでいた空の調）と待機の曲（ハ長調）が まざらないように、跳びおわるまで曲を しずめておく
+      if (was !== 'home') { if (A().now() - st.jumpAt >= 0 && A().now() - st.jumpAt < 0.3) A().duck(0.95, st.jumpSec); else A().duck(0.85, 1.0); }
       bgm.setTranspose(0);
       setPat('home', 'now');
       layers(0.6);
@@ -612,7 +684,7 @@
     beatPhase: function () { var p = pos(); return p ? ((p.step % 4) + p.phase) / 4 : null; },
 
     // ---- 耳の代わりの数値確認用（KG.Audio.render の中で BGM を作りなおす・れんさ音や曲の中身を読む）
-    _reset: function () { bgm = null; st.pat = 'home'; st.heard = 'home'; st.home = true; st.armed = null; st.ot = false; st.jump = false; st.hush = false; st.muffled = false; st.graceAt = 0; st.bigAt = -9; st.launchAt = -9; st.missAt = -9; st.skyAt = -9; st.starAt = -9; },
+    _reset: function () { bgm = null; st.pat = 'home'; st.heard = 'home'; st.home = true; st.armed = null; st.ot = false; st.jump = false; st.hush = false; st.muffled = false; st.graceAt = 0; st.bigAt = -9; st.launchAt = -9; st.missAt = -9; st.skyAt = -9; st.starAt = -9; st.jumpAt = -9; st.way = null; },
     _last: function () { return st.last; },
     _bgm: function () { return bgm; },
     _state: function () { return st; },
