@@ -385,8 +385,9 @@
   gap: 10px;
 }
 
-.zb-wear-row[data-kind="hero"] { grid-template-columns: 1fr 1fr; }
-.zb-wear-row.zb-few { grid-template-columns: 1fr 1fr; }
+/* 4つまでの たな：たなの下まで いっぱいに（3つまでは たて1列、4つは 2×2） */
+.zb-wear-row.zb-few { grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; min-height: 100%; }
+.zb-wear-row.zb-few1 { grid-template-columns: 1fr; }
 .zb-wear-hero { background: linear-gradient(180deg, #5a68d0 0%, #4a54b8 100%); }
 .zb-wear-hero canvas { display: block; }
 
@@ -488,7 +489,7 @@
   color: #ffe45c;
 }
 
-.zb-come.zb-first .zb-come-t i { color: #c42a1c; }
+.zb-come.zb-first .zb-come-t i { color: #c42a1c; white-space: normal; word-break: keep-all; }      /* 小2の「つぎで／もらえる！」は、あいている所で折る（1行だと右が切れる） */
 
 .zb-come-strong {
   flex: 1.25 1 0;

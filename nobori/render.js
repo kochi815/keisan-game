@@ -696,7 +696,7 @@
       else if (o.streak && T.STREAK_SAY.indexOf(o.streak) >= 0) { word = tx.streak(o.streak); size = 34; col = '#ffe066'; }
       else if (w0 === 'ok') { okN++; if (okN % T.OK_SAY_EVERY === 1) { word = tx.oks[Math.floor(okN / T.OK_SAY_EVERY) % tx.oks.length]; size = 29; } }
       else if (tx.words[w0]) { word = tx.words[w0]; size = w0 === 'again' || w0 === 'fixed' || w0 === 'deep' || w0 === 'kin' ? 34 : 31; col = w0 === 'again' || w0 === 'fixed' || w0 === 'kin' ? '#bfffd9' : '#ffffff'; if (w0 === 'kin' && o.of) sub = NB.Text.plain(o.of); }
-      if (o.back > 0 && !word) { word = tx.back; col = '#bfffd9'; }
+      if (o.back > 0 && !word) { word = tx.slipBack; col = '#bfffd9'; }
       if (o.dodged && !big && (w0 === 'ok' || w0 === 'hint')) word = '';      // 「よけた」と、いっしょに言わない
       if (o.first) { word = tx.goUp; size = 58; col = '#ffe066'; big = true; sub = ''; }      // その子の いちばん最初の1ジャンプ：「ナイス！」のかわりに、いちばん大きい字
       if (o.liftN === 3 && !big) word = '';                 // 雲の上に出た瞬間は、着いた空の名前だけ（2つ同時に言わない）

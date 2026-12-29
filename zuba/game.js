@@ -330,6 +330,7 @@
       (B.bySkill[p.skill] || (B.bySkill[p.skill] = [])).push(ms);
       if (rank) B.ranks[rank]++;
     }
+    ZB.Acts.brisk();                               // はじめての合戦の、速くて正しい小5：軽い出し方を やめる
     if (W.horde(c.phase) && !c.nige && !c.noTime && !c.par.heavy) B.beats.push(Math.min(9000, ms));      // つぎの合戦の、群れ1つの大きさを決める
     if (res.parBefore && res.parAfter) B.grown.push({ skill: p.skill, a: res.parBefore, b: res.parAfter });
     if (c.frac && clean && !(profile.settings && profile.settings.fracIntro)) {

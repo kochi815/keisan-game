@@ -398,7 +398,8 @@
     list.forEach(function (q, i) {
       var c = el('div', 'zb-come' + (i ? '' : ' zb-first')), pic = el('span', 'zb-come-pic'), t = el('span', 'zb-come-t'), spr = q.k === 'w' ? Art.wearIcon(q.k, q.id, Art.color) : Art.prizeIcon(q.k, q.id, Art.color), px = q.k === 'w' ? (q.id === 'uchiwa' ? 40 : 19) : i ? 58 : 76;
       pic.appendChild(i ? kage(spr, px, '#0f1440') : q.k === 'w' ? wearPic('w', q.id, 86, 74) : icon(spr, px)); c.appendChild(pic);
-      t.appendChild(el('b', '', ZB.Text.wearLong(q.k, q.id))); t.appendChild(el('i', '', q.n <= 1 ? T('unlockSoon') : T('unlockLeft', q.n))); c.appendChild(t);
+      t.appendChild(el('b', '', ZB.Text.wearLong(q.k, q.id).replace(/の(マフラー|技の光)$/, 'の $1')));      // せまい札では「の」のあとで折る（「あかね色のマフラ／ー」に ならないように）
+      t.appendChild(el('i', '', q.n <= 1 ? T('unlockSoon') : T('unlockLeft', q.n))); c.appendChild(t);
       box.appendChild(c);
     });
     if (rest.length && s.battles >= ZB.Strong.from(s)) {
@@ -408,9 +409,10 @@
     }
     return box;
   }
-  // 札の絵：86×（箱）に いっぱいの大きさで。長い武器は ななめに
-  function wearPic(k, id, w, h) {
-    var c = document.createElement('canvas'), d = dprOf(), g, spr = k === 'p' ? Art.petIcon(id) : k === 't' ? { arc: ZB.Wear.t[id] || Art.color, w: 60, h: 60 } : k === 's' ? Art.prizeIcon('s', id, Art.color, 2) : Art.wearIcon(k, id, Art.color), s;
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  // 札の絵：86×（箱）に いっぱいの大きさで。長い武器は ななめに。ss = 細かさ（大きい札のとき 5。省くと いつもの大きさ）
+  function wearPic(k, id, w, h, ss) {
+    var c = document.createElement('canvas'), d = dprOf(), g, spr = k === 'p' ? Art.petIcon(id) : k === 't' ? { arc: ZB.Wear.t[id] || Art.color, w: 60, h: 60 } : k === 's' ? Art.prizeIcon('s', id, Art.color, ss || 2) : ss && id !== 'none' ? Art.prizeIcon(k, id, Art.color, ss) : Art.wearIcon(k, id, Art.color), s;
     c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; c.className = 'zb-wear-pic';
     g = c.getContext('2d'); g.scale(d, d); g.translate(w / 2, h / 2);
     if (spr.arc) { g.rotate(-0.5); g.lineJoin = 'round'; s = h / 46; g.scale(s, s); g.beginPath(); g.arc(4, 0, 18, 0.95, 5.33); g.arc(12, 0, 15.4, 4.68, 1.6, true); g.closePath(); g.strokeStyle = ZB.Ink; g.lineWidth = 5; g.stroke(); g.fillStyle = spr.arc.main; g.fill(); g.beginPath(); g.arc(4, 0, 14.2, 2.1, 4.2); g.strokeStyle = spr.arc.hi; g.lineWidth = 3; g.lineCap = 'round'; g.stroke(); return c; }
@@ -447,23 +449,25 @@
       KG.Platform.onTap(b, function () { if (tab === k) return; ZB.Sfx.pick(); open(k); }, { sound: false });
     });
     function open(k) {
-      var row = el('div', 'zb-wear-row'), key, few;
+      var row = el('div', 'zb-wear-row'), key, ids = idsOf(k), few = ids.length <= 4, cols = ids.length <= 3 ? 1 : 2, rows = cols > 1 ? 2 : ids.length, big = null;
       tab = k;
       for (key in tabEl) tabEl[key].classList.toggle('zb-on', key === k);
       tabEl[k].classList.remove('zb-new');
       while (list.firstChild) list.removeChild(list.firstChild);
       row.setAttribute('data-kind', k); list.appendChild(row); list.scrollTop = 0;
-      if (k === 'hero') heroes(row); else { few = idsOf(k).length <= 4; row.classList.toggle('zb-few', few); idsOf(k).forEach(function (id) { card(row, k, id, few); }); }      // 4つまでの たなは、札を もっと大きく
+      // 4つまでの たなは、札を たなの下まで いっぱいに（3つまでは たて1列、4つは 2×2）：品の絵を大きく見せて、下を あけない
+      if (few) { row.classList.add('zb-few', 'zb-few' + cols); big = { w: clamp((list.clientWidth - 20 - 10 * (cols - 1)) / cols - 16, 120, 300), h: clamp((list.clientHeight - 26 - 10 * (rows - 1)) / rows - (k === 'w' || k === 'hero' ? 66 : 48), 90, 300) }; }
+      if (k === 'hero') heroes(row, big); else ids.forEach(function (id) { card(row, k, id, big); });
       drawPortrait(); seeMore();
     }
-    function heroes(row) {
+    function heroes(row, big) {
       Art.HEROES.forEach(function (id) {
         var b = el('button', 'zb-wear zb-wear-hero' + (Art.heroId === id ? ' zb-on' : '')), cv = document.createElement('canvas');
         b.type = 'button'; b.setAttribute('data-kg-act', 'hero-' + id); b.setAttribute('data-hero', id);
-        cv.style.width = '150px'; cv.style.height = '132px';
+        cv.style.width = big.w + 'px'; cv.style.height = big.h + 'px';
         b.appendChild(cv); b.appendChild(el('span', '', ZB.Text.heroName(id))); b.appendChild(el('em', '', ZB.Ti('wazaName', id)));
         row.appendChild(b);
-        ZB.Pick.draw(cv, id, 'stand', 150, 132, { w: 'fude', s: 'base', h: 'none', c: 'none' }, true);
+        ZB.Pick.draw(cv, id, 'stand', big.w, big.h, { w: 'fude', s: 'base', h: 'none', c: 'none' }, true);
         KG.Platform.onTap(b, function () {
           if (Art.heroId === id) { cheer(false); return; }
           save().hero = id; Art.setWear(Meta.wear(save()), id); ZB.Sfx.hero();
@@ -474,7 +478,7 @@
     function card(row, k, id, big) {
       var key = k + ':' + id, b = el('button', 'zb-wear' + (Meta.wear(s)[k] === id ? ' zb-on' : ''));
       b.type = 'button'; b.setAttribute('data-kg-act', 'wear'); b.setAttribute('data-wear', key);
-      b.appendChild(big ? wearPic(k, id, 150, 138) : wearPic(k, id, 112, 92));
+      b.appendChild(big ? wearPic(k, id, big.w, big.h, 5) : wearPic(k, id, 112, 92));
       b.appendChild(el('span', '', ZB.Text.wearName(k, id)));
       if (k === 'w') b.appendChild(el('em', '', T('wearHint_w_' + id)));
       if (fresh.indexOf(key) >= 0) b.appendChild(el('em', 'zb-newtag', T('isNew')));

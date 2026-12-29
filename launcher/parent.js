@@ -135,7 +135,7 @@
         // 写している間の正答率は、その計算が できないのか、考えずに押したのかを分けられない。「弱点は ◯◯（正答率0%）」と言い切らない
         if (copying) box.appendChild(h('p', 'pr-sum', T('sCopySum')));
         else box.appendChild(h('p', 'pr-sum', (young ? T('sFew')
-          : w.pace.flat ? fill(T(w.pace.since ? 'sFlatBase' : 'sFlat'), { a: w.pace.up, b: w.pace.down })
+          : w.pace.flat ? fill(T((w.pace.since ? 'sFlatBase' : 'sFlat') + (w.pace.up ? '' : '0')), { a: w.pace.up, b: w.pace.down })
             : g0 ? fill(T(g0.base ? 'sGainBase' : 'sGain'), { a: nm(g0.name), x: sec1(g0.before), y: sec1(g0.now) }) : T('sGainNone')) +
           (bad ? fill(T('sWeak'), { a: nm(bad.name), p: KG.Growth.util.rate(bad) }) : bit ? fill(T('sFewWeak'), { a: nm(bit.name), n: bit.n, m: bit.miss })
             : young ? '' : well < WELL ? T('wWeakYet') : late ? fill(T('sSlow'), { a: nm(late.name), s: sec1(late.sec), g: sec1(late.targetSec) }) : T('sFine'))));

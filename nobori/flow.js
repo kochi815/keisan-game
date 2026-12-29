@@ -14,9 +14,12 @@
  *   ・時計を止めた合計が STOP_SOFT_MS をこえたら、重い問題（par.heavy）と じっくりの番を出さない（1プレイの長さを守る。出ている問題は、解き終わるまで止まったまま）。
  *   ・延長：進むほど1段ずつ重く（OVER_TIER・小2は OVER_TIER2）。★ 5〜10問で勝負がつく（tune.js の OVER_SHRINK）。
  *   ・★ 本気度が1以上の小5には、時計の止まらない番（さいごの10秒・長く止めた回）でも 軽い計算だけにしない（flat。頼む上限が 6000ms より低いと、エンジンは「見てすぐ書ける式」しか出せない）。
+ *   ・★ 波（brisk ＝ おまかせで、速くて正しい小5の「時計あり」）：重い1問 → 軽い 1〜2問 → 重い1問。軽い番は、前の答えから つながる「すぐ言えると得をする」計算（％・25×・3.14・分数と小数・まとめ算）。
+ *     受験の計算を4割に保ち（多すぎれば軽い番をふやす）、くさりが切れる所で きのうの まちがい・弱点を返す。分かれ道は、どちらの道も前の答えから つづける。通分は1回に かならず1問。
+ *     むずかしい・受験を えらんだ子、ゆっくりな子、友だち、とっくん・じっくりは、波なし（今までの ならび）。
  *   ・とっくん（toku）：TOKU_N 問。1問目から選んだ計算だけ（focus）。じっくり（jiku）：JIKU_N 問。ふつうの回と同じ ならびで、時計が無い。
  *
- *   var flow = NB.Flow.create({ learn, L: KG.Learn, tune: NB.Tune, rng, now, toku, jiku, run });     // toku = 選んだ組 { id, skills } か null、jiku = じっくりか、run = 何回目のプレイか
+ *   var flow = NB.Flow.create({ learn, L: KG.Learn, tune: NB.Tune, rng, now, toku, jiku, run, brisk });     // toku = 選んだ組 { id, skills } か null、jiku = じっくりか、run = 何回目のプレイか、brisk = 波のある ならびで出してよいかを答える関数（game.js の briskAsk。無ければ 波なし）
  *   var item = flow.begin();                 // 待機・結果の画面に出す1問目（この前に KG.Learn.begin）
  *   item = flow.next({ phase:'main'|'spurt'|'over', misses, help, stoppedMs, clockMs, overN });       // 直前の問題の結果を渡して、つぎの1問。問数が決まった回が終わったら null
  *        → 分かれ道の番なら { fork: true, hard: item, easy: item }。選んだら item = flow.choose('hard'|'easy')
@@ -34,13 +37,14 @@
     var L = o.L, st = o.learn, T = o.tune, rng = o.rng || Math.random;
     var clock = o.now || function () { return Date.now(); };
     var g5 = st.grade >= 5, keys = g5 ? T.MAX_KEYS.g5 : T.MAX_KEYS.g2, ff = g5 ? T.FORK_FIRST.g5 : T.FORK_FIRST.g2, fg = g5 ? T.FORK_GAP.g5 : T.FORK_GAP.g2;
-    var toku = o.toku || null, jiku = !!o.jiku && !toku, run = o.run || 1;
+    var toku = o.toku || null, jiku = !!o.jiku && !toku, run = o.run || 1, brisk = o.brisk || null;
     var made = 0, from = null;             // 作った数・つぎの式の頭になる答え
     var ahead = null;                      // 先に作った1問（か、分かれ道）
-    var calmAt = 0, forkAt = 0, forks = 0, overForked = false, forkT = 0, hvRun = 0, hvWas = 0;            // つぎの じっくり1問・分かれ道の番号／延長の分かれ道を もう出したか／重い式が いくつ続いているか
+    var calmAt = 0, forkAt = 0, forks = 0, overForked = false, forkT = 0, hvRun = 0, hvWas = 0, peak = false, peakWas = false, tight = 0, tightWas = 0, named = 0, endN = 0;            // つぎの じっくり1問・分かれ道の番号／延長の分かれ道を もう出したか／重い式が いくつ続いているか／波：いまの式が重いか（つぎは軽い番）・考える式（WAVE_SNAP より重い）が いくつ続いているか・名指しした数・3.14と平方数を名指しした数
     var badRun = 0, phase = 'main', stopped = 0, overN = 0, clockAt = 0, lateAt = 0;
+    var sk = {};                           // この回に出した数（計算ごと）
     var known = {};                        // もう会ったことのある計算（先取りに はじめて会ったかを見る）
-    var counts = { linked: 0, fresh: 0, calm: 0, weak: 0, review: 0, morning: 0, must: 0, discard: 0, toku: 0, breath: 0, heavySkip: 0, fork: 0, hard: 0 };
+    var counts = { linked: 0, fresh: 0, calm: 0, weak: 0, review: 0, morning: 0, must: 0, discard: 0, toku: 0, breath: 0, heavySkip: 0, fork: 0, hard: 0, juken: 0, tsu: 0 };
 
     function ri(a, b) { return a + Math.floor(rng() * (b - a + 1)); }
     function drop(p) { if (p && L.discard(st, p)) counts.discard++; }
@@ -102,6 +106,60 @@
     // 「むずかしい道」の看板に合うか：見た目が軽くない。小5は そのうえで、受験の計算か 弱点
     function hardOk(it) { return heavyLook(it) >= (g5 ? T.FORK_HARD_MIN.g5 : T.FORK_HARD_MIN.g2) && (!g5 || !plain5(it.p)) && (!g5 || T.FORK_OK5.indexOf(it.p.skill) >= 0 || (!!it.p.weak && heavyLook(it) >= T.FORK_HARD_MIN.g5 + 0.8)); }
     function keen() { return g5 && !!L.heat && L.heat(st) >= 1; }
+    // ★ 波（おまかせで、速くて正しい小5。wave が真のときだけ）：重い1問 → 軽い1〜2問 → 重い1問。考える式は 3つ続けない。くさりは なるべく切らない
+    //   （ぜんぶ重くしたら、1回が 39問 → 15問・つながりが 85% → 65% に へっていた。早く正確に計算する力には、量とテンポも要る）
+    //   頼むたびに「合わなければ取り消して、その手をさけて頼みなおす」ので、数は少なく おさえてある
+    function wave() { return !!brisk && !toku && !jiku && keen() && brisk(); }
+    // つぎは軽い番か：重い式のすぐあと・考える式が 2つ続いた・受験の計算が もう WAVE_SHARE より多い（弱点の出し直しで重い式が かさなった回）
+    function ebb() { return peak || tight > 1 || counts.juken > T.WAVE_SHARE * (made + 1) + T.WAVE_MORE; }
+    function lite(it) { return it.par.std <= T.QUICK_MS && !it.par.heavy; }
+    function many(p) { return (sk[p.skill] | 0) >= T.WAVE_SAME; }                        // 同じ計算は 1回に2問まで（割合ばかり 5問 ならんだ）
+    // 答えから つぎが つづくか：3.14×7＝21.98・17×17＝289 からは つづかない。分数は 1/2 3/4 2/5 5/6 くらいまで（17/12 からは、分数の重い手しか無い）
+    function ends(p) { return p.skill === 'pi_mul' || p.skill === 'sq'; }
+    function smooth(p) { var m = /^(\d+)\/(\d+)$/.exec(p.answer.text); return !m || (+m[1] < +m[2] && /^(2|3|4|5|6|10)$/.test(m[2])); }
+    // 軽い1問。turn 0 ＝ 受験の軽い計算（200の15%・25×48・比。受験の計算が WAVE_SHARE に足りないとき）→ 1 ＝ 見てすぐ書ける式 → 2 ＝ 軽ければ なんでも。どれも つながらなければ、T.WAVE_QUICK の計算から 新しい くさり
+    function light(kind, k) {
+      var p, no = [], i, it, turn = kind === 'over' || tight > 1 || counts.juken >= T.WAVE_SHARE * (made + 1) ? 1 : 0;
+      for (i = 0; from != null && turn < 3 && i < 8; i++) {
+        p = L.nextChain(st, ask({ from: from, wide: true, tier: turn === 1 ? 'sure' : 'easy', maxMs: turn ? T.QUICK_MS : T.WAVE_VALUE_MS, maxKeys: k, avoid: no.slice() }));
+        if (!p || no.length > (turn ? 1 : 2)) {
+          if (p) drop(p);
+          if (!turn && phase === 'main' && counts.juken < T.WAVE_SHARE * (made + 1) - T.WAVE_CUT) break;      // 受験の計算が ずいぶん足りない：くさりを切ってでも 出す
+          turn++; no = []; continue;
+        }
+        it = wrap(p, kind, true, true);
+        if (turn ? lite(it) && (turn > 1 || p.review || it.par.std <= T.WAVE_SNAP && (p.skill !== 'dec_shift' && !many(p) || no.length > 0)) : it.par.std <= T.WAVE_VALUE_MS && T.WAVE_VALUE.indexOf(p.skill) >= 0 && !many(p)) return it;
+        no.push(p.key); drop(p);
+      }
+      // くさりが切れる所で、きのうの まちがい・弱点を返す（べつの所で また切らなくてすむように）
+      if (from != null) { it = wrap(L.next(st, ask({ tier: 'easy', maxKeys: k })), kind, false, true); if ((it.p.review || it.p.weak) && it.par.std <= T.WAVE_VALUE_MS) return it; drop(it.p); }
+      for (i = 0; i < 5; i++) {
+        it = wrap(L.next(st, ask({ tier: 'easy', skill: T.WAVE_QUICK[(run * 3 + named + i * 4) % T.WAVE_QUICK.length] })), kind, false, true);
+        if (lite(it) && (smooth(it.p) && !ends(it.p) || endN < 1 && i < 2)) { named++; if (ends(it.p)) endN++; return it; }
+        drop(it.p);
+      }
+      return wrap(L.next(st, ask({ role: 'rush', maxKeys: 4 })), kind, false, true);
+    }
+    // 重い1問：つながる受験の計算で、答えから つぎが つづくもの（出し直しは そのまま出す）。top ＝ 重さの上限
+    function swell(kind, flatly, tier, ms, k, top) {
+      var no = [], it, p, i, low = tier === 'core' ? T.WAVE_SNAP : 0;      // 重い番に、見てすぐ書ける式は出さない
+      // 通分は、1回に かならず1問：つながる数なら はやめに。なければ WAVE_TSU_AT 問をすぎてから 新しい くさりで
+      for (i = 0; kind !== 'over' && counts.tsu < 1 && made >= T.WAVE_TSU_AT && i < 4; i++) {
+        it = wrap(L.next(st, ask({ tier: 'core', skill: T.WAVE_TSU[(run + i) % 2], avoid: no.slice() })), kind, false, flatly);
+        if (tsu(it.p) && (i > 2 || smooth(it.p))) return it;
+        no.push(it.p.key); drop(it.p);
+      }
+      no = [];
+      for (i = 0; from != null && i < 4; i++) {
+        p = L.nextChain(st, ask({ from: from, wide: true, tier: tier, maxMs: ms, maxKeys: k, avoid: no.slice() }));
+        if (!p) break;
+        it = wrap(p, kind, true, flatly);
+        if (it.par.std <= top && (p.review || it.par.std > low && (i > 2 || smooth(p) && !many(p) || counts.tsu < 1 && tsu(p)))) return it;
+        no.push(p.key); drop(p);
+      }
+      for (i = 0; ; i++) { it = wrap(L.next(st, ask({ tier: tier, maxKeys: k })), kind, false, flatly); if (i > 2 || it.par.std <= top && (it.p.review || it.par.std > low)) return it; drop(it.p); }
+    }
+    function tsu(p) { return T.WAVE_TSU.indexOf(p.skill) >= 0; }
     // 重い式のあとの1問：つなげられれば つなげる。だめなら T.QUICK5 の計算を名指しで（どれも だめなら、とどめ用の即答）
     function quickie() {
       var p = from != null ? L.nextChain(st, ask({ from: from, wide: true, tier: 'easy', maxMs: T.QUICK_MS, maxKeys: keys.main })) : null, linked = !!p, k3;
@@ -114,16 +172,35 @@
 
     // 延長の中の分かれ道：1回に1つ、FORK_OVER 問とんだあと（3回目のプレイから。じっくり・とっくんには 延長が無い）
     function overForkNow() { return run > T.FORK_FROM && !overForked && overN >= T.FORK_OVER - 1 && badRun === 0; }
+    // ★ 波の子の分かれ道は、どちらの道も 前の答えから つづける（「むずかしい道」を えらぶたびに くさりが切れていた）。つながる むずかしい手が無ければ null（弱点の1問から 新しい くさり）
+    function joinHard() {
+      var no = [], i, p, it;
+      for (i = 0; from != null && i < 5; i++) {
+        p = L.nextChain(st, ask(Object.assign({ from: from, wide: true, avoid: no.slice() }, i < 2 ? { role: 'weak' } : i < 4 ? { role: 'calm' } : { tier: 'hard' })));
+        if (!p) { if (i > 3) break; i = i < 2 ? 1 : 3; continue; }
+        it = wrap(p, 'hard', true);
+        if (hardOk(it) && !/^(\d{1,2}÷0\.\d|[2-5]×3\.14)$/.test(String(p.key).split('|')[0].replace(/\s/g, ''))) return it;      // 5÷0.5・4×3.14 は、つながっていても「むずかしい道」に見えない
+        no.push(p.key); drop(p);
+      }
+      return null;
+    }
+    // やさしいほうも同じ数から。頭に 0 をつけて頼む（同じ文字の数から続けて頼むと、エンジンは「頼みなおし」とみて、先に作った むずかしいほうを取り消す）。分数からは つなげず、すぐ書ける1問
+    function joinEasy(h) {
+      var p = /\//.test(from) ? null : L.nextChain(st, ask({ from: '0' + from, wide: true, tier: 'easy', maxMs: Math.min(T.QUICK_MS, h.par.std * 0.8), maxKeys: keys.main })), it;
+      if (p) { it = wrap(p, 'chain', true, true); if (lite(it) && heavyLook(it) < heavyLook(h) * 0.9 && !(cur && cur.p && cur.p.chain && cur.p.chain.from === p.answer.text)) return it; drop(p); }      // 420÷1.5＝280 の すぐあとに 280×1.5 は出さない
+      return wrap(L.next(st, ask({ role: 'rush', maxKeys: 4 })), 'chain', false, true);
+    }
     // 分かれ道を1つ作る。over ＝ 延長の中の1つ（★ さいごの かけ：むずかしい みちを えらんで まちがえたら、そこで終わり。決めれば いちばん大きく とぶ）
     function makeFork(over) {
       // むずかしいほう（つながっていない1問として先に作る）→ やさしいほう（つながる手）
       //   やさしいほうが重く見えたら（弱点が まだ無い子の「5×3」と「6×4」など）、もっと軽い手を頼みなおす。看板と中身を合わせる
-      var h = wrap(L.next(st, ask({ role: 'weak' })), 'hard', false), e, k2;
+      var h = wave() ? joinHard() : null, e, k2;
+      if (!h) h = wrap(L.next(st, ask({ role: 'weak' })), 'hard', false);
       // 弱点が「1×7」や「□＋2＝10」だと、「むずかしい みち」の看板に見えない：もう一度 弱点を、それでも軽ければ じっくりの1問を頼む
       var named = g5 ? T.FORK_NAMED.g5 : T.FORK_NAMED.g2;
       for (k2 = 0; k2 < 10 && !hardOk(h); k2++) { drop(h.p); h = wrap(L.next(st, ask(k2 < 1 ? { role: 'weak' } : k2 < 3 ? { role: 'calm' } : { tier: g5 ? 'core' : 'easy', skill: named[(run + forks + k2) % named.length] })), 'hard', false); }
-      e = easy();
-      for (k2 = 0; k2 < 4 && (e.star || heavyLook(e) >= heavyLook(h) * 0.9); k2++) {
+      e = h.linked ? joinEasy(h) : easy();
+      for (k2 = 0; k2 < 4 && !h.linked && (e.star || heavyLook(e) >= heavyLook(h) * 0.9); k2++) {
         drop(e.p);
         e = k2 < 2 ? pull('chain', { tier: 'sure', maxMs: Math.max(1500, Math.min(3600, h.par.std * 0.8)), maxKeys: keys.main }, { tier: 'sure' }, true) : wrap(L.next(st, ask(k2 === 2 ? { tier: 'sure' } : { tier: 'sure', maxKeys: 1 })), 'chain', false);
       }
@@ -147,14 +224,16 @@
         if (it.p.focus || toku.skills.indexOf(it.p.skill) >= 0) counts.toku++;
       } else if (jiku && made >= T.JIKU_N) {
         return null;
-      } else if (phase === 'over' && overForkNow()) {
+      } else if (phase === 'over' && overForkNow() && !(wave() && (peak || tight > 1))) {
         return makeFork(true);
+      } else if (phase === 'over' && wave() && (peak || tight > 1)) {      // 延長では、軽い式を2つ ならべない（28×0.5・70%→0.7 の行列にしない）
+        it = light('over', keys.over);
       } else if (phase === 'over') {
         // 延長：時計が止まらない手だけ。小5は、進むほど1段ずつ重くなる
-        var k = (g5 ? T.OVER_TIER : T.OVER_TIER2).filter(function (q) { return overN >= q.n; }).pop();
-        it = pull('over', { tier: k.tier, maxMs: k.ms, maxKeys: keys.over }, { tier: k.tier, maxKeys: keys.over }, !g5);
+        var k = (wave() ? T.OVER_TIERW : g5 ? T.OVER_TIER : T.OVER_TIER2).filter(function (q) { return overN >= q.n; }).pop();
+        it = wave() ? swell('over', false, k.tier, k.ms, keys.over, overN < 3 ? k.ms * T.OVER_SOFT : T.WAVE_TOP) : pull('over', { tier: k.tier, maxMs: k.ms, maxKeys: keys.over }, { tier: k.tier, maxKeys: keys.over }, !g5);
         // はじめの3問は 重すぎる式にしない（まず 軽い手で つなぎなおす → だめなら 仕切り直し → 即答）
-        for (var kx = 0; g5 && overN < 3 && kx < 5 && it.par.std > k.ms * T.OVER_SOFT; kx++) {
+        for (var kx = 0; g5 && !wave() && overN < 3 && kx < 5 && it.par.std > k.ms * T.OVER_SOFT; kx++) {
           drop(it.p); p = kx < 1 && from != null ? L.nextChain(st, ask({ from: from, wide: true, tier: 'easy', maxMs: T.QUICK_MS, maxKeys: keys.over })) : null;
           it = wrap(p || L.next(st, ask(kx < 4 ? { tier: 'easy', maxKeys: keys.over } : { role: 'rush', maxKeys: 3 })), 'over', !!p);
         }
@@ -163,12 +242,14 @@
         counts.breath++;
         it = wrap(L.next(st, ask({ tier: 'easy' })), 'chain', false);
       } else if (phase === 'spurt') {
-        it = keen() ? flat() : pull('chain', { tier: 'easy', maxMs: T.CHAIN_MAX_MS.spurt, maxKeys: keys.dash }, null, true);
+        it = wave() ? (ebb() ? light('chain', keys.dash) : swell('chain', true, 'core', T.CHAIN_MAX_MS.main, keys.main, T.WAVE_TOP)) : keen() ? flat() : pull('chain', { tier: 'easy', maxMs: T.CHAIN_MAX_MS.spurt, maxKeys: keys.dash }, null, true);
       } else if (made < T.LAUNCH_LEN) {
         it = pull('launch', { tier: 'sure', maxMs: T.CHAIN_MAX_MS.launch, maxKeys: keys.chain }, { role: 'rush', maxKeys: keys.dash }, true);
         it.pos = made; it.len = T.LAUNCH_LEN;
-      } else if (forkNow()) {
+      } else if (forkNow() && !(wave() && tight > 1)) {
         return makeFork(false);
+      } else if (wave() && ebb()) {
+        it = light('chain', keys.main);
       } else if (g5 && hvRun >= T.HEAVY_RUN) {
         // 重い式のつぎは、すぐ書けるが 子どもっぽくない1問（3.14・平方数・25×・約分…）。重い → 軽い の波にする
         //   （17/15 のような答えからは 分数の重い手しか続かず、1問 15〜20秒が 4つ並んで、1回が 12問に へっていた）
@@ -179,14 +260,14 @@
         it = pull('step', { role: rl }, { role: rl });
         counts.calm++; lateAt = made + 2;
         calmAt = made + T.CALM_EVERY;
-      } else if (g5 && counts.must < 3 && made >= lateAt && made > T.LAUNCH_LEN && (tired || counts.weak >= 3 && lateWeak())) {
+      } else if (g5 && !wave() && counts.must < 3 && made >= lateAt && made > T.LAUNCH_LEN && (tired || counts.weak >= 3 && lateWeak())) {
         // 受験の5つの型だけ足りない：その中の軽いもの（約分・3.14・1/2＋1/4・まとめ算）を名指しする。時計を長く止めない
         it = wrap(L.next(st, ask({ tier: 'easy', skill: T.MUST_LIGHT[(run + made) % T.MUST_LIGHT.length] })), 'chain', false);
         lateAt = made + 2;
       } else if (tired) {
         // もう長く止めた回：重い手が入らない頼みかたで（maxMs が 6000 未満なら、エンジンが上限を守る）
-        it = keen() ? flat() : pull('chain', { tier: 'easy', maxMs: T.CHAIN_MAX_MS.tired, maxKeys: keys.main }, null, true);
-      } else it = easy();
+        it = wave() ? swell('chain', true, 'core', T.CHAIN_MAX_MS.main, keys.main, T.WAVE_TOP) : keen() ? flat() : pull('chain', { tier: 'easy', maxMs: T.CHAIN_MAX_MS.tired, maxKeys: keys.main }, null, true);
+      } else it = wave() ? swell('chain', false, 'core', T.CHAIN_MAX_MS.main, keys.main, T.WAVE_TOP) : easy();
       return note(it);
     }
     // 弱点3問（小5は 受験の5つの型も3問）に まだ足りないか／足りないまま この回の後半に入ったか（1問おきに足す）
@@ -197,8 +278,13 @@
       if (it.linked) counts.linked++; else if (made > 0) counts.fresh++;
       if (it.p.weak) counts.weak++;
       if (T.MUST5.indexOf(it.p.skill) >= 0) counts.must++;
+      if (T.FORK_OK5.indexOf(it.p.skill) >= 0) counts.juken++;
+      if (tsu(it.p)) counts.tsu++;
+      sk[it.p.skill] = (sk[it.p.skill] | 0) + 1;
       if (it.p.review) { counts.review++; if (it.p.review.morning) counts.morning++; }
       hvWas = hvRun; hvRun = it.par.std >= T.HEAVY_STD ? hvRun + 1 : 0;
+      peakWas = peak; peak = it.par.std > T.QUICK_MS;
+      tightWas = tight; tight = it.par.std > T.WAVE_SNAP ? tight + 1 : 0;
       it.no = made++;
       from = it.p.answer.type === 'rem' ? null : it.p.answer.text;
       if (it.star && it.kind === 'chain') calmAt = Math.max(calmAt, made + Math.floor(T.CALM_EVERY / 2));      // エンジンが重い弱点を出したすぐあとに、もう1問 じっくりを重ねない
@@ -208,10 +294,13 @@
     function undo(it, head) {
       if (it.fork) { drop(it.easy.p); drop(it.hard.p); forks--; counts.fork--; forkAt = made; if (it.over) overForked = false; from = head; return; }
       drop(it.p);
-      made--; hvRun = hvWas;
+      made--; hvRun = hvWas; peak = peakWas; tight = tightWas;
       from = head;
       if (it.p.weak) counts.weak--;
       if (T.MUST5.indexOf(it.p.skill) >= 0) counts.must--;
+      if (T.FORK_OK5.indexOf(it.p.skill) >= 0) counts.juken--;
+      if (tsu(it.p)) counts.tsu--;
+      sk[it.p.skill]--;
       if (it.p.review) { counts.review--; if (it.p.review.morning) counts.morning--; }
       if (it.kind === 'step') { calmAt = made; counts.calm--; }
       if (it.linked) counts.linked--; else counts.fresh--;
@@ -229,7 +318,7 @@
       counts: counts,
 
       begin: function () {
-        made = 0; from = null; ahead = null; badRun = 0; phase = 'main'; stopped = 0; overN = 0; known = {}; forks = 0; overForked = false; clockAt = 0; lateAt = 0; hvRun = hvWas = 0;
+        made = 0; from = null; ahead = null; badRun = 0; phase = 'main'; stopped = 0; overN = 0; known = {}; forks = 0; overForked = false; clockAt = 0; lateAt = 0; hvRun = hvWas = tight = tightWas = named = endN = 0; peak = peakWas = false; sk = {};
         calmAt = T.LAUNCH_LEN + T.CALM_FIRST; forkAt = run > T.FORK_FROM ? ri(ff[0], ff[1]) : ff[0];
         try { L.summary(st, clock()).skills.forEach(function (s) { if (s.n > 0) known[s.id] = 1; }); } catch (e) { /* 無くても出せる */ }
         if (toku) cur = make();

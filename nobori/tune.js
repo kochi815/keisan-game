@@ -12,7 +12,7 @@
   NB.Tune = {
     // ---- 1プレイ
     // ★ 第9版（docs/spec-final3.md 4.2）：1回の実時間のまん中を 90〜105秒に。時計の長さは学年で変える（小5は、時計の止まる重い問題が多い）。札は「時計あり」（「60びょう」とは もう言わない）
-    PLAY_SEC: 50, PLAY_SEC34: 38, PLAY_SEC5: 24, PLAY_SEC5S: 32,      // 時計の長さ（重い問題の間・考えている間は止まる）。34 ＝ 友だちの3・4年、5S ＝ 目安よりゆっくりな小5が「時計あり」を選んだとき
+    PLAY_SEC: 50, PLAY_SEC34: 38, PLAY_SEC5: 24, PLAY_SEC5W: 39, PLAY_SEC5S: 32,      // 時計の長さ（重い問題の間・考えている間は止まる）。34 ＝ 友だちの3・4年、5S ＝ 目安よりゆっくりな小5が「時計あり」を選んだとき、5W ＝ 波の回（おまかせの小5。軽い式の分だけ長い。実時間のまん中は 120秒まで）、5 ＝ むずかしい・受験を えらんだ小5と、はじめての回
     SPURT_SEC: 10,             // さいごの何秒が「あと10びょう」か（数字が出る。高さ ×SPURT_MULT）
     // ■ 時計は、考えている間は止まる：その問題で、本人のふだんの時間（par.usual）の THINK_AT 倍をすぎたら（少なくとも THINK_MIN_MS）、答えるまで止まる
     //   重い問題（星に乗る）は はじめから止まる。助けの文が出ている間も止まる
@@ -152,6 +152,16 @@
     FIRST_MAX_MS: 3600, FIRST_KEYS: 3,   // ■ 結果・待機に出す1問目は、すぐ打てる軽いもの（par.std と けた数の上限。分数の答えも さける）
     // ★ 小5：重さ（par.std）HEAVY_STD をこえる式が HEAVY_RUN 続いたら、つぎは QUICK_MS までの式を1つ（重い → 軽い の波。つなげられないときは QUICK5 を名指し）
     HEAVY_STD: 8000, HEAVY_RUN: 1, QUICK_MS: 5900, QUICK5: ['pi_mul', 'sq', 'trick_25', 'frac_dec', 'reduce_easy', 'percent', 'frac_easy', 'dec_mul_int', 'dist_easy', 'pct_dec'],
+    // ★ 波（おまかせで、速くて正しい小5だけ。flow.js の wave）：重い1問 → 軽い 1〜2問 → 重い1問。量とテンポ・くさり・受験の計算の3つを、いっしょに守る
+    //   WAVE_PACE ＝ この速さ（自分の時間 ÷ 目安）より速い子だけ（PACE1 ＝ はじめての回の、はじめの数問の まん中）。WAVE_SNAP ＝「見てすぐ書ける」重さ（par.std）。QUICK_MS より重い式のつぎと、WAVE_SNAP より重い式が2つ続いたつぎは、軽い番
+    //   WAVE_SHARE ＝ 受験の計算（FORK_OK5）の割合のめあて。CUT 問 足りなければ くさりを切ってでも出し、MORE 問 こえたら 軽い番にする
+    //   WAVE_VALUE ＝ 軽い番に出す受験の計算と、その重さの上限（WAVE_VALUE_MS）、WAVE_QUICK ＝ つなげられないときに 名指しする計算
+    //   WAVE_TOP ＝ 弱点の番と分かれ道のほかでは これより重い式を出さない、WAVE_SAME ＝ 同じ計算は ここまで、WAVE_TSU ＝ 1回に かならず1問の 通分（WAVE_TSU_AT 問をすぎて まだなら、はじめの2つから名指し）
+    WAVE_PACE: 1.2, WAVE_PACE1: 0.9, WAVE_SHARE: 0.44, WAVE_CUT: 2, WAVE_MORE: 0.5, WAVE_SNAP: 4500, WAVE_VALUE_MS: 6200, WAVE_TOP: 11500, WAVE_SAME: 2,
+    WAVE_TSU_AT: 9, WAVE_TSU: ['frac_add_diff', 'frac_sub_diff', 'frac_over_add', 'frac_mixed'],
+    WAVE_VALUE: ['percent', 'trick_25', 'ratio', 'pi_mul', 'dist_easy'],
+    WAVE_QUICK: ['pi_mul', 'trick_25', 'percent', 'ratio', 'sq', 'percent', 'frac_easy', 'trick_25', 'reduce_easy', 'ratio', 'frac_dec', 'frac_easy'],
+    WAVE_GRAIN: 0.75, WAVE_STEP: 0.8,      //   波の回は 問題が多いので、粒と1歩を この倍に（むずかしい・受験を えらんだ子と、同じ力なら 同じ高さ。前の版の記録とも くらべられる）
     CALM_EVERY: 6, CALM_FIRST: 3,        // ■ じっくり1問（role calm）の間かくと、打ち上げのあと 何問で はじめの1問か
     WEAK_LATE_MS: 17000, WEAK_LATE_MS5: 9000, WEAK_LATE_N: 7, // ■ 弱点3問・受験の5つの型3問が、時計がここをすぎても（じっくりは この問数でも）まだなら、1問おきに足す
     MUST_LIGHT: ['reduce_easy', 'pi_mul', 'frac_easy', 'dist_easy'],      //   受験の5つの型だけ足りないときに名指しする、軽いもの
@@ -187,6 +197,7 @@
     OVER_K: 2.8, OVER_K5: 3.0, OVER_SHRINK: 0.87, OVER_LATE_N: 6, OVER_SHRINK2: 0.78, OVER_MIN_MS: 1500, OVER_CAP_MS: 16000, OVER_LATE_MS: 300, OVER_SOFT: 1.2,
     // ■ 小5は、進むほど問題も重くなる（n ＝ 何問とんだか、tier・ms ＝ KG.Learn.nextChain に頼む層と、1手の重さの上限）
     OVER_TIER: [{ n: 0, tier: 'easy', ms: 5000 }, { n: 2, tier: 'easy', ms: 6500 }, { n: 5, tier: 'core', ms: 8000 }],
+    OVER_TIERW: [{ n: 0, tier: 'core', ms: 6500 }, { n: 5, tier: 'core', ms: 8000 }],      // 波の子（重い式と軽い式が かわるがわる）
     OVER_TIER2: [{ n: 0, tier: 'easy', ms: 4000 }, { n: 3, tier: 'easy', ms: 5000 }, { n: 6, tier: 'core', ms: 6000 }],
     OVER_MAX: 15,                        //   15 問で特別な終わり（空の はしまで とんだ！）
 
@@ -260,7 +271,7 @@
 
     // ---- タイムアタック（spec §8）。毎回同じ中身。日をまたいで正直に比べられる数字
     // ★ はじめての回の小5で、ゆっくりな子：SLOW_AT 問目までに分かったら、その回から時計なし（じっくり 15問）に切りかえる。rate ＝ 自分の時間 ÷ 目安（打つ時間こみ）の まん中（合計でくらべると、よそ見1回で 速い子まで替わった）
-    SLOW_AT: [4, 7], SLOW_RATE: 1.05,
+    SLOW_AT: [4, 8], SLOW_RATE: 1.0, SLOW_LEVEL: { hard: 1.2, exam: 1.35 },      // SLOW_LEVEL：むずかしさを自分で選んだ子は、重い式で時間がかかるのが当たり前なので、線をゆるめる（受験を選んだ速い子が、1日目に時計なしへ替わって そのまま続いていた）
     HONBAN_N: 10, HONBAN_IDLE_MS: 150000, // ■ 「本番 10問」（小5）：問数と、これだけ さわらなければ その回を無かったことにする時間（紙に書いて考えている子を止めない）
     HONBAN_PLAN: ['easy', 'easy', 'easy', 'weak', 'core', 'easy', 'weak', 'calm', 'core', 'calm'],      // ■ 頼み方の順（軽い → 重い。弱点を2問）
     HONBAN_FILL: ['frac_easy', 'unit_easy', 'ratio_easy', 'reduce_easy', 'dist_easy', 'pct_dec', 'dec_shift', 'frac_mul_int'],      // ■ 種類が足りないときに 名指しする計算（はじめての子）
@@ -280,6 +291,7 @@
     DRILL_HISTORY: 8,                    // 結果に出す「これまでの きろく」の本数
     DRILL_SELF_NEXT: 0.97,               // ★ つぎのメダルが遠いとき・ぜんぶ取ったあとの目標：自分のベスト × これ
     DRILL_NEXT_FAR: 0.12,                // ◎ 金の上（虹・極）が、自分のベストから この割合より遠いときは「つぎは ◯びょうを きろう」のほうを言う
+    DRILL_NEAR_LATE: ['inv10', 'dec10'],     // ★ 小5の「いちばん惜しい種目」で、受験の種目（平方数・3.14・分数と小数・25×・％・比）の あとに まわすもの（九九 ぜんぶ・わり算 36 は さらに あと）
     // ◎ 金の上の2つ：1問 ＝ 考える時間 ＋ 1キーの時間 × けた数（秒）。小5の九九で 1問 1.0 秒・0.8 秒くらい。とても速い子でも何日もかかる
     DRILL_TOP: { g2: { rainbow: [1.0, 0.26], kiwami: [0.75, 0.21] }, g5: { rainbow: [0.7, 0.18], kiwami: [0.52, 0.15] } },
     DRILL_FLOOR: 5,                      // ★ 何段ごとに踊り場（色の輪と音）を作るか

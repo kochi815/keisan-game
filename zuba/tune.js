@@ -48,6 +48,16 @@
     // 小2：九九2〜9の段のうち、解いた数がいちばん少ない段が まん中の段の thinK 倍より少なければ、先陣の thinVan 問目・大乱戦の thinMelee 問目で その段を名指しする（苦手な段ほど出なかった）
     thinK: 0.7, thinVan: 3, thinMelee: [1, 4],
     firstPlain: 2,           // 生まれて初めての合戦の はじめのこの数は、□の式を出さない（「どこに何を打つのか」と「いくつか」を同時に考えさせない）
+    // はじめての合戦で、軽い出し方を外す子（acts.js の B.mild）。
+    // brisk ＝ おまかせの小5：はじめの n 問が どれも一発で、時間の平均が目安（par.std）の k 倍まで（時間を使わない1問目は数えない）なら、つぎの問題から外す。
+    //   早回し：先陣のうちに、ゆき役（目安の約6割で解く子）の約9割で外れる。目安どおりの子は約1割、ゆっくりな子は 4%
+    // firstUp ＝ 外した子に 名指しする計算。from ＝ 何問目から（0 が1問目）・van ＝ 先陣の1問ずつ・duel ＝ 武将の計算。1問目は だれでも 25×2 のような すぐ書ける式で、打ち方に慣れる
+    brisk: { n: 3, k: 0.72 },
+    firstUp: {
+      auto: { from: 3, van: [['frac_easy', 'inverse'], ['pi_mul']], duel: ['inverse', 'frac_mul', 'frac_add_diff'] },
+      hard: { from: 1, van: [['frac_easy', 'pi_mul'], ['inverse', 'dec_frac', 'frac_mul']], duel: ['frac_add_diff', 'inverse', 'dec_frac', 'trick_dist'] },
+      exam: { from: 1, van: [['frac_easy', 'frac_add_diff'], ['frac_over_add', 'dec_frac', 'inv_dec', 'frac_div']], duel: ['frac_over_add', 'frac_add_diff', 'dec_frac', 'inv_dec', 'frac_div', 'trick_dist'] },
+    },
     // 生まれて初めての一騎打ちの相手（小5）：重い計算（目安 max より上）なら、この中から選びなおす（遅い子の1人目が 1問 17 秒の小数のひき算で、3週間でいちばん重かった）
     // 小2も：32−4 や □＋4＝11 が3問つづくと、いちばん最初の合戦で 25 秒に2発しか打てない
     firstBoss: { 2: { max: 3900, list: ['sub_borrow', 'mul_3', 'mul_4', 'add_carry'], lvl: 1 }, 5: { max: 4500, list: ['t25_easy', 'dec_easy', 'dec_mul_int'], lvl: 1 } },

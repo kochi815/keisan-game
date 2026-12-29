@@ -558,6 +558,7 @@
   var pausedAt = 0;
   function onPause(reason) {
     pausedAt = performance.now();
+    KG.Store.saveSoon(S.profile);                        // ふだんは 6問ごと。画面を閉じられても、とちゅうまでに解いた分を なくさない（書くのは platform.js の flush）
     // タイムアタックの途中で止まったら、その回は無かったことにする（止めて考えた回を記録にしない）
     if (NB.Drill && NB.Drill.open && NB.Drill.active()) NB.Drill.interrupted('pause');
     if (S.scene === 'play') {

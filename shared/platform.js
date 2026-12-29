@@ -792,6 +792,7 @@
       var hidden = doc.visibilityState === 'hidden';
       if (hidden) flushStore();
       setPaused('hidden', hidden);
+      if (hidden) flushStore();                          // 止まるときにゲームが頼んだ保存（とちゅうまでの記録）も、いま書く
       if (!hidden) {
         lastInput = now();
         settleSoon();
@@ -803,6 +804,7 @@
     on(win, 'pagehide', function () {
       flushStore();
       setPaused('hidden', true);
+      flushStore();
     });
     on(win, 'pageshow', function (e) {
       // 「戻る」「進む」で前のページが丸ごと復元された。保存データも場面も古いままなので、最初から読み込み直す

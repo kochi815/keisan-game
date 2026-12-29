@@ -5,7 +5,7 @@
  *        --script tools/playtest/examples/zuba.js [--look 3500] [--map-every 2] [--visit flags,dress]
  *
  * 画面の流れ（zuba/index.html の頭のコメントも見る）：
- *   タイトル（start）→ 主人公を まだ えらんでいない子だけ pick（hero-girl / hero-boy / hero-fox / hero-kage）→ はじめての子は そのまま最初の合戦／2回目からは 地図（home）
+ *   タイトル（start）→ 主人公を まだ えらんでいない子だけ pick（hero-girl / hero-boy / hero-fox / hero-kage。左上の back は ランチャーへ）→ はじめての子は そのまま最初の合戦／2回目からは 地図（home）
  *   →「しゅっぱつ！」（battle）→ 合戦（play）→ 結果（result）
  *   ランチャーから来たとき（?from=launcher）はタイトルを出さず、すぐ pick か home（はじめての子は合戦）になる
  *   もらったものがある回は、結果の前に画面いっぱいの「もらった！」（scene 'present'。problem は null）。撮って、--gaze ms（既定 1500）眺めて、「つぎへ」（act present-ok）を押す（押すまで消えない）。
@@ -45,7 +45,7 @@
  * ステージを固定するなら URL に ?stage=kusa3 など（zuba/stages.js。地図を通らず、タイトル → その合戦 → 結果 → もう1回）。
  * 進み具合はゲームのイベントで分かる：battle { n, stage, plan, acts, odd } / wave { kind, hits }（群れが入ってきた）/ kuzure（群れが からっぽ）/
  *   danger { n, kind: charge|front|boss, ms }（「来るぞ」：突撃・前線・大技）→ pushback（はねかえした）か flag { left, kind }（はたが1本たおれた）/ flagup（10 れんぞくで はたが もどった）/
- *   （danger の soft: true ＝ ゆっくりな子の、はじめから青い輪。ms は 0）/ pick { state: ask|a|b|none }（どっちを 切る？）/ lure（かんたんな式で止まって、敵が寄ってきた）/ hot { heat }（小5：6問つづけて一発・速いと、その合戦の中で本気度が上がる。「敵も 本気になってきた！」は1合戦に1回）/ idle { kind: 'scene:attack' … }（6 秒をこえて考えている間の場面）/
+ *   （danger の soft: true ＝ ゆっくりな子の、はじめから青い輪。ms は 0）/ pick { state: ask|a|b|none }（どっちを 切る？）/ lure（かんたんな式で止まって、敵が寄ってきた）/ hot { heat }（小5：6問つづけて一発・速いと、その合戦の中で本気度が上がる。「敵も 本気になってきた！」は1合戦に1回）/ brisk { n }（はじめての合戦の おまかせの小5：はじめの3問が一発で速いので、4問目から 軽い出し方を やめた）/ idle { kind: 'scene:attack' … }（6 秒をこえて考えている間の場面）/
  *   waza { state: ready|fire, n }（必殺技）/ step { n }（まちがえて 敵が1歩 来た）/ held（自分で直して ふみとどまった）/ hold（輪が青くなって まっている）/ pinch { on }（はたが のこり1本）/ reverse（ぎゃくてん）/ last { state: in|one|win|lose }（さいごの しょうぶ）/ boss { state: in|turn|clash|todome|down } / rush / melee / nige / kuni { id } / unlock / lap / crown / odai / take（なおして とりでを取った）/
  *   correct { word（ほめ言葉。kiwa ＝ 極）, how（一発 one・自分で直した self・考え方を見て seen・写した copy）, asked, speed 0〜3, rank, help, heavy, left（群れの のこり 0〜1）} / result { stage, stars, star3（0 ＝ まだ取れていない）, won, own, flags, threat, parry, waza, plan, odd, head, … } / quit。
  *   stats.phase は saki / van / duel / rush / melee / gen / last（さいごの しょうぶ）/ fin。stats.step・pinch・heat（本気度）・strong・left（強敵の体力）・pts（取れるかどうかの点）。stats.flags（はた）・stats.wave（群れの のこり）・stats.danger・stats.waza（ボタンが出ているか）。

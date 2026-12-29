@@ -22,7 +22,7 @@
   場面（window.__KG.state().scene）：present（もらった！。結果の前）/ title / pick（主人公えらび。まだ えらんでいない子だけ）/ home（地図）/ flags（図鑑）/ dress（きがえ）/ play / pause / result / naoshi（なおし。shared/naoshi.js）
   ボタン（data-kg-act）：start（タイトル）/ hero-girl・hero-boy・hero-fox・hero-kage（主人公）/ battle（しゅっぱつ！）/ retry（つぎへ）/ again（同じ合戦。もう1回・もう1回ねらう）/ naoshi（なおす・なおして とる）/ strong（強敵に いどむ：結果のボタンと、地図の2択。押すと すぐ始まる）/ present-ok・present-back（もらった！の「つぎへ」・「もとに もどす」）/
                         map（ちずへ）/ waza（必殺技）/ pick-a・pick-b（「どっちを 切る？」の 大物・群れ）/ lv-auto・lv-hard・lv-exam（地図：問題の むずかしさ。小5だけ）/ hint（ヒント。shared/help.js）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
-                        back（図鑑・きがえ → 地図、地図・タイトル → ランチャー）/ lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面のボタン）/
+                        back（図鑑・きがえ → 地図、地図・タイトル・主人公えらび → ランチャー）/ lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面のボタン）/
                         kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）/ foe（図鑑の1まい）
 -->
 </head>
@@ -150,8 +150,9 @@
     </div>
   </div>
 
-  <!-- 主人公えらび：はじめに1回だけ（あとは きがえの画面で かえられる）。札は nao.js が作る -->
+  <!-- 主人公えらび：はじめに1回だけ（あとは きがえの画面で かえられる）。札は nao.js が作る。まちがえて入った子は「もどる」でランチャーへ -->
   <div class="zb-pickhero" id="pickHero">
+    <button class="zb-back" type="button" data-kg-act="back" id="pickBack"><i></i><span id="pickBackL"></span></button>
     <b id="pickTitle"></b>
     <div class="zb-hero-row" id="pickRow4"></div>
     <span id="pickSub"></span>

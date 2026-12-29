@@ -957,6 +957,11 @@
   color: rgba(255, 255, 255, 0.72);
 }
 
+.zb[data-side="left"] .zb-pickhero .zb-back {
+  left: auto;
+  right: 10px;
+}
+
 .zb-hero-row {
   display: flex;
   align-items: stretch;

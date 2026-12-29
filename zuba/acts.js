@@ -33,7 +33,14 @@
     B.act = -1;                  // いま何番目の幕か（plan.acts の添え字）
     B.rush = { on: false, done: false, startAt: 0, lastTick: 0, left: Tune.rushMs, ms: Tune.rushMs, count: 0, best: false, last: false, goal: 0, asked: 0 };      // goal = 時計のかわりに この問題数で終わる（ゆっくりな子。0 なら 12 秒）
     B.melee = { on: B.plan.acts.indexOf('melee') >= 0, ms: Tune.meleeMs, i: 0, n: 0, cap: 0, waves: 0, left: 0, hits: 4, mid: false, midDue: false };      // left = のこりの群れ・mid = まん中の ばんちょうが まだ来ていない
-    B.weakVan = B.firstEver;     // 先陣の さいごに、弱点の問題を1つ
+    // はじめての子むけの 軽い出し方（すぐ書ける計算から・武将も やさしい計算）を するか。外すのは、
+    //   ・自分で「むずかしい・受験」を えらんだ子：1合戦目の はじめから（操作に慣れる1問目だけは 軽い）
+    //   ・おまかせの小5で、はじめの3問が どれも一発で、目安より はっきり速い子：4問目から（A.brisk）
+    //   ・ほしのぼりで もう本気度が上がっている小5：はじめから
+    // 外したあとは 2合戦目からと同じ決まり。まだ腕だめしの途中（B.placing）なら、はじめの数問は tune.firstUp から名指し
+    B.mild = B.firstEver && KG.Learn.level(X.learn) === 'auto' && !(gk === 5 && B.heat > 0);
+    B.placing = !!(B.sum0 && B.sum0.placing);
+    B.weakVan = B.mild;          // 先陣の さいごに、弱点の問題を1つ
     // 総大将のくせ（stages.js の gen）：連撃の数・層・即答型だけか。tiers があれば、層を順にくり返す（ふたご）
     B.gen = { step: 0, combo: gen.combo || Tune.genCombo[gk] + (gen.comboAdd | 0), tier: gen.tier || Tune.genTier[gk], tiers: gen.tiers || null, own: !!(gen.tier || gen.tiers),
       quick: !!gen.quick, kuse: gen.kuse || '', startAt: 0, minHits: 2, slow: false, top: 0, skip: 0, noJik: gk === 2, order: '' };      // top = 連撃で いちばん大きかった一撃の星・noJik = おしあいの「じっくり」が無い（小2・ゆっくりな子：連撃から すぐ とどめ）
@@ -101,7 +108,7 @@
     var B = X.B, n = X.save.battles | 0, g5 = G.gradeKey() === 5;
     if (tooManyOnes(q) || baby(q)) return true;
     if (!g5 && !q.review && Tune.big2d[q.skill] && B.n2d >= Tune.big2dMax) return true;
-    if (B.firstEver) return false;
+    if (B.mild) return false;
     if (Tune.light[q.skill] && n >= Tune.lightMaxFrom && B.nLight >= Tune.lightMax + (B.phase === 'rush' && B.slow ? 1 : 0)) return true;      // ゆっくりな子の流星タイムだけ、もう1問
     if (!lax && !q.review && !q.weak && Tune.keenDull[q.skill] && B.nDull >= Tune.keenDullMax && keen()) return true;
     if (g5) return !!Tune.baseSkills[q.skill] && n >= Tune.lightFrom && B.phase !== 'rush' && (B.nBase[B.phase] | 0) >= Tune.baseMax;
@@ -111,7 +118,7 @@
   // （生まれて初めての合戦と、目安よりゆっくりな子の はじめの数合戦は、そのまま：やさしい計算の連打が、その子の「なぎ払う」になる）
   // bad = ほかに ことわる理由（省ける）
   function askQuick(tier, extra, bad) {
-    var o = { quick: true }, k, i = 0, B = X.B, p, strict = !B.firstEver && (!B.slow || X.save.battles >= Tune.lightFrom);
+    var o = { quick: true }, k, i = 0, B = X.B, p, strict = !B.mild && (!B.slow || X.save.battles >= Tune.lightFrom);
     for (k in extra) o[k] = extra[k];
     p = askUntil(tier, o, function (q) { return (strict && B.lastLight && Tune.light[q.skill]) || tooMuch(q, ++i > 4) || longPi(q) || (bad && bad(q)); }, keen() ? Tune.quickTry + 4 : Tune.quickTry);
     B.lastLight = !!(p && Tune.light[p.skill]);
@@ -146,11 +153,14 @@
     function dull(q) { var sk = skillOf(q); return !!Tune.duelDull[q.skill] || isOne(q) || baby(q) || (g5 ? !!sk && sk.group === Tune.duelBase : !!Tune.big2d[q.skill]); }
     // 復習は、はじめの1人だけ にげ武将として出る（onPresent）。2人目は武将の名前になるので、やさしすぎる式なら見送る（大乱戦か総大将で会う）
     function bad(q) { return q.review ? B.duel.pre && dull(q) : dull(q) || tooSlow(q) || (B.softStart && stdOf(q) > Tune.vanReviewStd); }
-    if (B.firstEver) {
+    if (B.mild) {
       p = askUntil('core', null, baby, 3); list = fb && X.learn.band === '34' ? fb.list.filter(function (k) { return !Tune.g1[k]; }).concat('div_basic') : fb && fb.list;
       if (p && fb && (stdOf(p) > fb.max || baby(p)) && KG.Learn.discard(X.learn, p)) p = ask('core', { skill: list[Math.floor(X.rng() * list.length) % list.length], lvl: fb.lvl });
       return p;
     }
+    // 軽い出し方を外した子の はじめての武将：まだ腕だめしの途中なので、エンジンに任せると その関門（3.6−0.9・8×6+20）ばかり来る
+    fb = firstUp(); list = fb && B.fail < 2 && !W.gentle() ? fb.duel.filter(function (k) { return !B.nSkill[k]; }) : [];
+    if (list.length && (p = ask('core', { skill: list[Math.floor(X.rng() * list.length) % list.length], lvl: 0 }))) return p;
     p = askUntil('core', du, bad, Tune.duelTry);
     // それでも「8 − 4」のような計算しか来ない（エンジンが、さっき つまずいた 10までの計算に ずっと戻っている）：もう会ったことのある計算を名指しする。
     // つまずいた式のほうは、にげ武将として いつもどおり戻ってくる。2問つづけて つまずいた直後（ひと息）は、やさしいままにする
@@ -188,6 +198,27 @@
     }
     return best;
   }
+  // はじめての合戦で 軽い出し方を外した子の、先陣の2問：計算を名指しで頼む（tune.firstUp）
+  //   えらんだ子の 2問目・3問目 … 名指しでないと、出題エンジンは「はじめの3問」（25×2・0.6×5・40の25%）を かならず返す
+  //   おまかせの速い子の 4問目・5問目 … エンジンの本気度が上がる6問目までの つなぎ（通分か逆算 → 3.14）
+  function firstUp() { return X.B.firstEver && !X.B.mild && X.B.placing ? Tune.firstUp[KG.Learn.level(X.learn)] : null; }
+  function dull5(q) { return !!Tune.keenDull[q.skill]; }      // 「40の50%・25×2」のような、見た瞬間に書ける計算
+  function askFirstUp() {
+    var K = firstUp(), a = K && K.van[X.B.asked - K.from], p;
+    a = a && a.filter(function (id) { return !X.B.nSkill[id]; });
+    p = a && a.length && X.B.fail < 2 ? ask('hard', { skill: a[Math.floor(X.rng() * a.length) % a.length], lvl: 0 }) : null;      // 'core' と頼むと、つぎの一騎打ちが この計算の つづきになってしまう
+    if (p && p.tier === 'hard') p.tier = p.quick ? 'easy' : 'core';      // lvl 0（やさしい型）なので、段の名前も 中身に合わせる
+    return p;
+  }
+  // はじめての合戦の おまかせの小5が、はじめから どれも一発で、目安の tune.brisk.k 倍より速い：軽い出し方を やめる（出題エンジンの本気度は 6問で上がる。その前から 手ごたえを）。
+  // 2問つづけて つまずいた・ゆっくりに なったら、もとの軽い出し方に もどす（game.js の correct が呼ぶ）
+  A.brisk = function () {
+    var B = X.B, a = B.pace1, K = Tune.brisk;
+    if (!B.firstEver || G.gradeKey() !== 5 || KG.Learn.level(X.learn) !== 'auto') return;
+    if (!B.mild) { if (B.fail >= 2 || W.gentle()) B.mild = true; return; }
+    if (B.n < K.n || B.ok < B.n || a.length < K.n - 1 || a.reduce(function (s, x) { return s + x; }, 0) / a.length > K.k) return;
+    B.mild = false; G.log('brisk', { n: B.n });
+  };
   // 弱点の枠（出題エンジンの role 'weak'）：先陣の さいごと、大乱戦の まん中の ばんちょう。足りない分は エンジンが自分で足す
   function askWeak() { var p = KG.Learn.next(X.learn, { role: 'weak', now: Date.now(), rng: X.rng }); return p && baby(p) && KG.Learn.discard(X.learn, p) ? askUntil('easy', null, tooMuch, 4) : p; }
   // 「どっちを 切る？」（choice.js）：{ a: 重い式, b: 軽い式 }。答えの1字目が ちがう2つ（打って えらべるように）。できなければ null
@@ -241,7 +272,7 @@
         // 先陣で見送った重い相手がいる・期限の来た相手がたまっている：圧のない ここで、武将の前に にげ武将として1人
         if (!B.duel.made && !B.duel.pre && (B.duel.owe || KG.Learn.peekDue(X.learn, Date.now()) >= Tune.duelReviewAt)) p = askReview(0);
         // 3問のうち1問（まん中）は、とくいな計算：同じだんの九九が3つ続くと「スキップしたい」になる
-        if (B.duel.made && !B.duel.mixed && B.duel.left === B.duel.total - 1 && B.duel.left > 1 && B.fail < 2 && !B.duel.easy) { B.duel.mixed = true; p = askUntil('easy', { role: 'rush' }, function (q) { return q.skill === B.duel.skill || !!Tune.duelDull[q.skill] || isOne(q) || tooMuch(q) || (B.due.duel > 0 && calmish(q)); }, 5); break; }
+        if (B.duel.made && !B.duel.mixed && B.duel.left === B.duel.total - 1 && B.duel.left > 1 && B.fail < 2 && !B.duel.easy) { B.duel.mixed = true; p = askUntil('easy', { role: 'rush' }, function (q) { return q.skill === B.duel.skill || !!Tune.duelDull[q.skill] || (!!firstUp() && dull5(q)) || isOne(q) || tooMuch(q) || (B.due.duel > 0 && calmish(q)); }, 5); break; }
         if (!p) p = B.duel.made ? ask('core', { role: 'duel' }) : askBoss();
         if (B.duel.easy && B.duel.skill && B.fail < 2 && KG.Learn.discard(X.learn, p)) {        // 1問目に長くかかった：同じ計算の やさしい型で決着。それでも重いなら、エンジンに任せる
           p = ask('core', { skill: B.duel.skill, lvl: 0 });
@@ -280,13 +311,14 @@
         break;
       default:                   // 先陣（と 先ぶれ）：はじめは sure、つぎも すぐ答えの出る問題（連打でなぎ払う）。いきおいが上がってから、ふつうの easy
         if (B.asked === 0) { p = askUntil('sure', { role: 'first' }, B.firstEver ? hasBlank : tooManyOnes, 3); break; }
-        tier = B.asked < (B.firstEver ? Tune.vanSureFirst : Tune.vanSure) || rally ? 'sure' : 'easy';
+        tier = B.asked < (B.mild ? Tune.vanSureFirst : Tune.vanSure) || rally ? 'sure' : 'easy';
+        if (!rally && (p = askFirstUp())) break;
         // 期限の来た相手。重いものは先陣の連打を止めてしまうので見送り（もう1つ軽い相手をさがす）、一騎打ちの前に出す
         if (wantReview()) p = askReview(Tune.vanReviewStd);
         if (!p && G.gradeKey() === 5 && B.hot >= 1 && !W.gentle() && W.wantRing()) p = askRing();
         if (!p && !rally && !B.weakVan && vanEnding(B)) { B.weakVan = true; p = askWeak(); break; }      // 群れの さいごの1発は 弱点：いちばん考える1問で からっぽにする
         if (!p && B.asked === Tune.thinVan && !rally) p = askThin(tier);
-        if (!p) p = B.asked < Tune.vanQuick && (tier === 'sure' || !B.firstEver) ? askQuick(tier, hot && !B.firstEver ? { role: 'rush', maxKeys: Tune.rushKeen } : null, B.firstEver && B.asked < Tune.firstPlain ? hasBlank : null) : askUntil(tier, null, tooMuch, 2);
+        if (!p) p = B.asked < Tune.vanQuick && (tier === 'sure' || !B.mild) ? askQuick(tier, hot && !B.mild ? { role: 'rush', maxKeys: Tune.rushKeen } : null, B.firstEver && B.asked < Tune.firstPlain ? hasBlank : firstUp() ? dull5 : null) : askUntil(tier, null, tooMuch, 2);
     }
     if (rally) B.rally--;
     p = p || ask('easy');

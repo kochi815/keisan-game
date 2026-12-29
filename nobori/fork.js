@@ -108,9 +108,9 @@
         var e = el[kind];
         e.k.textContent = nameOf(f[kind], big);
         fit(e.k, e.b.clientWidth * 0.8);
-        anim(e.b, [{ transform: 'translateY(-46px) scale(0.5)', opacity: 0 }, { transform: 'translateY(8px) scale(1.06)', opacity: 1, offset: 0.65 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 260, delay: 50 * i, fill: 'backwards', easing: 'ease-out' });
+        anim(e.b, [{ transform: 'translateY(-46px) scale(0.5)', opacity: 0 }, { transform: 'translateY(8px) scale(1.06)', opacity: 1, offset: 0.65 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 180, delay: 30 * i, fill: 'backwards', easing: 'ease-out' });      // 1回に3つ出るので、読めるまでを短く（前は 310ms）
       });
-      anim(ask, [{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      anim(ask, [{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 130, easing: 'ease-out' });
     },
     close: function (kind) {
       if (!on) return;

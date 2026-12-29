@@ -141,7 +141,7 @@
     return Math.max(1, Math.round(q[i - 1][1] + (a - q[i - 1][0]) * (q[i][1] - q[i - 1][1]) / (q[i][0] - q[i - 1][0])));
   }
   function rescale5(g, profile) {
-    var hi = profile && profile.grade != null ? profile.grade >= 4 : !!g.hi, seen = [], was = g.ref > 0 ? g.ref : 0, was1 = g.firstAlt, k, len = (hi ? T().PLAY_SEC5 : T().PLAY_SEC) / 60, jk = hi ? T().V5.jiku5 : T().V5.jiku2;
+    var hi = profile && profile.grade != null ? profile.grade >= 4 : !!g.hi, seen = [], was = g.ref > 0 ? g.ref : 0, was1 = g.firstAlt, k, len = (hi ? T().PLAY_SEC5W : T().PLAY_SEC) / 60, jk = hi ? T().V5.jiku5 : T().V5.jiku2;
     function c(a) { return conv5(a, hi); }
     function up(r) {
       if (!isRun(r) || seen.indexOf(r) >= 0) return;

@@ -43,7 +43,7 @@
     goUp: 'しゅっぱつ！',                     // その子の いちばん最初の1ジャンプ
     dodge: 'よけた！',
     slip: 'おっとっと！',
-    back: 'もどった！',
+    slipBack: 'もどった！',
     fresh: '',                               // 「あたらしい くさり」は、小2には出さない（なんのことか わからない）
     clockIs: 'これが とけい！',
     perfectUp: function (m) { return 'ぜんもん せいかい！ +' + num(m) + 'm'; },
@@ -299,7 +299,7 @@
     goUp: '発進！',
     dodge: 'かわした！',
     slip: 'おっと！',
-    back: '取りもどした！',
+    slipBack: '取りもどした！',
     fresh: '新しい くさり',
     clockIs: 'これが 残り時間',
     perfectUp: function (m) { return '全問正解！ +' + num(m) + 'm'; },
@@ -491,11 +491,11 @@
     hbAll: '全問 一発正解！',
     hbNewBest: '最高記録！',
     hbBestIs: function (ok, ms) { return '最高 ' + ok + '問（' + sec1(ms) + '秒）'; },
-    // きのう（前の日）の本番とくらべる。ふえた・早くなった時だけ差を言い、それ以外は前の数字だけ
+    // きのう（前の日）の本番とくらべる。ふえた・速くなった時だけ差を言い、それ以外は前の数字だけ
     hbDay: function (o) {
       var d = o.ago <= 1 ? 'きのう' : o.ago + '日前';
       if (o.ok > o.was) return d + 'の本番 ' + o.was + '問 → 今日 ' + o.ok + '問！';
-      if (o.ok === o.was && o.wasMs - o.ms >= 1000) return d + 'と同じ ' + o.ok + '問、' + sec1(o.wasMs - o.ms) + '秒 早い！';
+      if (o.ok === o.was && o.wasMs - o.ms >= 1000) return d + 'と同じ ' + o.ok + '問、' + sec1(o.wasMs - o.ms) + '秒 速い！';
       return d + 'の本番 ' + o.was + '問（' + sec1(o.wasMs) + '秒）';
     },
     hbSaved: function (n) { return '見直しで ' + n + '問 すくった！'; },

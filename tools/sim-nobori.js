@@ -28,11 +28,13 @@
  *   ■ 一度入った空の境目より下へ、1m も落ちない／考えている間は、時計が THINK_AT 倍より先へ進まない
  *   同じ速さの子：1日目の平均と 5〜7 日目の平均の差が ±15% 以内（おそい小5だけ ±35%：本物では、はじめての回の とちゅうから時計なしになるので、時計ありを続けて遊ぶことが まれ）／速くなる子：+4% 以上の右上がり／
  *   はじめの3問で、だれでも雲の上（段1）。1問目で 12m 以上／前の答えとつながる問題が 65% 以上（★ 分かれ道が1回に3つ・きのうの まちがい・弱点3問・重い式のあとの軽い1問 を先に守るので、前の 78〜80% より低い）／
- *   重い問題の途中で時計が動きださない／★ 実時間の中央 82〜108 秒（ねらいは 90〜105。おそい小5は 125 秒まで）・90% が 150 秒以内／
+ *   重い問題の途中で時計が動きださない／★ 実時間の中央 82〜108 秒（ねらいは 90〜105。おそい小5は 125 秒、おまかせの ゆきは 121 秒まで）・90% が 150 秒以内／
  *   倍率が、まちがえていないのに下がった回数 0／延長：中央 3〜12 問（★ 5〜10問で勝負がつく）・持ち時間が 1.5 秒を切らない・とても速い子（fast）は ×8 に届く／★ とても速い子の実時間の中央も 80〜108 秒／
  *   同じくらいの速さ（1問の秒数の差 10% 以内）の2回をくらべて、まちがいのある回が 全問正解の回より上に来た割合 25% 以下／
  *   弱点は1回に平均2.5問以上・小5は 受験の5つの型（通分・約分・逆算・3.14・くふう）が 下から1割の回でも1問以上・まん中3問以上（★ 1回が 16問ほどに短くなった）／
  *   ★ 高さの ばらつき：同じ子の 上から1割 ÷ 下から1割 が 3.8 倍以内（おそい小5は 4.5。速くなる子は、のびた分もふくむので 4.2）（×8 まで伸びるようにしたら、延長の長い回だけが とびぬけた）／★ 分かれ道は 3回目からの平均 1.7 以上／
+ *   ★ ゆき（おまかせ。波のある ならび）：1回 19〜23 問・つながる割合 72% 以上・受験の計算 33% 以上（2週間後は 40%）・一発正解 88〜95%・実時間の中央 121 秒まで・9秒以上の問題が3つ続く回 6% まで
+ *     （第9版の途中で 39問 → 15問 に減ったのを、どの検査も止めなかった。2週間後は --plays 45 や --seeded 14 で見る）／
  *   写すだけの子の高さは 30m 以下／3連続で同じ道にならない・小2は 2回目から まち を通らない
  *
  * 見出しの意味: 高度 m／問・ミス／延長の問数／実時間／時計（動いた秒）／重い問題で止まっていた秒／考え中で止まっていた秒／分かれ道（むずかしいほうを選んだ数）と迷った秒／くさり（つながった割合）／
@@ -218,6 +220,7 @@ function runOne(o) {
       if (e.type === 'correct') {
         ranks[e.rank || '-'] = (ranks[e.rank || '-'] || 0) + 1;
         if (m.a1 == null) m.a1 = Math.round(S.alt);
+        m.s9 = e.ms >= 9000 ? (m.s9 || 0) + 1 : 0; m.slow9 = Math.max(m.slow9 || 0, m.s9);
         m.col.push([e.gain, e.mult, e.streak, e.big, e.kind, e.misses, e.help, e.w, e.rank]); m.path.push([Math.round(at * 10) / 10, Math.round(S.alt)]);
         { const sk = curDump.rows.filter((x) => !x.res)[0]; if (sk && L._.SET.must5[sk.skill]) m.must++; if (sk) { m.lt = (m.lt || 0) + (L._.SET.light5[sk.skill] ? 1 : 0); m.jk = (m.jk || 0) + (L._.SET.juken[sk.skill] ? 1 : 0); } }
         const r = curDump.rows.filter((x) => !x.res)[0]; if (r) r.res = e;
@@ -243,7 +246,7 @@ function runOne(o) {
       break;
     }
   }
-  function rowOf(it, t) { return { t, text: it.p.text, ans: it.p.answer.text, skill: it.p.skill, tier: it.p.tier, kind: it.kind, star: it.star, linked: it.linked, timed: it.timed, heavy: !!it.par.heavy, review: (it.p.review ? (it.p.review.morning ? 'あさ' : '復習') : '') + (it.p.weak ? '弱' : ''), w: it.par.w, usual: Math.round(it.par.usual), last: it.last }; }
+  function rowOf(it, t) { return { t, text: it.p.text, ans: it.p.answer.text, skill: it.p.skill, tier: it.p.tier, kind: it.kind, star: it.star, linked: it.linked, timed: it.timed, heavy: !!it.par.heavy, review: (it.p.review ? (it.p.review.morning ? 'あさ' : '復習') : '') + (it.p.weak ? '弱' : ''), w: it.par.w, std: it.par.std, usual: Math.round(it.par.usual), last: it.last }; }
   console.warn = warn;
   return { persona: o.persona, seed: o.seed, plays, dump: o.dump ? dump : null };
 }
@@ -287,7 +290,7 @@ function summarize(label, runs, o) {
     a1: q(all.filter((p) => p.m.a1 != null).map((p) => p.m.a1), 0.05), n1: q(all.map((p) => p.m.n1 || 99), 0.95), t1: all.map((p) => p.m.t1).filter((x) => x != null),
     zones: ['sunset', 'stars', 'aurora', 'moon'].map((z) => { const a = all.map((p) => p.m.zones[z]).filter((x) => x != null); return { z, share: a.length / Math.max(1, all.length), at: median(a) }; }),
     f3: median(f3), g5: median(g5), dec: dec.map((a) => (a.length >= 8 ? median(a) : null)), dayN: dayN.map(median), gap: gap, back: Math.max(0, ...all.map((p) => p.m.back)), overMin: Math.min(...all.map((p) => p.m.overMin == null ? 1e9 : p.m.overMin)),
-    think: all.map((p) => p.thinkMs / 1000), clock: all.map((p) => p.clockMs / 1000), forkN: mean(all.map((p) => p.forks)), forkS: mean(all.map((p) => p.forkMs / 1000)), kakera: mean(all.map((p) => p.kakera)), bigs: mean(all.map((p) => p.bigs)), weakN: mean(all.map((p) => p.flow.weak || 0)), mustN: all.map((p) => p.m.must), heat: mean(all.map((p) => p.heat)),
+    think: all.map((p) => p.thinkMs / 1000), clock: all.map((p) => p.clockMs / 1000), forkN: mean(all.map((p) => p.forks)), forkS: mean(all.map((p) => p.forkMs / 1000)), kakera: mean(all.map((p) => p.kakera)), bigs: mean(all.map((p) => p.bigs)), weakN: mean(all.map((p) => p.flow.weak || 0)), jk: mean(all.map((p) => (p.m.jk || 0) / Math.max(1, p.n))), okR: mean(all.map((p) => p.ok / Math.max(1, p.n))), run9: all.filter((p) => p.m.slow9 >= 3).length / Math.max(1, all.length), mustN: all.map((p) => p.m.must), heat: mean(all.map((p) => p.heat)),
     link: mean(noMorning.map(linkOf)), linkAll: mean(all.map(linkOf)), linkLow: noMorning.filter((p) => linkOf(p) < 0.6).length / Math.max(1, noMorning.length),
     wall: all.map((p) => p.wallMs / 1000), stop: all.map((p) => p.stoppedMs / 1000), n1q: mean(all.map((p) => p.n)), over: all.map((p) => p.overN), clear: all.filter((p) => p.why === 'clear').length,
     starBreak: all.reduce((n, p) => n + p.m.starBreak, 0), thinkBreak: all.reduce((n, p) => n + p.m.thinkBreak, 0), gearLoss: all.reduce((n, p) => n + p.m.gearLoss, 0), slips: mean(all.map((p) => p.slips)), dodges: mean(all.map((p) => p.dodges)), perfect: all.filter((p) => p.perfect).length / Math.max(1, all.length),
@@ -302,7 +305,7 @@ function line(s) {
     `1歩 はじめの3問 +${s.f3} → ×4 のとき +${s.g5}（${(s.g5 / s.f3).toFixed(1)} 倍）  続けている間の 10問ごと ${s.dec.map((x) => (x == null ? '-' : '+' + x)).join(' → ')}  1日目の1〜3回目 ${s.dayN.join(' → ')}  1つの空 中央 ${median(s.gap).toFixed(0)}s・90% ${q(s.gap, 0.9).toFixed(0)}s`,
     `1問目のあと ${s.a1}m（下から5%）  雲の上まで ${s.n1} 問・中央 ${median(s.t1).toFixed(1)}s（90% ${q(s.t1, 0.9).toFixed(1)}s）  ` + s.zones.map((z) => `${z.z} ${p2(z.share)}@${z.at ? z.at.toFixed(0) : '-'}s`).join('  ') + `  さいごの段 ${s.tiers.join('/')}`,
     `${s.n1q.toFixed(1)} 問／回  実時間 ${q(s.wall, 0.1).toFixed(0)}〜${median(s.wall).toFixed(0)}〜${q(s.wall, 0.9).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  重い問題で停止 中央 ${median(s.stop).toFixed(0)}s・最長 ${Math.max.apply(null, s.stop).toFixed(0)}s  考え中で停止 中央 ${median(s.think).toFixed(0)}s・最長 ${Math.max.apply(null, s.think).toFixed(0)}s  延長 ${q(s.over, 0.1)}〜${median(s.over)}〜${q(s.over, 0.9)} 問・最長 ${Math.max.apply(null, s.over)}・30問 ${s.clear} 回`,
-    `くさり ${p2(s.link)}（あさの復習のある回もふくめて ${p2(s.linkAll)}・6割を切った回 ${p2(s.linkLow)}）  ×4 平均 ${s.fever.toFixed(0)}s（5秒以上の回 ${p2(s.fever5)}）  S ${s.S.toFixed(0)}%  ずり落ち ${s.slips.toFixed(1)}  大ジャンプ ${s.bigs.toFixed(1)}  分かれ道 ${s.forkN.toFixed(1)}（1回 ${(s.forkS / Math.max(0.01, s.forkN)).toFixed(1)}s・かけら ${s.kakera.toFixed(1)}）  弱点 ${s.weakN.toFixed(1)} 問・受験の5つの型 ${q(s.mustN, 0.1)}〜${median(s.mustN)} 問  本気度 ${s.heat.toFixed(1)}  よけた ${s.dodges.toFixed(1)}  全問正解 ${p2(s.perfect)}・同じ速さで ミスのある回が上 ${p2(s.flip)}（${s.pairs} 組）`,
+    `くさり ${p2(s.link)}（あさの復習のある回もふくめて ${p2(s.linkAll)}・6割を切った回 ${p2(s.linkLow)}）  ×4 平均 ${s.fever.toFixed(0)}s（5秒以上の回 ${p2(s.fever5)}）  S ${s.S.toFixed(0)}%  ずり落ち ${s.slips.toFixed(1)}  大ジャンプ ${s.bigs.toFixed(1)}  分かれ道 ${s.forkN.toFixed(1)}（1回 ${(s.forkS / Math.max(0.01, s.forkN)).toFixed(1)}s・かけら ${s.kakera.toFixed(1)}）  弱点 ${s.weakN.toFixed(1)} 問・受験の5つの型 ${q(s.mustN, 0.1)}〜${median(s.mustN)} 問・受験の計算 ${p2(s.jk)}  一発 ${p2(s.okR)}  9秒が3つ続く回 ${p2(s.run9)}  本気度 ${s.heat.toFixed(1)}  よけた ${s.dodges.toFixed(1)}  全問正解 ${p2(s.perfect)}・同じ速さで ミスのある回が上 ${p2(s.flip)}（${s.pairs} 組）`,
     'ことば ' + Object.keys(s.words).sort((a, b) => s.words[b] - s.words[a]).map((k) => k + ' ' + p2(s.words[k] / s.w)).join('  ') + `  図鑑 3回目 ${median(s.zoo3)}・さいご ${median(s.zoo)}/${ZOO_N}  ペンギン ${s.penguin.length ? median(s.penguin) + '回目' : '-'}  道 ` + Object.keys(s.way).map((k) => k + s.way[k]).join(' '),
   ].join('\n' + i2) + (s.dropped ? `\n${i2}!! 行きづまり ${s.dropped}` : '');
 }
@@ -343,7 +346,7 @@ function checkRef() {
   const g2 = Meta.repair({ v: 2, flights: 12, best: 520, ref: 400, total: 8000, tabiGoal: 26000 }, { sessions: [] });
   if (g2.v !== 5 || g2.best !== C(720) || g2.ref !== C(600)) bad.push('v2 の保存は、200m を足してから直す ' + JSON.stringify([g2.v, g2.best, g2.ref]));
   // v4 の保存（第8版）：小2・小5で ちがう点。1秒ごとの高さは、新しい時計の長さに ちぢむ。延長の さいこうは 15問まで
-  [[2, false, 'PLAY_SEC'], [5, true, 'PLAY_SEC5']].forEach(([grade, hi, sec]) => {
+  [[2, false, 'PLAY_SEC'], [5, true, 'PLAY_SEC5W']].forEach(([grade, hi, sec]) => {
     const run = { alt: 1000, series: Array.from({ length: 71 }, (x, i) => Math.round(1000 * i / 70)), t: day }, s = { v: 4, flights: 9, plays: 9, best: 1000, bestRun: run, lastRun: run, recent: [run], ref: 900, jikuBest: 300, overBest: 30, total: 9000, tabiGoal: 60000 }, p = { grade, sessions: [{ game: 'nobori', score: 1000 }, { game: 'nobori', mode: 'jiku', alt: 300 }] };
     Meta.repair(s, p);
     const to = Meta.conv5(1000, hi), n = s.bestRun.series.length - 1;
@@ -371,7 +374,7 @@ function runAll(jobs) {
       if (next >= jobs.length && !live) return done(out);
       while (live < max && next < jobs.length) {
         const i = next++; live++;
-        const c = cp.spawn(process.execPath, [__filename, '--child', JSON.stringify(jobs[i])], { stdio: ['ignore', 'pipe', 'inherit'] }); let buf = '';
+        const c = cp.spawn(process.execPath, [__filename, '--child', JSON.stringify(jobs[i])], { stdio: ['ignore', 'pipe', 'inherit'] }); let buf = ''; c.stdout.setEncoding('utf8');
         c.stdout.on('data', (d) => { buf += d; });
         c.on('close', () => { live--; const k = buf.lastIndexOf('\n@@'); if (jobs[i].v) process.stdout.write(buf.slice(0, k < 0 ? undefined : k)); try { out[i] = JSON.parse(buf.slice(k + 3)); } catch (e) { out[i] = { persona: jobs[i].persona, seed: jobs[i].seed, plays: [{ stuck: '（落ちた）' }] }; } go(); });
       }
@@ -421,9 +424,11 @@ async function main() {
     s.dec.forEach((x, i) => { if (i && x != null && s.dec[i - 1] != null) no(x >= 0.9 * s.dec[i - 1], `${i * 10 + 1}〜${i * 10 + 10} 問目の1歩 +${x} が、前の10問 +${s.dec[i - 1]} より小さい`); });
     no(s.starBreak === 0, `重い問題の途中で時計が動いた ${s.starBreak} 回`); no(s.thinkBreak === 0, `考えている間に 時計が進んだ ${s.thinkBreak} 回`); no(s.gearLoss === 0, `まちがえていないのに 倍率が下がった ${s.gearLoss} 回`);
     no(s.bad.same === 0 && s.bad.machi === 0, `道：続けて同じ ${s.bad.same}・2回目からの まち ${s.bad.machi}`);
-    no(median(s.wall) >= (who === 'yuki_slow' ? 70 : 80) && median(s.wall) <= (who === 'yuki_slow' ? 125 : 108), `実時間の中央 ${median(s.wall).toFixed(0)}s`); no(q(s.wall, 0.9) <= 150, `実時間の 90% ${q(s.wall, 0.9).toFixed(0)}s`);
+    no(median(s.wall) >= (who === 'yuki_slow' ? 70 : 80) && median(s.wall) <= (who === 'yuki_slow' ? 125 : who === 'yuki' ? 121 : 108), `実時間の中央 ${median(s.wall).toFixed(0)}s`); no(q(s.wall, 0.9) <= 150, `実時間の 90% ${q(s.wall, 0.9).toFixed(0)}s`);
     if (who === 'fast') { no(s.top8 >= 0.9, `とても速い子でも ×8 に届かない（届いた回 ${(s.top8 * 100).toFixed(0)}%）`); return; }
-    no(s.link >= 0.65, `くさり ${(s.link * 100).toFixed(1)}%（65% 以上）`);
+    no(s.link >= (who === 'yuki' ? 0.72 : 0.65), `くさり ${(s.link * 100).toFixed(1)}%（${who === 'yuki' ? 72 : 65}% 以上）`);
+    // ゆき（おまかせ）：量とテンポ・受験の計算・波。前は、どの検査も 39問 → 15問 を止めなかった
+    if (who === 'yuki') { no(s.n1q >= 18.5 && s.n1q <= (imp ? 26 : 23), `1回 ${s.n1q.toFixed(1)} 問（19〜23 問）`); no(s.jk >= 0.33, `受験の計算 ${(s.jk * 100).toFixed(0)}%（1日目からの7日で 33% 以上。まだ開いていない計算がある。2週間後は 40%）`); no(s.okR >= 0.88 && s.okR <= 0.95, `一発正解 ${(s.okR * 100).toFixed(0)}%（88〜95%）`); no(s.run9 <= 0.06, `9秒以上の問題が 3つ続く回 ${(s.run9 * 100).toFixed(0)}%（6% まで）`); }
     no(median(s.over) >= 3 && median(s.over) <= 12, `延長の中央 ${median(s.over)} 問`);
     no(s.fork3 >= (who === 'yuki_slow' ? 1.2 : 1.7), `分かれ道 3回目から ${s.fork3.toFixed(1)}`);
     if (s.pairs >= 20) no(s.flip <= (who === 'yuki_slow' ? 0.35 : 0.25), `同じ速さで、ミスのある回が上 ${(s.flip * 100).toFixed(0)}%`);

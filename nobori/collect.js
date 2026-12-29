@@ -367,20 +367,22 @@
   }
 
   // ★ いちばん惜しい種目：もう記録があって、つぎのメダルまでの差が、自分のベストに くらべて いちばん小さいもの（差が 12% より大きいものは「惜しい」と言わない）。
+  //   小5は、受験で すぐ言えると得をする種目（平方数・3.14・分数と小数・25×・％と小数・比）を先に。□の九九・小数の九九は そのつぎ、九九 ぜんぶ・わり算 36 は、ほかに惜しい種目が無いときだけ（受験勉強中の子の いちばんの めあてが「九九」になっていた）
   //   ランチャーのホームが「あと0.78秒で虹」と言うのに使う：NB.Drill.near(profile) → { id, name, best（ms）, left（ms）, medal（'bronze'|'silver'|'gold'|'rainbow'|'kiwami'）} | null
   function nearDrill(profile, now) {
     var best = null, by = {}, sm;
     try { sm = L().summary(profile.learn, now || Date.now()); } catch (e) { return null; }
     L().drillsFor(sm.grade).forEach(function (d) { by[d.id] = d; });
     sm.drills.forEach(function (d) {
-      var def = by[d.id], m, k;
+      var def = by[d.id], m, k, late;
       if (!def || !(d.best > 0)) return;
       m = nextMedal(def, d.best);
       if (!m || !(m.gap > 0)) return;
       k = m.gap / d.best;
-      if (k <= T().DRILL_NEXT_FAR && (!best || k < best.k)) best = { id: d.id, name: def.name, best: d.best, left: m.gap, medal: m.kind, k: k };
+      late = sm.grade < 5 ? 0 : long5(def) ? 2 : T().DRILL_NEAR_LATE.indexOf(d.id) >= 0 ? 1 : 0;
+      if (k <= T().DRILL_NEXT_FAR && (!best || late < best.late || late === best.late && k < best.k)) best = { id: d.id, name: def.name, best: d.best, left: m.gap, medal: m.kind, k: k, late: late };
     });
-    if (best) delete best.k;
+    if (best) { delete best.k; delete best.late; }
     return best;
   }
   NB.Drill = Object.assign(NB.Drill || {}, { near: nearDrill });

@@ -26,6 +26,7 @@
  *
  *   node tools/sim-zuba.js --stage map --battles 18 --strong 8 --mode steady      8合戦 ふつうに遊んでから、のこりは強敵に いどむ（勝率・体力の のこり）
  *   node tools/sim-zuba.js --kid yuki,yuki_slow --level exam --stage map          むずかしさを自分で選んだ小5（hard|exam）
+ *   node tools/sim-zuba.js --kid yuki --pace 1.6 --stage map      ほぼ目安どおりの速さの小5（ゆき役は 目安の6割ほどで解く速い子。はじめての合戦の軽い出し方が、ふつうの子では外れないかを見る）
  *   node tools/sim-zuba.js --pick 1                                「どっちを 切る？」で いつも大物をえらぶ子（0 なら いつも群れ。既定 0.5）
  *   node tools/sim-zuba.js --set step.back=3,strong.ease=0.9     tune.js の数を かえて ためす（ファイルは書きかえない）
  *   node tools/sim-zuba.js --kid fast --player yuki --stage map   とても速い小5（市販のゲームに慣れた子）。手ごたえ・重い式の割合・強敵の負けを見る
@@ -33,6 +34,7 @@
  *   node tools/sim-zuba.js --kid careless,copy --stage map        うっかりの子（取れる）・写すだけの子（取れない）
  *
  * 確かめること（× があれば終了コード 1）：
+ *   ・はじめての合戦の軽い出し方：自分で「むずかしい・受験」を えらんだ小5の2問目・3問目に「見た瞬間に書ける計算」が出ない（95% 以上）／目安どおりの子（--pace 1.6）・ゆっくりな子では ほとんど外れない（25% まで）
  *   ・第9版（docs/spec-final3.md 3章。「第9版」の行）：小2の総大将の1問は まん中4秒まで・一発で解けたものの 99% が8秒まで／小5は 通分・逆算・わり算などを 1合戦に2問以上（8割の合戦で）／大技は1合戦2回まで／
  *     ゆっくりな子（記録がある合戦）は、来るぞで はたを取られない／「どっちを 切る？」が 4合戦目から7割の合戦で出る／神速・自己最速は1〜3割・極は 2〜10%／あおい役の ふつうの回は ★2以上が7割
  *   ・勝ち負け（第8版。docs/spec-final2.md 3.1〜3.4）：取れなかった合戦が あおい役・ゆき役 8% まで・ゆっくりな子と うっかりの子 15% まで・とても速い子 2% まで・写すだけの子 95% 以上／強敵の負け 25〜60%
@@ -81,6 +83,7 @@ const WAZA = args.waza !== '0';                 // 必殺技を、たまった�
 const TRACE = Number(args.trace || 0);          // --trace N：乱数1の N 合戦目のイベントを全部出す
 const STRONG = Number(args.strong || 0);         // --strong 6：6合戦 ふつうに遊んでから、のこりは ぜんぶ 強敵
 const PICK = args.pick != null ? Number(args.pick) : 0.5;      // --pick 0〜1：「どっちを 切る？」で 大物をえらぶ割合
+const PACE = Number(args.pace || 1);             // --pace 1.6：その役の 考える時間と打つ間を 1.6 倍に（ゆき役 × 1.6 ＝ ほぼ目安どおりの「ふつうの速さ」の小5）
 const LEVEL = args.level || '';                  // --level hard|exam：むずかしさを自分で選んだ小5
 const FRAME = 1000 / 60;
 
@@ -259,7 +262,7 @@ function runKid(kid, mode, seed) {
   const ev0 = [];
   let nextStage;                                   // 地図の道順：結果の画面の大きいボタンの行き先（result イベントの next）
   for (let b = 0; b < BATTLES; b++) {
-    const f = mode === 'faster' ? Math.pow(1 - SPEEDUP, b) : 1;
+    const f = PACE * (mode === 'faster' ? Math.pow(1 - SPEEDUP, b) : 1);
     const per = makePersona(kid, { seed: seed * 1000 + b, overrides: scaled(kid, f, true) });
     const bot = makeBot(env, per, kid);
     clock.day = DAYS ? DAYS[Math.min(b, DAYS.length - 1)] : Math.floor(b / PER_DAY);
@@ -285,7 +288,7 @@ function runKid(kid, mode, seed) {
     // 1問ずつ（--json）
     const probs = [];
     ev.forEach((e) => {
-      if (e.type === 'problem') probs.push({ t: Math.round(e.t - t0), key: e.key, text: e.text, skill: e.skill, tier: e.tier, phase: e.phase, timed: e.timed, quick: e.quick, review: e.review, weak: e.weak, w: e.w });
+      if (e.type === 'problem') probs.push({ t: Math.round(e.t - t0), key: e.key, text: e.text, skill: e.skill, tier: e.tier, phase: e.phase, timed: e.timed, quick: e.quick, review: e.review, weak: e.weak, w: e.w, std: e.std });
       else if (e.type === 'correct' && probs.length) Object.assign(probs[probs.length - 1], { ms: e.ms, rank: e.rank, n: e.n, kind: e.kind, misses: e.misses, revealed: e.revealed, how: e.how, speed: e.speed, pick: e.pick, ikioi: e.ikioi, word: e.word, help: e.help, heavy: e.heavy, at: Math.round(e.t - t0) });
     });
     const duel = ev.filter((e) => e.type === 'boss' && e.kind === 'duel' && e.state !== 'down').map((e) => ({ state: e.state, name: e.name, skill: e.skill }));
@@ -315,7 +318,7 @@ function runKid(kid, mode, seed) {
       bandOn: cor.filter((e) => (e.phase === 'van' || e.phase === 'melee') && env.banners.some((t) => t >= e.t - 1 && t <= e.t + 400)).length,
       melee3: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').slice(0, 3).filter((e) => e.quick || e.weak).length, meleeN: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').length,
       jik: (() => { const a = ev.filter((e) => e.type === 'problem' && e.phase === 'gen'); return a.length >= 2 ? a[a.length - 2] : null; })(),
-      quick: res.quick || 0, perfect: !!res.perfect, head: res.head || '', sub: res.sub || '', grew: res.grew || null, wait: res.wait || 0, dry: res.dry || 0, probs, duel, seed, b, ikioi1: (ev.find((e) => e.type === 'ikioi' && e.level === 1) || { t: Infinity }).t - t0,
+      quick: res.quick || 0, perfect: !!res.perfect, head: res.head || '', sub: res.sub || '', grew: res.grew || null, wait: res.wait || 0, dry: res.dry || 0, hot: ev.filter((e) => e.type === 'hot').length, brisk: ev.some((e) => e.type === 'brisk'), probs, duel, seed, b, ikioi1: (ev.find((e) => e.type === 'ikioi' && e.level === 1) || { t: Infinity }).t - t0,
       lv: res.lv || 0, took: res.took || '', unlock: res.unlock || '', daily: res.daily || 0, next: res.next || '', total: res.total || 0, day: clock.day,
     });
     if (!strong) nextStage = res.next || undefined;
@@ -413,6 +416,13 @@ for (const kid of KIDS) {
       if (!STRONG) check(thr >= (g5 ? 0.6 : 1.6) && thr <= 4.6, `「来るぞ」は 1合戦に ${g5 ? '0.6' : '1.6'}〜4.6 回（${thr.toFixed(2)}）`);
       check(won >= 0.75, `ほとんど はねかえせる（${pct(won)}。75% 以上）`);
       check(fl >= (STRONG ? 1.4 : 2), `はたは平均 ${STRONG ? 1.4 : 2} 本以上のこる（${fl.toFixed(2)}）`);
+      // はじめての合戦の 軽い出し方（acts.js の B.mild）：自分で「むずかしい・受験」を えらんだ小5には 出さない（1問目だけ）。おまかせは 速くて正しい小5だけ 4問目から外れる
+      if (G5(kid) && kid !== 'careless') {
+        const dull = env0.ZB.Tune.keenDull, br = all.filter((r) => r[0].brisk).length / all.length, two = all.filter((r) => r[0].probs.slice(1, 3).every((p) => p.misses != null && !dull[p.skill])).length / all.length;
+        if (LV) { if (two < 0.95) bad++; console.log(`      ${two >= 0.95 ? '○' : '×'} むずかしさを えらんだ子の はじめての合戦：2問目・3問目に「見た瞬間に書ける計算」が出ない（${pct(two)}。95% 以上）`); }
+        else if (/_slow$/.test(kid) || PACE >= 1.5) check(br <= 0.25, `はじめての合戦：目安どおりの子・ゆっくりな子では、軽い出し方が ほとんど外れない（外れた ${pct(br)}。25% まで）`);
+        else console.log(`      ・ はじめての合戦：速くて正しいので 軽い出し方を外した子 ${pct(br)}`);
+      }
       check(Math.min(...all.map((r) => r[0].firstLost)) >= 9000, `はじめての合戦の最初の 9 秒は、はたを取られない（${(Math.min(...all.map((r) => r[0].firstLost)) / 1000).toFixed(0)} 秒）`);
       {
         const plain = flat.filter((r) => !r.strong), lose = plain.filter((r) => !r.won).length / plain.length, lim = kid === 'copy' || kid === 'mash' ? null : kid === 'fast' ? 0.02 : slow || kid === 'careless' ? 0.15 : 0.08;

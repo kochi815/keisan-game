@@ -59,6 +59,7 @@
     fork: null,                  // 分かれ道 { hard, easy（flow の item）, gt, hot }。出ている間は S.item が null
     kakera: 0,                   // この回に もらった 星のかけら
     trait: null, traitN: 0,      // いっしょに とぶ子の得意（tune.js の TRAIT）と、この回に使った回数
+    wave: false,                 // 波のある ならび（重い → 軽い）で飛ぶ回か（おまかせで、速くて正しい小5。tune.js の WAVE_*）
     heat: 0, heatUp: false,      // 本気度（KG.Learn.begin）と、前の回の終わりに上がったか
     looseLeft: 0,                // はじめて遊ぶ子の「目安がゆるい」間の残りの問題数（S を A として数える）
     alt: 0, camAlt: 0, skyAlt: 0, camSky: 0, camK: 6.5, diving: false,
@@ -217,19 +218,24 @@
   function shows(what) { return S.run >= (T.SHOW_FROM[what] || 1); }
 
   // えらんでいる遊び方：'fly'（時計あり）か 'jiku'（じっくり 15もん。2回目から えらべる）。まだ えらんでいない子で、計算がゆっくりなら じっくりを先に
-  function slowKid() {
-    var day, p;
-    try { day = L.summary(S.profile.learn, Date.now()).days.slice(-3).filter(function (x) { return x.pace > 0; }); p = day.length ? day[day.length - 1].pace : 0; } catch (e) { p = 0; }
-    return p >= T.JIKU_PACE;
+  function paceNow() {       // さいきんの日の速さ（自分の時間 ÷ 目安）。まだ分からなければ 0
+    var day;
+    try { day = L.summary(S.profile.learn, Date.now()).days.slice(-3).filter(function (x) { return x.pace > 0; }); return day.length ? day[day.length - 1].pace : 0; } catch (e) { return 0; }
   }
+  function slowKid() { return paceNow() >= T.JIKU_PACE; }
+  // 波のある ならび（重い → 軽い。flow.js の wave）で飛ぶ子か：おまかせの小5で、目安よりゆっくりでない子（友だちは のぞく）。むずかしい・受験を えらんだ子は、重いままでよい（選んだのは本人）
+  function briskKid() { var st = S.profile.learn; return S.profile.grade >= 4 && !st.band && L.level(st) === 'auto' && !S.save.clk && paceNow() < T.WAVE_PACE; }
+  //   まだ速さが分からない はじめての回は、この回の はじめの数問が 目安より はっきり速い子だけ（本気度が たまたま上がった、ゆっくりな子に出さない）
+  function briskAsk() { var known = paceNow() > 0; return function () { return known || S.stats.pace.length >= 3 && median(S.stats.pace) < T.WAVE_PACE1; }; }
   // えらぶボタンを出すか：2回目から（計算がゆっくりな子・小5）、3回目から（ほかの小2。2回目は、分かれ道が はじめて出る回なので）
   function jikuOpen() { var n = (S.save.flights || 0) + (S.save.jikuN || 0) + 1; return n >= T.JIKU_FROM + (S.profile.grade >= 4 || S.save.play || slowKid() ? 0 : 1); }
   // はじめての回の小5：はじめの4〜7問が 目安より おそければ、その回から時計なし（じっくり 15問）に。だまって替えず、ひとこと言う
   //   （前は、まっさらの1回目だけ時計つきで「あと10秒！」「時間切れ！」。ゆっくりな子は、時計なしがあることを知らないまま やめてしまう）
   function slowCheck() {
     var st = S.stats, rate = 0;
-    if (S.run !== 1 || S.mode !== 'fly' || S.profile.grade < 4 || S.phase !== 'main' || S.save.play || st.n < T.SLOW_AT[0] || st.n > T.SLOW_AT[1] || st.pace.length < 3 || (rate = median(st.pace)) < T.SLOW_RATE) return;      // まん中の値で見る（よそ見を1回しただけの速い子が、時計なしに替わっていた）
+    if (S.run !== 1 || S.mode !== 'fly' || S.profile.grade < 4 || S.phase === 'over' || S.save.play || st.n < T.SLOW_AT[0] || st.n > T.SLOW_AT[1] || st.pace.length < 3 || (rate = median(st.pace)) < T.SLOW_RATE * (T.SLOW_LEVEL[L.level(S.profile.learn)] || 1)) return;      // まん中の値で見る（よそ見を1回しただけの速い子が、時計なしに替わっていた）
     S.mode = S.nextMode = 'jiku';
+    if (S.phase === 'spurt') { S.phase = 'main'; UI.setSpurt(false); }      // さいごの10秒に入っていても 外す（時計が短いので、4問目には もう入っていて、4人に1人が 時計つきのまま終わっていた）
     st.slowed = true;
     S.flow.setJiku(true);
     S.clockStopped = true; S.stopWhy = 'jiku';
@@ -251,7 +257,7 @@
     b = L.begin(learn, { game: 'nobori', mode: S.nextToku ? 'toku' : 'play', now: wall, focusKey: S.nextToku ? S.nextToku.id : undefined });
     S.sessionOpen = true;
     S.heat = b.heat;
-    S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, toku: S.nextToku, jiku: S.nextMode === 'jiku', run: (S.save.flights || 0) + (S.save.jikuN || 0) + 1, now: function () { return Date.now(); } });
+    S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, toku: S.nextToku, jiku: S.nextMode === 'jiku', brisk: briskKid() ? briskAsk() : null, run: (S.save.flights || 0) + (S.save.jikuN || 0) + 1, now: function () { return Date.now(); } });
     S.nextGhost = S.nextMode !== 'fly' ? null : M.opponent(S.save, wall);
     S.nextWay = NB.Ways ? NB.Ways.next(S.save, S.profile.grade, wall) : 'machi';
     if (S.wayForced) S.nextWay = S.wayForced;
@@ -274,7 +280,8 @@
   function armRun() {
     S.mode = S.nextToku ? 'toku' : S.nextMode || 'fly';
     if (S.profile.grade >= 4 && S.mode === 'fly' && !S.save.clk && slowKid()) S.save.clk = 1;
-    S.playMs = (S.profile.grade >= 4 ? (S.save.clk ? T.PLAY_SEC5S : T.PLAY_SEC5) : S.profile.learn.band === '34' ? T.PLAY_SEC34 : T.PLAY_SEC) * 1000;
+    S.wave = S.mode === 'fly' && briskKid() && S.heat >= 1;
+    S.playMs = (S.profile.grade >= 4 ? (S.save.clk ? T.PLAY_SEC5S : S.wave ? T.PLAY_SEC5W : T.PLAY_SEC5) : S.profile.learn.band === '34' ? T.PLAY_SEC34 : T.PLAY_SEC) * 1000;
     S.toku = S.nextToku || null;
     S.ghost = S.nextGhost;
     S.way = NB.Ways ? NB.Ways.get(S.nextWay) : null;
@@ -486,6 +493,7 @@
     else if (it.light || !scoreRank) { rate = T.GRAIN_NORANK; speed = T.SPEED_NORANK; }
     else { rate = T.GRAIN[scoreRank]; speed = T.SPEED[scoreRank]; }
     var gained = lift ? 1 : rate * (S.mode === 'toku' ? 1 : Math.max(it.star || par.heavy ? T.GRAIN_STAR : 1, 1 + T.GRAIN_W * (par.w - 1))) + (dodged ? T.GRAIN_DODGE : 0);
+    if (S.wave && !lift) gained *= T.WAVE_GRAIN;            // 波の回は 問題が多い：同じ時間で 同じ倍率に とどくように
     if (S.over) gained *= T.OVER_GRAIN;
     if (S.gear >= T.GEAR_MAX) gained = 0; else addGrains(gained);
 
@@ -496,6 +504,7 @@
       if (x3) m = (T.STEP_M0 + T.STEP_M1) * mult * T.FORK_MULT * (S.trait.hard || 1);
       else if (it.star || (par.heavy && !it.light)) m *= T.STEP_MULT * (S.trait.calm || 1);
       if (S.phase !== 'main') m *= (S.over ? T.OVER_MULT + T.OVER_ADD * S.over.n : T.SPURT_MULT) * (S.trait.late || 1);
+      if (S.wave) m *= T.WAVE_STEP;
       if (dodged) m += T.DODGE_M * (S.trait.dodge || 1);
       if (good && S.streak % T.BIG_EVERY === 0) big = bigM(S.streak);
     }

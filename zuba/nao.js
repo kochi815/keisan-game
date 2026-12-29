@@ -1,6 +1,6 @@
 /*
  * ズバッと！ほしがえし — 主人公えらび（はじめに1回だけ。あとは きがえの画面で）と、なおしの画面
- *   ZB.Pick.show(done)     … 4人の札をならべる。1タップで決まり、その子が よろこんで、done(id) が呼ばれる
+ *   ZB.Pick.show(done)     … 4人の札をならべる。1タップで決まり、その子が よろこんで、done(id) が呼ばれる。左上の「もどる」は ランチャーへ
  *   ZB.Nao.open(d, done)   … 「きょうの なおし」（shared/naoshi.js）を開く。左は 合戦の絵のまま：取れなかった回は 門と大将（1問ごとに ひび → さいごに割れる）、取った回は 逃げた にげモク（1問ごとに1人 星にもどす）。
  *                            おわったら ZB.Result.solved(r) で星と おしろを足し、done(戻り値) が呼ばれる
  * 中身の決まりは result.js と meta.js。絵は art-chars.js。
@@ -27,7 +27,8 @@
     busy = false;
     for (k in Art.wear) plain[k] = Art.wear[k];
     plain.w = 'fude';              // えらぶ札では、武器は大筆（大うちわだと 顔と かみに かぶる）
-    $('pickTitle').textContent = T('pickTitle'); $('pickSub').textContent = T('pickSub');
+    $('pickTitle').textContent = T('pickTitle'); $('pickSub').textContent = T('pickSub'); $('pickBackL').textContent = T('back');
+    if (first) KG.Platform.onTap($('pickBack'), function () { if (!busy) KG.Platform.go('../index.html'); });      // まちがえて入った子：ランチャーへ（えらんだあとは きかない）
     if (first) Art.HEROES.forEach(function (id) {
       var b = el('button', 'zb-hero'), cv = el('canvas');
       b.type = 'button'; b.setAttribute('data-kg-act', 'hero-' + id); b.setAttribute('data-hero', id);
