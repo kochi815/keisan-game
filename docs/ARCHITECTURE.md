@@ -1285,3 +1285,11 @@ events に `{ type:'fork', kind }` と `{ type:'commit', key, ok, reason, text, 
 - 小2で弱点が筆算級のひき算だけの子・22〜23問の短い回は、弱点の上3つが2問にとどまる回が1〜3%ある。
 - 答えを写し続ける小2には、10までのたし算が続く（立て直しの決まりによる）。
 - `shared/learn.js` は 50万字ほど（約半分は説明の文）。読みこみの重さは実機で見ていない。
+
+### 16.16 ゲームを作ったあとに分かったこと
+
+- `KG.Help` の opts の `soon` は「急かす問題では、ヒントのボタンをすぐ出しておく」使い方もできる。次の `start` から効くので、`start` の前に毎回書く。
+- `state().stats`（ズバッと）に step・pinch・heat・strong・left・pts、phase に last。events に step・held・hold・pinch・reverse・last・hpzero。ほしのぼりの scene に present（もらった！）・deco（かざり）。
+- 弱点枠の保険は問題数で数えるので、1回が20問前後の子では間に合わない回がある。ほしのぼりは時間でも足している（`docs/spec-nobori.md` 17章）。
+- `check-audio.js` は [10] が14項目・[11] が30項目に増えた（全部で約200）。4分に収めるなら `--only 1,2,9`・`3`・`4,5`・`6,7,8`・`11` に分ける（3 を指定すると 10 も走る）。
+- ランチャーの進め方：`--legs quick:honban:end`・`quick:rev:end` などで、ホームから特訓・本番に入って戻るまで通せる。
