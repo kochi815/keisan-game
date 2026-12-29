@@ -56,13 +56,23 @@
 }
 
 /* ギア5「ながれ星モード」：列のふちが金色に光る（空の側の金色とつながる。式の上には何も重ねない） */
-.nb-app[data-scene="play"][data-gear="5"] .nb-side {
-  box-shadow: -8px 0 0 #ffd84a, -10px 0 34px rgba(255, 208, 70, 0.85);
-}
+.nb-app[data-scene="play"][data-gear="5"] .nb-side { --hot: #ffd84a; }
+.nb-app[data-scene="play"][data-gear="6"] .nb-side { --hot: #ff6a3c; }
+.nb-app[data-scene="play"][data-gear="7"] .nb-side { --hot: #ff62b8; }
+.nb-app[data-scene="play"][data-gear="8"] .nb-side { --hot: #8d80ff; }
+.nb-app[data-scene="play"][data-gear="9"] .nb-side { --hot: #ff9cf0; }
+/* ×5 から先は、札の炎と同じ色（赤 → 桃 → 青むらさき → 虹のかわりに 明るい桃） */
+.nb-app[data-scene="play"][data-gear="5"] .nb-side,
+.nb-app[data-scene="play"][data-gear="6"] .nb-side,
+.nb-app[data-scene="play"][data-gear="7"] .nb-side,
+.nb-app[data-scene="play"][data-gear="8"] .nb-side,
+.nb-app[data-scene="play"][data-gear="9"] .nb-side { box-shadow: -8px 0 0 var(--hot), -10px 0 34px var(--hot); }
 
-.nb-app[data-scene="play"][data-gear="5"][data-side="left"] .nb-side {
-  box-shadow: 8px 0 0 #ffd84a, 10px 0 34px rgba(255, 208, 70, 0.85);
-}
+.nb-app[data-scene="play"][data-gear="5"][data-side="left"] .nb-side,
+.nb-app[data-scene="play"][data-gear="6"][data-side="left"] .nb-side,
+.nb-app[data-scene="play"][data-gear="7"][data-side="left"] .nb-side,
+.nb-app[data-scene="play"][data-gear="8"][data-side="left"] .nb-side,
+.nb-app[data-scene="play"][data-gear="9"][data-side="left"] .nb-side { box-shadow: 8px 0 0 var(--hot), 10px 0 34px var(--hot); }
 
 /* ラストスパート：ふちが金色に脈打つ（高さ 1.5 倍の「かせぎ時」。延長フライトのあかね色と同じしくみ。式の上には何も重ねない）。
    光は1まいの層にしておき、こさ（opacity）だけを動かす（影そのものを毎フレーム描き直すと重い） */
@@ -123,6 +133,16 @@
 
 .nb-app[data-scene="play"][data-over="1"][data-side="left"] .nb-side {
   box-shadow: 8px 0 0 #ff8a5b, 10px 0 36px rgba(255, 120, 80, 0.9);
+}
+
+/* 自分の記録を こえた1秒：式の列の ふちが金色に光る（式の上には何も重ねない） */
+.nb-app[data-rec="1"] .nb-side,
+.nb-app[data-rec="1"][data-side] .nb-side {
+  box-shadow: 0 0 0 10px #ffe066, 0 0 60px 18px rgba(255, 214, 80, 0.95);
+}
+
+.nb-app[data-rec="1"] .nb-bar {
+  box-shadow: inset 0 0 0 6px #ffe066, inset 0 0 0 11px rgba(255, 224, 102, 0.35), 0 6px 0 rgba(8, 11, 48, 0.55);
 }
 
 /* 式バー：不透明・位置固定。この上にエフェクトは重ねない */
@@ -1013,7 +1033,7 @@
   opacity: 0.5;
 }
 
-/* ---------------------------------------------------------------- 遊び方（待機・結果の、道のボタンのとなり）：60びょう／じっくり 15もん */
+/* ---------------------------------------------------------------- 遊び方（小5の待機の、道のボタンのとなり）：時計なし（じっくり 15問）／時計あり。その上に むずかしさ（おまかせ／むずかしい／受験） */
 .nb-play {
   position: absolute;
   left: calc(var(--kg-u) * 304);
@@ -1074,4 +1094,38 @@
 .nb-app[data-side="left"] .nb-play {
   left: auto;
   right: calc(var(--kg-u) * 304);
+}
+
+.nb-level {
+  left: calc(var(--kg-u) * 26);
+  bottom: calc(96px + max(76px, var(--kg-u) * 75) + 10px + var(--kg-safe-b));
+  align-items: center;
+  min-height: 60px;
+}
+
+.nb-level span {
+  padding: 0 calc(var(--kg-u) * 4) 0 calc(var(--kg-u) * 12);
+  font-size: max(calc(var(--kg-u) * 14), 12px);
+  color: #ffffff;
+}
+
+.nb-level button {
+  align-self: stretch;
+  min-width: calc(var(--kg-u) * 78);
+  font-size: calc(var(--kg-u) * 18.5);
+}
+
+.nb-app[data-side="left"] .nb-level {
+  left: auto;
+  right: calc(var(--kg-u) * 26);
+}
+
+.nb-app[data-hub="1"][data-scene="result"] .nb-level.nb-on {
+  display: none;
+}
+
+/* きのう まちがえた式の札（式の下。小さく） */
+.nb-next.nb-back .nb-fresh {
+  color: #0f4a3a;
+  background: #a6f0cc;
 }

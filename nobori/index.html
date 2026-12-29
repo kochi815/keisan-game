@@ -23,10 +23,10 @@
 <!--
   ゲームB「ほしのぼり」。仕様は docs/spec-nobori.md。
   URL の指定： ?player=aoi|yuki|guest（遊ぶ人） ?seed=123（出題の乱数を固定） ?debug=1（FPS 表示） ?chara=usagi|neko|hoshi|hikouki|penguin|kitsune|doragon|glider|rocket ?pick=1（はじめの えらぶ画面を出す） ?way=umi（道を指定） ?go=toku:pi （kuku2〜kuku9・borrow…）/ ?go=ta / ?go=honban（ランチャーから直接入る入口。&from=launcher ＝ タイトルをとばす・&back=table ＝ 終わりのボタンで 九九の表へ）
-  ボタン（data-kg-act）： start / pause / resume / quit / hint（ヒント）/ way（つぎの道を選ぶ）/ play-fly・play-jiku（60びょう／じっくり）/ fork-hard・fork-easy（分かれ道の雲）/ toku（とっくんを選ぶ画面）/ toku-<id> / drills（タイムアタックの種目）/ drill-<id> /
+  ボタン（data-kg-act）： start / pause / resume / quit / hint（ヒント）/ way（つぎの道を選ぶ）/ play-fly・play-jiku（時計あり／なし）/ level-auto・level-hard・level-exam（むずかしさ。小5の待機）/ more（小2の待機の「あそびかた」：とけいの ありなし・とっくん・タイムアタックは この中）/ fork-hard・fork-easy（分かれ道の雲）/ toku（とっくんを選ぶ画面）/ toku-<id> / drills（タイムアタックの種目）/ drill-<id> /
                          zukan（図鑑）/ back。図鑑の中の見出し：zukan / chara（キャラクター。chara-<id> でえらぶ）/ deco（かざり。deco-<id> で付ける・はずす、deco-none-<head|neck|tail>）。
-                         はじめての画面：pick-<id>（だれと とぶ？。1人めは start）。結果の画面：again（もう1回！）/ naoshi（なおす）。画面いっぱいの「もらった！」：present-ok（つぎへ）/ present-fly（この子で とぶ）
-  場面（data-scene）： title / ready / play / pause / result / toku / drills / drill / drillend / zukan / chara / deco（なおしの間は、__KG.state().scene が naoshi。「もらった！」の間は present）
+                         はじめての画面：pick-<id>（だれと とぶ？。1人めは start）。結果の画面：again（もう1回！）/ naoshi（なおす）。画面いっぱいの「もらった！」：present-ok（つぎへ。小5の かざりでは「付ける！」）/ present-later（あとで）/ present-fly（この子で とぶ）
+  場面（data-scene）： title / ready / play / pause / result（小2は 盤が お休み：problem は null。again を押すと 待機に1問目が出る）/ more / toku / drills / drill / drillend / zukan / chara / deco（なおしの間は、__KG.state().scene が naoshi。「もらった！」の間は present）
 -->
 </head>
 <body>
@@ -77,13 +77,18 @@
     <button class="nb-fix" id="btnFix" data-kg-act="naoshi" type="button"></button>
   </section>
 
+  <!-- 小2の結果：テンキーの所は お休み（式もテンキーも出さない）。いっしょに とんだ子を大きく・つぎに もらえる物。「もう1回！」を押して はじめて 1問目が出る -->
+  <aside class="nb-rest" id="rest"><canvas id="restCv"></canvas><div class="nb-res-goal" id="restGoal"></div></aside>
+
   <!-- 画面いっぱいの「もらった！」（present.js）：かざり・なかま・図鑑の新しい絵。結果の前に、1回に1つだけ -->
   <section class="nb-present" id="present"><canvas id="preCv"></canvas><div class="nb-pre-acts" id="preActs"></div><div class="nb-pre-next" id="preNext"></div></section>
 
   <!-- 待機・結果：つぎの道（押すたびに、行ける道が順に替わる） -->
   <button class="nb-way" data-kg-act="way" id="btnWay"><canvas id="wayPic" width="168" height="120"></canvas><span><small id="wayTag"></small><b id="wayName"></b></span></button>
 
-  <!-- 遊び方：60びょう／じっくり 15もん（2回目から） -->
+  <!-- 小5の待機：むずかしさ（おまかせ／むずかしい／受験） -->
+  <div class="nb-play nb-level" id="lvSel"><span id="lvTitle"></span><button type="button" data-kg-act="level-auto" data-lv="auto"></button><button type="button" data-kg-act="level-hard" data-lv="hard"></button><button type="button" data-kg-act="level-exam" data-lv="exam"></button></div>
+  <!-- 遊び方：時計あり／時計なし（じっくり 15問。2回目から。小2は「あそびかた」の中） -->
   <div class="nb-play" id="playSel"><button type="button" data-kg-act="play-jiku" data-play="jiku"><b></b><small></small></button><button type="button" data-kg-act="play-fly" data-play="fly"><b></b><small></small></button></div>
 
   <!-- 分かれ道：雲が2つ（中身は fork.js） -->
@@ -98,6 +103,7 @@
     <button class="nb-dockbtn nb-wide" data-kg-act="toku" id="btnToku"></button>
     <button class="nb-dockbtn nb-wide" data-kg-act="drills" id="btnDrills"></button>
     <button class="nb-dockbtn nb-wide" data-kg-act="zukan" id="btnZukan"></button>
+    <button class="nb-dockbtn nb-more" data-kg-act="more" id="btnMore"></button>
   </nav>
 
   <!-- そらランクが上がった瞬間のお祝い（空の側。入力は止めない） -->
@@ -188,6 +194,7 @@
 <script src="ways.js"></script>
 <script src="artways.js"></script>
 <script src="artdeco.js"></script>
+<script src="artguest.js"></script>
 <script src="fx.js"></script>
 <script src="stardata.js"></script>
 <script src="stars.js"></script>
@@ -196,6 +203,8 @@
 <script src="collect.js"></script>
 <script src="meta.js"></script>
 <script src="news.js"></script>
+<script src="flight.js"></script>
+<script src="rival.js"></script>
 <script src="game.js"></script>
 <script src="thrill.js"></script>
 <script src="frame.js"></script>
@@ -208,6 +217,8 @@
 <script src="moves.js"></script>
 <script src="fork.js"></script>
 <script src="renderchara.js"></script>
+<script src="rush.js"></script>
+<script src="guest.js"></script>
 <script src="render.js"></script>
 <script src="rendertitle.js"></script>
 <script src="drillview.js"></script>

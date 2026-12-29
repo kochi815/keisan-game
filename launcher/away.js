@@ -28,6 +28,8 @@
   'use strict';
   var KG = window.KG, doc = document, A = (KG.Away = {});
   var MS = 20 * 60000, OUT_KEY = 'kg1:launcher:out', SEEN_KEY = 'kg1:launcher:seen';   // どちらも sessionStorage（読み直しでは残り、アプリを閉じると消える）
+  var ASK_MS = 10 * 60000;                                         // launcher/ask.js の IDLE と同じ
+  var FROM_KEY = 'kg1:launcher:from';                              // ゲームのページを出た時刻（ランチャーが「いま ゲームから もどってきた」と分かる印。launcher/ask.js）
   var SRC = (doc.currentScript && doc.currentScript.src || '').replace(/away\.js.*$/, '');
   // 名前の札を出す場面と場所：side＝戦場・空の側の上のすみ（テンキーの左右で替わる）、right＝右上（左上に「もどる」がある画面）、low＝side の1段下（いちばん上に時計のゲージがある画面）、mid＝まん中の上のほう（ひとやすみの見出しの上）
   var TAG_AT = { nobori: { title: 'right', ready: 'low', result: 'side', pause: 'mid' }, zuba: { result: 'side', pause: 'mid' } };
@@ -136,6 +138,11 @@
     var P = KG.Platform, id = KG.Store.getCurrentId(), profile = id && KG.Store.load(id), box = null, shown = '';
     if (!profile) return;
     keepWrongs(id);
+    // ランチャーへ「いま もどってきた」の印。ゲームの中で10分以上 だれも さわらなかったときは付けない（代わった子かもしれない。つぎにゲームへ入るときに名前を確かめる）
+    var last = Date.now(), gap = false;
+    function idle() { var now = Date.now(); if (now - last >= ASK_MS) gap = true; last = now; }
+    window.addEventListener('pointerdown', idle, true);
+    window.addEventListener('pagehide', function () { idle(); try { if (gap) sessionStorage.removeItem(FROM_KEY); else sessionStorage.setItem(FROM_KEY, String(last)); } catch (e) { /* 使えない設定 */ } });
     if (A.stale) { A.forget(); P.go('../index.html'); return; }       // 置いてあった間に、iPadOS がこのページを読み直した
     function scene() { try { return window.__KG.state().scene; } catch (e) { return ''; } }
     function api() { return which === 'zuba' ? window.ZB && window.ZB.Game : window.NB && window.NB.Game; }

@@ -188,14 +188,14 @@
       Art.put(ctx, sail(), 78 * k, 8 * k, k * 1.15); Art.put(ctx, hull(), 0, 0, k);
       ctx.restore();
     }
-    if (!F.lastOn) for (i = 0; i < stalks.length; i++) if (stalks[i].z < 0.5) drawStalk(ctx, stalks[i], t);
+    if (!F.lastOn) for (i = 0; i < stalks.length; i++) if (stalks[i].z < 0.5 || F.boss) drawStalk(ctx, stalks[i], t);      // 1人で出てきた相手（にげモク・ばんちょう）の顔に 竹を重ねない：相手がいる間は ぜんぶ うしろ
   };
   function shipX(s) { var m = null, i, l; for (i = 0; i < F.lanes.length && !m; i++) for (l = 0; l < F.lanes[i].length && !m; l++) if (F.lanes[i][l].ship === s.k) m = F.lanes[i][l]; return m ? m.x - m.sx : F.frontX() - s.off - 0.13; }
   // ---- かく：手前（群れと主人公のあと）
   L.front = function (ctx, t) {
     var i, q, u = F.u, x, y, k, a, s;
     if (shields && shieldT > 0 && !F.lastOn) for (i = 0; i < shields; i++) { s = shieldAt(i); k = shieldT < 0.16 ? 1.5 - 0.5 * shieldT / 0.16 : 1; Art.put(ctx, shieldPic(), s.x, s.y - (F.marching ? Math.abs(Math.sin(t * 9 + i)) * 4 * u : 0), s.k * k); }
-    if (!F.lastOn) for (i = 0; i < stalks.length; i++) if (stalks[i].z >= 0.5) drawStalk(ctx, stalks[i], t);      // さいごの しょうぶの間は、相手の前に立てない
+    if (!F.lastOn && !F.boss) for (i = 0; i < stalks.length; i++) if (stalks[i].z >= 0.5) drawStalk(ctx, stalks[i], t);      // さいごの しょうぶの間は、相手の前に立てない
     for (i = 0; i < things.length; i++) {
       q = things[i]; if (q.t < 0) continue;
       if (q.k === 'bamboo') {                      // ななめに切れて、左へ たおれる

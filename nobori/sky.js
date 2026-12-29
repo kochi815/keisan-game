@@ -4,7 +4,7 @@
  *   mid  大きなもの（put）・遠くの雲・雲の海・地球のふち・出発の場所・よこの柱・ながれ星モードの空・手前の雲
  *   near 空のつぶ（はしごの px と 1:1 で流れる）・風の線
  * なにを描くかは、いまの道（S.way。ways.js）の LOOK が決める。境目は S.zones.sky（meta.js。その子の基準高度から）。
- * 延長フライトの間は、道の空のかわりに 専用の空（ways.js の OVER）：5問とぶごとに色が変わる 光のトンネル。5問ごとに、なにかが大きく通りすぎる（passer）。
+ * 延長フライトの間は、道の空のかわりに 専用の空（ways.js の OVER）：3問とぶごとに色が変わる 光のトンネル。5問ごとに、なにかが大きく通りすぎる（passer）。
  * 1フレームのはじめに W（いまの絵 a と、となりの絵 b を どれだけ まぜるか k）を1回だけ決めて、どの層も それを使う。
  * 量は tune.js の上限で落とせる。
  */
@@ -329,7 +329,7 @@
     },
     search: function (a) {        // サーチライト（地上から空へ）
       var u = geo.u, i, an, x, L = geo.h * 1.1;
-      a *= clamp(1 - S.camPx / 2600, 0, 1); if (a <= 0) return;
+      a *= clamp(1 - (S.camPx + S.scenePx) / 2600, 0, 1); if (a <= 0) return;
       ctx.fillStyle = 'rgba(255,246,200,0.13)';
       for (i = 0; i < 3; i++) { an = Math.sin(time * (0.35 + 0.1 * i) + i * 2) * 0.45; x = geo.left + geo.vis * (0.2 + 0.3 * i); ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(x - 6 * u, geo.h); ctx.lineTo(x + Math.sin(an - 0.07) * L, geo.h - Math.cos(an - 0.07) * L); ctx.lineTo(x + Math.sin(an + 0.07) * L, geo.h - Math.cos(an + 0.07) * L); ctx.lineTo(x + 6 * u, geo.h); ctx.closePath(); ctx.fill(); }
     },
@@ -414,12 +414,12 @@
   }
 
   // 雲の海：2問目のあと、画面の上に雲の層が見えてきて、3問目でつきぬける。そのあとは足もとにひろがって、ゆっくり遠ざかる
-  var SEA_AT = 23;               // はしごの何段目にあるか（打ち上げは 10 → 19 → 28 段）
+  var SEA_AT = 23;               // 何段目にあるか（出発の町と雲の海の進みは S.camPx ＋ S.scenePx。はじめの3問で 10 → 19 → 28 段。tune.js の LIFT_SCENE）
   function drawSea() {
     if (!(T.SKY_SEA > 0)) return;
     var la = W.a.look.sea, lb = W.b.look.sea, up = null, i, z = bands();
     if (!la && !lb) { for (i = W.i + 1; i < z.length && !up && i < W.i + 2; i++) up = z[i].look.sea; if (!up || S.zoneIdx > 0) return; la = lb = up; }      // まだ下にいるとき：上の段の雲の色で見せておく
-    var u = geo.u, h = geo.h, d = (S.camPx - SEA_AT * T.STEP_PX) * u, sea = Art.spr.sea, bandH = sea.day.h * u * 1.16, y = d < 0 ? h * 0.62 + d : h * 0.62 + h * 0.3 * (1 - Math.exp(-d * 0.16 / (h * 0.3)));
+    var u = geo.u, h = geo.h, d = (S.camPx + S.scenePx - SEA_AT * T.STEP_PX) * u, sea = Art.spr.sea, bandH = sea.day.h * u * 1.16, y = d < 0 ? h * 0.62 + d : h * 0.62 + h * 0.3 * (1 - Math.exp(-d * 0.16 / (h * 0.3)));
     if (S.zoneIdx > 0 && d < 0) y = h * 0.62;
     if (y > h + 4 || y + bandH * 1.3 < 0) return;
     if (la === lb) seaBand(sea[la], y, 1); else { if (la) seaBand(sea[la], y, lb ? 1 : 1 - W.k); if (lb) seaBand(sea[lb], y, W.k); }
@@ -444,7 +444,7 @@
   // 出発の場所：1問ごとに小さくなる（1問目で半分、2問目で4分の1）。3問目の雲で見えなくなる
   var BASE = { town: '#3f9d55', candy: '#7a4320', island: '#0f6cc0', snowmt: '#cfe4f8', forest: '#123f3a', city: '#0f1238', port: '#123a92' };
   function drawGround() {
-    var id = S.way ? S.way.ground : 'town', g = Art.ground[id], u = geo.u, h = geo.h, q = S.camPx / (28 * T.STEP_PX);
+    var id = S.way ? S.way.ground : 'town', g = Art.ground[id], u = geo.u, h = geo.h, q = (S.camPx + S.scenePx) / (28 * T.STEP_PX);
     if (!g || q >= 1.02 || S.zoneIdx > 1) return;
     var s = Math.exp(-2.1 * q), e = clamp(q * 1.7, 0, 1), y = geo.foot + 62 * u + (h * 0.885 - geo.foot - 62 * u) * (1 - (1 - e) * (1 - e)), w = Math.max(geo.vis * 1.08, 860 * u) * s, gh = w * g.h / g.w, x = geo.left + geo.vis * 0.42 - w * 0.5, k, n = Math.ceil(geo.w / w) + 1;
     ctx.globalAlpha = clamp((1.02 - q) / 0.2, 0, 1);
@@ -478,8 +478,9 @@
     var u = geo.u, h = geo.h, cell = 44 * u, dir = geo.flip ? 1 : -1, k, r, r2, r3, x, y, sz, spr;
     var scroll = S.camPx * geo.u + S.drift;
     var sp = scrollPx / Math.max(dt, 0.001);
-    var streak = clamp((sp - 380 * u) * 0.055, 0, 170 * u);
-    var k0 = Math.max(2, Math.floor((scroll - 40 * u) / cell)), k1 = Math.floor((scroll + h + 190 * u) / cell);
+    // ◆ 尾の長さは、流れる速さに合わせて：+12m では つぶのまま、+42m で線、大ジャンプで画面の3分の1の線
+    var streak = clamp((sp - 1150 * u) * 0.075, 0, 300 * u);
+    var k0 = Math.max(2, Math.floor((scroll - 40 * u) / cell)), k1 = Math.floor((scroll + h + (40 * u + streak)) / cell);
     var night = cur().dark, span = geo.vis + 80 * u;
     for (k = k0; k <= k1; k++) {
       r = hash(k, 1, 77); r2 = hash(k, 2, 77); r3 = hash(k, 3, 77);
@@ -487,8 +488,8 @@
       y = h - (k * cell + r2 * cell * 0.7 - scroll);
       sz = (6 + r3 * 9) * u;
       if (streak > 6 * u) {
-        ctx.globalAlpha = clamp(streak / (150 * u), 0.15, 0.6);
-        ctx.drawImage(Art.spr.windLine, x - 2.5 * u, y - streak * (0.6 + r3 * 0.8), 5 * u, streak * (0.6 + r3 * 0.8));
+        ctx.globalAlpha = clamp(streak / (190 * u), 0.12, 0.7);
+        ctx.drawImage(Art.spr.windLine, x - 2.5 * u, y - streak * (0.6 + r3 * 0.8), (4 + 3 * streak / (300 * u)) * u, streak * (0.6 + r3 * 0.8));
       }
       spr = night ? (k % 3 === 0 ? Art.spr.starPale : Art.spr.spark) : (k % 4 === 0 ? Art.spr.spark : Art.spr.dot);
       if (spr === Art.spr.spark) sz *= 1.5;
@@ -498,7 +499,7 @@
     ctx.globalAlpha = 1;
   }
 
-  // 延長で5問ごとに通りすぎるもの（図鑑の なかま）：奥を、大きく ゆっくり横切る。星の粉をひく
+  // 延長で3問ごとに通りすぎるもの（図鑑の なかま）：奥を、大きく ゆっくり横切る。星の粉をひく
   var pas = null;
   function drawPasser(dt) {
     if (!pas) return;
@@ -512,12 +513,20 @@
     ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(pas.t * 1.7) * 0.07); if (dir < 0) ctx.scale(-1, 1); ctx.drawImage(spr, -s / 2, -s / 2, s, s); ctx.restore();
   }
 
+  // 流れ星の絵を、段の色に染めたもの（1回だけ作る）
+  var TINT = ['', '#ff8a5c', '#ff8fd2', '#a9a4ff', '#8ff0e0'], tints = {};
+  function tinted(k) {
+    if (tints[k]) return tints[k];
+    var s = Art.spr.meteor, c = document.createElement('canvas'), g; c.width = s.width; c.height = s.height; g = c.getContext('2d');
+    g.drawImage(s, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.72; g.fillStyle = TINT[k]; g.fillRect(0, 0, c.width, c.height);
+    return (tints[k] = c);
+  }
   // 流れ星モードの空：金色のもやと、ななめに降る流れ星
   function drawFever(dt) {
-    var on = S.gear >= T.GEAR_MAX && (S.scene === 'play' || S.scene === 'pause') ? 1 : 0;
+    var on = S.gear >= T.FEVER && (S.scene === 'play' || S.scene === 'pause') ? 1 : 0;
     feverA += (on - feverA) * (1 - Math.exp(-dt * (on ? 5 : 2.5)));
     if (feverA < 0.02) return;
-    var u = geo.u, w = geo.w, h = geo.h, i, m = Art.spr.meteor, n = T.FEVER_METEORS;
+    var u = geo.u, w = geo.w, h = geo.h, i, lv = clamp(S.gear - T.FEVER, 0, 4), m = lv ? tinted(lv) : Art.spr.meteor, n = T.FEVER_METEORS + 3 * lv;      // ★ ×5 から先：段ごとに 流れ星がふえて 速くなり、色が変わる（金 → 赤 → 桃 → 青むらさき → 虹）
     var bp = NB.Sfx.beatPhase(), beat = bp == null ? 0.5 : (1 - bp) * (1 - bp);
     // 光を足す（夜の空に金色をふつうに重ねると、にごった色になる）
     // 延長フライト中は、あかね色のふち（frame の最後）にまかせる。光を足す広い面を2枚重ねると重い
@@ -532,14 +541,14 @@
     // ななめ（左下へ 38°）に降る。細い絵を回して描く
     var ang = geo.flip ? -0.66 : 0.66, ca = Math.cos(ang), sa = Math.sin(ang);
     for (i = 0; i < n; i++) {
-      var sp = 0.5 + hash(i, 4, 21) * 0.55, ph = (time * sp + hash(i, 9, 21)) % 1;
+      var sp = (0.5 + hash(i, 4, 21) * 0.55) * (1 + 0.22 * lv), ph = (time * sp + hash(i, 9, 21)) % 1;
       var len = (170 + hash(i, 2, 21) * 190) * u, run = (h + len) * 1.25 * ph;
       var x = geo.left + geo.vis * (0.2 + hash(i, 6, 21) * 1.15) - sa * run, y = -len * 0.3 + ca * run;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(ang);
       ctx.globalAlpha = feverA * (0.45 + 0.5 * hash(i, 8, 21)) * Math.sin(ph * Math.PI);
-      ctx.drawImage(m, -7 * u, -len, 14 * u, len);
+      ctx.drawImage(lv === 4 ? tinted(1 + i % 4) : m, -(7 + lv) * u, -len, (14 + 2 * lv) * u, len);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -548,15 +557,15 @@
   // 風の線：世界が速く流れるほど長く・多く
   function drawWind(dt, scrollPx) {
     // （ラストスパートの間は、いつも多め）
-    var u = geo.u, sp = scrollPx / Math.max(dt, 0.001), i, l, want = clamp(Math.floor(sp / (240 * u)), 0, 9) + (S.gear >= 3 && S.ch.mode === 'fly' ? S.gear - 2 : 0) + (S.phase === 'spurt' && S.scene === 'play' ? 5 : 0);
-    while (windLines.length < want) windLines.push({ x: geo.left + Math.random() * geo.vis, y: -Math.random() * geo.h * 0.6, v: 0.8 + Math.random() * 0.6, s: 0.5 + Math.random() });
+    var u = geo.u, sp = scrollPx / Math.max(dt, 0.001), i, l, ws = clamp((sp / u - 1300) / 3400, 0, 1.3), want = Math.round(ws * 14) + (S.gear >= 4 && S.ch.mode === 'fly' ? S.gear - 3 : 0) + (S.phase === 'spurt' && S.scene === 'play' ? 4 : 0);      // ◆ ws ＝ 風の強さ：+12m（いちばん速い所で 1,300px/秒）では 0、+42m で 0.4、大ジャンプで 1
+    while (windLines.length < want) windLines.push({ x: geo.left + Math.random() * geo.vis, y: (Math.random() * 1.3 - 0.3) * geo.h, v: 0.8 + Math.random() * 0.6, s: 0.5 + Math.random() });
     for (i = windLines.length - 1; i >= 0; i--) {
       l = windLines[i];
-      l.y += (sp * 1.15 + 420 * u) * l.v * dt;
+      l.y += (Math.max(sp, 0) * 1.25 + 420 * u) * l.v * dt;
       if (l.y > geo.h + 80 * u) { if (windLines.length > want) { windLines.splice(i, 1); continue; } l.y = -80 * u; l.x = geo.left + Math.random() * geo.vis; }
-      var len = clamp(sp * 0.09, 26 * u, 190 * u) * l.s;
-      ctx.globalAlpha = clamp(0.1 + sp / (4200 * u), 0.1, 0.5);
-      ctx.drawImage(Art.spr.windLine, l.x, l.y - len, 4 * u, len);
+      var len = (26 + 330 * ws) * u * l.s;
+      ctx.globalAlpha = 0.1 + 0.55 * Math.min(1, ws);
+      ctx.drawImage(Art.spr.windLine, l.x, l.y - len, (4 + 5 * ws) * u, len);
     }
     ctx.globalAlpha = 1;
   }

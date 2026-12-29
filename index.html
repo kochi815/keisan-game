@@ -23,8 +23,8 @@
 <link rel="stylesheet" href="launcher/parent.css">
 <!--
   ランチャー「ほしぞら けいさん」：だれが あそぶ？（あおい・ゆき・ともだち）→ ホーム（ゲームA・B／ノート）→ おうちの人へ。
-  仕様は docs/spec-final2.md 5章・docs/spec-final.md 9章・docs/spec-launcher.md。画面の中身は launcher/launcher.js が作る（文言は launcher/text.js）。
-  小2までのノートは 絵にっき（launcher/diary.js・scenes.js）、小5は 成長ノート（launcher/note*.js。1ページ目は note-me.js）。人ちがいの確認は ask.js、小5の特訓は toku.js。集計は shared/growth.js、おうちの人ページは launcher/parent.js。
+  仕様は docs/spec-final3.md 5章・docs/spec-final2.md 5章・docs/spec-launcher.md。画面の中身は launcher/launcher.js が作る（文言は launcher/text.js）。
+  小2までのノートは 絵にっき（launcher/diary.js・scenes.js）、小5は 成長ノート（launcher/note*.js。1ページ目は note-me.js）。人ちがいの確認は ask.js、小5の特訓・タイムアタック・本番は toku.js。集計は shared/growth.js、おうちの人ページは launcher/parent.js。
   URL の指定（開発用）:
     ?scene=home|growth|parent   その場面から始める（今のプレイヤーが決まっているとき。?player=aoi と併用できる）
     ?scene=band                 ともだちの学年えらび（?player=guest といっしょに）
@@ -61,6 +61,7 @@
 <script src="zuba/art.js"></script>
 <script src="zuba/art-chars.js"></script>
 <script src="zuba/art-foe.js"></script>
+<script src="zuba/art-boss.js"></script>
 <script src="zuba/art-bg.js"></script>
 <script src="nobori/tune.js"></script>
 <script src="nobori/stardata.js"></script>

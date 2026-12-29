@@ -342,11 +342,21 @@ module.exports = function inpage(cfg) {
               problem: p ? {
                 key: p.key, text: p.text, keys: Array.isArray(p.keys) ? p.keys.slice() : p.keys,
                 tier: p.tier, review: p.review, skill: p.skill, revealed: p.revealed, shownAt: p.shownAt, timed: p.timed, light: p.light, std: p.std,
-                help: p.help, line: p.line, lines: p.lines, kin: p.kin, weak: p.weak, blind: p.blind,
+                help: p.help, line: p.line, lines: p.lines, kin: p.kin, weak: p.weak, blind: p.blind, asked: p.asked,
               } : null,
               fork: jsonSafe(s.fork) || null,
+              still: s.still, echo: s.echo,
               stats: jsonSafe(s.stats),
             };
+            // 助けの様子（押したか・待機の間か・直した式）は、ゲームが state に出していなくても、部品（KG.Help.current）から読む
+            var H = window.KG && window.KG.Help && window.KG.Help.current, hs = null;
+            if (H && typeof H.state === 'function') { try { hs = H.state(); } catch (e2) { hs = null; } }
+            if (hs) {
+              if (out.st.still === undefined) out.st.still = hs.still;
+              if (out.st.echo === undefined) out.st.echo = hs.echo;
+              out.st.ask = hs.label === 'ask';
+              if (out.st.problem && out.st.problem.asked === undefined) out.st.problem.asked = hs.asked;
+            }
           } else {
             out.stErr = 'state() が オブジェクトを返さない';
           }

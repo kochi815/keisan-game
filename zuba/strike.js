@@ -66,22 +66,35 @@
 
   // ランクのスタンプ（「しんそく！ 1.8びょう」）。主人公の頭の上＝目がテンキーと式を往復する通り道のすぐ横。
   // 言葉と絵は hit.stamp（同じランクが続いた回数で変わる）。ナイスは小さい白い字だけ・時間なし
-  var ROT = { stampS: -0.09, stampS2: 0.07, stampS3: -0.05, stampA: -0.04, stampA2: 0.04, stampB: 0, stampG: -0.05 };
+  var ROT = { stampS: -0.09, stampS2: 0.07, stampS3: -0.05, stampA: -0.04, stampA2: 0.04, stampB: 0, stampG: -0.05, stampK: -0.06, stampF: 0 };
   function stamp(hit, k) {
     var st = hit.stamp;
     if (!st) return;
-    var u = F.u, h = F.hero, big = st.style !== 'stampB' && st.style !== 'stampA', spr = Art.label(ZB.T(st.key, st.n), st.style);
+    var u = F.u, h = F.hero, big = st.style !== 'stampB' && st.style !== 'stampA' && st.style !== 'stampF', K = st.style === 'stampK', spr = Art.label(ZB.T(st.key, st.n), st.style);
     var sec = hit.note || (hit.ms != null ? ZB.sec(hit.ms) : '');       // 秒は、自分の最速と 本物の神速のときだけ（game.js が res.showSec を見て渡す）
     k = (k || 1) * Math.min(1, F.W * 0.66 / (spr.w * u));                // 長い言葉は戦場の幅の 2/3 に収める（「+18」や武将にかぶらない）
     var x = h.x * F.W - 20 * u, y = F.gy(h.z) - Tune.heroH * u - 68 * u, half = spr.w * 0.5 * k * u + 8 * u;
     x = Math.max(half, Math.min(x, F.W - half));                          // 右の列（式のパネル）にはみ出さない
-    Fx.text('stamp', spr, x, y, {
-      sub: sec ? Art.label(sec, hit.note ? 'timeGold' : 'time') : null, rot: ROT[st.style] || 0, burst: big, k: k, d: hit.note ? 1.3 : big ? 1.0 : st.style === 'stampA' ? 0.85 : 0.6,
-      plate: st.style === 'stampS2' || st.style === 'stampS3' ? Art.ribbonS : st.style === 'stampA' || st.style === 'stampA2' ? Art.ribbonA : st.style === 'stampG' ? Art.ribbonG : null,
+    Fx.text('stamp', spr, x, y, { keep: K,
+      sub: sec ? Art.label(sec, hit.note ? 'timeGold' : 'time') : null, rot: ROT[st.style] || 0, burst: big, k: k, d: K ? 1.5 : hit.note ? 1.3 : st.key === 'w_copy' ? 1.15 : big ? 1.0 : st.style === 'stampA' ? 0.85 : 0.6,
+      plate: K ? Art.ribbonK : st.style === 'stampS2' || st.style === 'stampS3' ? Art.ribbonS : st.style === 'stampA' || st.style === 'stampA2' ? Art.ribbonA : st.style === 'stampG' ? Art.ribbonG : null,
     });
     if (hit.combo >= 50 && room2()) { S.shoot(4); Fx.lines(0.5); }
     if (big) Fx.sparks(x, y, u, st.fancy ? 22 : 10, st.fancy ? 1.4 : 0.9, st.fancy ? Art.star : null);
+    if (K) kiwa(x, y);
     if (st.fancy) Fx.slash({ k: 'ring', d: 0.5, x: x, y: y, r0: 30, r1: 240, flat: 0.5, gold: true });
+  }
+  // 極！：めったに出ない。空が一瞬 むらさきに沈んで、いなずまが3本 落ち、十文字の白い斬撃と 紙ふぶき
+  function kiwa(x, y) {
+    var u = F.u, o = origin(), mid = F.gy(0.5) - 24 * u, i, tx = F.boss && F.boss.dying < 0 ? F.boss.x * F.W : Math.max(0.2, F.frontX() - 0.12) * F.W;
+    Fx.slash({ k: 'kiwa', keep: true, d: 0.8, x: tx, y: mid });
+    for (i = 0; i < 3; i++) Fx.slash({ k: 'bolt', keep: true, d: 0.34, delay: 0.04 + i * 0.07, x: tx + (i - 1) * 120 * u, y: F.gy(0.3 + 0.25 * i), h: 460, seed: Math.random() });
+    Fx.slash({ k: 'sweep', d: 0.26, delay: 0.1, x0: o.x, y0: mid - 90 * u, x1: -60 * u, y1: mid + 80 * u, size: 420, tall: 1, rot: -0.5 });
+    Fx.slash({ k: 'sweep', d: 0.26, delay: 0.16, x0: o.x, y0: mid + 90 * u, x1: -60 * u, y1: mid - 80 * u, size: 420, tall: 1, rot: 0.5 });
+    Fx.sparks(x, y, u, 30, 1.8, Art.star); Fx.lines(0.6);
+    later(0.12, function () { Fx.shake(15); Fx.flash(0.16); });
+    Fx.slash({ k: 'ring', keep: true, d: 0.7, delay: 0.1, x: x, y: y, r0: 40, r1: 420, flat: 0.6, gold: true });
+    Sfx.kiwa();
   }
   // 「+18」。倒した数が多いほど大きい
   function plus(n, x, y) {
@@ -189,6 +202,7 @@
   // ------------------------------------------------------------ ふつうの一撃（先陣・大乱戦）
   S.normal = function (c, hit, now) {
     var tier = hit.tier, pw = hit.pw, n = hit.n, shape = S.shapeOf(c.p), u = F.u, v = variant++ % 3, fast = hit.vr === 'S' || hit.vr === 'A', o = origin(), g, res, R = ZB.Rules;
+    if (hit.big) { Fx.slash({ k: 'bigstar', d: 0.5, delay: 0.08, x0: (F.guard ? F.guard.x : 0.4) * F.W, y0: F.gy(Tune.heroZ) - 60 * u, x1: -80 * u, y1: F.gy(Tune.heroZ) - 120 * u, arc: 60, size: 70 }); Fx.sparks(F.W * 0.4, F.gy(Tune.heroZ) - 70 * u, u, 30, 1.8, Art.star); }      // 「どっちを 切る？」の大物
     var fm = formOf(shape);                        // 武器で、ふり方と飛び方が変わる（数は同じ）
     var how = R.strike({ shape: hit.clear ? 'all' : fm[1], n: Math.max(4, hit.clear ? 999 : F.alive - hit.goal), clear: hit.clear, v: v });       // 国ごとの決まり
     F.heroSwing(fm[0], v);
@@ -244,6 +258,7 @@
     else { k = hit.clear ? F.alive : hit.goal > 0 ? Math.max(n, F.alive - hit.goal) : Math.max(n, 8); res = F.strike(hit.clear ? 'all' : 'sweep', k, { stars: n, k: 0.7 }); if (hit.clear) ZB.Rules.clear(); }
     Fx.slash({ k: 'sweep', d: 0.14, x0: o.x, y0: o.y + 20 * u, x1: res.near * F.W - 20 * u, y1: res.cy, size: 90, tall: 1 });
     Fx.shake(2);
+    stamp(hit, 0.9);                               // 「つぎは じぶんで！」
     Sfx.strike({ small: true });
     return n;
   };
@@ -356,14 +371,13 @@
     Fx.texts.forEach(function (t) { if (t.kind === 'stamp' || t.kind === 'plus') t.d = Math.min(t.d, t.t + 0.12); });
     Fx.setBanner(Art.label(ZB.T('reverse'), 'bannerGold'), Art.label(ZB.T('flagUp'), 'sub'), 1.25);
   };
-  // はたを ぜんぶ取られた：群れも大将も、とりでへ にげこんでいく（こわい絵にしない。「べー！」と にげる いたずらもの）
+  // はたを ぜんぶ取られた：群れも大将も、とりでへ にげこんでいく（こわい絵にしない）
   S.lost = function () {
     var u = F.u;
     Fx.hush();
     F.away();
     if (F.boss && F.boss.dying < 0) F.bossFlee();
-    F.hero.knock = 0.62; F.startle(1);
-    later(0.35, function () { F.runner('nige', 0.34, 0.5, null, 0, 'moku'); F.runner('nige', 0.26, 0.86, null, 0.12, 'pyon'); });
+    F.hero.knock = 0.62; F.startle(1);              // このあと 門と大将（show.js の taunt）
     Fx.dust(F.W * 0.3, F.gy(0.5), u, 14, 1.6); Fx.shake(7);
   };
 
@@ -416,16 +430,14 @@
     later(0.1, function () { Fx.setBanner(Art.label(ZB.T(guard ? 'helpFlag' : 'helpIn', name), 'bannerGold'), null, 1.3); });
     if (guard) { Fx.lines(0.4); Fx.flash(0.1); }
   };
-  // 答えを写した問題を持って、にげモクが「べー！」と にげる（左の門へ）。quiet = すぐ帯が出る：字は出さない（絵と ふきだしだけ）
-  S.flee = function (id, name, quiet) {
-    var u = F.u, x = Math.max(0.3, Math.min(0.6, F.frontX() + 0.04)), z = 0.78, spr = Art.label(ZB.T('nigeFled', name), 'name');
+  // 答えを写した問題：にげモクが てれ笑いで「また くるね」と 帰っていく（左の門へ）。からかわない・字を ならべない
+  S.flee = function (id) {
+    var u = F.u, x = Math.max(0.3, Math.min(0.6, F.frontX() + 0.04)), z = 0.78;
     F.runner('nige', x, z, null, 0, id);
     Fx.dust(x * F.W, F.gy(z), u, 6, 1.1);
-    if (quiet) return;
-    // 字は、左の はしと主人公にかからない所に。武将・総大将が立っている間は、顔にかぶらないように足もとの下へ
-    var low = F.boss && F.boss.kind !== 'nige' && F.boss.dying < 0;
-    Fx.text('num', spr, Math.max(spr.w * 0.5 * u + 8 * u, Math.min(x * F.W - 40 * u, F.hero.x * F.W - (64 + spr.w * 0.5) * u)), Math.min(F.gy(z) + (low ? 92 : -150) * u, F.H - (ZB.Game && ZB.Game.hud.odai ? 116 : 60) * u), { k: 1, d: 1.7 });
   };
+  // 目の前にいた にげモクが 帰る（また 写した）：ひとこと
+  S.byeBoss = function () { var b = F.boss; if (b) Fx.slash({ k: 'bubble', d: 1.3, x: b.x * F.W, y: F.gy(b.z) - b.size * F.u * 1.1, spr: Art.label(ZB.T('bye'), 'sign'), size: 1.2 }); };
 
   // ------------------------------------------------------------ 流星タイムの1発（画面全体に流星がふりそそぐ）
   // step = 何発目か（0〜）：つづけて打つほど、流星が多く・大きくなる（1〜2発目 7本 → 3〜4発目 11本 → 5発目から 18本と、画面いっぱいの光）
@@ -525,15 +537,7 @@
     return total;
   };
 
-  // ------------------------------------------------------------ 結果の画面（左の戦場に、ごほうびを絵で見せる）
-  // もらったもの it = { k, id, name, spr }：空から落ちてきて（0.45秒）、主人公が身につける（onLand）→ 身につけた姿を大きく見せる「もらった！」（render-x.js の dressup）
-  S.prize = function (it, onLand) {
-    var u = F.u, x = Math.min(F.hero.x * F.W, F.W - 170 * u), y1 = F.gy(F.hero.z) - (Tune.heroH + 118) * u, spr = it.spr, sz = Math.min(F.H * 0.2 / spr.h, F.W * 0.44 / spr.w), d = 0.25;
-    Fx.slash({ k: 'prize', d: 0.85, delay: d, x: x, y0: -120 * u, y1: Math.max(y1, F.H * 0.255 + 62 * u + spr.h * sz * 0.5), spr: spr, size: sz, tilt: it.k === 'w' ? -0.5 : 0 });
-    later(d + 0.45, function () { Fx.shake(9); Fx.flash(0.14); Fx.sparks(x, y1, u, 22, 1.5, Art.star); F.hero.victory = 1; F.hero.focusPulse = 1; Sfx.unlock(); if (onLand) onLand(it); });
-    Fx.slash({ k: 'dressup', d: 2.7, delay: d + 0.72, kind: it.k, name: Art.label(it.name, 'banner'), word: Art.label(ZB.T('unlockedSub'), 'bannerGold') });
-    later(d + 0.8, function () { Fx.sparks(F.W * 0.5, F.H * 0.5, u, 34, 1.9, Art.star); Fx.shake(6); });
-  };
+  // ------------------------------------------------------------ 結果の画面（もらったものは present.js）
   // 全問正解：左の戦場に大きな金の札と、星の雨（told = 見出しが もう言っている：星の雨だけ）
   S.perfect = function (delay, told) {
     later(delay, function () { if (!told) Fx.setBanner(Art.label(ZB.T('resPerfect'), 'bannerGold'), null, 2.2); Fx.sparks(F.W * 0.5, F.H * 0.26, F.u, 40, 1.8, Art.star); Fx.flash(0.12); S.shoot(3); });

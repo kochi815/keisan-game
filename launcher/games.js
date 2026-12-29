@@ -7,7 +7,9 @@
  *       nobori → 'chara'（なかま s）・'deco'（もらった かざり s）・'beat'（m: bronze|silver, far）・'zoo'（ずかん s）・'con'（見つけた星座 s。often: true ＝ ほとんど毎回あるので、ほかの話と かわりばんこに）
  *   KG.LauncherGames.base(profile)            朝の控え（日付の無い数だけ：おうかんの数・たおした にげぶしょうの数）。facts・won の base にわたす
  *   KG.LauncherGames.won(profile, base)       きょう ズバッとで たおした にげぶしょうの数（結果の画面の「◯人 たおした」の合計）
- *   KG.LauncherGames.toku(grade)              ほしのぼりの とっくんの組 → [{ id（nobori/tune.js の id のまま）, name, skills }]。小5のホームと成長ノートの近道
+ *   KG.LauncherGames.foe(profile)             さいごに負けた強敵（games.zuba.strongLast ＝ { id: 国, left: のこりの体力, at }）→ { id, name（「かみなり大王」）, left, at（負けた時刻）, frac（のこりの割合 0〜1）, draw(c, x, y, k) } か null。勝つと消える。地図の2択も同じ数を読む
+ *   KG.LauncherGames.near(profile)            タイムアタックの いちばん惜しい種目（NB.Drill.near。無ければ null）→ { id, name, best（ms）, left（ms）, medal }
+ *   KG.LauncherGames.toku(grade)              特訓の組 → [{ id, name, skills }]（id と中身は KG.Learn.TOKU。無ければ nobori/tune.js の一覧）。小5のホームと成長ノートの近道
  *   KG.LauncherGames.tokuOf(skill, grade)     その計算が入っている組の id（無ければ ''）
  *   KG.LauncherGames.renew(profile)           ゲームの版が上がって保存の形が変わったとき、ゲーム本体の直し（meta.js の load / open）を先に済ませる → 変わったら true。
  *       ランチャーがホームを開く前に呼ぶ（そのゲームを まだ開いていない間、ホームの高さだけ新しい物差し・ノートの高さは古い物差し になっていた）
@@ -123,10 +125,11 @@
   // 強敵（profile.games.zuba.strong ＝ { 国: { win: 時刻, best } }）に その日はじめて勝った国・その日にもらった かざり（profile.games.nobori.deco ＝ { own: { id: 時刻 }, on: { neck, head, tail } }）
   function strongDays(save, key) { return Object.keys((save && save.strong) || {}).filter(function (k) { var x = save.strong[k]; return x && x.win > 1e12 && dayOf(x.win) === key; }); }
   function decoDays(save, key) { var own = (save && save.deco && save.deco.own) || {}; return Object.keys(own).filter(function (id) { return own[id] > 1e12 && dayOf(own[id]) === key; }).sort(function (a, b) { return own[a] - own[b]; }); }
-  function decoName(id, grade) {
+  // 小5の乗り物（ロケット・紙ひこうき）は、同じ id でも名前と見た目が変わる（NB.Deco.name(id, chara, grade)）。chara ＝ いっしょに とぶ子
+  function decoName(id, grade, chara) {
     return safe(function () {
       var D = window.NB.Deco, tx = window.NB.Text.get(grade), e = (D.LIST || []).filter(function (x) { return x.id === id; })[0], n;
-      if (typeof D.name === 'function') return D.name(id, grade);
+      if (typeof D.name === 'function') return D.name.length >= 3 ? D.name(id, chara || rider || '', grade) : D.name(id, grade);
       if (tx.deco && typeof tx.deco[id] === 'string') return tx.deco[id];
       n = e && e.name;
       return Array.isArray(n) ? n[grade >= 5 ? 1 : 0] : n && typeof n === 'object' ? n[grade >= 5 ? 'g5' : 'g2'] : n || '';
@@ -134,22 +137,25 @@
   }
   // かざりを描く。絵は nobori/artdeco.js の NB.Deco（無ければ・描けなければ、だまって描かない）。
   // 呼び方：NB.Deco.draw(c, chara, on, { x, y, k, layer })。(x, y) ＝ キャラの足もと（nobori/artchara.js の ax・ay の点。c の単位は poses.up と同じ）、layer ＝ 'back'（体の うしろ）| 'front'（体の まえ）。
-  // 1まいの絵（シール・図鑑）は NB.Deco.icon(id)（{ w, h } の付いた Canvas か Image）。名前は NB.Deco.name(id, grade) か text.js の deco[id] か LIST[].name
+  // 1まいの絵（シール・図鑑）は NB.Deco.icon(id, 大きさ, chara)（{ w, h } の付いた Canvas か Image）
   function decoDraw(c, chara, on, x, y, layer) {
     if (!on || typeof on !== 'object') return;
     safe(function () { c.save(); try { window.NB.Deco.draw(c, chara, on, { x: x, y: y, k: 1, layer: layer }); } finally { c.restore(); } });
   }
-  function decoPic(id) { return safe(function () { var D = window.NB.Deco; return D.icon ? D.icon(id) : null; }, null); }
+  function decoPic(id, chara) { return safe(function () { var D = window.NB.Deco; return D.icon ? D.icon(id, undefined, chara || rider || undefined) : null; }, null); }
+  var rider = '';                        // いま見ている人の、いっしょに とぶ子（nobori の open で控える）
   function wornOf(save) { var on = save && save.deco && save.deco.on; return on && typeof on === 'object' ? on : null; }
 
   // ズバッとの主人公：ゲームの中で えらんだ子（profile.games.zuba.hero）。まだなら、あおい＝女の子・ゆき＝もう1つの絵（絵が まだ1つしか無い版では、同じ絵になる）
   function heroOf(profile, save) { return (save && typeof save.hero === 'string' && save.hero) || (profile.id === 'yuki' || profile.grade >= 5 ? 'boy' : 'girl'); }
 
   // ほしのぼりで とぶ子：えらんだ子。まだなら、ゲームが先に出しておく子と同じ（nobori/main.js・frame.js）
-  // さいごに とんだ回で、自分で解いた数（一発・直した・考え方を見た）が、かざりの もらえる数に足りなかったか
-  function copied(profile) {
-    var a = ((profile && profile.sessions) || []).filter(function (s) { return s && s.game === 'nobori' && typeof s.copy === 'number' && s.mode !== 'honban' && s.mode !== 'drill'; }), x = a[a.length - 1];
-    return !!x && x.n - x.copy < window.NB.Deco.OWN_MIN;
+  // さいごに遊んだ回で、写した問題が半分をこえたか（2本のゲームと同じ条件）。つぎの かざりの数え方が進んでいない間は「じぶんで とくと もらえる！」と言う
+  function copied(profile, save) {
+    var h = save && (save.hold != null ? save.hold : save.deco && save.deco.hold), a, x;
+    if (h != null) return h === true || h > 0;                        // ゲームが控えを持っていれば、それが正
+    a = ((profile && profile.sessions) || []).filter(function (s) { return s && s.game === 'nobori' && typeof s.copy === 'number' && s.mode !== 'honban' && s.mode !== 'drill'; }); x = a[a.length - 1];
+    return !!x && x.n > 0 && x.copy * 2 > x.n;
   }
   function flyer(save, grade) { var C = window.NB.Collect; return save && C.charaOpen(save, save.chara) ? save.chara : C.starters(grade)[0]; }
 
@@ -217,7 +223,7 @@
       }
     },
     nobori: {
-      open: function (profile) { dye(profile); var p = copyOf(profile, 'nobori'); return p ? window.NB.Meta.open(p) : null; },
+      open: function (profile) { dye(profile); rider = ''; var p = copyOf(profile, 'nobori'), g = p ? window.NB.Meta.open(p) : null; rider = safe(function () { return flyer(g, profile.grade); }, ''); return g; },
       next: function (save, grade, now, profile) {
         if (!(save.flights > 0) && !(save.jikuN > 0) && !decoAll(save).length) return null;     // jikuN ＝ じっくり（時計なし）だけで遊んでいる子。かざりは、特訓だけの子も もらえる
         var NB = window.NB, C = NB.Collect, tx = NB.Text.get(grade), per = usual(save), day = dayOf(now), out = { text: '', tabi: null };
@@ -247,8 +253,8 @@
         var way = safe(function () { return tx.ways[NB.Ways.next(save, grade, now)]; }, '');
 
         if (r && r.id && plays <= 1) return chara();
-        // 答えを写してばかりだった子に「つぎの1回で もらえる」と言わない（自分で解いた数が足りない回には、かざりの星が たまらない。ゲームの結果の画面と同じ決まり）
-        if (deco && deco.left <= 1) return copied(profile) ? say('nextDecoOwn', { s: deco.name, n: NB.Deco.OWN_MIN }) : say('nextDeco1', { s: deco.name });
+        // 答えを写してばかりだった子に「つぎの1回で もらえる」と言わない（写した問題が半分をこえた回は、数え方が進まない。ゲームの結果の画面と同じ決まり）
+        if (deco && deco.left <= 1) return copied(profile, save) ? say('nextDecoFix', { s: deco.name }) : say('nextDeco1', { s: deco.name });
         if (gap) return say('nextZone', { z: tx.zones[gap.id], n: comma(gap.m) }, gap.frac);
         if (r && plays <= NEAR_PLAYS) return chara();
         if (deco && deco.left <= NEAR_PLAYS) return say('nextDeco', { s: deco.name, n: deco.left });
@@ -387,11 +393,11 @@
         var stage = safe(function () { return ZB.Meta.friendStage(save, id, sum); }, 0) | 0;      // zuba/zukan.js の stage と同じ（集計を1回で済ませる）
         add(out.mate, id, ZB.Text.foe(id), mates[id], function (c, w, h) { A.foeTo(c, id, 'joy', w / 2, h * 0.95, Math.min(w / 216, h / 236), null, stage); });
       }); });
-      // もらった物：形の変わるもの（服・かぶりもの・武器・相棒）→ 色（マフラー・斬撃）。はじめから持っているものは入れない
+      // もらった物：形の変わるもの（服・かぶりもの・武器・相棒）→ 小さい品と色（おび・くつ・髪の色・マフラー・斬撃）。はじめから持っているものは入れない
       Object.keys(save.own || {}).forEach(function (key) {
         var k = key.split(':')[0], id = key.split(':')[1];
-        if (!id || !/^[whcpst]$/.test(k)) return;
-        (k === 's' || k === 't' ? small : big).push([key, k, id]);
+        if (!id || !/^[whcpstokr]$/.test(k)) return;
+        (/^[whcp]$/.test(k) ? big : small).push([key, k, id]);
       });
       big.concat(small).forEach(function (q) {
         add(out.item, q[0], ZB.Text.wearName(q[1], q[2]) || '', true, function (c, w, h) {
@@ -418,7 +424,8 @@
           c.restore();
         });
       });
-      decoAll(save).forEach(function (id) { add(out.item, 'd:' + id, decoName(id, grade), true, function (c, w, h) { var p = decoPic(id); if (p) fitPic(c, w, h, p); }); });
+      var on = flyer(save, grade);
+      decoAll(save).forEach(function (id) { add(out.item, 'd:' + id, decoName(id, grade), true, function (c, w, h) { var p = decoPic(id, on); if (p) fitPic(c, w, h, p); }); });
     });
     return out;
   }
@@ -427,7 +434,8 @@
   // ------------------------------------------------------------ とっくんの組（ほしのぼりの本物の一覧から。id が変わっても近道が切れない）
   function toku(grade) {
     return safe(function () {
-      var NB = window.NB, g5 = grade >= 5, tx = NB.Text.get(grade).toku || {}, list = g5 ? NB.Tune.TOKU.g5 : NB.Tune.TOKU.g2;
+      var NB = window.NB, g5 = grade >= 5, tx = NB.Text.get(grade).toku || {}, all = KG.Learn.TOKU && KG.Learn.TOKU[g5 ? 'g5' : 'g2'];
+      var list = all ? Object.keys(all).map(function (id) { return { id: id, skills: all[id] }; }) : g5 ? NB.Tune.TOKU.g5 : NB.Tune.TOKU.g2;
       return list.map(function (g) {
         // 名前は ホームの近道の言葉で（中の計算から見分ける）。ゲームの名前より短い
         var k = g.skills.indexOf('pi_mul') >= 0 ? 'pi' : g.skills.indexOf('frac_add_diff') >= 0 ? 'frac' : g.skills.indexOf('percent') >= 0 ? 'ratio' : g.skills.indexOf('inverse') >= 0 ? 'rev' : g.skills.indexOf('trick_dist') >= 0 || g.skills.indexOf('trick_25') >= 0 ? 'trick' : g.skills.indexOf('dec_div') >= 0 || g.skills.indexOf('dec_mul') >= 0 ? 'dec' : '';
@@ -443,13 +451,32 @@
     return g ? g.id : '';
   }
 
+  // ------------------------------------------------------------ 強敵の「あと◯」・タイムアタックの「あと◯秒」（どちらも、無ければ だまって出さない）
+  function foe(profile) {
+    return safe(function () {
+      var ZB = window.ZB, raw = profile.games.zuba.strongLast, save = GAMES.zuba.open(profile), q, hp, name;
+      if (!raw || !(raw.left > 0) || !ZB.Stages.kuni(raw.id)) return null;
+      ZB.Text.use(profile.grade);
+      name = ZB.Text.lordName(raw.id); q = save.strong && save.strong[raw.id]; hp = q && q.best > 0 ? q.best + raw.left : raw.left * 3;
+      return { id: raw.id, name: name, left: Math.round(raw.left), at: raw.at > 0 ? raw.at : 0, frac: Math.max(0.03, Math.min(0.9, raw.left / hp)), draw: function (c, x, y, k) { safe(function () { ZB.Art.bossTo(c, 'gen', 'lord_' + raw.id, x, y, k); }); } };
+    }, null);
+  }
+  function near(profile) {
+    return safe(function () {
+      var n = window.NB.Drill.near(profile), k;
+      if (!n || !(n.left > 0) || !(n.best > 0) || !n.name || !n.medal) return null;
+      k = n.best < 600 ? 1000 : 1;                                   // 秒で来ても ms にそろえる
+      return { id: n.id, name: TX.tidy(n.name, profile.grade).replace(/（.*$/, ''), best: n.best * k, left: n.left * k, medal: n.medal };
+    }, null);
+  }
+
   function open(id, profile, fn, def) { return safe(function () { var s = GAMES[id].open(profile); return s ? fn(GAMES[id], s) : def; }, def); }
   KG.LauncherGames = {
     next: function (id, profile, now) { return open(id, profile, function (g, s) { return g.next(s, profile.grade, now || Date.now(), profile); }, null) || { text: '', tabi: null }; },
     won: function (profile, base) { return open('zuba', profile, function (g, s) { return g.won(s, base && base.zuba); }, 0); },
     facts: function (id, profile, now, base) { return open(id, profile, function (g, s) { return g.facts(s, profile.grade, now || Date.now(), base && base[id]); }, []); },
     base: function (profile) { var o = {}; Object.keys(GAMES).forEach(function (id) { o[id] = open(id, profile, function (g, s) { return g.base(s); }, {}); }); return o; },
-    toku: toku, tokuOf: tokuOf, label: label, deco: decoDraw, decoPic: decoPic, decoName: decoName,
+    foe: foe, near: near, toku: toku, tokuOf: tokuOf, label: label, deco: decoDraw, decoPic: decoPic, decoName: decoName,
     friendPic: function (i) { return safe(function () { var pic = KG.LauncherScenes.chara(['usagi', 'neko', 'hikouki'][i]); return pic && inside(pic); }, null); },
     renew: function (profile) {
       var done = false;

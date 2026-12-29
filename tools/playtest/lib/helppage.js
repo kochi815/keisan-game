@@ -15,6 +15,9 @@
  *   blind=1            「本番」：KG.Judge { blind: true }・KG.Pad の「けす」「決定」・最後に見くらべ（ゲームへの組み込みの見本。下の onBlind）
  *   fork=<n>           n 問ごとに分かれ道（state().fork。雲を2つ出して、押したほうを events の fork に積む。ボットの確認用）
  *   nostep=1           problem.step・steps を外す          old=1          KG.Help を使わない（いまのゲームと同じ assistAt / revealAt のやり方）
+ *   still=1            待機の間（help.opts({ still: true })）。HP.help.opts({ still: false }) で遊びはじめ        first=0  1問目の扱い（15 秒）を切る
+ *   echo=0             直した式（help.echo）を出さない（ふだんは、まちがえて直した・写した問題のあとに出す）
+ *   skip=1             KG.Naoshi.collect({ skipFixed: true })（grade=2 では はじめから）            scene=1  なおしを、ゲームの場面の上で（open({ scene: true })）
  *   fast=<倍>          help の時計だけを速く進める（段の進み方を短い時間で見るため）
  */
 
@@ -54,12 +57,17 @@ function pageMain() {
     inv2: P('57−□×9=21', [n(57), op('−'), b, op('×'), n(9), op('='), n(21)], ['4'], { targetMs: 9000, steps: [S('□×9 を ひとかたまりに見る'), S('□×9＝57−21')], why: '57−21=36、36÷9=4' }),
     carry: P('7+8', [n(7), op('+'), n(8)], ['1', '5'], { targetMs: 3500, steps: [S('7を 2と5に わける。8と2で 10'), S('10と、のこりの 5')], why: '10+5=15' }),
     k78: P('7×8*', [n(7), op('×'), n(8)], ['5', '6'], { recall: true, targetMs: 2000, steps: [S('7×5＝35 と 7×3＝21')], why: 'しちは 56' }),
+    k67: P('6×7', [n(6), op('×'), n(7)], ['4', '2'], { recall: true, targetMs: 2000, steps: [S('7を 5と 2に わける'), S('6×5=30 と 6×2=12')], why: 'ろくしち 42' }),
     lstep: P('2.5×2', [n('2.5'), op('×'), n(2)], ['5'], { targetMs: 4000, steps: [S('2.5を 25と見て、25×2。0.1が何こあるかで考える'), S('25×2=50 だから、0.1が 50こ'), S('0.1が 10こで 1。50こでは いくつ？')], why: '0.1が50こで 5' }),
     // 「本番」で答えの形を確かめる問題
     rem: P('17÷5|あまり ', [n(17), op('÷'), n(5)], ['3', '2'], { targetMs: 5000, step: S('5×□ が 17を こえない ところ'), why: '5×3=15、17−15=2' }),
     imp: P('3/4+7/4', [f(3, 4), op('+'), f(7, 4)], ['2', '/', '5'], { targetMs: 6000, step: S('分母はそのまま。3+7'), why: '10/4を約分' }),
     pi: P('3.14×8', [n('3.14'), op('×'), n(8)], ['2', '5', '.', '1', '2'], { targetMs: 6000, step: S('3×8 と 0.14×8'), why: '24+1.12=25.12' }),
     mix: P('2と1/3+1/6', [{ t: 'f', n: '1', d: '3', w: '2' }, op('+'), f(1, 6)], ['2', '/', '5'], { targetMs: 9000, step: S('分母を6に'), why: '2と3/6=5/2' }),
+    mix1: P('1と1/2-3/4', [{ t: 'f', n: '1', d: '2', w: '1' }, op('−'), f(3, 4)], ['4', '/', '3'], { targetMs: 9000, steps: [S('1と1/2を 仮分数に：3/2'), S('分母を4に：6/4−3/4')], why: '6/4−3/4=3/4' }),
+    mix2: P('2と1/4÷1と1/2', [{ t: 'f', n: '1', d: '4', w: '2' }, op('÷'), { t: 'f', n: '1', d: '2', w: '1' }], ['2', '/', '3'], { note: '仮分数で', targetMs: 12000, steps: [S('仮分数に：2と1/4＝9/4、1と1/2＝3/2'), S('9/4×2/3。ななめの9と3、2と4を先に約分')], why: '3/2' }),
+    imp2: P('2/3+3/4', [f(2, 3), op('+'), f(3, 4)], ['1', '2', '/', '1', '7'], { note: '仮分数で', targetMs: 9000, steps: [S('分母を12に'), S('8/12+9/12')], why: '8/12+9/12=17/12' }),
+    dfrac: P('0.75×2/3', [n('0.75'), op('×'), f(2, 3)], ['2', '/', '1'], { note: '分数で', targetMs: 9000, steps: [S('0.75を分数に'), S('3/4×2/3')], why: '3/4×2/3=1/2' }),
     lwhy: P('15+37', [n(15), op('+'), n(37)], ['5', '2'], { targetMs: 4000, step: { text: '十の位どうし 10+30、一の位どうし 5+7 に分けて、あとでたす' }, why: '10+30=40、5+7=12、40+12=52。くり上がりに気をつけて、一の位から見直す' }),
   };
   A.div.answer.split = A.rem.answer.split = 1;
@@ -67,6 +75,7 @@ function pageMain() {
   var SETS = {
     steps: ['sub3', 'inv2', 'carry', 'lstep', 'k78'], honban: ['add', 'pi', 'sub3', 'rem', 'imp', 'inv2', 'fred', 'fdec', 'long', 'ftall'], plain: ['add', 'pi', 'sub3', 'fred', 'fdec', 'long', 'ftall', 'inv2'],
     kid: ['kuku', 'add', 'sub', 'kuku1', 'twin', 'div'], big: ['fadd', 'long', 'fdec', 'inv', 'fred', 'ftall'],
+    mixed: ['mix1', 'mix2', 'imp2', 'dfrac'],
     frac: ['fadd', 'fred', 'fdec', 'fd3', 'fmid'],
   };
   var learn = KG.Learn ? KG.Learn.create(grade) : null;
@@ -81,11 +90,11 @@ function pageMain() {
   var profile = { id: 'guest', grade: grade, settings: { helpStop: q.get('stopped') ? { help: Number(q.get('stopped')) } : undefined }, learn: {} };
   var stopText = q.get('stop') === '1' ? (grade > 3 ? '時計 ストップ' : 'とけい ストップ') : q.get('stop');
   var help = useHelp ? KG.Help.create({ view: view, pad: pad, grade: grade, stop: stopText ? { text: stopText, profile: profile, key: 'help' } : null, root: q.get('root') === '1' ? $('foot') : null, onChange: function (lv, info) { G.changes.push([lv, info.by]); G.lines.push([lv, info.line, info.by]); } }) : null;
-  if (help) help.opts({ auto: q.get('auto') !== '0', button: q.get('button') !== '0', toku: q.get('toku') === '1' });
+  if (help) help.opts({ auto: q.get('auto') !== '0', button: q.get('button') !== '0', toku: q.get('toku') === '1', still: q.get('still') === '1' });
   var blind = q.get('blind') === '1', answers = [];
   if (q.get('root') === '1') app.classList.add('hp-foot');
 
-  var list = [], cur = null, stats = { n: 0, ok: 0, miss: 0, combo: 0 }, scene = 'play', nao = KG.Naoshi ? KG.Naoshi.collect() : null, per = Number(q.get('n') || 6), clock = 0;
+  var list = [], cur = null, stats = { n: 0, ok: 0, miss: 0, combo: 0 }, scene = 'play', skip = q.get('skip') ? q.get('skip') === '1' : false, nao = KG.Naoshi ? KG.Naoshi.collect({ skipFixed: skip }) : null, per = Number(q.get('n') || 6), clock = 0;
   function make(name) { var p = Object.assign({}, A[name]); if (q.get('nostep') === '1') p.step = p.steps = null; return p; }
   function fill() {
     var set = q.get('set') || (grade > 3 ? 'big' : 'kid'), i;
@@ -121,7 +130,7 @@ function pageMain() {
     var now = performance.now();
     cur = { p: p, par: par, judge: KG.Judge.create(p, blind ? { blind: true } : { keep: q.get('keep') !== '0', tail: 700 }), shownAt: now, firstAt: null, idleFrom: now, revealed: false, assisted: false };
     view.show(p, { blind: blind });
-    if (help) help.start(p, cur.judge, par, clock);
+    if (help) help.start(p, cur.judge, par, clock, q.get('first') === '0' ? { first: false } : null);
     log('problem', { key: p.key });
   }
   // ---- 組み込みの見本：「本番」。打った字を出すだけ。「決定」で判定し、合っていたかは言わずに すぐ次へ
@@ -159,12 +168,15 @@ function pageMain() {
   function reveal(now) { cur.revealed = true; view.reveal(); pad.hint(cur.judge.assist(now)); log('reveal', { key: cur.p.key }); }
   function solved(now) {
     var c = cur, j = c.judge, lv = help ? help.level : c.revealed ? 3 : c.assisted ? 2 : 0;
+    // ---- 組み込みの見本：数え方は KG.Help.howOf に1本化。直した式・写した式は、次の式の下に 1.5 秒残す
+    var asked = !!help && help.asked, how = KG.Help.howOf({ misses: j.misses, help: lv, asked: asked, slip: j.quickFix });
+    if (help && q.get('echo') !== '0' && ((j.misses > 0 && !j.quickFix) || lv >= 3)) help.echo(c.p, { kind: lv >= 3 ? 'copied' : 'fixed' });
     stats.n++;
     if (j.misses === 0 && lv < 2) { stats.ok++; stats.combo++; }
     if (nao) nao.done(c.p, { misses: j.misses, help: lv, slip: j.quickFix });
-    if (learn && c.p.skill !== 'demo') KG.Learn.report(learn, c.p, { ms: now - c.shownAt, firstKeyMs: c.firstAt - c.shownAt, misses: j.misses, wrong: j.wrong, quickFix: j.quickFix, revealed: lv >= 3, assisted: lv === 2, help: lv, now: Date.now() });
-    log('correct', { key: c.p.key, ms: Math.round(now - c.shownAt), rank: 'A', help: lv, misses: j.misses });
-    G.last = { key: c.p.key, help: lv, misses: j.misses, quickFix: j.quickFix };
+    if (learn && c.p.skill !== 'demo') KG.Learn.report(learn, c.p, { ms: now - c.shownAt, firstKeyMs: c.firstAt - c.shownAt, misses: j.misses, wrong: j.wrong, quickFix: j.quickFix, revealed: lv >= 3, assisted: lv === 2, help: lv, asked: asked, now: Date.now() });
+    log('correct', { key: c.p.key, ms: Math.round(now - c.shownAt), rank: 'A', help: lv, asked: asked, how: how, misses: j.misses });
+    G.last = { key: c.p.key, help: lv, asked: asked, how: how, misses: j.misses, quickFix: j.quickFix };
     next();
   }
   function result() {
@@ -191,24 +203,24 @@ function pageMain() {
       });
       box.appendChild(h);
     }
-    var l = KG.Naoshi && KG.Naoshi.list(nao.items, { max: Number(q.get('max') || 3), grade: grade, onStart: naoshi });
+    var l = KG.Naoshi && KG.Naoshi.list(nao.items, { max: q.get('max') ? Number(q.get('max')) : grade > 3 ? 3 : 0, grade: grade, onStart: naoshi });
     if (l) box.appendChild(l);
   }
   function naoshi() {
-    KG.Naoshi.open({ host: app, learn: learn, items: nao.left(), max: q.get('max') ? Number(q.get('max')) : 0, grade: grade, padSide: side, symbols: grade > 3 ? ['.', '/'] : [],
+    KG.Naoshi.open({ host: app, learn: learn, items: nao.left(q.get('max') ? Number(q.get('max')) : 0), max: q.get('max') ? Number(q.get('max')) : 0, grade: grade, scene: q.get('scene') === '1', onAsk: function (x) { G.asks.push([x.i, x.n, x.again]); }, onSolve: function (x) { G.solves.push([x.i, x.n, x.last, x.how]); }, padSide: side, symbols: grade > 3 ? ['.', '/'] : [],
       sfx: { ok: function (k) { G.sfx.push('ok' + k); }, miss: function () { G.sfx.push('miss'); }, key: function () { G.sfx.push('key'); }, done: function () { G.sfx.push('done'); }, stamp: function () { G.sfx.push('stamp'); } },
       onDone: function (r) { G.done = r; log('naoshidone', {}); drawResult(); } });
   }
-  KG.Platform.onTap($('again'), function () { scene = 'play'; app.setAttribute('data-scene', 'play'); stats = { n: 0, ok: 0, miss: 0, combo: 0 }; nao = KG.Naoshi.collect(); answers = []; fill(); next(); });
+  KG.Platform.onTap($('again'), function () { scene = 'play'; app.setAttribute('data-scene', 'play'); stats = { n: 0, ok: 0, miss: 0, combo: 0 }; nao = KG.Naoshi.collect({ skipFixed: skip }); answers = []; fill(); next(); });
 
-  var G = window.HP = { changes: [], lines: [], sfx: [], profile: profile, answers: function () { return answers; }, done: null, last: null, help: help, view: view, pad: pad, problems: A, cur: function () { return cur; }, nao: function () { return nao; }, naoshi: naoshi, learn: learn, asleepAt: null, log: log };
+  var G = window.HP = { changes: [], lines: [], sfx: [], asks: [], solves: [], profile: profile, answers: function () { return answers; }, done: null, last: null, help: help, view: view, pad: pad, problems: A, cur: function () { return cur; }, nao: function () { return nao; }, naoshi: naoshi, learn: learn, asleepAt: null, log: log };
   window.__KG = {
     game: 'help', events: ev, perf: KG.Platform.perf,
     state: function () {
       var s = KG.Naoshi && KG.Naoshi.state();
       if (s) return Object.assign({ player: 'guest', stats: stats }, s);
-      return { scene: scene, player: 'guest', typed: cur ? cur.judge.count : 0, fork: forkNow ? forkNow.map(function (f) { var r = f.el.getBoundingClientRect(); return { id: f.id, kind: f.kind, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }) : null, accepting: scene === 'play' && !!cur && !KG.Platform.paused && performance.now() >= cur.judge.ignoreUntil, stats: stats,
-        problem: cur ? { key: cur.p.key, text: cur.p.text, keys: cur.judge.keys.slice(), blind: blind, line: help ? help.line : 0, lines: help ? help.lines : 0, tier: cur.p.tier, review: false, skill: cur.p.skill, revealed: help ? help.level >= 3 : cur.revealed, shownAt: cur.shownAt, timed: false, help: help ? help.level : undefined } : null };
+      return { scene: scene, player: 'guest', still: help ? help.state().still : false, echo: help ? help.state().echo : '', typed: cur ? cur.judge.count : 0, fork: forkNow ? forkNow.map(function (f) { var r = f.el.getBoundingClientRect(); return { id: f.id, kind: f.kind, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }) : null, accepting: scene === 'play' && !!cur && !KG.Platform.paused && performance.now() >= cur.judge.ignoreUntil, stats: stats,
+        problem: cur ? { key: cur.p.key, text: cur.p.text, keys: cur.judge.keys.slice(), blind: blind, line: help ? help.line : 0, lines: help ? help.lines : 0, tier: cur.p.tier, review: false, skill: cur.p.skill, revealed: help ? help.level >= 3 : cur.revealed, shownAt: cur.shownAt, timed: false, help: help ? help.level : undefined, asked: help ? help.asked : undefined } : null };
     },
   };
   pad.onKey(onKey);

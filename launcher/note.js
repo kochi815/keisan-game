@@ -43,12 +43,13 @@
   V.arrow = function () { return h('i', 'gr-arrow'); };
   // 数字＋小さな単位
   V.withUnit = function (numText, unit, cls) { var s = h('span', 'gr-num' + (cls ? ' ' + cls : ''), numText); s.appendChild(h('span', 'gr-unit', unit)); return s; };
-  // 式の文字列（'2/3 + 1/4（小数で）'）を、分数だけ上下に積んで入れる。「（小数で）」「を約分」のような注は、小さい字で横に
+  // 式の文字列（'2/3 + 1/4（小数で）'・帯分数 '1と1/2 − 3/4'）を、分数だけ上下に積んで入れる。「（小数で）」「を約分」のような注は、小さい字で横に
   V.mathInto = function (el, text) {
-    KG.LauncherText.math(text).split(/(\d+\/\d+|（[^）]*で）|を約分)/).forEach(function (part) {
-      var m = /^(\d+)\/(\d+)$/.exec(part);
+    KG.LauncherText.math(text).split(/(\d+と\d+\/\d+|\d+\/\d+|（[^）]*で）|を約分)/).forEach(function (part) {
+      var m = /^(?:(\d+)と)?(\d+)\/(\d+)$/.exec(part);
       if (!m) { if (part) el.appendChild(/^[（を]/.test(part) ? h('small', 'gr-mnote', part) : doc.createTextNode(part)); return; }
-      el.appendChild(add(h('span', 'gr-frac'), h('i', '', m[1]), h('i', '', m[2])));
+      if (m[1]) el.appendChild(h('span', 'gr-whole', m[1]));
+      el.appendChild(add(h('span', 'gr-frac'), h('i', '', m[2]), h('i', '', m[3])));
     });
     return el;
   };

@@ -10,6 +10,11 @@
  *      nao.items … 全部（{ problem, key, misses, help, fixed, weight, set, peek }）／ nao.left() … これから直すもの（重い順）／ nao.count()
  *      nao.rest() … 今回の1組に入らず、つぎの回に回るものの数
  *
+ *    第9版：KG.Naoshi.collect({ skipFixed: true })（小2・友だち）… 自分で直した式（まちがえたあと、答えを見ずに解けた）は のせない。のせるのは、答えを見て写した式だけ。
+ *      nao.items には控えてあるが（item.self）、count()・left()・list・open には出てこない。「あと5もん なおせば とれる」のように数が要るときは
+ *      nao.left(5)／list(nao.items, { max: 5 })／open({ items: nao.left(5), max: 5 }) … 足りない分だけ、自分で直した式を足す（max を書いたときだけ）。
+ *      items: nao.left() のまま max: 5 と書いても、足りない分は足す。
+ *
  * 2. 結果に並べる（答えは かくす）
  *      host.appendChild(KG.Naoshi.list(nao.items, { grade: 2, onStart: function () { … open … } }));
  *    見出し「きょうの なおし／今日の直し」・式（答えの所は □）。行を押すと、その1つだけ答えが見える（もう一度押す・ほかの行を押すと かくれる）。直したものは 答えと印。
@@ -32,7 +37,19 @@
  *    直せたものは、渡した items の要素の fixed を true にする（結果にもどって list を作り直せば、印が付く）。
  *    KG.Learn.report は、1問解くたびに、この中で呼ぶ（naoshi: true。問題数・正答率・★・⚡・復習の箱には数えず、「直せた」の印だけが残る。
  *    あしたの朝は、直せていないものが先に来る）。ゲームは呼ばない。保存（KG.Store）はゲームがする。
- *    ctl = { el, stage（左の場所。キャラクターなどを足してよい）, state(), close() }
+ *    onSolve({ problem, i, n, last, how }) … 1問 自分で直すたび（さいごの1字と同じティック）。i ＝ 何問目か（1〜n）、n ＝ 今回の問題の数、last ＝ これで全部。写した問題では呼ばない。
+ *      （前からの名前 solved・of も同じ値で入っている）
+ *    onAsk({ problem, i, n, again }) … 1問 出すたび（i ＝ 何枚目の問題か 1〜n、again ＝ 答えを見た式の もう1回）
+ *    grand: false … 全部直したときの大きな絵（花まる・金の星）と紙ふぶきを出さない（ことばだけ）
+ *
+ *    第9版：ゲームの場面の上で直す … open({ …, scene: true })。例：門の前で1問直すごとに、門にひびが入る（A の「直して とる！」）
+ *      左は まるごとゲームのもの：札・見出し・ことばを出さない。地の色も塗らない（下の canvas が そのまま見える）。指も すり抜ける。出すのは「おわる」ボタンだけ（quit: false なら それも出さない。ctl.quit() で終われる）
+ *      右は いつもの式とテンキー（地の色つき。下のゲームのテンキーは かくれる。色は --kg-nao-side-bg）
+ *      「あとで もう1回」「今度は答えを見ないで」は、式の下の行に出る。全部直しても、部品は絵もことばも出さない（ゲームが見せる）
+ *      待ち時間：nextMs … 解けてから つぎの式まで（scene では 420）／endMs … さいごの1問のあと onDone まで（scene では 900。門が割れる絵の長さに合わせる）
+ *        KG.Naoshi.open({ host: app, scene: true, learn: L, items: nao.left(5), max: 5, grade: 2, endMs: 1600,
+ *                         onSolve: function (x) { gate.crack(x.i / x.n); if (x.last) gate.burst(); }, sfx: {…}, onDone: function (r) { if (r.all) take(); } });
+ *    ctl = { el, stage（左の場所。キャラクターなどを足してよい）, state(), quit()（「おわる」と同じ）, close() }
  *    KG.Naoshi.state() … 開いている間は { scene: 'naoshi', problem, typed, accepting }、閉じていれば null（__KG.state() にまぜる）
  */
 (function () {
@@ -44,6 +61,8 @@
     END: 1700,             // さいごの ひとことを見せる時間
     END_ALL: 2900,         // ぜんぶ直したとき（絵が描かれて、紙ふぶきが落ちるまで。1.2 秒から、押せば とばせる）
     FRESH: 30000,          // これより最近に答えを見た式は、後ろに回す
+    NEXT_SCENE: 420,       // scene（ゲームの場面の上で直す）：つぎの問題まで。合戦のテンポに近く
+    END_SCENE: 900,        // scene：さいごの1問のあと、onDone まで
     TAIL: 700,             // まちがえた答えの続きを受け流す時間（KG.Judge の tail）
   };
 
@@ -111,10 +130,21 @@
 
   function started(items) { return (items || []).some(function (x) { return x && x.set; }); }
 
+  // 見せてよいもの（重い順）。skipFixed で集めたときは、自分で直した式・もう解けた式を のぞく。need 問に足りなければ、自分で直した式を足す
+  function pick(items, need) {
+    var all = order(items), show, more;
+    if (!items || !items.skipFixed) return all;
+    show = all.filter(function (x) { return x.set || (!x.self && !x.fixed); });
+    if (started(all) || !(need > show.length)) return show;
+    more = all.filter(function (x) { return x.self && !x.fixed; }).slice(0, need - show.length);
+    return order(show.concat(more));
+  }
+
   // ------------------------------------------------------------------ 集める
 
-  function collect() {
-    var items = [];
+  function collect(opt) {
+    var items = [], skip = !!(opt && opt.skipFixed);
+    items.skipFixed = skip;
     function find(key) { for (var i = 0; i < items.length; i++) if (items[i].key === key) return items[i]; return null; }
     var c = {
       items: items,
@@ -126,6 +156,7 @@
         it.misses += o.misses || 0;
         it.help = Math.max(it.help, o.help || 0);
         it.fixed = !!o.fixed;
+        it.self = skip && !(o.help >= 3);         // 自分で直した（まちがえたが、答えは見ていない）
         it.at = wall();
         return it;
       },
@@ -138,9 +169,10 @@
         return it;
       },
       // なおしを始めたあとは、今回の1組の のこりだけ（直し終わったのに、つぎの3つが出てこない）
-      left: function () { var on = started(items); return order(items).filter(function (x) { return !x.fixed && (!on || x.set); }); },
-      rest: function () { var on = started(items); return on ? items.filter(function (x) { return !x.fixed && !x.set; }).length : 0; },
-      count: function () { return items.length; },
+      // need（skipFixed のときだけ）… この数に足りなければ、自分で直した式も足す
+      left: function (need) { var on = started(items), a = pick(items, need).filter(function (x) { return !x.fixed && (!on || x.set); }); a.from = items; return a; },
+      rest: function () { var on = started(items); return on ? items.filter(function (x) { return !x.fixed && !x.set && !x.self; }).length : 0; },
+      count: function () { return pick(items).length; },
     };
     return c;
   }
@@ -149,11 +181,11 @@
 
   function list(items, o) {
     o = o || {};
-    var T = words(o.grade), all = order(items), on = started(all), hide = o.hide !== false;
+    var T = words(o.grade), all = pick(items, o.max), on = started(all), hide = o.hide !== false;
     var show = on ? all.filter(function (x) { return x.set; }) : all.slice(0, maxOf(o));
     if (!show.length) return null;
     var left = all.filter(function (x) { return !x.fixed && show.indexOf(x) < 0; }).length, clear = on && show.every(function (x) { return x.fixed; });
-    var root = el('div', 'kg-naoshi' + (clear ? ' kg-naoshi-clear' : ''));
+    var root = el('div', 'kg-naoshi' + (clear ? ' kg-naoshi-clear' : '') + (o.grade > 3 ? '' : ' kg-kid'));
     root.setAttribute('data-n', String(show.length));
     var head = el('div', 'kg-naoshi-head');
     head.appendChild(el('b', '', clear ? T.all : T.list));
@@ -209,8 +241,9 @@
 
   function open(o) {
     if (active) active.close();
-    var T = words(o.grade), P = KG.Platform, sfx = o.sfx || {};
-    var every = order(o.items), on = started(every), todo = every.filter(function (x) { return !x.fixed && (!on || x.set); });
+    var T = words(o.grade), P = KG.Platform, sfx = o.sfx || {}, scene = !!o.scene;
+    var src = o.items && o.items.from && o.max > o.items.length && !started(o.items.from) ? o.items.from : o.items;       // nao.left() のまま max: 5 と書いても、足りない分を足す
+    var every = pick(src, o.max), on = started(every), todo = every.filter(function (x) { return !x.fixed && (!on || x.set); });
     var items = on ? todo : (todo.length ? todo : every).slice(0, maxOf(o));
     // 今回の1組に入らず、つぎの回に回るもの（とちゅうで やめて開き直したときは、はじめに数えた数）
     var rest = on ? (items[0] || {}).rest | 0 : Math.max(0, todo.length - items.length);
@@ -226,13 +259,13 @@
     items.forEach(function (x) { res.items.push({ problem: x.problem, key: x.key, solved: false, help: 0, misses: 0, peek: !!x.peek }); });
 
     // ---- 画面
-    var root = el('div', 'kg-nao');
+    var root = el('div', 'kg-nao' + (scene ? ' kg-nao-scene' : ''));
     root.setAttribute('data-side', left ? 'left' : 'right');
     root.setAttribute('data-n', String(items.length));
     var stage = el('div', 'kg-nao-stage'), side = el('div', 'kg-nao-side');
-    stage.appendChild(el('div', 'kg-nao-title', o.title || T.title));
+    if (!scene) stage.appendChild(el('div', 'kg-nao-title', o.title || T.title));
     var cardsEl = el('div', 'kg-nao-cards'), cards = [];
-    items.forEach(function (x) {
+    if (!scene) items.forEach(function (x) {
       var c = el('div', 'kg-nao-card'), eq = el('span', 'kg-nao-card-eq'), st = el('span', 'kg-nao-star');
       eq.appendChild(KG.ProblemView.equation(x.problem, { answer: false }));
       st.innerHTML = STAR;
@@ -240,13 +273,12 @@
       cardsEl.appendChild(c);
       cards.push({ el: c, eq: eq, star: st });
     });
-    stage.appendChild(cardsEl);
     var word = el('div', 'kg-nao-word');
-    stage.appendChild(word);
+    if (!scene) { stage.appendChild(cardsEl); stage.appendChild(word); }
     var quit = el('button', 'kg-btn kg-btn-small kg-btn-sub kg-nao-quit', T.quit);
     quit.type = 'button';
     quit.setAttribute('data-kg-act', 'naoshi-quit');
-    stage.appendChild(quit);
+    if (o.quit !== false) stage.appendChild(quit);
     var panel = el('div', 'kg-nao-panel'), eqBox = el('div', 'kg-nao-eq'), padBox = el('div', 'kg-nao-pad');
     panel.appendChild(eqBox); side.appendChild(panel); side.appendChild(padBox);
     root.appendChild(stage); root.appendChild(side);
@@ -299,13 +331,14 @@
       cur.p = p;
       judge = KG.Judge.create(p, { keep: true, tail: TUNE.TAIL });
       cards.forEach(function (c, i) { c.el.classList.toggle('kg-now', i === cur.i); });
+      if (typeof o.onAsk === 'function') o.onAsk({ problem: cur.it.problem, i: cur.i + 1, n: items.length, again: cur.again });
       word.textContent = cur.again ? T.again : '';
       word.className = 'kg-nao-word' + (cur.again ? ' kg-soft' : '');
       view.show(p);
       shownAt = wall(); firstKeyAt = null; pausedHere = false;
       var par = {};
       try { par = o.learn ? KG.Learn.par(o.learn, p) : {}; } catch (e) { /* 目安が無くても進められる */ }
-      help.start(p, judge, par, shownAt);
+      help.start(p, judge, par, shownAt, { note: scene && cur.again ? T.again : '' });
       if (!cur.again) res.asked++;
       phase = 'ask';
       event('problem', { key: p.key, skill: p.skill });
@@ -337,35 +370,36 @@
     }
 
     function solved(now) {
-      var lv = help.level, good = lv < 3, rec = res.items[cur.i], card = cards[cur.i];
+      var lv = help.level, how = KG.Help.howOf({ misses: judge.misses, help: lv, asked: help.asked, slip: judge.quickFix }), good = lv < 3, rec = res.items[cur.i], card = cards[cur.i];
       phase = 'gap';
       if (o.learn) {
         try {
           KG.Learn.report(o.learn, cur.p, {
             ms: now - shownAt, firstKeyMs: (firstKeyAt || now) - shownAt, misses: judge.misses, wrong: judge.wrong, quickFix: judge.quickFix,
-            revealed: lv >= 3, assisted: lv === 2, help: lv, noTime: true, naoshi: true, now: Date.now(),
+            revealed: lv >= 3, assisted: lv === 2, help: lv, asked: help.asked, noTime: true, naoshi: true, now: Date.now(),
           });
         } catch (e) { console.warn('KG.Naoshi report', e); }
       }
       rec.help = Math.max(rec.help, lv);
       rec.misses += judge.misses;
-      event('correct', { key: cur.p.key, ms: Math.round(now - shownAt), rank: null, misses: judge.misses, help: lv, revealed: lv >= 3, solved: good });
+      event('correct', { key: cur.p.key, ms: Math.round(now - shownAt), rank: null, misses: judge.misses, help: lv, asked: help.asked, how: how, revealed: lv >= 3, solved: good });
       view.ok();
       if (good) {
         rec.solved = true;
         cur.it.fixed = true;
         res.solved++;
         play('ok', res.solved, items.length);
-        gold(card, cur.p);
-        say(lv > 0 ? T.hint : T.ok[(res.solved - 1) % T.ok.length], 'kg-gold');
-        if (typeof o.onSolve === 'function') o.onSolve({ problem: cur.it.problem, solved: res.solved, of: items.length });
+        if (card) gold(card, cur.p);
+        say(how === 'seen' ? T.hint : T.ok[(res.solved - 1) % T.ok.length], 'kg-gold');
+        if (typeof o.onSolve === 'function') o.onSolve({ problem: cur.it.problem, i: res.solved, n: items.length, last: res.solved >= items.length, how: how, solved: res.solved, of: items.length });
       } else {
         play('copy');
         if (!cur.again) queue.push({ it: cur.it, i: cur.i, again: true });
         say(cur.again ? T.none : T.seen, 'kg-soft');
       }
-      card.el.classList.remove('kg-now');
-      later(good ? TUNE.NEXT : TUNE.NEXT + 300, ask);
+      if (card) card.el.classList.remove('kg-now');
+      if (scene && queue.length && (judge.misses > 0 || !good)) help.echo(cur.p, { kind: good ? 'fixed' : 'copied' });
+      later((o.nextMs > 0 ? o.nextMs : scene ? TUNE.NEXT_SCENE : TUNE.NEXT) + (good ? 0 : 300), ask);
     }
 
     // 光の玉が、答えのわくから札へ飛んで、金の印になる
@@ -419,8 +453,9 @@
       if (rest) word.appendChild(el('small', 'kg-nao-rest', T.rest(rest)));
       play('done', res);
       endAt = wall();
-      if (res.all) grand();
-      later(res.all ? TUNE.END_ALL : TUNE.END, close);
+      var big = res.all && !scene && o.grand !== false;
+      if (big) grand();
+      later(o.endMs >= 0 ? o.endMs : scene ? TUNE.END_SCENE : big ? TUNE.END_ALL : TUNE.END, close);
     }
 
     // ぜんぶ直した：札の金の星が まん中へ集まって、1つの大きな絵になる（小2は花まる、小5は大きな金の星）。紙ふぶき
@@ -475,7 +510,7 @@
       if (an) an.onfinish = gone; else gone();
     }
     // さいごの ひとことは、押せば とばせる
-    function skip() { if (phase === 'end' && wall() - endAt > (res.all ? 1200 : 450)) close(); }
+    function skip() { if (phase === 'end' && !scene && wall() - endAt > (res.all ? 1200 : 450)) close(); }
 
     function close() {
       if (dead) return;
@@ -498,12 +533,13 @@
       el: root,
       stage: stage,
       result: res,
+      quit: function () { finish(true); },
       close: close,
       state: function () {
         var p = phase === 'ask' && cur ? cur.p : null;
         return {
           scene: 'naoshi',
-          problem: p ? { key: p.key, text: p.text, keys: p.answer.keys.slice(), tier: p.tier, review: false, skill: p.skill, revealed: help.level >= 3, shownAt: shownAt, timed: false, help: help.level } : null,
+          problem: p ? { key: p.key, text: p.text, keys: p.answer.keys.slice(), tier: p.tier, review: false, skill: p.skill, revealed: help.level >= 3, shownAt: shownAt, timed: false, help: help.level, line: help.line, lines: help.lines, asked: help.asked } : null,
           typed: judge && p ? judge.count : 0,
           accepting: open1() && wall() >= judge.ignoreUntil,
         };

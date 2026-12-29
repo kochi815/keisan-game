@@ -18,7 +18,11 @@
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
   function T() { return NB.Tune; }
-  function groups(grade) { return grade >= 4 ? T().TOKU.g5 : T().TOKU.g2; }
+  // ★ 中身（どの計算か）は KG.Learn.TOKU が正（特訓の名前と、出るものを いつも合わせる）。ならび順は tune.js
+  function groups(grade) {
+    var L = globalThis.KG && globalThis.KG.Learn, by = L && L.TOKU ? (grade >= 4 ? L.TOKU.g5 : L.TOKU.g2) : null;
+    return (grade >= 4 ? T().TOKU.g5 : T().TOKU.g2).map(function (g) { return { id: g.id, skills: by && by[g.id] ? by[g.id] : g.skills }; });
+  }
   // DAN ＝ 一覧には並べない組（ランチャーの九九の表から ?go=toku:kuku7 で入る、その段だけの15問）
   function find(grade, id) {
     var m = /^kuku([2-9])$/.exec(id);
@@ -27,7 +31,7 @@
   }
 
   function list(save, learn, grade, now, sm) {
-    if (!((save.flights || 0) >= (grade >= 4 ? T().DOCK_AT_G5 : T().DOCK_AT).toku)) return [];
+    if (!(NB.Meta.runs(save) >= (grade >= 4 ? T().DOCK_AT_G5 : T().DOCK_AT).toku)) return [];
     var by = {}, f = save.flights || 0;
     try { sm = sm || globalThis.KG.Learn.summary(learn, now); } catch (e) { return []; }
     sm.skills.forEach(function (s) { by[s.id] = s; });

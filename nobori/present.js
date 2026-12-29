@@ -4,6 +4,8 @@
  *   かざり：空から回りながら落ちてきて（0.5秒）、いっしょに とんだ子が身につける → よろこぶ。下に「つぎは ◯◯（つぎの 1回で もらえる！）」。
  *   なかま：その子が とびこんできて よろこぶ。「この子で とぶ！」で、つぎの回から その子に。
  *   図鑑：その絵を1まい大きく。
+ *   ◆ 小5は「付ける／あとで」を えらべる（あとで ＝ 前のかざりのまま。もらった物は「ずかん・かざり」に入っている）。小2は「つぎへ」だけ（付いたまま）。
+ *   ◆ 乗り物（ロケット・紙ひこうき・グライダー）は、どうぶつとは べつの見せ方：下から とんできて、光の線が機体を ぬりかえる／部品が がちっと付く／炎が 色を変えて ふき出す。
  * 絵は この画面の canvas 1まい（出ている間、うしろの空は描かない。main.js）。押すボタンは DOM。計算・記録には関係しない。
  *
  *   NB.Present.init({ tx, profile })
@@ -27,7 +29,7 @@
     if (!c) return null;
     c.charas.forEach(function (id) { list.push({ kind: 'chara', id: id }); });
     if (c.moon) list.push({ kind: 'moon', id: NB.Collect.destOf(c.moon - 1).id });
-    if (c.deco) list.push({ kind: 'deco', id: c.deco });
+    if (c.deco) list.push({ kind: 'deco', id: c.deco, was: c.decoWas || '' });
     c.zoo.slice().reverse().forEach(function (id) { list.push({ kind: 'zoo', id: id }); });
     if (!list.length) return null;
     list.sort(function (a, b) { return RANK.indexOf(a.kind) - RANK.indexOf(b.kind); });
@@ -35,7 +37,7 @@
     return out;
   }
 
-  function nameOf(o) { return o.kind === 'deco' ? NB.Deco.name(o.id, profile.grade) : o.kind === 'chara' ? tx.charas[o.id] : o.kind === 'moon' ? tx.dests[o.id] : tx.zoo[o.id]; }
+  function nameOf(o) { return o.kind === 'deco' ? NB.Deco.name(o.id, NB.Render.charaId(), profile.grade) : o.kind === 'chara' ? tx.charas[o.id] : o.kind === 'moon' ? tx.dests[o.id] : tx.zoo[o.id]; }
   function button(act, cls, text, fn) { var b = el('button', cls, text); b.type = 'button'; b.setAttribute('data-kg-act', act); offs.push(KG.Platform.onTap(b, fn, { on: 'up' })); return b; }
 
   function open(o, onClose) {
@@ -44,18 +46,21 @@
     cv = $('preCv'); g = cv.getContext('2d'); Art = NB.Art; bits.length = 0;
     // 身につける前の すがた（落ちてくる間は、これまでのかざりのまま）
     d = S.save.deco ? S.save.deco.on : {}; for (k in d) on[k] = d[k];
-    if (o.kind === 'deco') on[NB.Deco.get(o.id).slot] = '';
-    cur = { o: o, t: 0, hit: false, on: on, wear: d, chara: o.kind === 'chara' ? o.id : NB.Render.charaId(), done: onClose, joy: -9 };
+    if (o.kind === 'deco') on[NB.Deco.get(o.id).slot] = o.was || '';
+    cur = { o: o, t: 0, hit: false, on: on, wear: d, chara: o.kind === 'chara' ? o.id : NB.Render.charaId(), done: onClose, joy: -9, ride: o.kind === 'deco' && NB.Deco.rides(NB.Render.charaId()) };
     acts.textContent = ''; n = $('preNext'); n.textContent = ''; n.classList.remove('nb-on');
     if (o.kind === 'chara') {
       acts.appendChild(button('present-fly', 'kg-btn kg-btn-big', tx.flyWith, function () { finish(true); }));
       acts.appendChild(button('present-ok', 'kg-btn kg-btn-small kg-btn-sub', tx.gotLater, function () { finish(false); }));
+    } else if (o.kind === 'deco' && profile.grade >= 4) {
+      acts.appendChild(button('present-ok', 'kg-btn kg-btn-big', tx.wearIt, function () { finish(false); }));
+      acts.appendChild(button('present-later', 'kg-btn kg-btn-small kg-btn-sub', tx.gotLater, function () { if (cur && cur.t >= 0.7) NB.Game._.decoLater(o.id, o.was); finish(false); }));
     } else acts.appendChild(button('present-ok', 'kg-btn kg-btn-big', tx.gotGo, function () { finish(false); }));
     // つぎに もらえるもの：影と「つぎの 1回で もらえる！」（かざりのときだけ）
     if (o.kind === 'deco') {
       nx = NB.Deco.next(S.save, profile.grade);
       if (nx) {
-        n.appendChild(NB.Home.shadow(NB.Deco.icon(nx.id), 74));
+        n.appendChild(NB.Home.shadow(NB.Deco.icon(nx.id, 0, cur.chara), 74));
         k = el('span', ''); k.appendChild(el('small', '', tx.gotNext + ' ' + nx.name)); k.appendChild(el('b', '', nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left))); n.appendChild(k);
         n.classList.toggle('nb-soon', nx.left <= 1);
         n.classList.add('nb-on');
@@ -64,8 +69,9 @@
     box.classList.add('nb-on');
     $('app').setAttribute('data-present', '1');           // うしろのテンキーは かくす（押せないものを見せない）
     box.setAttribute('data-kind', o.kind);
+    box.setAttribute('data-two', o.kind === 'deco' && profile.grade >= 4 && NB.Deco.next(S.save, profile.grade) ? '1' : '0');
     KG.Platform.tapGuard(500);
-    NB.Sfx.present(o.kind);
+    NB.Sfx.present(o.kind, cur.ride);
     NB.Game._.ev('present', { kind: o.kind, id: o.id, rest: o.rest.length });
   }
   function close() { offs.forEach(function (f) { try { f(); } catch (e) { /* ない */ } }); offs = []; $('present').classList.remove('nb-on'); $('app').removeAttribute('data-present'); cur = null; }
@@ -86,6 +92,32 @@
   }
   function textFit(str, size, font, max) { g.font = Math.round(size) + 'px ' + font; var w = g.measureText(str).width; return w > max ? size * max / w : size; }
   function spark(x, y, u) { var i, a, v, c = ['#ffe066', '#ff9fcf', '#8fe8ff', '#b6ffa8', '#ffffff']; for (i = 0; i < 46; i++) { a = i * TAU / 46 + Math.random() * 0.2; v = (260 + 420 * Math.random()) * u; bits.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 160 * u, s: (8 + 12 * Math.random()) * u, r: Math.random() * 6, w: (Math.random() - 0.5) * 9, c: c[i % 5], t: 0, L: 1.5 + Math.random() * 1.3, star: i % 2 }); } }
+  // ---- ◆ 乗り物
+  // 下へ流れる光の線（とんでいる最中に つけかえる）
+  function speedLines(W, Hh, u, t) {
+    var i, x, y, v, l; g.lineCap = 'round';
+    for (i = 0; i < 34; i++) { x = W * ((i * 0.6180339) % 1); v = 0.7 + ((i * 37) % 10) / 10; l = (90 + 150 * v) * u; y = ((t * (900 + 900 * v) * u + i * 211 * u) % (Hh + l * 2)) - l; g.strokeStyle = i % 5 ? 'rgba(190,220,255,0.22)' : 'rgba(255,236,160,0.4)'; g.lineWidth = (1.6 + 2.2 * v) * u; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - l); g.stroke(); }
+  }
+  function drawRide(cx, feet, big, u, t, HIT, ease, W, Hh) {
+    var id = cur.chara, o = cur.o, slot = NB.Deco.get(o.id).slot, A = Art.chara[id], p = clamp(t / HIT, 0, 1), sp = Art.spr, m, y, wipe = clamp((t - HIT) / 0.55, 0, 1), top, h, k, roll = cur.hit ? clamp((t - HIT - 0.75) / 0.7, 0, 1) : 0;
+    y = feet - 34 * u + (1 - p) * (1 - p) * (Hh * 0.7) - 9 * u * Math.sin(t * 2.3);
+    m = NB.Moves.of(id, { t: t, mode: 'hover', ft: t, p: p, typed: 0, think: 0, land: 99, slip: 99, joy: 99, poke: 99, pk: 0, gear: 4, blink: false });
+    m.parts.legs = 0; m.parts.flame = (cur.hit ? 1.05 : 1.35) + 0.12 * Math.sin(t * 30) + (slot === 'tail' && cur.hit ? 0.5 * Math.max(0, 1 - (t - HIT) / 0.6) : 0); m.x = 0; m.y = 0;
+    m.rot = 0.05 * Math.sin(t * 1.7); if (id === 'hikouki') m.sy = 1;
+    if (roll > 0 && roll < 1 && id !== 'hikouki') m.sx = Math.cos(roll * roll * (3 - 2 * roll) * TAU);      // 見せびらかすように くるりと1回転
+    function one(on) { NB.RenderChara.rig(g, id, cx, y, big, false, m, 1, 1, 0, 0, on, t, true); }
+    if (!cur.hit) { one(cur.on); return; }
+    if (slot === 'neck' && wipe < 1) {
+      // 光の線が 下から上へ：通ったあとが 新しい色
+      h = (A.top + 40) * big; top = y + 30 * big - h * wipe;
+      one(cur.on);
+      g.save(); g.beginPath(); g.rect(0, top, W, Hh); g.clip(); one(cur.wear); g.restore();
+      g.globalAlpha = 0.95; k = 150 * u; g.drawImage(sp.wave, 0, 0, sp.wave.width, sp.wave.height, cx - 210 * u, top - k / 2, 420 * u, k); g.globalAlpha = 1;
+    } else one(cur.wear);
+    // もらった部品そのものを、となりに大きく
+    k = 190 * u * ease; g.save(); g.translate(cx - 315 * u, Hh * 0.42 + Math.sin(t * 2.6) * 8 * u); g.rotate(Math.sin(t * 1.7) * 0.06); g.globalAlpha = 0.9; g.drawImage(sp.glow, -k * 0.95, -k * 0.95, k * 1.9, k * 1.9); g.globalAlpha = 1; g.drawImage(NB.Deco.icon(o.id, 200, id), -k / 2, -k / 2, k, k); g.restore();
+  }
+
   function frame(dt) {
     if (!cur) return;
     var W = cv.clientWidth, Hh = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1), o = cur.o, sp = Art.spr;
@@ -96,17 +128,19 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // 地：夜の色に、まん中から光（かざり＝こい青、なかま＝むらさき、図鑑の絵・月＝みどりがかった青）
     var gr = g.createRadialGradient(cx, Hh * 0.45, 20 * u, cx, Hh * 0.45, W * 0.62);
-    var bc = o.kind === 'chara' ? ['#c07ae0', '#7038a4', '#2a1256'] : o.kind === 'deco' ? ['#5a63d0', '#2c3494', '#151a55'] : ['#46a8c8', '#1f5f94', '#0c2450'];
+    var bc = cur.ride ? ['#3f7fe8', '#1b3f9c', '#081240'] : o.kind === 'chara' ? ['#c07ae0', '#7038a4', '#2a1256'] : o.kind === 'deco' ? ['#5a63d0', '#2c3494', '#151a55'] : ['#46a8c8', '#1f5f94', '#0c2450'];
     gr.addColorStop(0, bc[0]); gr.addColorStop(0.55, bc[1]); gr.addColorStop(1, bc[2]);
     g.fillStyle = gr; g.fillRect(0, 0, W, Hh);
+    if (cur.ride) speedLines(W, Hh, u, t); else {
     // 回る光のすじ
     g.save(); g.translate(cx, Hh * 0.45); g.rotate(t * 0.22); g.fillStyle = 'rgba(255,232,140,' + (0.2 * ease).toFixed(3) + ')'; g.beginPath();
     for (i = 0; i < 12; i++) { a = i * TAU / 12; g.moveTo(0, 0); g.lineTo(Math.cos(a - 0.11) * W, Math.sin(a - 0.11) * W); g.lineTo(Math.cos(a + 0.11) * W, Math.sin(a + 0.11) * W); }
-    g.fill(); g.restore();
+    g.fill(); g.restore(); }
     k = (460 + 26 * Math.sin(t * 3)) * u; g.globalAlpha = 0.25 + 0.6 * ease; g.drawImage(sp.glowWarm, cx - k, Hh * 0.45 - k, k * 2, k * 2); g.globalAlpha = 1;
     // 主役
     if (!cur.hit && t >= HIT) { cur.hit = true; cur.joy = t; spark(cx, o.kind === 'deco' ? headY + 60 * u : Hh * 0.42, u); }
-    if (o.kind === 'deco' || o.kind === 'chara') {
+    if (cur.ride) drawRide(cx, feet, big, u, t, HIT, ease, W, Hh);
+    else if (o.kind === 'deco' || o.kind === 'chara') {
       var pc = sp.platCloud, pw = pc.w * big * 1.1, ph = pc.h * big * 1.1, q, m, x = cx, y = feet, wear = o.kind === 'chara' ? null : cur.hit ? cur.wear : cur.on;
       g.drawImage(pc, cx - pw / 2, feet - ph * 0.28, pw, ph);
       if (o.kind === 'chara') { p = clamp(t / HIT, 0, 1); x = cx - (1 - p) * W * 0.55; y = feet - Math.sin(p * Math.PI) * 150 * u; }      // となりの空から とびこんでくる
@@ -114,12 +148,12 @@
       if (q.joy < 0) q.joy = 99;
       m = NB.Moves.of(cur.chara, q);
       var ch = Art.chara[cur.chara], isTail = o.kind === 'deco' && NB.Deco.get(o.id).slot === 'tail';
-      if (isTail && cur.hit) NB.Deco.wave(g, o.id, x + (m.x + ch.neck[0] - ch.ax) * big, y + (ch.neck[1] - ch.ay - m.y) * big, big, t);      // とんだ あと は、うしろで ゆらす
+      if (isTail && cur.hit) NB.Deco.wave(g, o.id, x + (m.x + ch.neck[0] - ch.ax) * big, y + (ch.neck[1] - ch.ay - m.y) * big, big, t, cur.chara);      // とんだ あと は、うしろで ゆらす
       NB.RenderChara.rig(g, cur.chara, x, y, big, false, m, 1, 1 - (cur.hit ? 0.16 * Math.max(0, 1 - (t - HIT) / 0.2) : 0), 0, 0.06 * Math.sin(t * 2), wear, t, true);
       if (o.kind === 'deco') {
-        if (!cur.hit) { p = t / HIT; k = 200 * u; g.save(); g.translate(cx, -120 * u + (headY + 90 * u + 120 * u) * p * p); g.rotate((1 - p) * -6); g.drawImage(NB.Deco.icon(o.id, 200), -k / 2, -k / 2, k, k); g.restore(); }
+        if (!cur.hit) { p = t / HIT; k = 200 * u; g.save(); g.translate(cx, -120 * u + (headY + 90 * u + 120 * u) * p * p); g.rotate((1 - p) * -6); g.drawImage(NB.Deco.icon(o.id, 200, cur.chara), -k / 2, -k / 2, k, k); g.restore(); }
         else {                                            // もらったものそのものも、となりに大きく（どれが ふえたのか）
-          k = 176 * u * ease; g.save(); g.translate(cx + (isTail ? 300 : -300) * u, Hh * 0.4 + Math.sin(t * 2.6) * 8 * u); g.rotate(Math.sin(t * 1.7) * 0.07); g.globalAlpha = 0.9; g.drawImage(sp.glow, -k * 0.95, -k * 0.95, k * 1.9, k * 1.9); g.globalAlpha = 1; g.drawImage(NB.Deco.icon(o.id, 200), -k / 2, -k / 2, k, k); g.restore();
+          k = 176 * u * ease; g.save(); g.translate(cx + (isTail ? 300 : -300) * u, Hh * 0.4 + Math.sin(t * 2.6) * 8 * u); g.rotate(Math.sin(t * 1.7) * 0.07); g.globalAlpha = 0.9; g.drawImage(sp.glow, -k * 0.95, -k * 0.95, k * 1.9, k * 1.9); g.globalAlpha = 1; g.drawImage(NB.Deco.icon(o.id, 200, cur.chara), -k / 2, -k / 2, k, k); g.restore();
         }
       }
     } else {

@@ -1,14 +1,17 @@
 /*
  * ほしのぼり — ゲームのロジック：場面・1問を出す・キー入力と判定・正解/まちがい・いきおい・飛び方。
  * 毎フレームの進行と1プレイの終わりは frame.js、はらはら（ずり落ちる・ぎりぎり・よける・むかしの自分）は thrill.js、プレイをまたぐ記録は meta.js、
+ * ジャンプの大きさとカメラは flight.js、記録と いっしょに とぶ相手は rival.js、
  * 出題の順番は flow.js、道すじは ways.js、描画は render.js / hud.js、DOM は ui.js、音は sfx.js、助けの段（考え方 → 1けた → 答え）は shared/help.js。
  *
  * 時刻は2種類を使い分ける：
  *   now（performance.now()）… 考えた時間・テスト用フック・KG.Judge。一時停止したぶんは onResume でずらす
  *   S.gt（進んだ dt の合計 ms）… 飛び方・足場。一時停止中は進まない
  *
- * 高さ（第8版。docs/spec-final2.md 4.1）：＋m ＝ 土台（問題の重さ par().w）× 倍率（×1〜×4）× 速さ。はじめの3問だけは だれでも同じ数。5・10・15…れんぞくで大ジャンプ。
- *   倍率は、正解でたまる粒で上がり、まちがえなければ減らない。だから、つづけるほど1歩が大きくなる。
+ * 高さ（第9版。docs/spec-final3.md 4.1）：＋m ＝ 土台（問題の重さ par().w）× 倍率（×1〜×8）× 速さ。はじめの3問だけは だれでも同じ数。5・10・15…れんぞくで大ジャンプ。
+ *   倍率は、正解でたまる粒で上がり、まちがえなければ減らない。だから、つづけるほど1歩が大きくなる。×5 から上で まちがえたら ×4 へ。延長は、1問ごとに高さがふえる。
+ * 助け：数え方は KG.Help.howOf の1つだけ（押していなければ「一発」）。直した式は、つぎの式の下に 1.5 秒 残す（help.echo）。待機・結果では 時間の助けを出さない（help.opts の still）。
+ * はじめての回の小5で ゆっくりな子は、とちゅうから時計なしに切りかわる（slowCheck）。
  * 画面の言葉は report の word だけで決める（rank は一撃の強さだけに使う）。秒は showSec のときだけ出す。
  * 時計は、考えている間は止まる（frame.js の clockRest）：重い問題（item.star）は はじめから、ほかは ふだんの時間をすぎたら。答えると、また動く。
  * 分かれ道（S.fork）：問題のかわりに雲が2つ出る。押すと（chooseFork）、その道の1問が すぐ出る。
@@ -21,7 +24,7 @@
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
-  var T, L, tx, Sfx, Fx, UI, P, M, Th;
+  var T, L, tx, Sfx, Fx, UI, P, M, Th, F;
   var I = {};                    // frame.js・thrill.js と分け合う中身（NB.Game._）
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -34,7 +37,7 @@
   var S = {
     scene: 'title',
     profile: null, save: null, flow: null,
-    mode: 'fly',                 // 'fly'（60びょう）| 'jiku'（じっくり。時計なし・15問）| 'toku'（とっくん。時計なし・15問）
+    mode: 'fly',                 // 'fly'（時計あり）| 'jiku'（じっくり。時計なし・15問）| 'toku'（とっくん。時計なし・15問）
     toku: null,                  // とっくんの組 { id, skills }
     gt: 0,                       // ゲーム内の時刻（ms）
     item: null, judge: null,
@@ -46,6 +49,7 @@
     doneKey: '', doneAt: -1e9,   // さいごに答えを打ち終えたキーと時刻（指のはね返りを、次の問題のミスにしない）
     midKey: '', midAt: -1e9,     // さいごに受け取ったキーと時刻（答えの途中のキーの2度押し）
     lastNow: 0,                  // 前のフレームの時刻（時計は、頭打ちなしの実時間で進める）
+    playMs: 46000,               // 時計の長さ（ms。学年でちがう。tune.js の PLAY_SEC・PLAY_SEC5）
     clockMs: 0, phase: 'main', clockStopped: false, stopWhy: '',      // stopWhy：'star'（重い問題）| 'think'（考え中）| 'fork' | ''
     copyRun: 0,                  // 答えを写した問題が、いくつ続いているか（COPY_NOSTOP 問で、時計は止まらなくなる）
     prevMiss: false,             // 直前の問題で まちがえたか（つぎの1問では、よけるものを出さない）
@@ -59,6 +63,9 @@
     looseLeft: 0,                // はじめて遊ぶ子の「目安がゆるい」間の残りの問題数（S を A として数える）
     alt: 0, camAlt: 0, skyAlt: 0, camSky: 0, camK: 6.5, diving: false,
     step: 0, camPx: 0, pxK: 5, passK: 0, lastK: 0, scrollPx: 0,      // はしご：いまの段・カメラ・通りすぎた段（絵の「チリン」）・1つ前にいた段
+    fl: null, camV: 0, camW: 13, camMode: 'ease', camGoal: null, scenePx: 0, sceneGoal: 0, sceneV: 0,      // ◆ 飛び方の大きさ（flight.js）：いまのジャンプ・カメラの速さ・ばねの強さ／出発の町と雲の海だけが よけいに進む分（px）
+    rec: null,                   // ◆ 記録：{ base（こえる高さ m）, over（こえた）, gt（その時刻） }。時計あり ＝ 自己ベスト、じっくり ＝ じっくりの さいこう。無ければ null
+    rv: null,                    // ◆ いっしょに とぶ相手の絵（rival.js）：むかしの自分 → 自己ベスト → みらいの自分
     lifts: 0,                    // 打ち上げを もらった数（自分で解いた問題の数。3 まで）
     slip: { m: 0, k: 0, n: 0, gt: -1e9 },      // ずり落ちた分（この問題で。自分で答えれば もどる）と、その時刻
     over: null,                  // { n, total, left }（延長フライト）
@@ -89,12 +96,14 @@
     drift: 0, driftV: 0,         // 飛んでいる間、遠くの雲が流れつづける量（px）
     cruise: 0, windX: 0,         // 星にのって横へすべっている度合い（0〜1）と、雲が横へ流れた量（px）
     sink: 0,                     // 雲に着地して待っている間、どこまで沈んだか（0〜1）
+    rest: false,                 // 小2の結果：盤は お休み（つぎの1問は まだ用意していない。「もう1回！」で用意する）
     result: null, gift: false,   // gift：「もらった！」を画面いっぱいに見せている間（打てない・押せない）
     events: [],
   };
 
   function newStats() {
     return { n: 0, ok: 0, miss: 0, own: 0, copy: 0, air: 0, gear5Ms: 0, gear3At: null, gear5At: null, maxGear: 1, fevers: 0, times: [], grew: null,
+      pace: [], kiwami: 0, slowed: false,      // pace：はじめての回の、自分の時間 ÷ 目安（1問ずつ。slowCheck）、kiwami：「極」の数
       steps: 0, skyPt: 0, bigs: 0, forks: 0, hards: 0, wallStart: 0, stoppedMs: 0, thinkMs: 0, forkMs: 0, gains: [], polished: 0, clouded: 0, cleared: 0, dodges: 0, slips: 0, closes: 0, topCombo: 0,
       skills: {}, clearedText: '', clearedP: null, firsts: [], agains: [], kins: [], learnt: [],      // learnt：とっくんで「おぼえた」式（2回以上といて、さいきん まちがえていない）。skills：きれいに解いた数（計算の種類ごと）、cleared*：こくふくした式（さいごの1つ）、firsts：はじめて解けた むずかしい計算（report の firstHard）・agains：前にまちがえた まったく同じ式が 今度は1回で解けた・kins：同じ型が できた（of ＝ もとの式の文）[{ p, w, of }]（結果で言うこと。news.js）
       S: 0, fast: {}, ups: [], bolts: [], asks: {}, words: {} };      // asks：解いた数（まちがえた問題も）、S：rank S の数、fast：計算ごとの この回いちばん速かった1問、ups：★が上がった計算、words：ほめ言葉の数
@@ -147,10 +156,10 @@
     ev('problem', { key: item.p.key, text: item.p.text, tier: item.p.tier, skill: item.p.skill, kind: item.kind, timed: item.timed, star: item.star, linked: item.linked, heavy: !!item.par.heavy, weak: item.p.weak || null, review: item.p.review ? (item.p.review.morning ? 'morning' : 'review') : null, usual: item.par.usual, T: Math.round(item.par.T), w: item.par.w });
   }
   // 助けの段。オプションは前の回のものが残るので、毎回ぜんぶ書く（ふつう・じっくり／とっくん／待機と結果の1問目）
-  //   待機の1問目：ボタンと、小2は時間でも考え方の行（■ 前は何も出ず、分からない子が ずっと止まっていた）。結果の画面では、カードを読んでいる間に勝手に出さない（ボタンだけ）
+  //   ★ 待機・結果：ボタンだけ（still。道を えらんでいる間に 勝手に考え方が出て「ヒントで とけた」と書かれていた）。遊びはじめの1問目は、15秒まで待つ（KG.Help が決める）
   function helpOpts(scene) {
     var toku = scene === 'play' ? S.mode === 'toku' : !!S.nextToku;
-    return { auto: scene !== 'result', button: true, toku: toku, stop: scene === 'play' && S.mode === 'fly' && !S.over && !S.final };      // 延長は、ヒントでも持ち時間が止まらないので「とけい ストップ」と書かない
+    return { auto: true, still: scene !== 'play', button: true, toku: toku, stop: scene === 'play' && S.mode === 'fly' && !S.over && !S.final };      // 延長は、ヒントでも持ち時間が止まらないので「とけい ストップ」と書かない
   }
   function startHelp(now) {
     if (!UI.help) return;
@@ -159,7 +168,7 @@
   }
   // 段が上がった（shared/help.js から）。絵と式の文は KG.Help が出すので、ここは音と、答えを見せたあとの待ち時間だけ
   function onHelp(level) {
-    if (NB.Drill && NB.Drill.active()) { NB.Drill.onHelp(level); return; }
+    if (NB.Drill && NB.Drill.open && NB.Drill.active()) { NB.Drill.onHelp(level); return; }
     if (S.hz && S.hz.state === 'come') Th.calm();          // 助けが出たら、もう急かさない（来ていたものは、そのまま通りすぎる）
     if (level >= 3) { Sfx.reveal(); if (S.final) S.inputGt = S.gt; } else Sfx.assist();
   }
@@ -185,12 +194,14 @@
     S.alt = 0; S.camAlt = 0; S.skyAlt = 0; S.camSky = 0; S.camK = 6.5; S.diving = false;
     S.step = 0; S.camPx = 0; S.pxK = T.CAM_K; S.passK = 0; S.lastK = 0; S.lifts = 0; S.pillarTop = 0;
     S.slip = { m: 0, k: 0, n: 0, gt: -1e9 };
+    F.reset(); S.rec = null; S.rv = null;
     S.over = null; S.final = null; S.lastM = 0; S.ending = 0; S.slow = 1;
     S.hz = null; S.charge = 0;
     S.starWait = false;
+    UI.rest(null);
     S.met = []; S.metN = 0; S.metAt = 0;
     S.stats = newStats();
-    S.nao = KG.Naoshi ? KG.Naoshi.collect() : null;
+    S.nao = KG.Naoshi ? KG.Naoshi.collect({ skipFixed: S.profile.grade < 4 }) : null;      // ★ 小2の「なおす」は、写した式だけ（自分で直した式を、もう1回 ならべない）
     S.series = [0];
     S.ghostAlt = 0; S.ghostAhead = false; S.passN = 0; S.overBehind = false; S.overPass = false;
     S.zoneIdx = 0; S.skyIdx = 0; S.skyMs = 0;
@@ -205,7 +216,7 @@
   function tell(what) { return S.run >= (T.TELL_FROM[what] || 1); }
   function shows(what) { return S.run >= (T.SHOW_FROM[what] || 1); }
 
-  // えらんでいる遊び方：'fly'（60びょう）か 'jiku'（じっくり 15もん。2回目から えらべる）。まだ えらんでいない子で、計算がゆっくりなら じっくりを先に
+  // えらんでいる遊び方：'fly'（時計あり）か 'jiku'（じっくり 15もん。2回目から えらべる）。まだ えらんでいない子で、計算がゆっくりなら じっくりを先に
   function slowKid() {
     var day, p;
     try { day = L.summary(S.profile.learn, Date.now()).days.slice(-3).filter(function (x) { return x.pace > 0; }); p = day.length ? day[day.length - 1].pace : 0; } catch (e) { p = 0; }
@@ -213,10 +224,23 @@
   }
   // えらぶボタンを出すか：2回目から（計算がゆっくりな子・小5）、3回目から（ほかの小2。2回目は、分かれ道が はじめて出る回なので）
   function jikuOpen() { var n = (S.save.flights || 0) + (S.save.jikuN || 0) + 1; return n >= T.JIKU_FROM + (S.profile.grade >= 4 || S.save.play || slowKid() ? 0 : 1); }
+  // はじめての回の小5：はじめの4〜7問が 目安より おそければ、その回から時計なし（じっくり 15問）に。だまって替えず、ひとこと言う
+  //   （前は、まっさらの1回目だけ時計つきで「あと10秒！」「時間切れ！」。ゆっくりな子は、時計なしがあることを知らないまま やめてしまう）
+  function slowCheck() {
+    var st = S.stats, rate = 0;
+    if (S.run !== 1 || S.mode !== 'fly' || S.profile.grade < 4 || S.phase !== 'main' || S.save.play || st.n < T.SLOW_AT[0] || st.n > T.SLOW_AT[1] || st.pace.length < 3 || (rate = median(st.pace)) < T.SLOW_RATE) return;      // まん中の値で見る（よそ見を1回しただけの速い子が、時計なしに替わっていた）
+    S.mode = S.nextMode = 'jiku';
+    st.slowed = true;
+    S.flow.setJiku(true);
+    S.clockStopped = true; S.stopWhy = 'jiku';
+    Sfx.clockStop();
+    UI.banner(tx.slowOff, 'slow');
+    ev('slowswitch', { n: st.n, rate: Math.round(rate * 100) / 100 });
+  }
   function playMode() {
     var g = S.save;
     if (!jikuOpen()) return 'fly';
-    return g.play === 'fly' || g.play === 'jiku' ? g.play : slowKid() ? 'jiku' : 'fly';
+    return g.play === 'fly' || g.play === 'jiku' ? g.play : slowKid() || g.lastWay === 'calm' ? 'jiku' : 'fly';      // まだ選んでいない子：ゆっくりな子と、はじめての回の とちゅうで時計なしに替わった子は、時計なしから
   }
   // 次の1プレイの用意（待機・結果の画面で）：学習の1回を始め（KG.Learn.begin。出題は かならず この あと）、出題を組み、相手と道を決めて、1問目を出す
   function prepare(now) {
@@ -224,7 +248,7 @@
     S.nextToku = tokuNow();
     S.nextMode = S.nextToku ? 'toku' : playMode();
     if (S.direct && KG.Store.snapDay) { try { KG.Store.snapDay(S.profile); } catch (e) { /* 控えられなくても遊べる */ } }      // 「きょうの分を なかったことに する」の控え。ランチャーから来たときは、ランチャーが もう控えている
-    b = L.begin(learn, { game: 'nobori', mode: S.nextToku ? 'toku' : 'play', now: wall });
+    b = L.begin(learn, { game: 'nobori', mode: S.nextToku ? 'toku' : 'play', now: wall, focusKey: S.nextToku ? S.nextToku.id : undefined });
     S.sessionOpen = true;
     S.heat = b.heat;
     S.flow = NB.Flow.create({ L: L, learn: learn, tune: T, rng: S.rng, toku: S.nextToku, jiku: S.nextMode === 'jiku', run: (S.save.flights || 0) + (S.save.jikuN || 0) + 1, now: function () { return Date.now(); } });
@@ -249,6 +273,8 @@
   // この回の道・相手・段の境目を入れる
   function armRun() {
     S.mode = S.nextToku ? 'toku' : S.nextMode || 'fly';
+    if (S.profile.grade >= 4 && S.mode === 'fly' && !S.save.clk && slowKid()) S.save.clk = 1;
+    S.playMs = (S.profile.grade >= 4 ? (S.save.clk ? T.PLAY_SEC5S : T.PLAY_SEC5) : S.profile.learn.band === '34' ? T.PLAY_SEC34 : T.PLAY_SEC) * 1000;
     S.toku = S.nextToku || null;
     S.ghost = S.nextGhost;
     S.way = NB.Ways ? NB.Ways.get(S.nextWay) : null;
@@ -257,6 +283,7 @@
     S.run = S.look + 1;
     S.trait = T.TRAIT[S.save.chara || (NB.Collect ? NB.Collect.starters(S.profile.grade)[0] : '')] || {};
     S.con = NB.Stars && shows('con') && S.mode !== 'toku' ? NB.Stars.arm(S.save, S.profile.grade, Date.now()) : null;
+    NB.Rival.arm();
     UI.setRun({ ghost: S.ghost, zones: S.zones, save: S.save });
   }
 
@@ -295,7 +322,7 @@
     ev('launch', { heat: S.heat, ghost: S.ghost ? S.ghost.kind : null, ref: S.zones.ref, refFixed: S.zones.fixed, way: S.way ? S.way.id : '', mode: S.mode, toku: S.toku ? S.toku.id : null });
   }
 
-  // ------------------------------------------------------------------ 倍率（gear。1 → 3 → 4 → 5 ＝ ×1 → ×2 → ×3 → 流れ星 ×4）
+  // ------------------------------------------------------------------ 倍率（gear。1 → 3 → 4 → 5 ＝ ×1 → ×2 → ×3 → 流れ星 ×4 → 6〜9 ＝ ×5〜×8）
 
   function setGear(g, why) {
     g = clamp(g, 1, T.GEAR_MAX);
@@ -303,24 +330,24 @@
     var up = g > S.gear, was = S.gear;
     S.gear = g;
     UI.setGear(g);
-    if (was >= T.GEAR_MAX) ev('feverend', { why: why || '' });
+    if (was >= T.FEVER && g < T.FEVER) ev('feverend', { why: why || '' });
     if (up) {
       S.stats.maxGear = Math.max(S.stats.maxGear, g);
       if (g >= 3 && S.stats.gear3At == null) S.stats.gear3At = S.clockMs + S.stats.stoppedMs;
       if (g >= 5 && S.stats.gear5At == null) S.stats.gear5At = S.clockMs + S.stats.stoppedMs;
-      if (g >= T.GEAR_MAX) { S.stats.fevers++; ev('fever', { n: S.stats.fevers }); }
+      if (g >= T.FEVER && was < T.FEVER) { S.stats.fevers++; ev('fever', { n: S.stats.fevers }); }
       Sfx.gearUp(g);
-      Fx.wave(g >= 5 ? '255,236,150' : '255,255,255');
-      UI.gearUp(g, g >= T.GEAR_MAX ? tx.gearMax(T.GEAR_MULT[g]) : '');
+      Fx.wave(g >= 9 ? '255,190,250' : g >= 7 ? '190,220,255' : g >= 5 ? '255,236,150' : '255,255,255');
+      UI.gearUp(g, g > T.FEVER ? tx.gearOver(T.GEAR_MULT[g], g >= T.GEAR_MAX) : g === T.FEVER ? tx.gearMax(T.GEAR_MULT[g]) : '');
     } else Sfx.gearDown(g);
     ev('gear', { gear: g, mult: T.GEAR_MULT[g], up: up, why: why || '' });
   }
-  // まちがえた：流れ星モードは ×3 へ。ほかは、輪が半分になるだけ（同じ問題で2回まちがえると、1つ下がる。一度 ×2 になったら ×1 へは もどらない）
+  // まちがえた：×5 から上は ×4 へ、×4 は ×3 へ。ほかは、輪が半分になるだけ（同じ問題で2回まちがえると、1つ下がる。一度 ×2 になったら ×1 へは もどらない）
   function gearMiss(second) {
     if (!S.gearWas) S.gearWas = { g: S.gear, n: S.grains };
-    if (S.gear >= T.GEAR_MAX) {
+    if (S.gear >= T.FEVER) {
       if (S.trait.keep && S.traitN < 1) { S.traitN++; ev('trait', { id: 'keep' }); return; }
-      S.grains = T.GEAR_NEED[4] * T.FEVER_BACK; setGear(T.GEAR_DOWN[S.gear], 'miss');
+      S.grains = T.GEAR_NEED[T.GEAR_DOWN[S.gear]] * T.FEVER_BACK; setGear(T.GEAR_DOWN[S.gear], 'miss');
     } else if (second && T.GEAR_DOWN[S.gear]) { S.grains = 0; setGear(T.GEAR_DOWN[S.gear], 'miss'); }
     else S.grains *= T.MISS_KEEP;
   }
@@ -335,15 +362,15 @@
 
   // ------------------------------------------------------------------ 飛ぶ
 
-  // 高さ m のぶん、足場を何段とばすか（m が大きいほど多い）。打ち上げは決まった段数
-  function stepsOf(m, lift) { return Math.max(lift > 0 ? T.LIFT_STEPS[S.lifts - 1] || 0 : 0, clamp(Math.round(1.2 + Math.sqrt(Math.max(0, m)) * T.STEP_K), T.STEP_LIM[0], T.STEP_LIM[1])); }
-
   // 次の問題の重さで飛び方を決める：timed なら目安の時間で着地する弧、重い問題なら星が受けとめる、ほかはただよう
   function launch(next, o) {
-    var c = S.ch, top = !!S.zones && S.scene === 'play' && S.zoneIdx >= 5, big = o.big ? 1.18 : 1, fork = !!next && !!next.fork;
+    var c = S.ch, top = !!S.zones && S.scene === 'play' && S.zoneIdx >= 5, fork = !!next && !!next.fork;
     c.t0 = S.gt;
     c.y0 = c.y;
-    c.H = T.AIR_BY_GEAR[S.gear] * (o.lift ? 1.5 : big) * (o.weak ? 0.6 : 1);
+    // ◆ 大きさは +m で決まる（flight.js）：とぶ段数・画面の速さ・頂点の高さ・ため。前は倍率（gear）と「大ジャンプか」だけで決めていて、+12m も +42m も同じ絵だった
+    F.start({ hop: Math.max(1, S.step - S.lastK), big: o.big, first: !!o.first, lift: !!o.lift, star: !!o.star, end: !next, fork: fork || !!o.fork });
+    var pw = S.fl.pw;
+    c.H = (T.AIR_LOW + T.AIR_ADD * Math.min(1, pw)) * (o.weak ? 0.75 : 1);
     // ふみきりで一気に上がるのは半分まで。残りは「考えている間」に上がりつづける（止まって見せない）
     c.yA = Math.min(Math.max(c.y0 + 0.4 * c.H, 0.5 * c.H), 1.08 * c.H);
     c.hover = false;
@@ -361,13 +388,13 @@
     } else { c.hover = true; c.landMs = Infinity; c.apexMs = 900; }
     c.mode = 'fly';
     c.sy = 0.64;                    // つぶれてから、のびる
-    c.sv = o.big || o.lift ? 15 : 11.5;
-    c.kickGt = S.gt;
-    c.kickAmp = T.KICK_BY_GEAR[S.gear] * (o.lift ? 2.3 : o.big ? 1.5 : o.weak ? 0.5 : 1);
+    c.sv = S.fl.tame > 0 ? 0 : 10 + 5 * pw;       // ためている間は つぶれたまま（frame.js）。とび出す瞬間に のびる
+    c.kickGt = S.gt + S.fl.tame;
+    c.kickAmp = !next ? T.KICK_END : (T.KICK_LOW + T.KICK_ADD * Math.min(1.1, pw)) * (o.weak ? 0.6 : 1);
     c.x0 = c.x;
     c.xT = !next ? 0 : fork ? UI.forkX ? UI.forkX() || 0 : 0 : dxOf(S.step);
-    c.big = o.big || o.lift ? 1 : 0;
-    c.spin = o.air || o.big || o.lift ? 1 : 0.5;
+    c.big = o.big ? 1 : 0;
+    c.spin = o.air || o.big ? 1 : 0.5;
     S.sink = 0;
     var was = S.plats[S.plats.length - 1];
     if (was) was.leftGt = S.gt;
@@ -407,7 +434,7 @@
 
   // 延長フライトの1問の持ち時間（ms）：考える時間（その式の重さ par.std。その子の記録で動かない。1問ごとに短くなる）＋ その子が打つ時間
   function graceFor(it, n) {
-    var type = Math.min(4000, it.par.typeMs || 0), think = Math.max(300, it.par.std - 350 * Math.max(0, it.p.answer.keys.length - 1)) * T.OVER_K * Math.pow(T.OVER_SHRINK, n) * (S.trait.over || 1);
+    var type = Math.min(4000, it.par.typeMs || 0), think = Math.max(300, it.par.std - 350 * Math.max(0, it.p.answer.keys.length - 1)) * (S.profile.grade >= 5 ? T.OVER_K5 : T.OVER_K) * Math.pow(T.OVER_SHRINK, Math.min(n, T.OVER_LATE_N)) * Math.pow(T.OVER_SHRINK2, Math.max(0, n - T.OVER_LATE_N)) * (S.trait.over || 1);
     return clamp(think + type, T.OVER_MIN_MS, T.OVER_CAP_MS);
   }
 
@@ -417,28 +444,32 @@
   function bigNext() { return (S.streak + 1) % T.BIG_EVERY === 0 && !S.final && S.lifts >= T.LIFT.length; }
   function bigM(k) { return T.BIG_M[clamp(Math.floor(k / T.BIG_EVERY) - 1, 0, T.BIG_M.length - 1)] * (S.trait.big || 1); }
 
-  // 覚える型（九九・3.14・平方数…）の1つを、もう おぼえているか（ノートの表の「おぼえた」と同じ決まり：2回以上といて、さいきんの正解率 75% 以上）
-  function factKnown(p) { var f = null; try { f = L.factStat ? L.factStat(S.profile.learn, p.key) : null; } catch (e) { f = null; } return !!f && f.n >= 2 && f.acc >= 0.75; }
+  // 丸ごと覚える式（九九・3.14・平方数・分数と小数）の1つを、もう おぼえているか。決まりはノートの表と同じ1か所（KG.Learn.tableLevel の段3 ＝ はじめの1回で3回・2日・直近2回が3.5秒以内）
+  function factKnown(p) { var f, d; try { f = L.factStat(S.profile.learn, p.key); d = L.skill(p.skill); return L.tableLevel(f, d.targetMs, p.answer.keys.length) >= 3; } catch (e) { return false; } }
 
   function correct(now) {
     var it = S.item, p = it.p, j = S.judge, st = S.stats, par = it.par, lv = helpLevel(), ms = now - S.shownAt;
     var first = st.n === 0, fin = !!S.final;               // fin：さいごの1問（この1問の高さは、ラストジャンプの高さになる）
-    var knew = S.mode === 'toku' ? factKnown(p) : true;
+    var asked = !!(UI.help && UI.help.asked), fact = S.mode === 'toku' && L.isFact(p.skill), knew = fact ? factKnown(p) : true;
     var rep = L.report(S.profile.learn, p, {
       ms: ms, firstKeyMs: S.firstKeyAt != null ? S.firstKeyAt - S.shownAt : ms,
-      misses: j.misses, help: lv, quickFix: j.quickFix, noTime: first || S.pausedInProblem, wrong: j.wrong, now: Date.now(),
+      misses: j.misses, help: lv, asked: asked, quickFix: j.quickFix, noTime: first || S.pausedInProblem, wrong: j.wrong, now: Date.now(),
     }) || {};
     var rank = rep.rank || null, word = rep.word || (lv >= 3 ? 'copy' : 'ok');
-    // 時計の無い回（とっくん・じっくり）では、秒も「はやい」も言わない（1章）。速さの見せ場は 60びょうとタイムアタックだけ
+    if (rep.speed >= 3 && /^(best|swift)$/.test(word)) word = 'kiwami';      // ★ めったに出ない「極」（1回の 3〜8%）
+    // 時計の無い回（とっくん・じっくり）では、秒も「はやい」も言わない（1章）。速さの見せ場は 時計ありとタイムアタックだけ
     var calmRun = S.mode !== 'fly';
-    if (calmRun && /^(best|swift|fast)$/.test(word)) word = 'ok';
+    if (calmRun && /^(best|swift|fast|kiwami)$/.test(word)) word = 'ok';
     var slipOk = j.misses > 0 && j.quickFix && lv < 2, clean = j.misses === 0 && lv < 2, own = lv < 3, good = clean || slipOk;      // own：自分で打ち終えた（写していない）、slipOk：指すべりを すぐ自分で直した
-    var inAir = S.ch.mode === 'fly' && !S.ch.onStar;
+    var inAir = S.ch.mode === 'fly' && !S.ch.onStar, seen = lv > 0 && !(lv === 1 && !asked);      // seen：助けを見て解いた（時間で出ただけの考え方は、数えない）
     // はじめて遊ぶ子の、目安がゆるい間：高さと粒は、どの速さでも B として数える（1回目だけ高く出て、2回目・3回目が下がって見えるのを防ぐ）
     var loose = S.looseLeft > 0;
     if (loose) S.looseLeft--;
-    var scoreRank = loose && rank ? 'B' : rank;
+    var scoreRank = loose && rank ? T.LOOSE_RANK : rank;
     if (S.nao) S.nao.done(p, { misses: j.misses, help: lv, slip: j.quickFix });
+    if (UI.help && ((j.misses > 0 && !slipOk) || !own)) UI.help.echo(p, { kind: own ? 'fixed' : 'copied' });      // ★ 直した・写した式を、つぎの式の下に 1.5 秒 残す
+    if (!first && !S.pausedInProblem && own) S.stats.pace.push(ms / par.std);
+    if (word === 'kiwami') S.stats.kiwami++;
     S.copyRun = own ? 0 : S.copyRun + 1;
     S.prevMiss = j.misses > 0 && !slipOk;
 
@@ -450,11 +481,12 @@
     var gearBefore = S.gear, dodged = Th.solved(own && !fin), lift = 0, rate, speed;
     if (own && !fin && S.lifts < T.LIFT.length) lift = T.LIFT[S.lifts++] + (S.trait.lift || 0);
     if (!own) { rate = 0; speed = T.SPEED_HELP[3]; }
-    else if (lv > 0) { rate = T.GRAIN_AFTER_MISS; speed = T.SPEED_HELP[lv]; }
+    else if (seen) { rate = T.GRAIN_AFTER_MISS; speed = T.SPEED_HELP[lv]; }
     else if (j.misses > 0 && !j.quickFix) { rate = T.GRAIN_AFTER_MISS; speed = T.SPEED_AFTER_MISS; }
     else if (it.light || !scoreRank) { rate = T.GRAIN_NORANK; speed = T.SPEED_NORANK; }
     else { rate = T.GRAIN[scoreRank]; speed = T.SPEED[scoreRank]; }
-    var gained = lift ? 1 : rate * (it.star && S.mode !== 'toku' ? T.GRAIN_STAR : 1) + (dodged ? T.GRAIN_DODGE : 0);
+    var gained = lift ? 1 : rate * (S.mode === 'toku' ? 1 : Math.max(it.star || par.heavy ? T.GRAIN_STAR : 1, 1 + T.GRAIN_W * (par.w - 1))) + (dodged ? T.GRAIN_DODGE : 0);
+    if (S.over) gained *= T.OVER_GRAIN;
     if (S.gear >= T.GEAR_MAX) gained = 0; else addGrains(gained);
 
     // ---- 高さ（m）
@@ -462,8 +494,8 @@
     if (!lift && !fin && own) {
       m = (T.STEP_M0 + T.STEP_M1 * par.w) * mult * speed;
       if (x3) m = (T.STEP_M0 + T.STEP_M1) * mult * T.FORK_MULT * (S.trait.hard || 1);
-      else if (it.star) m *= T.STEP_MULT * (S.trait.calm || 1);
-      if (S.phase !== 'main') m *= (S.over ? T.OVER_MULT : T.SPURT_MULT) * (S.trait.late || 1);
+      else if (it.star || (par.heavy && !it.light)) m *= T.STEP_MULT * (S.trait.calm || 1);
+      if (S.phase !== 'main') m *= (S.over ? T.OVER_MULT + T.OVER_ADD * S.over.n : T.SPURT_MULT) * (S.trait.late || 1);
       if (dodged) m += T.DODGE_M * (S.trait.dodge || 1);
       if (good && S.streak % T.BIG_EVERY === 0) big = bigM(S.streak);
     }
@@ -471,7 +503,8 @@
     var gain = m + big + lift;
     S.alt += gain + back;
     if (gain > 0) st.gains.push(Math.round(gain));
-    var hop = fin ? 4 : own ? Math.max(stepsOf(gain, lift), big || x3 ? T.BIG_STEPS : 0) + S.slip.k : 1;
+    var maiden = lift > 0 && S.lifts === 1 && S.run === 1;      // ◆ その子の いちばん最初の1ジャンプ：数字は小さいまま、絵は大ジャンプ
+    var hop = fin ? 4 : own ? F.hop(gain, { big: big > 0 || x3, lift: lift > 0, first: maiden }) + S.slip.k : 1;
     S.lastK = S.step;
     S.step += hop;
 
@@ -503,26 +536,28 @@
     // ほめ言葉のもと（うそを言わない）：again ＝ まったく同じ式、kin ＝ 同じ型（もとの式も控える）、firstHard ＝ 学年相当より上の計算が はじめて解けた
     if (word === 'again') st.agains.push({ p: p, w: par.w });
     if (word === 'kin') st.kins.push({ p: p, w: par.w, of: rep.of || (p.review && p.review.of) || '' });
-    if (!knew && factKnown(p)) st.learnt.push(p);
+    if (fact && !knew && factKnown(p)) st.learnt.push(p);
     // 「おぼえた」のあと、同じ回で またまちがえた式は言わない（九九の表では くらいままなので、「おぼえた！」がうそになる）
-    else if (S.mode === 'toku' && knew && !factKnown(p)) st.learnt = st.learnt.filter(function (q) { return q.key !== p.key; });
+    else if (fact && knew && !factKnown(p)) st.learnt = st.learnt.filter(function (q) { return q.key !== p.key; });
     // （小5は、5×9×2 や 1/2＋1/4 のような軽いものでは言わない。「わたし5年生だよ」になる）
     if (rep.firstHard && (S.profile.grade < 4 || par.std >= T.FIRST_STD)) { var sk = L.skill(p.skill); st.firsts.push({ skill: p.skill, name: sk ? sk.short || sk.name : '', p: p, w: par.w }); }
     if (p.review && clean) { var sp0 = S.plats[S.plats.length - 1]; if (sp0 && sp0.cloudy) sp0.polishGt = S.gt; ev('polish', { key: p.key, box: rep.review ? rep.review.box : null, cleared: toSky }); }
     if (rep.addedToReview === 'days') st.clouded++;
     var sky = S.con ? NB.Stars.add(S.con, rank, clean && own, j.quickFix) : null;
     if (st.n % 6 === 0) KG.Store.saveSoon(S.profile);
-    ev('correct', { key: p.key, rank: rank, word: word, sec: !!rep.showSec && !calmRun, ms: Math.round(ms), misses: j.misses, help: lv, kind: it.kind, star: it.star, linked: it.linked, weak: p.weak || null, air: inAir, gain: Math.round(gain), steps: hop, gear: S.gear, mult: mult, streak: S.streak, big: Math.round(big), w: par.w });
+    ev('correct', { key: p.key, rank: rank, word: word, how: KG.Help.howOf({ misses: j.misses, help: lv, asked: asked, slip: j.quickFix && j.misses === 1 }), speed: rep.speed || 0, sec: !!rep.showSec && !calmRun, ms: Math.round(ms), misses: j.misses, help: lv, kind: it.kind, star: it.star, linked: it.linked, weak: p.weak || null, air: inAir, gain: Math.round(gain), steps: hop, gear: S.gear, mult: mult, streak: S.streak, big: Math.round(big), w: par.w });
     if (inAir) ev('airjump', {});
     if (hard && own) ev('treasure', { n: S.kakera, x3: x3 });
 
     // ---- 延長フライト：1問ごとに持ち時間がちぢむ
     var endNow = fin, clear30 = false;
-    if (S.over && !fin) {
+    if (S.over && S.over.carry && !fin) S.over.carry = false;      // 時間が来たときに出ていた問題：ここから延長
+    else if (S.over && !fin) {
       S.over.n++;
       if (S.over.n >= T.OVER_MAX) endNow = clear30 = true;
     }
 
+    slowCheck();
     // ---- 次の問題（同じフレームで出す。すべり込みの間も打てる）。分かれ道の番なら、雲が2つ
     var next = null, forked = false;
     if (!endNow) {
@@ -543,11 +578,15 @@
     S.streakStage = stage;
     S.landNote = Sfx.landNote(streak);
     S.camK = wow || it.star || lift ? 4 : 6.5;
-    S.pxK = lift || wow || it.star ? T.CAM_K_BIG : T.CAM_K;
+    S.pxK = T.CAM_K;
     S.diving = false;
     var charge = S.charge;
-    launch(next, { big: wow || it.star, lift: lift > 0 || big > 0, weak: !own, air: inAir });
+    // はじめの3問で、町が小さくなって 雲の海をつきぬける（足場は +m のとおりに進むので、町と雲の海の進みだけ べつに数える）
+    if (lift) S.sceneGoal = Math.max(S.sceneGoal, ((S.run === 1 ? T.LIFT_SCENE1 : T.LIFT_SCENE)[S.lifts - 1] - S.step) * T.STEP_PX);
+    launch(next, { big: wow, lift: lift > 0, weak: !own, air: inAir, first: maiden, star: it.star && own });
     Sfx.launch({ combo: streak, gear: S.gear, rank: rank, light: it.light, air: inAir, over: S.over ? S.over.n : 0, w: par.w, streak: rank === 'S' ? Math.min(4, streak) : 0, launchN: lift ? S.lifts : 0 });
+    if (own && !fin) Sfx.fly(S.fl);                          // ◆ 飛び方の大きさに合わせた風（ためのあとに鳴る）
+    if (word === 'kiwami') Sfx.kiwami();
     if (x3) { Sfx.treasure(true); ev('forkjump', { m: Math.round(m) }); }
     else if (hard && own) Sfx.treasure(false);
     else if (big) { Sfx.spring(); if (streak >= 10) Sfx.dashEnd(Math.min(6, 2 + Math.floor(streak / 10)), false); ev('bigjump', { n: streak, m: Math.round(big) }); }
@@ -556,7 +595,7 @@
     UI.correct({
       item: it, rank: rank, word: word, sec: rep.showSec && !calmRun ? ms : 0, ms: ms, clean: clean, own: own, inAir: inAir, big: big, hard: hard && own, x3: x3, step: it.star,
       gain: gain, back: back, lift: lift, liftN: lift ? S.lifts : 0, grains: gained, gearUp: S.gear > gearBefore, over: !!S.over, overN: S.over ? S.over.n : 0, streak: good ? streak : 0, stageUp: stageUp,
-      w: par.w, toSky: toSky, polished: p.review && clean, text: p.review && p.review.of ? p.review.of : p.text, of: rep.of || '', charge: charge, dodged: dodged, fresh: !!next && next.fresh, hop: hop, fin: fin,
+      w: par.w, toSky: toSky, polished: p.review && clean, text: p.review && p.review.of ? p.review.of : p.text, of: rep.of || '', charge: charge, dodged: dodged, fresh: !!next && next.fresh, hop: hop, fin: fin, pw: S.fl.pw, tier: S.fl.tier, first: maiden,
     });
     if (toSky) Sfx.polish(true);
     // 星座が つながった：大きな見せ場と同じ瞬間なら、大きく見せるのは次の正解まで待つ
@@ -579,7 +618,7 @@
     if (S.mode === 'jiku' && next.no === T.JIKU_N - 1) I.enterFinal('jiku');       // じっくりの 15 問目：この1問で ラストジャンプ
   }
 
-  // 延長の空で、5問ごとに通りすぎるもの（図鑑の「まだ とべる！」の段。はじめてなら 図鑑に入る）
+  // 延長の空で、3問ごとに通りすぎるもの（図鑑の「まだ とべる！」の段。はじめてなら 図鑑に入る）
   function passOver(k) {
     var id = NB.Collect ? NB.Collect.ENCHO[k] : null;
     if (!id) return;
@@ -599,6 +638,7 @@
     S.item = null;
     S.judge = null;
     S.clockStopped = true; S.stopWhy = 'fork';
+    if (S.over) UI.setGrace(null);                         // 延長の分かれ道：えらぶ間は、持ち時間の線も休み
     if (UI.help) UI.help.stop();
     UI.fork(S.fork, S.run === T.FORK_FROM);
     Sfx.fork();
@@ -617,7 +657,8 @@
     Sfx.forkGo(kind === 'hard');
     S.lastK = S.step;
     S.step += 2;
-    launch(it, { big: false, lift: false });
+    launch(it, { big: false, lift: false, fork: true });
+    if (S.over) { S.over.total = graceFor(it, S.over.n); S.over.left = S.over.total; }
     present(it, it.linked ? 'slide' : 'swap', now);
     return true;
   }
@@ -647,7 +688,8 @@
     S.streakStage = 0;
     if (S.hz && S.hz.state === 'come') Th.calm();           // まちがえたら、もう急かさない
     // 延長フライトは、まちがえたら終わる。音もゆれも出さず、そのまま「さいごの1問」へ（同じ式を打ち直して、答えた瞬間が ラストジャンプ）
-    if (S.over && !S.final) { UI.missEnd(key); I.enterFinal('miss'); return; }
+    //   ★ ただし 延長の1問目だけは、まちがえても打ち直せば つづく（10回に1回、延長0問のまま 60秒で終わっていた）
+    if (S.over && !S.over.carry && !S.final && S.over.n > 0) { UI.missEnd(key); I.enterFinal('miss'); return; }
     Sfx.miss();
     UI.miss(key);
     Th.slip(j.misses);
@@ -678,7 +720,7 @@
 
   // 吹き出し・キャラクター・式バーを押した子への案内（どこで答えるのかを見せる。答えのキーは教えない）
   function poke() {
-    var now = performance.now(), drill = !!(NB.Drill && NB.Drill.active());
+    var now = performance.now(), drill = !!(NB.Drill && NB.Drill.open && NB.Drill.active());
     if (drill ? !NB.Drill.waiting(now) : !(S.scene === 'ready' || S.scene === 'result') || !accepting(now)) return false;
     ev('poke', {});
     UI.poke();
@@ -686,7 +728,7 @@
   }
 
   function onKey(key) {
-    if (NB.Drill && NB.Drill.active()) { NB.Drill.onKey(key); return; }      // タイムアタックの間は drill.js が受ける
+    if (NB.Drill && NB.Drill.open && NB.Drill.active()) { NB.Drill.onKey(key); return; }      // タイムアタックの間は drill.js が受ける
     var now = performance.now(), at = now;
     var open = accepting(now);
     if (!open && S.judge && S.item && now < S.judge.ignoreUntil && accepting(S.judge.ignoreUntil) && now >= S.guardUntil && (at = retype(key, now, S.judge, S.item.p))) open = true;
@@ -749,7 +791,8 @@
   NB.Game = {
     S: S,
     init: function (o) {
-      T = NB.Tune; L = KG.Learn; Sfx = NB.Sfx; Fx = NB.Fx; UI = NB.UI; P = KG.Platform; M = NB.Meta; Th = NB.Thrill;
+      T = NB.Tune; L = KG.Learn; Sfx = NB.Sfx; Fx = NB.Fx; UI = NB.UI; P = KG.Platform; M = NB.Meta; Th = NB.Thrill; F = NB.Flight;
+      F.init(); F.reset();
       S.profile = o.profile;
       tx = NB.Text.get(o.profile.grade);
       S.save = M.open(o.profile);
@@ -774,7 +817,7 @@
     poke: poke,
     // とっくんを選びなおした（hub.js から）：出しておいた1問目を取り消して、選んだ計算の1問目を出す（言ったことと、出るものを合わせる）
     setToku: function () {
-      if (!S.flow || !(S.scene === 'ready' || S.scene === 'result' || S.scene === 'toku')) return;
+      if (!S.flow || !(S.scene === 'ready' || S.scene === 'result' || S.scene === 'toku' || S.scene === 'more')) return;
       closeSession(S.item);
       S.item = null;
       S.judge = null;
@@ -782,7 +825,7 @@
       prepare(performance.now());
       if (S.scene !== 'result' && S.result == null) armRun();
     },
-    // 「60びょう」と「じっくり 15もん」を選びなおした（待機・結果）。出ている1問目は そのまま
+    // 「時計あり」と「じっくり 15もん」を選びなおした（待機・結果）。出ている1問目は そのまま
     setPlay: function (mode) {
       if (!S.flow || S.nextToku || !(S.scene === 'ready' || S.scene === 'result') || (mode !== 'fly' && mode !== 'jiku')) return;
       S.save.play = S.nextMode = mode;
@@ -795,17 +838,33 @@
       Sfx.tap();
       ev('play', { mode: mode });
     },
+    // むずかしさを自分で選んだ（小5の待機）：出しておいた1問目も、その むずかしさで出しなおす
+    setLevel: function (v) {
+      if (!S.flow || S.scene !== 'ready' || !L.setLevel(S.profile.learn, v)) return;
+      closeSession(S.item);
+      S.item = null; S.judge = null;
+      if (UI.help) UI.help.stop();
+      prepare(performance.now());
+      armRun();
+      KG.Store.saveSoon(S.profile);
+      UI.setLevel(true);
+      Sfx.tap();
+      ev('level', { level: v });
+    },
+    resting: function () { return S.rest; },
     chooseFork: chooseFork,
     // 結果の「もう1回！」：待機の画面へ（空は 地上まで一気に下りる。出ている1問目は そのまま。答えると始まる）
     again: function () {
       var now = performance.now(), it = S.item, j = S.judge, at = S.shownAt, from = S.camSky, px = S.camPx;
-      if (S.scene !== 'result' || S.ending > 0 || S.gift || !it) return false;
+      if (S.scene !== 'result' || S.ending > 0 || S.gift || !(it || S.rest)) return false;
+      if (S.rest) { S.item = null; S.judge = null; }
       UI.hideResult();
       resetRun();
-      S.item = it; S.judge = j; S.shownAt = at;
+      if (!S.rest) { S.item = it; S.judge = j; S.shownAt = at; }
       S.result = null;
       if (from > 5) { S.camAlt = S.camSky = from; S.camPx = Math.min(px, 12 * T.STEP_PX); S.camK = S.pxK = T.DIVE_K; S.diving = true; }
       setScene('ready');
+      if (S.rest) { S.rest = false; prepare(now); }        // 小2：ここで はじめて1問目が出る
       armRun();
       if (NB.Hub) NB.Hub.refresh();
       if (UI.help) UI.help.opts(helpOpts('ready'));
@@ -850,7 +909,7 @@
     hook: function () {
       var now = performance.now(), it = S.item, st = S.stats || newStats(), nao = KG.Naoshi && KG.Naoshi.state ? KG.Naoshi.state() : null;
       if (nao) return Object.assign({ player: S.profile ? S.profile.id : null, stats: { n: st.n, ok: st.ok, miss: st.miss, combo: S.combo, score: Math.round(S.alt) } }, nao);
-      if (NB.Drill && NB.Drill.active()) {
+      if (NB.Drill && NB.Drill.open && NB.Drill.active()) {
         // タイムアタック：scene は drill（よーい・計っている間）か drillend（結果。よーいの1問が出ていて、答えると もう1回）
         var d = NB.Drill.hook(now);
         return {
@@ -866,14 +925,14 @@
         player: S.profile ? S.profile.id : null,
         problem: it && !S.gift ? {
           key: it.p.key, text: it.p.text, keys: it.p.answer.keys.slice(), tier: it.p.tier, review: !!it.p.review, skill: it.p.skill,
-          revealed: lv >= 3, help: lv, line: UI.help ? UI.help.line : 0, lines: UI.help ? UI.help.lines : 0, weak: it.p.weak || null, kin: it.p.kin || null, kind: it.kind, shownAt: S.shownAt, timed: !!it.timed && !S.clockStopped && !S.final, light: !!it.light, std: it.par.std, heavy: !!it.par.heavy, linked: !!it.linked,
+          revealed: lv >= 3, help: lv, asked: !!(UI.help && UI.help.asked), line: UI.help ? UI.help.line : 0, lines: UI.help ? UI.help.lines : 0, weak: it.p.weak || null, kin: it.p.kin || null, kind: it.kind, shownAt: S.shownAt, timed: !!it.timed && !S.clockStopped && !S.final, light: !!it.light, std: it.par.std, heavy: !!it.par.heavy, linked: !!it.linked,
         } : null,
         typed: S.judge ? S.judge.count : 0,
         accepting: accepting(now),
         fork: S.fork && S.scene === 'play' ? UI.forkAt(S.fork) : null,
         stats: {
           n: st.n, ok: st.ok, miss: st.miss, combo: S.combo, score: Math.round(S.alt), alt: Math.round(S.alt), gear: S.gear, mult: T ? T.GEAR_MULT[S.gear] : 1, streak: S.streak, heat: S.heat,
-          timeLeft: S.mode !== 'fly' ? null : Math.max(0, Math.round((T.PLAY_SEC * 1000 - S.clockMs) / 100) / 10), clockStopped: S.clockStopped, stopWhy: S.stopWhy,
+          timeLeft: S.mode !== 'fly' ? null : Math.max(0, Math.round((S.playMs - S.clockMs) / 100) / 10), clockStopped: S.clockStopped, stopWhy: S.stopWhy,
           overtime: !!S.over, overN: S.over ? S.over.n : 0, final: !!S.final, star: S.con ? S.con.id + ' ' + Math.round(S.con.k * 10) / 10 + '/' + S.con.need : null, air: st.air, gear5Sec: Math.round(st.gear5Ms / 100) / 10,
           ghost: S.ghost ? S.ghost.kind : null, zone: S.zones ? S.zones.sky[S.skyIdx].id : null, way: S.way ? S.way.id : null, mode: S.mode,
           flights: S.save ? S.save.flights : 0, rec: sheet && S.scene === 'drills' ? NB.Hub.rec() : null,

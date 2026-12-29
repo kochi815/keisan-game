@@ -126,7 +126,7 @@
   function cmpOf(save, res, info) {
     var best = res.best || 0, near = Math.max(T().NEAR_M, best * T().NEAR_RATE), d;       // ■ 自己ベストの数字だけ。1割以内に近いときだけ「あと 60m！」（マイナスは書かない）
     if (info.toku || res.first || !(best > 0)) return null;
-    if (res.newBest) return { kind: 'was', m: best };
+    if (res.newBest) return { kind: 'was', m: best, d: res.alt - best };      // d ＝ どれだけ のびたか（大きく言う）
     if (best - res.alt <= near) return { kind: 'near', m: best - res.alt + 1 };
     if (save.hi && !res.jiku && res.day && !res.day.win && res.day.alt - res.alt <= near) return { kind: 'nearDay', m: res.day.alt - res.alt + 1, far: res.day.far };
     d = res.alt - best;
@@ -144,7 +144,7 @@
     out.head = headOf(save, st, res, list, info);
     out.mini = first(list, info.toku ? ['learned', 'first', 'clear', 'again', 'kin', 'up'] : MINI);
     out.cmp = cmpOf(save, res, info);
-    out.goal = NB.Collect.cardGoal(save, learn.grade, now, { alt: res.alt, tier: info.tier || 0, way: info.flown, next: info.way, toku: !!info.toku, jiku: !!info.jiku, own: st.own });
+    out.goal = NB.Collect.cardGoal(save, learn.grade, now, { alt: res.alt, tier: info.tier || 0, way: info.flown, next: info.way, toku: !!info.toku, jiku: !!info.jiku, own: st.own, copied: !!info.copied });
     // 遊んだ記録に残す のび
     var g = list.filter(function (o) { return o.kind === 'grew'; })[0];
     if (g) out.grew = { q: g.name, a: g.before, b: g.after };

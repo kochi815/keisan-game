@@ -5,16 +5,16 @@
  *
  * 保存（profile.games.zuba。v:3）：
  *   battles, bestStars（全ステージの最高）, best{ステージ: 星}, bestForm{short, full}（合戦の形ごとの自己ベスト。下の M.bestOf）,
- *   star3{ステージ: ★ 1〜3。★が1つでもあれば「とった」}, bestRush, bestQuick（「九九・たし算 1もん」のいちばん速い合戦の ms）, maxIkioi, pace,
+ *   star3{ステージ: ★ 1〜3。★が1つでもあれば「とった」}, bestRush（流星タイムの最高。bestRushK ＝ 手ごたえを上げた小5の、答えが5打までの流星タイム：べつの記録）, bestQuick（「九九・たし算 1もん」のいちばん速い合戦の ms）, maxIkioi, pace,
  *   totalStars（経験値＝かえした星の合計）, fracOk, nakama[{k: 式, n: 名前, t, c: にげモクの id}], nigeWon,
  *   took{国: 取った時刻 ms}, day{k: 日付の鍵, n: その日の合戦の数}, last{t, stage, k}（さいごに遊んだ合戦）,
- *   hero（主人公 'girl'|'boy'|'fox'|'kage'。まだ えらんでいなければ null）, wear{w, s, h, t, c, p}（身につけている武器・マフラー・かぶりもの・尾の色・はおり・相棒）,
+ *   hero（主人公 'girl'|'boy'|'fox'|'kage'。まだ えらんでいなければ null）, wear{w, s, h, t, c, p, o, k, r}（身につけている武器・マフラー・かぶりもの・尾の色・はおり・相棒・おび・くつ・髪の色）,
  *   own{'h:ribbon': 1}（もらったもの）, fresh['h:ribbon']（もらって、まだ きがえの画面で見ていないもの）, giftN（もらった回数）, openAt（つぎに もらえる合戦の番号）, got（もらったものの数。前の版の名前）,
  *   foe{にげモクの id: { m: 会った数, w: たおした数 }}（図鑑）, helpAt（なかまが さいごに助けに来た合戦）,
  *   slowMs{式: ms}（つまずいた式に まえに かかった時間。acts.js の compareMs）, slowMiss{式: 1}（そのとき まちがえていた）, slowDay{式: 通しの日数}（それは いつか）, 
  *   ringN（赤い輪が来た数。0 なら 次が見本）・wazaN（必殺技を撃った数）・heatSeen（「本気を 出した」と言った本気度）・rival{相手の id: 会った数}・strongOn・strong・strongLog（強敵。strong.js）,
  *   recent[{f: 合戦の形, s: 星, r: 流星の問数, q: 九九1もんの ms, m: まちがえた問題の数, c: いちばん長い れんぞく正解, k: 速さS の れんぞく, z: 総くずれ, p: はねかえした数}]（さいきんの合戦。新しいものが後ろ）,
- *   crown{ステージ: おうかんを取った回数}, odai{ステージ: 1}（おだいを たっせいした）, lap（いま何しゅうめ か。1〜）, lapSeen（はじまりの場面を見た しゅう）,
+ *   crown{ステージ: おうかんを取った回数}, lines{ステージ: その とりでの おうかんの線（1度見せた数。上げない）}, hold（写した問題が半分をこえた回のあと：あと何問 なおすと ごほうびの数え方が進むか。0＝ふつう）, odai{ステージ: 1}（おだいを たっせいした）, lap（いま何しゅうめ か。1〜）, lapSeen（はじまりの場面を見た しゅう）,
  *   gotAt（さいごに もらった合戦の番号）, noCrown（おうかんを続けて取れなかった合戦の数）,
  *   flagTop{計算: これまでに取った いちばん高い旗 1〜3}（旗ちょうに出すのは こちら。いまの星が下がっても、取った旗は消さない）, nigeMet（にげ武将に会った数。帯の知らせは はじめの数回だけ）, quick0[ms]（はじめの3合戦の 九九1もん）, rushV（流星の数え方の版）
  *   beat（群れの幕で、1発に かかる ms。つぎの合戦の 群れ1つを何発で からっぽにするか）, order・oddAt・oddK（幕の順番の型と「今日はちがう」。plan.js）,
@@ -32,10 +32,10 @@
   var Tune = ZB.Tune, Score = ZB.Score, Stages = ZB.Stages;
   var M = (ZB.Meta = {});
   var DAY = 86400000, DAY_SHIFT = 3 * 3600000;       // 日付の境目は午前3時（出題エンジンの「1日後」と同じ）
-  var SAVE0 = { beat: 0, order: '', oddAt: 0, oddK: '', hero: null, v: 3, battles: 0, bestStars: 0, bestRush: 0, maxIkioi: 0, totalStars: 0, fracOk: 0, best: {}, star3: {}, nakama: [], nigeWon: 0,
+  var SAVE0 = { beat: 0, order: '', oddAt: 0, oddK: '', hero: null, v: 3, battles: 0, bestStars: 0, bestRush: 0, bestRushK: 0, maxIkioi: 0, totalStars: 0, fracOk: 0, best: {}, star3: {}, nakama: [], nigeWon: 0,
     bestForm: { short: 0, full: 0 }, bestQuick: 0, slowMs: {}, slowMiss: {}, slowDay: {},
-    recent: [], crown: {}, odai: {}, lap: 1, lapSeen: 1, strongOn: 0, strong: {}, strongLog: [], rival: {}, ringN: 0, wazaN: 0, heatSeen: 0, gotAt: 0, openAt: 0, noCrown: 0, flagTop: {}, nigeMet: 0, quick0: [], rushV: 2,
-    took: {}, day: { k: '', n: 0 }, last: { t: 0, stage: '', k: '' }, wear: { w: 'fude', s: 'base', h: 'none', t: 'base', c: 'none', p: 'none' }, got: 0, own: {}, fresh: [], giftN: 0, foe: {}, helpAt: 0, kid: 1 };
+    recent: [], crown: {}, lines: {}, hold: 0, odai: {}, lap: 1, lapSeen: 1, strongOn: 0, strong: {}, strongLog: [], rival: {}, ringN: 0, wazaN: 0, heatSeen: 0, gotAt: 0, openAt: 0, noCrown: 0, flagTop: {}, nigeMet: 0, quick0: [], rushV: 2,
+    took: {}, day: { k: '', n: 0 }, last: { t: 0, stage: '', k: '' }, wear: { w: 'fude', s: 'base', h: 'none', t: 'base', c: 'none', p: 'none', o: 'none', k: 'none', r: 'none' }, got: 0, own: {}, fresh: [], giftN: 0, foe: {}, helpAt: 0, kid: 1 };
 
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
@@ -114,7 +114,7 @@
   // 正しい保存は何も変わらない。直さないと、文字の入った totalStars に星を「足して」文字列になる・pace が数でなくて前線が動かない、などが起きる
   function num(v, max) { v = Math.floor(+v); return isFinite(v) && v > 0 ? Math.min(v, max || 1e9) : 0; }
   function tidy(s) {
-    ['battles', 'bestStars', 'bestRush', 'bestQuick', 'totalStars', 'fracOk', 'nigeWon', 'gotAt', 'openAt', 'noCrown', 'nigeMet'].forEach(function (k) { s[k] = num(s[k]); });
+    ['battles', 'bestStars', 'bestRush', 'bestRushK', 'bestQuick', 'totalStars', 'fracOk', 'nigeWon', 'gotAt', 'openAt', 'noCrown', 'nigeMet'].forEach(function (k) { s[k] = num(s[k]); });
     s.maxIkioi = num(s.maxIkioi, 4); s.giftN = num(s.giftN); s.helpAt = num(s.helpAt);
     if (!isObj(s.own)) s.own = {};
     s.fresh = (Array.isArray(s.fresh) ? s.fresh : []).filter(function (x) { return typeof x === 'string' && s.own[x]; }); s.got = Object.keys(s.own).length;
@@ -131,7 +131,7 @@
     s.quick0 = (Array.isArray(s.quick0) ? s.quick0 : []).map(function (v) { return num(v, 600000); }).filter(function (v) { return v > 0; }).slice(0, Tune.quickBase);
     if (!isObj(s.slowMiss)) s.slowMiss = {};
     if (!isObj(s.slowDay)) s.slowDay = {};
-    ['best', 'star3', 'took', 'crown', 'odai', 'flagTop'].forEach(function (k) {
+    ['best', 'star3', 'took', 'crown', 'lines', 'odai', 'flagTop'].forEach(function (k) {
       if (!isObj(s[k])) s[k] = {};
       Object.keys(s[k]).forEach(function (id) { s[k][id] = k === 'star3' || k === 'flagTop' ? num(s[k][id], 3) : k === 'took' ? num(s[k][id], 1e14) : num(s[k][id]); });
     });
@@ -141,7 +141,7 @@
     Object.keys(s.slowMs).forEach(function (k) { s.slowMs[k] = num(s.slowMs[k], 600000); if (!s.slowMs[k]) delete s.slowMs[k]; });
     delete s.saki; delete s.oowaza;
     if (!isObj(s.rival)) s.rival = {};
-    s.ringN = num(s.ringN); s.wazaN = num(s.wazaN); s.heatSeen = num(s.heatSeen, 3);
+    s.hold = num(s.hold, 9); s.ringN = num(s.ringN); s.wazaN = num(s.wazaN); s.heatSeen = num(s.heatSeen, 3);
     if (ZB.Strong) ZB.Strong.tidy(s);
     s.nakama = (Array.isArray(s.nakama) ? s.nakama : []).filter(function (x) { return isObj(x) && typeof x.k === 'string' && typeof x.n === 'string'; });
     s.nakama.forEach(function (x) { if (ZB.Foes.list.indexOf(x.c) < 0) { x.c = ZB.Foes.guess(x.k + x.n); } });
@@ -163,18 +163,22 @@
 
   // ------------------------------------------------------------ おうかん・おだい（どちらも「さいきんの自分」とくらべる）
   function lastOf(save, n, form) { return (save.recent || []).filter(function (x) { return !form || x.f === form; }).slice(-n); }
+  // おうかんの線：とりでごとに 決まった数。はじめて見せるとき（地図でえらんだ・合戦をはじめた）に その子の さいきんの まん中の点から決めて、保存する（save.lines）。
+  // 1度見せた数は 上げない。偶数回のときは 低いほうの まん中＝1回だけの大当たりでは上がらない。crownDry 回つづけて取れなかったら、いまの力から作り直して ひくいほうに。
+  // もう おうかんを取った とりで・まだ2回たまっていない子は 0（線が無い。めあては自己ベスト）
+  M.crownLine = function (save, st) {
+    var a, v, was, dry = (save.noCrown | 0) - Tune.crownDry;      // dry ＝ おうかんが とぎれて何回め
+    if (!st || save.crown[st.id] > 0) return 0;
+    if (!save.lines) save.lines = {};
+    was = save.lines[st.id] | 0;
+    if (was > 0 && dry < 0) return was;
+    a = lastOf(save, Tune.crownOf, M.form(st)).map(function (x) { return x.s; }).filter(function (x) { return x > 0; }).sort(function (x, y) { return x - y; });
+    if (a.length < Tune.crownMin) return was;
+    v = Math.max(10, Math.round(a[(a.length - 1) >> 1] * Tune.crownK * Tune.crownAt[st.n - 1] * (dry >= 0 ? Math.pow(Tune.crownEase, 1 + Math.floor(dry / 3)) : 1) / 10) * 10);
+    return (save.lines[st.id] = was > 0 ? Math.min(was, v) : v);
+  };
   function pickMax(list, k) { return list.reduce(function (a, x) { return Math.max(a, x[k]); }, 0); }
   function vals(list, k) { return list.map(function (x) { return x[k]; }).filter(function (v) { return v > 0; }); }
-  // おうかんの線：同じ形の合戦の さいきん3回で いちばん多い星。これを こえたら おうかん（まだ2回たまっていなければ 0）。
-  // 同じ力なら、4回のうち いちばん良い回になる見込みは だれでも 1/4：速い子にも ゆっくりな子にも、日によって ゆれの大きい子にも、同じくらいの割合で取れる。
-  // 運が悪くて crownDry 回続けて取れなかったら、線を「2番目に良い回」に下げる（下げたことは言わない。地図・合戦中・結果の数は、どれも この線からの本当の数）
-  M.crownLine = function (save, st) {
-    var a = lastOf(save, Tune.crownOf, M.form(st)), v;
-    if (a.length < Tune.crownMin) return 0;
-    if ((save.noCrown | 0) < Tune.crownDry) return pickMax(a, 's');
-    v = a.map(function (x) { return x.s; }).sort(function (x, y) { return y - x; });
-    return v[1];
-  };
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   // この合戦の おだい（2しゅうめ から）：{ k: 種類, n: 線 }。無ければ null。
   // 線は さいきん3回の自分の「まん中」（いつもの自分なら半分は届く。おうかんが「自分をこえる」ほうの物差しなので、おだいまで最高にすると、取れない日は両方だめになる）。
@@ -233,7 +237,7 @@
   // ------------------------------------------------------------ レベルと ごほうび（きがえ）
   M.level = function (save) { return Score.level(save.totalStars | 0); };
   // もらえる順番。小2の はじめの1つは、すず＝大きなリボン／ごう・コン・かげ＝きんの かぶと（リボンは あとで もらう）
-  var KID_B = Tune.gifts.kid.map(function (g) { return g[0] === 'h:ribbon' ? ['h:kabuto'] : g[0] === 'h:kabuto' ? ['h:ribbon', 's:momo'] : g; });
+  var KID_B = Tune.gifts.kid.map(function (g) { return g[0] === 'h:ribbon' ? ['h:kabuto'] : g[0] === 'h:kabuto' ? ['h:ribbon'] : g; });
   function gifts(save) { return save.kid === 0 ? Tune.gifts.big : save.hero && save.hero !== 'girl' ? KID_B : Tune.gifts.kid; }
   function part(key) { var q = key.split(':'); return { k: q[0], id: q[1], key: key }; }
   // つぎに もらえる組（まだ持っていない「形の変わるもの」の、いちばん はじめ）。ぜんぶ持っていれば null
@@ -310,6 +314,7 @@
       s.best[st.id] = Math.max(s.best[st.id] || 0, r.stars);
       s.bestForm[form] = Math.max(M.bestOf(s, st), r.stars);
     }
+    s.bestKiwa = Math.max(s.bestKiwa | 0, r.kiwa | 0);      // 極（めったに出ない速さ）の、1合戦の さいこう
     s.recent.push({ f: form, s: r.stars | 0, r: r.rush | 0, q: Math.round(r.quick) || 0, m: r.miss | 0, c: r.streak | 0, k: r.kami | 0, z: r.kuzure | 0, p: r.parry | 0 });
     trimRecent(s.recent);
     if (crown) s.crown[st.id] = (s.crown[st.id] | 0) + 1;
@@ -320,11 +325,11 @@
       s.bestQuick = s.bestQuick > 0 ? Math.min(s.bestQuick, Math.round(r.quick)) : Math.round(r.quick);
       if (s.quick0.length < Tune.quickBase) s.quick0.push(Math.round(r.quick));
     }
-    if (won && !(s.strongOn > 0) && (r.star3 | 0) >= 3 && s.battles >= Tune.strong.from) s.strongOn = s.battles;      // はじめて ★3で勝った：強敵が やって来る
+    if (won && ZB.Strong && !(s.strongOn > 0) && (r.star3 | 0) >= ZB.Strong.star(s) && s.battles >= ZB.Strong.from(s)) s.strongOn = s.battles;      // 小5は★2・小2は★3で勝った：強敵が やって来る
     if (won) { s.star3[st.id] = Math.max(s.star3[st.id] || 0, r.star3 | 0, 1); delete s.gate[st.id]; } else if (!M.cleared(s, st.id)) s.gate[st.id] = 1;
     if (r.beat > 0) s.beat = Math.round(s.beat > 0 ? s.beat * 0.5 + r.beat * 0.5 : r.beat);
     if (r.plan) ZB.Plan.done(s, r.plan);
-    s.bestRush = Math.max(s.bestRush || 0, r.rush | 0);
+    if (r.rushKeen) s.bestRushK = Math.max(s.bestRushK | 0, r.rush | 0); else s.bestRush = Math.max(s.bestRush || 0, r.rush | 0);
     s.maxIkioi = Math.max(s.maxIkioi || 0, r.maxIkioi | 0);
     if (r.pace) s.pace = Math.round(r.pace * 100) / 100;       // 次の合戦の群れの速さを、この子のペースから始める
     s.totalStars = (s.totalStars || 0) + r.stars;
@@ -337,8 +342,9 @@
     s.day.n++;
     s.last = { t: t, stage: st.id, k: key };
     var tk = takeKuni(s, st, first, t), took = tk.took, all = tk.all, lap = tk.lap;
-    if (!won && s.openAt > 0) s.openAt++;           // 取れなかった合戦は、ごほうびの数に入れない（でたらめに押しただけで もらえない）。なおして取ったら もどす
-    var news = won ? gift(s) : [];
+    s.hold = won && r.copyHeavy ? Tune.holdN : 0;   // 取れたけれど、写した問題が半分をこえた：つぎのごほうびの数え方は 進まない（取り上げない。3もん なおすと 進む＝giftBack）
+    if ((!won || s.hold) && s.openAt > 0) s.openAt++;      // 取れなかった合戦は、ごほうびの数に入れない（でたらめに押しただけで もらえない）。なおして取ったら もどす
+    var news = won && !s.hold ? gift(s) : [];
     return { won: won, gate: !won && !M.cleared(s, st.id), first: first, took: took, all: all, lap: lap, lvFrom: lv0, lvTo: Score.level(s.totalStars).lv,
       crown: crown, crownLine: line, crownNew: crownNew, gold: crownNew && M.kuni(s, st.kuni, st.lap).gold, odai: odai,
       unlocks: news, daily: s.day.n, dailyDone: s.day.n === Tune.dailyGoal, next: M.next(s) };
@@ -352,16 +358,19 @@
   }
   // 「なおして とる！」：取れなかった合戦の まちがいを、ぜんぶ自分で直せた → とりで（しろ）を取る（★1）。合戦の数・星・おうかんは もう数えてあるので 足さない。
   // 戻り値 { took, all, lap, next, unlocks: もらったもの }（もう取ってあれば null）
-  M.takeAfter = function (save, stageId, now) {
+  // counted = ごほうびの数は、もう もどしてある（下の giftBack）
+  M.takeAfter = function (save, stageId, now, counted) {
     var st = Stages.get(stageId), o;
     if (!st || M.cleared(save, stageId)) return null;
     save.star3[stageId] = 1; delete save.gate[stageId];
-    if (save.openAt > 0) save.openAt--;             // ごほうびも、取れた合戦と同じに数える：この回が約束の回だったら いま もらえる
+    if (save.openAt > 0 && !counted) save.openAt--;             // ごほうびも、取れた合戦と同じに数える：この回が約束の回だったら いま もらえる
     o = takeKuni(save, st, true, now == null ? Date.now() : now);
     o.unlocks = gift(save);
     o.next = M.next(save);
     return o;
   };
+  // 写した問題が半分をこえた回（save.hold）のあと、holdN 問 なおした：この回も ごほうびの数に入れる。戻り値＝もらったもの
+  M.giftBack = function (save) { save.hold = 0; if (save.openAt > 0) save.openAt--; return gift(save); };
   // なおしで直せたぶんの星を、いまの合戦に足す（記録・おうかんの線・合計ぜんぶ）。line = この合戦の おうかんの線。戻り値 { stars: 足したあとの この合戦の星, crown: これで おうかんを もらったか }
   // rec = 記録に入れてよいか（一発＋直した数が 8割以上）。fresh = いま はじめて 入れてよくなった（この合戦の星まるごとが 記録になる）
   M.addStars = function (save, stageId, n, line, rec, fresh) {
@@ -388,20 +397,20 @@
     }
   }
   // 古い しゅう の、合戦ごとの自己ベスト（どこにも出していない）は消す：保存が ふえつづけない
-  function prune(s) { Object.keys(s.best).forEach(function (id) { var st = Stages.get(id); if (!st || (st.lap > 1 && st.lap < s.lap - 1)) delete s.best[id]; }); }
+  function prune(s) { Object.keys(s.best).forEach(function (id) { var st = Stages.get(id); if (!st || (st.lap > 1 && st.lap < s.lap - 1)) { delete s.best[id]; delete s.lines[id]; } }); }
 
-  // ごほうび：約束の合戦（openAt）に来たら、つぎの組を もらう。形の変わるものは すぐ身につける（きがえの画面で もどせる）。おまけの色は、その場所が はじめのままのときだけ身につける
+  // ごほうび：約束の合戦（openAt）に来たら、つぎの組を もらう。すぐ身につける（「もらった！」の画面と きがえの画面で もどせる。prev = その場所に いままで付けていたもの）。おまけ（組の2つ目から）は、その場所が はじめのままのときだけ
   function gift(s) {
     var it = nextGift(s), out = [];
     if (!it) { s.openAt = 0; return out; }
     if (!(s.openAt > 0)) s.openAt = s.battles;
     if (s.battles < s.openAt) return out;
     it.forEach(function (key, i) {
-      var q = part(key);
+      var q = part(key), prev = s.wear[q.k] || ZB.Wear.first[q.k];
       if (s.own[key]) return;
       s.own[key] = 1; s.fresh.push(key);
       if (!i || s.wear[q.k] === ZB.Wear.first[q.k]) s.wear[q.k] = q.id;
-      out.push({ k: q.k, id: q.id, plus: i > 0 });
+      out.push({ k: q.k, id: q.id, plus: i > 0, prev: prev });
     });
     s.got = M.gotN(s); s.gotAt = s.battles | 0; s.giftN = (s.giftN | 0) + 1;
     s.openAt = nextGift(s) ? s.battles + gapOf(s) : 0;
@@ -431,9 +440,10 @@
     s.day.n++;
     s.last = { t: t, stage: r.stage, k: key };
     o = ZB.Strong.apply(s, r, t);
-    if (!r.won && s.openAt > 0) s.openAt++;
-    news = r.won ? gift(s) : [];
-    if (o.gift) news = [{ k: o.gift.split(':')[0], id: o.gift.split(':')[1], plus: false, strong: true }].concat(news);
+    s.hold = r.won && r.copyHeavy ? Tune.holdN : 0;
+    if ((!r.won || s.hold) && s.openAt > 0) s.openAt++;
+    news = r.won && !s.hold ? gift(s) : [];
+    if (o.gift) news = [{ k: o.gift.split(':')[0], id: o.gift.split(':')[1], plus: false, strong: true, prev: o.prev }].concat(news);
     return { won: r.won, gate: !r.won, strong: o, first: false, took: '', all: false, lap: 0, lvFrom: lv0, lvTo: Score.level(s.totalStars).lv, crown: false, crownLine: 0, crownNew: false, gold: false, odai: '',
       unlocks: news, daily: s.day.n, dailyDone: s.day.n === Tune.dailyGoal, next: M.next(s) };
   };

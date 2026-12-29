@@ -336,8 +336,19 @@
 .gr-witem.gr-cl{gap:calc(var(--u)*9);box-shadow:inset 0 0 0 calc(var(--u)*2) #a5dcc0}
 .gr-wnone{padding:calc(var(--u)*20) calc(var(--u)*8);text-align:center;font-size:calc(var(--u)*17);font-size:max(15px,calc(var(--u)*17));line-height:1.4;color:var(--gr-soft);word-break:keep-all}
 /* えにっきの九九：だんを ぜんぶ おぼえたら、見出しが金の丸に */
+.gr-hd.gr-hd-can{color:#ffe68c;border-radius:50%;box-shadow:inset 0 0 0 calc(var(--u)*2) rgba(255,230,140,.75)}
 .gr-hd.gr-hd-full{color:#5a3000;border-radius:50%;background:radial-gradient(circle,#fff3b0 0,#ffc93c 66%,rgba(255,201,60,0) 70%)}
 .gr-drill-go{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*16);margin-bottom:calc(var(--u)*10)}
 .gr-drill-go .gr-note{margin:0;line-height:1.5}
 .gr-drill-go .gr-go{flex:none}
 .gr-nogo .gr-wsk{grid-template-columns:1fr calc(var(--u)*146) calc(var(--u)*176)}
+
+/* 覚える表：できた（黄色）の上に、おぼえた（金）を重ねた棒と、決まりの1行 */
+.gr-bar.gr-bar2{position:relative}
+.gr-bar.gr-bar2 i{position:absolute;left:0;top:0;height:100%}
+.gr-bar.gr-bar2 i:first-child{background:#ffe07a}
+.gr-bar.gr-bar2.gr-bar-done i:first-child{background:#7f8bea}
+.gr-bar.gr-bar2 i.gr-b2{background:linear-gradient(90deg,#ffb52e,#ff9500)}
+.gr-goldbox em i+b,.gr-goldbox em b{margin-right:calc(var(--u)*10)}
+.gr-rule{margin:calc(var(--u)*3) 0 0;font-size:calc(var(--u)*15);font-size:max(14px,calc(var(--u)*15));line-height:1.4;color:#5a4a86;white-space:pre-line}
+.gr-whole{margin-right:.1em}

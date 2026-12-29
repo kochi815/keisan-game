@@ -128,7 +128,7 @@
   Fx.text = function (kind, spr, x, y, o) {
     if (texts.length >= Tune.textMax) texts.shift();
     var t = { kind: kind, spr: spr, x: x, y: y, t: 0, d: (o && o.d) || (kind === 'stamp' ? 0.85 : 0.8), sub: (o && o.sub) || null,
-      rot: (o && o.rot) || 0, k: (o && o.k) || 1, burst: !!(o && o.burst), plate: (o && o.plate) || null, from: (o && o.from) || 0, to: (o && o.to) || 0 };
+      rot: (o && o.rot) || 0, k: (o && o.k) || 1, burst: !!(o && o.burst), plate: (o && o.plate) || null, keep: !!(o && o.keep), from: (o && o.from) || 0, to: (o && o.to) || 0 };
     if (kind === 'stamp') for (var i = texts.length - 1; i >= 0; i--) if (texts[i].kind === 'stamp') texts.splice(i, 1);   // スタンプは同時に1つ（重なると読めない）
     texts.push(t);
     return t;
@@ -136,11 +136,11 @@
   // 新しい相手が出る瞬間は、ほかを消す：前の一撃の字・光を すぐ しまう（飛んでいる星と、なかまの知らせは そのまま）
   Fx.hush = function () {
     var i, o;
-    for (i = 0; i < texts.length; i++) texts[i].d = Math.min(texts[i].d, texts[i].t + 0.1);
+    for (i = 0; i < texts.length; i++) if (!texts[i].keep) texts[i].d = Math.min(texts[i].d, texts[i].t + 0.1);      // keep ＝ 極（めったに出ない）：つぎの相手が出ても 消さない
     for (i = slashes.length - 1; i >= 0; i--) {
       o = slashes[i];
       if (o.k === 'none' && o.soft) { slashes.splice(i, 1); continue; }
-      if (o.k === 'none' || o.k === 'waza' || o.k === 'join' || o.k === 'icon' || o.k === 'bigstar' || o.onEnd) continue;
+      if (o.keep || o.k === 'none' || o.k === 'waza' || o.k === 'join' || o.k === 'icon' || o.k === 'bigstar' || o.onEnd) continue;
       if (o.t < 0) slashes.splice(i, 1); else o.d = Math.min(o.d, o.t + 0.09);
     }
     Fx.banner = null; Fx.linesA = 0;

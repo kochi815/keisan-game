@@ -138,7 +138,7 @@
     fr_hole: { sky: ['#000006', '#0b0618', '#30102e', '#88391f'], dark: true, milky: 0.2, tint: '255,120,60', fx: 'swirl', put: [['hole', 0.36, 1.3, 0.1, 1.2, 0]] },
     fr_end: { sky: ['#b8a4ff', '#ffc2e6', '#fff0c4', '#ffffff'], cloud: 'candy', n: 1, sea: 'day', fx: 'hikari', put: [['goldgalaxy', 0.36, 1.35, 0.16, 0.34, 1]] },
   };
-  // 延長の空：5問とぶごとに色が変わる 光のトンネル
+  // 延長の空：3問とぶごとに色が変わる 光のトンネル
   var OVER = [['#2c0a34', '#84204e', '#e6602e', '#ffcc60'], ['#1c0842', '#5e1c8e', '#c83ca4', '#ffa0c8'], ['#040e3e', '#123e9e', '#3096e4', '#a4f4ff'], ['#03241f', '#0b6050', '#34bc7e', '#e0ffa0'], ['#2c1500', '#905008', '#ecac20', '#fff6ac'], ['#3a2a78', '#b060d0', '#ff9fd0', '#fff4c8']]
     .map(function (c, i) { return { id: 'over' + i, dark: true, tier: 9, from: 0, look: { sky: c, dark: true, milky: 0.25, fx: 'tunnel' } }; });
   var BY = {};
@@ -162,7 +162,7 @@
     w.hand = w.hand === true;
     return g;
   }
-  function flown(save) { return (save.flights || 0) > 0 || (save.tokuRuns || 0) > 0; }      // 特訓だけ遊んだ子も、2回目からは町を通らない
+  function flown(save) { return (save.flights || 0) > 0 || (save.jikuN || 0) > 0 || (save.tokuRuns || 0) > 0; }      // 特訓だけ遊んだ子も、2回目からは町を通らない
   // 行ける道。宇宙の港は、小5は はじめから、小2は 星空に1回 とどいてから（行ったことのある高い空から始められる）
   function open(save, grade) {
     if (!flown(save)) return grade >= 4 ? FIRST.hi : FIRST.lo;

@@ -165,8 +165,7 @@
   padding-right: 4px;
 }
 
-.zb-zu-list h3,
-.zb-wear-sec h3 {
+.zb-zu-list h3 {
   margin: 0 0 6px;
   font-family: var(--kg-font-pop);
   font-weight: normal;
@@ -249,12 +248,12 @@
 
 .zb-zu-rec b { margin-left: 0.6em; font-weight: normal; color: #ffffff; }
 
-/* きがえ：左に主人公、右に えらぶもの */
+/* きがえ：左に着ている姿を大きく、まん中に たな（左の見出し）と 大きな札、右に これから もらえるもの */
 .zb-sheet-body.zb-dress {
   display: flex;
   flex-direction: row;
-  gap: 16px;
-  padding-bottom: 22px;
+  gap: 14px;
+  padding: 10px 16px 20px;
 }
 
 .zb[data-side="left"] .zb-sheet-body.zb-dress {
@@ -263,10 +262,10 @@
 
 .zb-dress-me {
   position: relative;
-  flex: 0 0 30%;
+  flex: 0 0 34%;
   border-radius: 20px;
-  background: radial-gradient(circle at 50% 55%, #3d48b0 0%, #232a72 70%);
-  box-shadow: inset 0 0 0 3px #4a54b8;
+  background: radial-gradient(circle at 46% 52%, #6a78e0 0%, #3d48b0 42%, #232a72 78%);
+  box-shadow: inset 0 0 0 3px #7e8ae8;
   overflow: hidden;
 }
 
@@ -284,13 +283,67 @@
   min-width: 0;
 }
 
-.zb-dress-list {
+.zb-dress-tabs {
   position: absolute;
   left: 0;
   top: 0;
+  bottom: 0;
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.zb-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 44px;
+  max-height: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 1px 0;
+  border: 0;
+  border-radius: 14px 0 0 14px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: #cfd6ff;
+  background: #2a3180;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zb-tab canvas { flex: 0 1 auto; min-height: 0; object-fit: contain; }
+.zb-tab.zb-on { color: #1b2050; background: #ffe45c; }
+.zb-tab.kg-pressed { background: #ffd84a; color: #1b2050; }
+
+.zb-tab.zb-new::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #e8553d;
+  box-shadow: 0 0 0 2.5px #ffffff;
+}
+
+.zb-dress-list {
+  position: absolute;
+  left: 78px;
+  top: 0;
   right: 0;
   bottom: 0;
-  padding: 6px 6px 10px 2px;
+  padding: 12px 10px 14px;
+  border-radius: 0 18px 18px 18px;
+  background: rgba(12, 16, 60, 0.55);
+  box-shadow: inset 0 0 0 3px #ffe45c;
 }
 
 /* 下に続きがあるとき：下のふちを ぼかして、矢じるしの札 */
@@ -326,24 +379,16 @@
 
 @keyframes zb-more { from { transform: translateY(-3px); } to { transform: translateY(3px); } }
 
-.zb-wear-sec {
-  margin-bottom: 6px;
-}
-
-.zb-dress .zb-wear-sec h3 {
-  margin-bottom: 3px;
-  font-size: max(15px, calc(var(--kg-u) * 18));
-  line-height: 1.2;
-}
-
 .zb-wear-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 10px;
 }
 
-.zb-wear-heroes canvas { display: block; }
-.zb-wear-hero { background: #4a54b8; }
+.zb-wear-row[data-kind="hero"] { grid-template-columns: 1fr 1fr; }
+.zb-wear-row.zb-few { grid-template-columns: 1fr 1fr; }
+.zb-wear-hero { background: linear-gradient(180deg, #5a68d0 0%, #4a54b8 100%); }
+.zb-wear-hero canvas { display: block; }
 
 .zb-wear {
   position: relative;
@@ -351,20 +396,19 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
-  min-width: 84px;
-  min-height: 62px;
+  gap: 2px;
+  min-width: 0;
+  min-height: 134px;
   margin: 0;
-  padding: 4px 8px;
+  padding: 6px 4px 7px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 16px;
   font: inherit;
-  font-size: max(13px, calc(var(--kg-u) * 14.5));
+  font-size: max(14px, calc(var(--kg-u) * 15.5));
   line-height: 1.2;
-  white-space: nowrap;
   color: #ffffff;
-  background: #343c96;
-  box-shadow: inset 0 0 0 2px #5a64c8, 0 4px 0 #0c1034;
+  background: linear-gradient(180deg, #5a68d0 0%, #434db0 100%);
+  box-shadow: inset 0 0 0 2px #7e8ae8, 0 4px 0 #0c1034;
   outline: none;
   -webkit-appearance: none;
   appearance: none;
@@ -372,7 +416,7 @@
 
 /* 右の列：これから もらえるもの */
 .zb-coming {
-  flex: 0 0 25%;
+  flex: 0 0 22%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -427,6 +471,8 @@
 
 .zb-come-t b {
   display: block;
+  word-break: keep-all;            /* 「さくら色の／わざ」のように、あいている所で折る */
+  overflow-wrap: break-word;
   font-weight: normal;
   font-size: max(13px, calc(var(--kg-u) * 16));
   line-height: 1.2;
@@ -436,8 +482,9 @@
   display: block;
   font-family: var(--kg-font-pop);
   font-style: normal;
-  font-size: max(16px, calc(var(--kg-u) * 21));
+  font-size: calc(var(--kg-u) * 20);
   line-height: 1.25;
+  white-space: nowrap;             /* 「あと 3合／戦」に ならないように */
   color: #ffe45c;
 }
 
@@ -483,11 +530,6 @@
   box-shadow: inset 0 0 0 2px #343c96, 0 4px 0 #0c1034;
 }
 
-.zb-wear.zb-off .zb-wear-pic,
-.zb-wear.zb-off .zb-swatch {
-  opacity: 0.6;
-}
-
 .zb-wear.kg-pressed {
   transform: translateY(3px);
 }
@@ -498,33 +540,16 @@
   opacity: 0.8;
 }
 
-.zb-wear em.zb-lock {
-  color: #ffe9a0;
-  opacity: 1;
-}
-
 .zb-wear em.zb-newtag {
   position: absolute;
-  right: -4px;
-  top: -8px;
+  right: 2px;
+  top: -7px;
   padding: 0 0.5em;
   border-radius: 999px;
   color: #ffffff;
   background: #e8553d;
   box-shadow: 0 0 0 2px #ffffff;
   opacity: 1;
-}
-
-.zb-swatch {
-  width: 46px;
-  height: 22px;
-  border-radius: 11px;
-  box-shadow: inset 0 0 0 3px #1b2050;
-}
-
-.zb-swatch.zb-swatch-t {
-  border-radius: 50% 50% 50% 50% / 100% 100% 0 0;
-  height: 24px;
 }
 
 /* ------------------------------------------------------------------ タイトルの「つづき」（2日目からの最初の画面） */

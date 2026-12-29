@@ -218,7 +218,9 @@
     }
   }
   // ---------------------------------------------------------------- 九九の星空（小5は 3.14・平方数・分数と小数 も）
-  // えにっきの九九（m.kid）は、くらい ます か だんの数字を押すと「この だんを やる！」（ctx.dan(段, el)）。その15問から もどったときは ctx.state.lit ＝ { dan, ups: [[a, b, まえの段, いまの段]…] }：
+  // ますの段は KG.Learn.tableLevel（0 まだ・1 といた・2 できた・3 おぼえた・4 とても はやい）。「できた」（2回 せいかい）と「おぼえた」（ちがう日に3回・すぐ言えた）を分ける：
+  // 4〜6秒かけて2回といただけの九九に「おぼえた」と付き、「おぼえたって書いてあるのに、すぐ言えなかった」。決まりは、色の見かたの下に1行で書く。
+  // えにっきの九九（m.kid）は、まだ おぼえていない ます か だんの数字を押すと「この だんを やる！」（ctx.dan(段, el)）。その15問から もどったときは ctx.state.lit ＝ { dan, ups: [[a, b, まえの段, いまの段]…], ok: その15問で 1回で できた数 }：
   // 行く前の色で出してから、上がった ますを1つずつ光らせる
   function nk(key, vars) { return KG.LauncherText.t('nikki.' + key, 2, vars); }
   PAGES.table = function (body, m, ctx) {
@@ -227,27 +229,28 @@
     var cur = null, detail = h('div', 'gr-detail'), gold = h('div', 'gr-goldbox'), selEl = null, offs = [], dots = null;
     m.tables.forEach(function (t) { if (t.id === ctx.state.table) cur = t; });
     if (!cur) cur = m.tables[0];                                      // 小5は 3.14 から（九九は うしろ）
-    function kid(lv) { return lv === 3 ? 2 : lv; }                    // えにっきでは 4色（まだ・といた・おぼえた・ぴかぴか）。「はやい」とは言わない
-    var kidCls = [0, 1, 3, 3, 4], cells = {}, heads = {}, timers = [], lit = m.kid && ctx.state.lit || null;
+    var kidCls = [0, 1, 3, 4, 4],                                    // えにっきでは 4色（まだ・といた・できた＝黄色・おぼえた＝金）。「はやい」とは言わない
+      cells = {}, heads = {}, timers = [], lit = m.kid && ctx.state.lit || null;
     function rowOf(a) { return cur.rows[a - cur.from]; }
-    function darkIn(a) { return rowOf(a).filter(function (q) { return q.level < 2; }).length; }
+    function darkIn(a) { return rowOf(a).filter(function (q) { return q.level < 2; }).length; }      // まだ できていない ます
+    function leftIn(a) { return rowOf(a).filter(function (q) { return q.level < 3; }).length; }      // まだ おぼえていない ます（練習できる）
     // その だんを やる（1の だんの特訓は無い）
     function danBtn(a, key) {
-      if (!ctx.dan || a < 2 || !darkIn(a)) return null;
+      if (!ctx.dan || a < 2 || !leftIn(a)) return null;
       var bt = h('button', 'kg-btn gr-dan', nk(key || 'danGo'));
       bt.type = 'button'; bt.setAttribute('data-kg-act', 'dan-go'); bt.setAttribute('data-dan', a);
       offs.push(V.onTap(bt, function () { ctx.dan(a, bt); }));
       return bt;
     }
     // 1の だんは 15問の練習が無いので、行き先を ことばで（押しても何も起きない ますを作らない）
-    function row1(a) { return ctx.dan && a === 1 && darkIn(1) ? h('small', 'gr-ask', nk('dan1')) : null; }
+    function row1(a) { return ctx.dan && a === 1 && leftIn(1) ? h('small', 'gr-ask', nk('dan1')) : null; }
     function markRow(a) { for (var k2 in heads) heads[k2].classList.toggle('gr-hd-on', +k2 === a); }
     function showDan(a) {
       detail.textContent = ''; dots = null;
       if (selEl) { selEl.classList.remove('gr-sel'); selEl = null; }
       markRow(a);
-      var full = !darkIn(a), n = 9 - darkIn(a);
-      add(detail, h('b', '', nk('dan', { d: a })), h('small', '', full ? nk('danFull', { d: a }) : nk('danN', { n: n, of: 9 })), danBtn(a) || row1(a));
+      var full = !leftIn(a), can = 9 - darkIn(a), know = 9 - leftIn(a);
+      add(detail, h('b', '', nk('dan', { d: a })), h('small', '', full ? nk('danFull', { d: a }) : can < 9 ? nk('danN', { n: can, of: 9 }) : nk('danK', { n: know, of: 9 })), danBtn(a) || row1(a));
     }
     function show(it, caption) {
       detail.textContent = '';
@@ -257,9 +260,9 @@
       mathInto(b, eq);
       detail.appendChild(b);
       if (!it.n) detail.appendChild(h('small', '', tx('tbNot', k)));
-      else if (m.kid) detail.appendChild(h('small', '', tx('lvKid', k)[kid(it.level)]));
+      else if (m.kid) detail.appendChild(h('small', '', tx('lvKid', k)[it.level]));
       if (m.kid && it.a) {
-        var go = !caption && it.level < 2 ? danBtn(it.a) || row1(it.a) : null;
+        var go = !caption && it.level < 3 ? danBtn(it.a) || row1(it.a) : null;
         dots = [h('canvas', 'gr-dots'), it]; detail.insertBefore(dots[0], detail.firstChild);
         if (go) { markRow(it.a); detail.appendChild(go); } else { markRow(0); if (caption && ctx.dan && anyDark()) detail.appendChild(h('small', 'gr-ask', nk('danAsk'))); }
         if (wrap.parentNode) arrayPic(dots[0], it);
@@ -270,27 +273,28 @@
         detail.appendChild(h('small', '', tx('lv', k)[it.level] + '・' + it.n + tx('times', k)));
       }
     }
-    function anyDark() { for (var a2 = 2; a2 <= 9; a2++) if (darkIn(a2)) return true; return false; }
+    function anyDark() { for (var a2 = 2; a2 <= 9; a2++) if (leftIn(a2)) return true; return false; }
     // 15問から もどったとき：上がった ますを1つずつ
     function shine(gb) {
-      var ups = lit.ups, n = 0, done = 0, dan = lit.dan;
-      ups.forEach(function (u) { if (u[2] < 2 && u[3] >= 2) n++; });
+      var ups = lit.ups, n = 0, done = 0, dan = lit.dan, know = 0;
+      ups.forEach(function (u) { if (u[3] >= 2) n++; if (u[2] < 3 && u[3] >= 3) know++; });
       detail.textContent = ''; dots = null; markRow(dan);
       // 1つめが光ったときに書く（「0こ ひかった！」を見せない）
-      var big = h('b', 'gr-lit', ups.length ? '\u00a0' : nk('dan', { d: dan }));
+      var big = h('b', 'gr-lit' + (!ups.length && lit.ok > 0 ? ' gr-lit-ok' : ''), ups.length ? '\u00a0' : lit.ok > 0 ? nk('litOk', { n: lit.ok }) : nk('dan', { d: dan }));      // 色が かわらなかった回も、できた数を言う（15問中13問 できて もどったのに「また やって みよう」だけだった）
       add(detail, h('em', '', nk('dan', { d: dan })), big);
       function tail() {
-        if (n && ups.length > n) detail.appendChild(h('small', '', nk('litAlso', { n: ups.length - n })));
-        else if (!n) detail.appendChild(h('small', '', nk(ups.length ? 'litNone' : 'litSame')));
-        if (darkIn(dan)) add(detail, danBtn(dan, 'litMore')); else detail.appendChild(h('small', 'gr-full', nk('danFull', { d: dan })));
-        if (heads[dan] && !darkIn(dan)) heads[dan].classList.add('gr-hd-full');
+        if (know) detail.appendChild(h('small', 'gr-full', nk('litKnow', { n: know })));
+        else if (n && ups.length > n) detail.appendChild(h('small', '', nk('litAlso', { n: ups.length - n })));
+        else if (!n) detail.appendChild(h('small', '', nk(ups.length || (lit.ok > 0 && darkIn(dan)) ? 'litNone' : lit.ok > 0 ? 'litGold' : 'litSame')));
+        if (leftIn(dan)) add(detail, danBtn(dan, 'litMore')); else detail.appendChild(h('small', 'gr-full', nk('danFull', { d: dan })));
+        if (heads[dan] && !darkIn(dan)) heads[dan].classList.add(leftIn(dan) ? 'gr-hd-can' : 'gr-hd-full');
       }
       ups.forEach(function (u, i) {
         timers.push(setTimeout(function () {
           var c = cells[u[0] + '-' + u[1]], r;
           if (!c) return;
           c.className = c.className.replace(/gr-l\d/, 'gr-l' + kidCls[u[3]]) + ' gr-born';
-          if (u[2] < 2 && u[3] >= 2) { done++; big.textContent = nk('litNew', { n: done }); if (gb) gb.firstChild.nodeValue = String(cur.known - n + done); }
+          if (u[3] >= 2) { done++; big.textContent = nk('litNew', { n: done }); if (gb && u[2] < 2) gb.firstChild.nodeValue = String(+gb.firstChild.nodeValue + 1); }
           else if (!n) big.textContent = nk('litAlso', { n: i + 1 });
           r = c.getBoundingClientRect();
           ctx.sound(u[3] >= 2 ? 'stick' : 'tap');
@@ -322,8 +326,8 @@
       for (b = cur.from; b <= 9; b++) grid.appendChild(h('div', 'gr-hd', String(b)));
       for (a = cur.from; a <= 9; a++) {
         // はじめより はやくなった だんは、見出しに ▲（その ますの秒でなく、だんごとの速さ。1つの ますは2週間に2〜3回しか とかない）
-        var full = m.kid && !darkIn(a) && !(lit && lit.ups.some(function (u) { return u[0] === a && u[2] < 2; }));      // えにっき：だんを ぜんぶ おぼえたら、見出しが星に なる
-        var hd = heads[a] = add(h('div', 'gr-hd' + (cur.ups[a] && !m.kid ? ' gr-hd-up' : '') + (full ? ' gr-hd-full' : ''), String(a)), cur.ups[a] && !m.kid ? h('i', 'gr-up') : null);
+        var can = m.kid && !darkIn(a) && !(lit && lit.ups.some(function (u) { return u[0] === a && u[2] < 2; })), full = can && !leftIn(a);      // えにっき：だんが ぜんぶ できたら見出しが黄色に、ぜんぶ おぼえたら金に なる
+        var hd = heads[a] = add(h('div', 'gr-hd' + (cur.ups[a] && !m.kid ? ' gr-hd-up' : '') + (full ? ' gr-hd-full' : can ? ' gr-hd-can' : ''), String(a)), cur.ups[a] && !m.kid ? h('i', 'gr-up') : null);
         if (m.kid) { hd.setAttribute('data-kg-act', 'dan-' + a); (function (n2, el2) { offs.push(V.onTap(el2, function () { ctx.sound('tap'); showDan(n2); })); })(a, hd); }
         grid.appendChild(hd);
         for (b = cur.from; b <= 9; b++) {
@@ -358,25 +362,25 @@
       });
       side.appendChild(subs);
     }
-    // 見出しの大きな数は「おぼえた」（2回以上 せいかい。速さは問わない。数はへらない）。金の ますは あれば下の小さい行に、無いあいだは「といた ます」
-    // （1つも おぼえていない はじめの日は「といた ます」を大きく。遊んだ日の いちばん大きい字が 0 にならないように）
-    var none = !(cur.known > 0) && cur.done > 0, gb = h('b', 'gr-num', String(none ? cur.done : cur.known)), bar = h('div', 'gr-bar'), fill = h('i'), gline = h('em');
+    // 見出しの大きな数は「できた」（2回以上 せいかい。へらない）、下の行に「おぼえた」（すぐ言える）。棒も2色：黄色＝できた・金＝おぼえた
+    // （1つも できていない はじめの日は「といた」を大きく。遊んだ日の いちばん大きい字が 0 にならないように）
+    var none = !(cur.can > 0) && cur.done > 0, gb = h('b', 'gr-num', String(none ? cur.done : cur.can)), bar = h('div', 'gr-bar gr-bar2'), fill = h('i'), fill2 = h('i', 'gr-b2'), gline = h('em');
     gb.appendChild(h('small', '', ' / ' + cur.total));
-    fill.style.width = ((none ? cur.done : cur.known) / cur.total * 100) + '%';
+    fill.style.width = ((none ? cur.done : cur.can) / cur.total * 100) + '%'; fill2.style.width = (cur.known / cur.total * 100) + '%';
     if (none) bar.className += ' gr-bar-done';
-    if (m.kid) { if (cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('lvKid', k)[4]), h('b', 'gr-num', String(cur.gold))); }
-    else if (cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('tbGold', k)), h('b', 'gr-num', String(cur.gold)));
-    else if (!none) add(gline, h('i', 'gr-l1'), doc.createTextNode(tx('tbDone', k)), h('b', 'gr-num', String(cur.done)));
-    add(gold, h('span', '', tx(none ? m.kid ? 'tbDoneKid' : 'tbDone' : 'tbKnown', k)), gb, add(bar, fill), gline);
+    if (!none) add(gline, h('i', 'gr-l' + (m.kid ? 4 : 3)), doc.createTextNode(tx('tbKnownS', k)), h('b', 'gr-num', String(cur.known)));
+    if (!m.kid && cur.gold > 0) add(gline, h('i', 'gr-l4'), doc.createTextNode(tx('tbGold', k)), h('b', 'gr-num', String(cur.gold)));
+    add(gold, h('span', '', tx(none ? m.kid ? 'tbDoneKid' : 'tbDone' : 'tbCan', k)), gb, add(bar, fill, fill2), gline);
     // 色の見かた。▲のある日は「まだ」（見れば分かる）のかわりに、▲の意味を書く
     var key = h('div', 'gr-key'), up = !m.kid && cur.ups && Object.keys(cur.ups).length > 0;
-    if (m.kid) [4, 2, 1, 0].forEach(function (i) { key.appendChild(add(h('div'), h('i', 'gr-l' + (i === 2 ? 3 : i)), h('span', '', tx('lvKid', k)[i]))); });
+    if (m.kid) [4, 2, 1, 0].forEach(function (i) { key.appendChild(add(h('div'), h('i', 'gr-l' + kidCls[i]), h('span', '', tx('lvKid', k)[i]))); });
     else tx('lv', k).forEach(function (name, i) {
       if (i || !up) key.insertBefore(add(h('div'), h('i', 'gr-l' + i), h('span', '', name)), key.firstChild);
     });
     if (up) key.appendChild(add(h('div'), add(h('i', 'gr-key-up'), h('i', 'gr-up')), h('span', '', tx('tbUp', k))));
+    key.appendChild(h('p', 'gr-rule', tx('tbRule', k)));               // 「おぼえた」の決まり
     // はじめは「とくいな ます」を出しておく（空の箱にしない。良い知らせから見せる）。まだ1つも おぼえて いないときは、おぼえ方
-    if (lit) { ctx.state.lit = null; if (cur.known > 0) gb.firstChild.nodeValue = String(cur.known - lit.ups.filter(function (u) { return u[2] < 2 && u[3] >= 2; }).length); shine(cur.known > 0 ? gb : null); }
+    if (lit) { ctx.state.lit = null; if (cur.can > 0) gb.firstChild.nodeValue = String(cur.can - lit.ups.filter(function (u) { return u[2] < 2 && u[3] >= 2; }).length); shine(cur.can > 0 ? gb : null); }
     else show(cur.star || null, cur.star ? tx(m.kid ? 'tbBestKid' : 'tbBest', k) : null);
     add(side, gold, key, detail);
     add(body, add(wrap, sky, side));

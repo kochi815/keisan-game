@@ -20,7 +20,7 @@
   function drop() {
     var c = S.ch;
     S.slip.gt = S.gt;
-    S.pxK = T.CAM_K_SLIP;
+    S.pxK = T.CAM_K_SLIP; S.camMode = 'ease'; S.camV = 0;
     if (c.onStar || S.step < 1) return;
     S.step--;
     S.slip.k++;

@@ -91,7 +91,7 @@
     section(T('secLord'), lords, 'zb-zu-lords');
     // きろく：いちばん下に1行ぶんだけ
     var rec = el('div', 'zb-zu-rec');
-    [[T('recBattles'), T('times', save.battles | 0)], [T('recStars'), T('ko', save.totalStars | 0)], [T('recRush'), T('resQ', save.bestRush | 0)], [T('recCrown'), T('ko', Meta.crownCount(save))]].concat(save.lap > 1 ? [[T('recOdai'), T('ko', Meta.odaiCount(save))]] : []).forEach(function (r) { var s = el('span', '', r[0]); s.appendChild(el('b', '', r[1])); rec.appendChild(s); });
+    [[T('recBattles'), T('times', save.battles | 0)], [T('recStars'), T('ko', save.totalStars | 0)], [T('recRush'), T('resQ', Math.max(save.bestRush | 0, save.bestRushK | 0))], [T('recKiwa'), T('times', save.bestKiwa | 0)], [T('recCrown'), T('ko', Meta.crownCount(save))]].concat(save.lap > 1 ? [[T('recOdai'), T('ko', Meta.odaiCount(save))]] : []).forEach(function (r) { var s = el('span', '', r[0]); s.appendChild(el('b', '', r[1])); rec.appendChild(s); });
     list.appendChild(rec);
     all = foes.filter(function (x) { return x.heart; })[0] || foes.filter(function (x) { return x.met; })[0] || lords.filter(function (x) { return x.met; })[0] || foes[0];
     show(all, null, false);

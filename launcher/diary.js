@@ -21,8 +21,10 @@
  *   1回あっただけの日に「もんだいは ぜんぶ せいかい！」と書いていて、まちがえたことを おぼえている子に「うそじゃん」と言われた。その日の回の数を控えていない前の版のページは「ぜんぶ せいかいの 回も あったよ！」。
  * - シールは、その日に本当にあったことからだけ作る（1日 3〜9まい）。はらなくても へらない。ページの外へ出すと、シールの台紙にもどる。
  * - 絵の中の子・はったシールは、さわると はねる。
- * - 九九の表は「見る所」でなく「うめる所」：くらい ます（まだ・といた）か だんの数字を押すと「この だんを やる！」が出て、ほしのぼりの その段の15問へ。もどったら、光った ますが1つずつ ひらく（launcher.js の openTable）。
- * - 遊んでいない日のページは無い（休んだ日を見せない）。1まいも無いときは、ホームにノートのボタンを出さない（launcher.js）。
+ * - 九九の表は「見る所」でなく「うめる所」：まだ おぼえていない ますか だんの数字を押すと「この だんを やる！」が出て、ほしのぼりの その段の15問へ。もどったら、光った ますが1つずつ ひらく（launcher.js の openTable）。
+ * - 遊んでいない日のページは無い（休んだ日を見せない）。
+ * - まだ1回も さいごまで遊んでいない子（2問で「おわる」を押した友だち）には、はじめの1ページ：ぬりえの下絵（線だけ）と「1回 さいごまで あそぶと ここに 絵が できるよ」、はれるシール1まい。九九のタブは、1まいめが できてから出す
+ *   （前は 絵もシールも無くて、くらい九九の表だけが開いた）。ここで はったシールは、1まいめの絵に そのまま残る（games.growth.seal0）。
  */
 (function () {
   'use strict';
@@ -45,6 +47,7 @@
     }).sort(function (p, q) { return p.d < q.d ? 1 : p.d > q.d ? -1 : 0; });
   }
   D.pages = book;
+  function sealOk(x) { return Array.isArray(x) && x[0] === 'star' && x[1] >= 0 && x[2] >= 0; }
 
   function make(profile, key, sm) {
     var x = KG.LauncherGames.day(profile, key), n = 0, medal = '';
@@ -81,8 +84,13 @@
         e.p = old.p; e.st = Math.max(e.st, old.st);
         old.ev.forEach(function (x) { if (!e.ev.some(function (y) { return y[0] === x[0] && (y[1] === x[1] || x[0] === 'perfect'); })) e.ev.push(x); });      // 全問正解は、数えなおしたほうだけ
         list[list.indexOf(old)] = e;
-      } else list.push(e);
+      } else {
+        // はじめの1ページで はったシールを、1まいめの絵へ
+        if (!list.length && sealOk(profile.games.growth.seal0) && D.stickers(e).indexOf('star') >= 0) e.p = [profile.games.growth.seal0];
+        list.push(e);
+      }
     }
+    if (list.length && profile.games.growth.seal0) delete profile.games.growth.seal0;
     list.sort(function (p, q) { return p.d < q.d ? 1 : -1; });
     profile.games.growth.nikki = list.slice(0, KEEP);
     return JSON.stringify(profile.games.growth.nikki) !== before;
@@ -223,11 +231,58 @@
       } };
     }
 
+    // まだ1まいも無いときの、はじめの1ページ（保存しない。はったシールだけ seal0 に）
+    function blank() { var g = isObj(profile.games) && isObj(profile.games.growth) ? profile.games.growth : {}; return { d: U().dayKey(now), ev: [], st: 1, p: sealOk(g.seal0) ? [g.seal0] : [], yet: true }; }
+    function keepSeal(e) { var g = KG.Store.game(profile, 'growth', {}); if (e.p.length) g.seal0 = e.p[0]; else delete g.seal0; }
+    // ぬりえの下絵：いつもの主人公と いっしょに とぶ子を、えんぴつの線だけで（本物の絵の こい線だけを のこす。影の形だけだと、何の絵か分からなかった）
+    function pencil(o, W, H, r) {
+      var im = o.getImageData(0, 0, W, H), d = im.data, n = W + 1, dark = new Uint8Array(W * H), body = new Uint8Array(W * H), x, y, i, sd, sb, e = Math.max(1, Math.round(r * 0.6));
+      for (i = 0; i < W * H; i++) {
+        if (d[i * 4 + 3] <= 120) continue;
+        body[i] = 1;
+        if (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11 < 78) dark[i] = 1;
+      }
+      function sums(a) { var s = new Uint32Array(n * (H + 1)), x, y, row; for (y = 0; y < H; y++) for (x = 0, row = 0; x < W; x++) { row += a[y * W + x]; s[(y + 1) * n + x + 1] = s[y * n + x + 1] + row; } return s; }
+      // まわり（たて横 q ずつ）が ぜんぶ同じ：ふちではない
+      function inner(s, x, y, q) { return x >= q && y >= q && x < W - q && y < H - q && s[(y + q + 1) * n + x + q + 1] - s[(y - q) * n + x + q + 1] - s[(y + q + 1) * n + x - q] + s[(y - q) * n + x - q] === (2 * q + 1) * (2 * q + 1); }
+      sd = sums(dark); sb = sums(body);
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        i = y * W + x;
+        if (d[i * 4 + 3] < 30) { d[i * 4 + 3] = 0; continue; }
+        // 線 ＝ こい線（こい色で ぬった広い所は、ふちだけ）と、形の ふち（こい線の無い絵：ながれぼし）
+        var line = dark[i] ? !inner(sd, x, y, r) : body[i] && !inner(sb, x, y, e);
+        d[i * 4] = line ? 176 : 255; d[i * 4 + 1] = line ? 158 : 252; d[i * 4 + 2] = line ? 134 : 243;
+      }
+      o.putImageData(im, 0, 0);
+    }
+    var drawn = null;                                                // { key, cv }：書体が入ったとき・同じ大きさのときは かき直さない
+    function sketch() {
+      var box = h('div', 'nk-pic nk-main nk-yet'), cv = h('canvas');
+      box.appendChild(cv);
+      return { el: box, draw: function () {
+        var p = V.prep(cv), c = p.c, w = p.w, hh = p.h, k = hh / 300, off, o, A, B, key = cv.width + 'x' + cv.height;
+        c.fillStyle = '#fffdf6'; c.fillRect(0, 0, w, hh);
+        c.strokeStyle = '#d9cdb8'; c.lineWidth = 3 * k; c.lineCap = 'round'; c.setLineDash([2 * k, 10 * k]);
+        c.beginPath(); c.moveTo(w * 0.04, hh * 0.9); c.quadraticCurveTo(w * 0.3, hh * 0.8, w * 0.96, hh * 0.92); c.stroke();
+        c.beginPath(); c.arc(w * 0.88, hh * 0.18, 26 * k, 0, 7); c.stroke(); c.setLineDash([]);
+        [[0.1, 0.16, 15], [0.24, 0.3, 10], [0.55, 0.12, 12]].forEach(function (q) { c.strokeStyle = '#d9cdb8'; c.lineWidth = 2.6 * k; V.starPath(c, w * q[0], hh * q[1], q[2] * k, q[2] * 0.5 * k, 0.2); c.stroke(); });
+        if (!drawn || drawn.key !== key) try {
+          A = KG.LauncherGames.look('zuba', profile); B = KG.LauncherGames.look('nobori', profile);
+          off = doc.createElement('canvas'); off.width = cv.width; off.height = cv.height; o = off.getContext('2d'); o.scale(cv.width / w, cv.height / hh);
+          if (B) B.chara(o, w * 0.76, hh * 0.5, 0.94 * k, 0.12);
+          if (A) A.hero(o, w * 0.4, hh * 0.97, 1.04 * k, Math.PI + 0.7);
+          pencil(o, off.width, off.height, Math.max(2, Math.round(3 * k * cv.width / w)));
+          drawn = { key: key, cv: off };
+        } catch (err) { drawn = null; }                              // 絵が無くても ことばは出る
+        if (drawn) c.drawImage(drawn.cv, 0, 0, w, hh);
+      } };
+    }
+
     function page(dir) {
-      var e = cur = pages[at], left = h('div', 'nk-left'), right = h('div', 'nk-right'), parts = D.parts(e), pic = scene(parts.main, 'nk-main'), sub = parts.sub && scene(parts.sub, 'nk-photo');
+      var e = cur = pages[at] || blank(), left = h('div', 'nk-left'), right = h('div', 'nk-right'), parts = D.parts(e), pic = e.yet ? sketch() : scene(parts.main, 'nk-main'), sub = parts.sub && scene(parts.sub, 'nk-photo');
       var date = h('div', 'nk-date', V.dateText(e.d, false, true)), text = h('div', 'nk-text'), sheet = h('div', 'nk-sheet'), tray = h('div', 'nk-tray'), hint = h('div', 'nk-hint'), nav = h('div', 'nk-nav');
       if (e.d === U().dayKey(now)) date.insertBefore(h('b', '', T('today', grade)), date.firstChild);
-      D.lines(e, grade).concat(['', '', '']).slice(0, 3).forEach(function (s) { var p = h('p', '', s); if (KG.LauncherDay.widthOf(s) > 19) p.className = 'nk-longline'; text.appendChild(p); });
+      (e.yet ? [T('yet', grade), T('yet2', grade)] : D.lines(e, grade)).concat(['', '', '']).slice(0, 3).forEach(function (s) { var p = h('p', '', s); if (KG.LauncherDay.widthOf(s) > 19) p.className = 'nk-longline'; text.appendChild(p); });
       add(left, date, add(h('div', 'nk-frame'), pic.el), text);
       // シール：台紙（右）と、はった場所（左のページ）
       var ids = D.stickers(e), slots = {}, put = {};
@@ -294,7 +349,7 @@
             var k = e.p.length, spot = [[130, 180], [870, 200], [140, 520], [860, 520], [500, 130], [320, 160], [690, 160], [640, 860], [830, 860]][k % 9];
             cx = r.left + r.width * spot[0] / 1000; cy = r.top + r.height * spot[1] / 1000;
           } else if (!moved) return;
-          if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) { if (was) { home(id); sound('back'); save(); tellHint(); } return; }
+          if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) { if (was) { home(id); if (e.yet) keepSeal(e); sound('back'); save(); tellHint(); } return; }
           e.p.forEach(function (x) { if (x[0] === id) old = x; });
           e.p = e.p.filter(function (x) { return x[0] !== id; });
           var x = [id, Math.round(V.clamp((cx - r.left) / r.width, 0.06, 0.94) * 1000), Math.round(V.clamp((cy - r.top) / r.height, 0.07, 0.93) * 1000), old ? old[3] : Math.round(Math.random() * 24 - 12)];
@@ -304,6 +359,7 @@
           sound('stick');
           setTimeout(function () { el.classList.remove('nk-stuck'); }, 420);
           if (typeof o.burst === 'function') o.burst(cx, cy);
+          if (e.yet) keepSeal(e);
           save(); tellHint();
         }
         el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -326,10 +382,10 @@
     function turn(d) { if (held) return; at += d; sound('page'); clear(); page(d); }
 
     function show(id) {
-      tab = id === 'table' || !pages.length ? 'table' : 'nikki';
+      tab = id === 'table' && pages.length ? 'table' : 'nikki';
       clear();
       root.setAttribute('data-tab', tab);
-      tb.nikki.style.display = pages.length ? '' : 'none';
+      tb.table.style.display = pages.length ? '' : 'none';
       tb.nikki.classList.toggle('nk-on', tab === 'nikki'); tb.table.classList.toggle('nk-on', tab === 'table');
       if (tab === 'table') table(); else page(0);
     }

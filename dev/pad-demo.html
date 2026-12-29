@@ -21,7 +21,7 @@
     ?i=10                    何番目の見本から始めるか
     ?set=form                ふだんの見本のかわりに、分数の打ち方（form / nudge）を試す 5 問だけを出す（記号キー「分の」のある人）
     ?src=learn               見本のかわりに KG.Learn の問題を出す（shared/learn.js があるとき。出題エンジンまかせで 30 問）
-    ?src=skills              その学年の全スキルを順番に出す（1スキルにつき ?per=5 問。難しさは lvl 0〜3 を回す）
+    ?src=skills              その学年の全スキルを順番に出す（1スキルにつき ?per=5 問。難しさは lvl 0〜2 を回す）
     ?grade=4                 学年をその場だけ変える（テンキーの記号キーと ?src=learn / skills の出題に効く）
     ?seed=123                ?src=skills の問題を固定する
     ?assist=3000&reveal=6000 固まったときの助けを試す（ゲームの par.assistAt / revealAt のかわり。ms。既定は助けなし）：
@@ -614,7 +614,7 @@
     setScene('result');
   }
 
-  // その学年の全スキルを順番に：1スキルにつき per 問、難しさ（lvl 0〜3）を回す
+  // その学年の全スキルを順番に：1スキルにつき per 問、難しさ（lvl 0〜2）を回す
   function skillProblems() {
     var L = KG.Learn;
     var per = Math.max(1, Math.min(20, parseInt(q('per'), 10) || 5));
@@ -626,7 +626,7 @@
     var out = [];
     L.skillsFor(grade).forEach(function (sk) {
       for (var n = 0; n < per; n++) {
-        var p = L.sample(sk.id, { lvl: n % 4, rng: rng });
+        var p = L.sample(sk.id, { lvl: n % 3, rng: rng });
         if (p) out.push(p);
       }
     });

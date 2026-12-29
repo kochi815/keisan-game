@@ -358,6 +358,8 @@
     stampS: { font: 'impact', size: 56, fill: '#ffe45c', edge: '#e8362a', ew: 9, ink: 17 },
     stampS2: { font: 'impact', size: 54, fill: '#fffbe0', edge: null, ew: 9, ink: 17 },
     stampS3: { font: 'impact', size: 62, fill: '#ffe45c', edge: '#e8362a', ew: 10, ink: 19 },
+    stampK: { font: 'impact', size: 94, fill: '#ffffff', edge: '#7a2ae0', ew: 13, ink: 24 },      // 極（めったに出ない）：白＋むらさき＋いなずま
+    stampF: { font: 'pop', size: 36, fill: '#ffe45c', edge: null, ew: 0, ink: 10 },               // 少し速い：小さい金の字
     stampA: { font: 'impact', size: 48, fill: '#ffffff', edge: null, ew: 8, ink: 15 },      // edge はプレイヤーの色
     stampA2: { font: 'impact', size: 48, fill: '#ffe9a0', edge: null, ew: 8, ink: 15 },
     stampG: { font: 'impact', size: 47, fill: '#fff6c4', edge: '#1f8f5c', ew: 8, ink: 15 },      // 正確さ・がんばりの言葉（こんどは せいかい！・よく かんがえた！）：緑
@@ -427,7 +429,7 @@
     Art.sleepMobs = list.concat([lv]).map(function (v) { var q = {}, k; for (k in v) q[k] = v[k]; q.sleep = true; return sprite(64, 76, 32, 73, function (g) { g.translate(0, 12); drawMob(g, q); }); });
   };
   function drawAngry(g) { line(g, 24, 26, 35, 31, INK, 3.4); line(g, 53, 25, 42, 30, INK, 3.4); g.beginPath(); g.moveTo(34, 43); g.lineTo(37, 41); g.lineTo(40, 43); g.lineTo(43, 41); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); }
-  // 身につけているものを絵に反映する（合戦の外で呼ぶ：きがえの画面・合戦のはじめ）。wear = { w, s, h, t, c, p }（meta.js）。who = 主人公の id（省くと いまの子）。
+  // 身につけているものを絵に反映する（合戦の外で呼ぶ：きがえの画面・合戦のはじめ）。wear = { w, s, h, t, c, p, o, k, r }（meta.js）。who = 主人公の id（省くと いまの子）。
   // マフラーの色と かぶと飾り・武器は主人公の絵、尾の色は斬撃の絵（三日月・やり・輪・流星・穂先の光）を作り直す。数 ms
   // 絵が まだ無いもの（強敵の品）は、代わりの絵で（tune.js の ZB.Wear.alias。絵ができたら そこから消す）
   Art.real = function (k, id) { var a = ZB.Wear.alias && ZB.Wear.alias[k + ':' + id]; return a || id; };
@@ -435,7 +437,7 @@
   Art.setWear = function (wear, who) {
     var col = Art.color, W = ZB.Wear, w = wear || W.first, tr;
     w = Art.realWear(w);
-    Art.wear = { w: w.w || 'fude', s: w.s || 'base', h: w.h || 'none', t: w.t || 'base', c: w.c || 'none', p: w.p || 'none' };
+    Art.wear = { w: w.w || 'fude', s: w.s || 'base', h: w.h || 'none', t: w.t || 'base', c: w.c || 'none', p: w.p || 'none', o: w.o || 'none', k: w.k || 'none', r: w.r || 'none' };
     Art.scarf = W.s[Art.wear.s] || col.scarf;
     tr = Art.trail = W.t[Art.wear.t] || col;
     Art.crescent = sprite(256, 256, 128, 128, function (g) { drawCrescent(g, tr); });
@@ -465,6 +467,7 @@
     Art.falls = {}; ['petal', 'leaf', 'snow', 'firefly'].forEach(function (k) { Art.falls[k] = sprite(24, 24, 12, 12, function (g) { drawFall(g, k); }); });
     Art.ribbonA = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, col.main, col.lo); });
     Art.ribbonG = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, '#2fa86c', '#1a6a44'); });
+    Art.ribbonK = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, '#7a2ae0', '#3c1088'); });
     Art.ribbonS = sprite(300, 76, 150, 38, function (g) { drawRibbon(g, '#e8362a', '#8f1f1a'); });
     Art.cloudlet = sprite(48, 44, 24, 30, drawCloudlet);
     Art.star = sprite(48, 48, 24, 24, drawStar);

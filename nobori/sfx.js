@@ -144,7 +144,7 @@
     hush: false, muffled: false, // ふみきり星の静けさ／ミスのこもり
     step: -1, combo: 0,          // れんさ音の段と、さいごに聞いた連続正解
     missed: 0,                   // いまの問題でミスしたか（1 = した／2 = おまもりが身代わりした）。キーの音が向かう段を決める
-    last: 72, graceAt: 0, missAt: -9, launchAt: -9,
+    last: 72, graceAt: 0, missAt: -9, launchAt: -9, flyAt: -9,
     way: null,                   // 道ごとの曲の順（ways.js の bgm。段 → どの曲か）。null ＝ 段の番号のまま
     skyAt: -9, starAt: -9,       // さいごに「くもり星が星座になった」「星座が つながった」を鳴らした時刻
     jumpAt: -9, jumpSec: 1.8,    // ラストジャンプを鳴らした時刻と、曲をしずめておく長さ（秒）
@@ -165,7 +165,7 @@
     if (st.pend && A().now() >= st.pend.t) { st.key = st.pend.key; st.pend = null; }
     return ((st.key + st.over + 5) % 12 + 12) % 12 - 5;
   }
-  function tempo(ramp) { if (bgm) bgm.setBpm(st.home ? TU.BPM_HOME : TU.BPM[st.level] + st.boost, ramp == null ? 0.8 : ramp); }
+  function tempo(ramp) { if (bgm) bgm.setBpm(st.home ? TU.BPM_HOME : TU.BPM[st.level] + st.boost + TU.BPM_HOT * (st.hot || 0), ramp == null ? 0.8 : ramp); }
   function setPat(name, when) {
     if (st.pat === name) return;
     st.pat = name;
@@ -299,6 +299,35 @@
       st.launchAt = a.now();
     },
 
+    // ◆ 飛び方の大きさ（flight.js の S.fl）：小さいジャンプは launch の風だけ。大きいほど、ためのあとに 長く・高く・太い風が のびる。
+    //   つぎの正解が来たら 前の風は とめて、つないで鳴らす（1秒に1問の子で、風が重なって うるさくしない）
+    fly: function (f) {
+      if (!f || f.tier < 1) return;
+      var a = A(), p = clamp(f.pw, 0, 1.2), d = f.tame / 1000, quick = a.now() - st.flyAt < 0.75 ? 0.75 : 1;
+      st.flyAt = a.now();
+      a.noise({ color: 'pink', dur: 0.04 + 0.16 * p, attack: 0.03 + 0.05 * p, release: 0.16 + 0.42 * p, vol: (0.74 - 0.1 * p) * quick, filter: { type: 'bandpass', freq: 620, slideTo: 1800 + 2800 * p, slideTime: 0.16 + 0.3 * p, q: 1 }, pan: -0.4, panTo: 0.4, delay: d, tag: 'flywind' });
+      if (f.tier >= 2) a.tone({ type: 'sine', freq: 230 + 60 * p, slideTo: 95, slideTime: 0.13 + 0.05 * p, dur: 0.02, attack: 0.002, release: 0.14 + 0.1 * p, vol: 0.1 + 0.14 * p, drive: 0.35, delay: d, tag: 'flyboom' });
+      if (f.tier >= 3 && !f.big && !crowd()) a.arp([2, 4, 7].map(function (x) { return tone(CH_now().set, x) + keyNow(); }), 0.05, { preset: 'bell', vol: 0.07 + 0.05 * p, cresc: 0.4, delay: d + 0.08, reverb: rv(0.3) });
+    },
+    // 雲のかべを つきぬけた「ぼふっ」（雲の無い空では、光の輪の「シャラン」）。first ＝ いちばん最初の1ジャンプ
+    pierce: function (cloud, first) {
+      var a = A(), c = CH_now(), k = keyNow();
+      if (cloud) a.noise({ color: 'pink', dur: 0.03, attack: 0.006, release: first ? 0.42 : 0.3, vol: first ? 0.9 : 0.72, filter: { type: 'bandpass', freq: 1700, slideTo: 420, slideTime: 0.26, q: 0.7 }, tag: 'pierce' });
+      else a.noise({ dur: 0.02, attack: 0.004, release: 0.5, vol: 0.1, filter: { type: 'highpass', freq: 5600 }, tag: 'pierce' });
+      if (first || !cloud) a.arp([4, 5, 7].map(function (x) { return tone(c.set, x) + k; }), 0.06, { preset: 'chime', vol: 0.12, delay: 0.05, reverb: rv(0.4) });
+    },
+    // ◆ 自分の記録を こえた：ロープが切れる「パン」＋ 五音音階を2オクターブ かけ上がって、大きな和音がひらく（1秒。1回に1度だけ）。大きい合図と重なったら、そのあとに
+    record: function () {
+      var a = A(), c = CH_now(), k = keyNow(), run = [], i, d = crowd() ? 0.26 : Math.max(0.04, room(0.16));
+      for (i = 0; i < 9; i++) run.push(tone(c.set, i) + k);
+      a.duck(0.55, 1.1);
+      a.noise({ dur: 0.01, attack: 0.001, release: 0.12, vol: 0.24, filter: { type: 'bandpass', freq: 2100, q: 0.8 }, delay: d, tag: 'snap' });
+      a.arp(run, 0.042, { preset: 'marimba', vol: 0.2, cresc: 0.5, delay: d + 0.03, reverb: rv(0.3) });
+      a.chord([c.r - 12, c.r - 12 + c.t, c.r - 5, c.r, c.r + 12], { preset: 'epiano', dur: 0.7, vol: 0.27, strum: 0.02, delay: d + 0.42, reverb: rv(0.35) });
+      a.arp([tone(c.set, 7) + k, tone(c.set, 9) + k, tone(c.set, 10) + k], 0.09, { preset: 'chime', vol: 0.13, delay: d + 0.5, reverb: rv(0.4) });
+      a.noise({ dur: 0.04, attack: 0.006, release: 0.9, vol: 0.15, delay: d + 0.42, filter: { type: 'highpass', freq: 5800 }, tag: 'cym' });
+    },
+
     // 着地の「タン」：マリンバ（れんさ音の2段上＝3度上）＋小さな着地音。段だけ先に決めておき、高さは着地の瞬間の和音で決める
     land: function (o) {
       var a = A(), c = chordNow(), r = o && o.note != null ? o.note : rung(st.step) + 2;
@@ -315,6 +344,7 @@
     gearUp: function (g) {
       var a = A(), c = CH_now(), r = fold(c.r, g >= 5 ? 67 : 65), t = c.t, lo = [64, 69, 74][clamp(g - 2, 0, 2)], inv = [], m;
       for (m = lo; inv.length < (g >= 4 ? 4 : 3); m++) if ([0, t, 7].indexOf(((m - c.r) % 12 + 12) % 12) >= 0) inv.push(m);
+      if (g > 5) { gearOver(g); Sfx.setGear(g); return; }
       big(g >= 5 ? 2 : 1);
       a.tone({ type: 'triangle', freq: 1500, slideTo: 900, slideTime: 0.02, dur: 0, attack: 0.0005, release: 0.03, vol: 0.12, tag: 'gk' });      // ギアがかみ合う「カチッ」（その瞬間に鳴る。上がる3音は、れんさ音のあとに続く）
       if (g >= 5) {
@@ -329,6 +359,12 @@
         a.noise({ dur: 0.02, attack: 0.004, release: g >= 4 ? 0.7 : 0.5, vol: 0.14, delay: 0.09, filter: { type: 'highpass', freq: 6000 }, tag: 'cym' });
       }
       Sfx.setGear(g);
+    },
+    // ★ 極：正解の音のあとに、ガラスの鈴が 5つ かけ上がって ひびく（ほかの正解には出ない音色）
+    kiwami: function () {
+      var a = A(), c = CH_now(), r = fold(c.r, 72);
+      a.arp([r, r + 7, r + 12, r + 12 + c.t, r + 19], 0.04, { type: 'glass', attack: 0.004, decay: 0.25, sustain: 0.12, release: 0.5, vol: 0.2, cresc: 0.35, reverb: rv(0.45), delay: 0.11 });
+      a.noise({ dur: 0.02, attack: 0.004, release: 0.5, vol: 0.08, delay: 0.3, filter: { type: 'highpass', freq: 7000 }, tag: 'cym' });
     },
     // 減速：下がるメロディにしない（責めない）。空気がぬける「フッ」だけ
     gearDown: function (g) {
@@ -374,10 +410,12 @@
     },
 
     // 画面いっぱいの「もらった！」（present.js）：空から落ちてくる風の音 → 0.5秒で着いた「ポン」と、明るい ファンファーレ
-    present: function (kind) {
+    //   ride ＝ 乗り物の かざり：落ちてくる風のかわりに、下から上がってくる ふんしゃの音
+    present: function (kind, ride) {
       var a = A(), up = kind === 'chara' || kind === 'moon';
       a.duck(0.8, up ? 2.4 : 2);                             // 待機の曲が どの和音の小節でも、ファンファーレ（ドの和音）と ぶつからないように しずめる
-      a.noise({ color: 'pink', dur: 0.3, attack: 0.28, release: 0.16, vol: 0.20, filter: { type: 'bandpass', freq: 3600, slideTo: 700, slideTime: 0.45, q: 0.9 }, tag: 'prw' });
+      if (ride) a.noise({ color: 'pink', dur: 0.4, attack: 0.2, release: 0.7, vol: 0.3, filter: { type: 'bandpass', freq: 340, slideTo: 1500, slideTime: 0.5, q: 0.8 }, tag: 'prw' });
+      else a.noise({ color: 'pink', dur: 0.3, attack: 0.28, release: 0.16, vol: 0.20, filter: { type: 'bandpass', freq: 3600, slideTo: 700, slideTime: 0.45, q: 0.9 }, tag: 'prw' });
       a.note(48, { preset: 'marimba', vol: 0.23, delay: 0.5 });
       a.phrase(up ? 'C5 E5 G5 C6 - G5 C6 E6! - - .' : 'G5 C6 E6 G6! - - .', { bpm: 176, div: 4, inst: { preset: 'marimba', vol: 0.20 }, delay: 0.5, reverb: rv(0.3) });
       a.chord([60, 64, 67, 72], { preset: 'epiano', dur: 0.8, vol: 0.16, strum: 0.03, delay: up ? 0.95 : 0.78, reverb: rv(0.35) });
@@ -560,7 +598,7 @@
       a.tone({ type: 'sine', freq: 1320 * Math.pow(2, keyNow() / 12), dur: 0.01, attack: 0.001, release: 0.04, vol: 0.09 + 0.05 * (1 - u), fm: { ratio: 2.5, index: 1.2, decay: 0.02 }, tag: 'tk' });
     },
     // ラストジャンプ（スローモーション）：長いせり上がり＋2オクターブの駆け上がり＋てっぺんの星
-    // clear ＝ 延長 30 問：てっぺんで、もう1回ファンファーレ
+    // clear ＝ 延長 15 問：てっぺんで、もう1回ファンファーレ
     lastJump: function (clear) {
       var a = A(), c = CH_now(), k = keyNow(), run = [], i;
       for (i = 0; i < 12; i++) run.push(tone(c.set, i) + k);
@@ -697,7 +735,7 @@
       if (!bgm) { bgm = A().seq(songDef()); st.home = true; layers(0); tempo(0); }
       st.zone = 0; st.over = 0; st.ot = false; st.key = 0; st.pend = null; st.arrive = null; st.boost = 0;
       st.step = -1; st.combo = 0; st.missed = 0;
-      st.armed = clamp((gear || 1) - 1, 0, 4);
+      st.armed = clamp((gear || 1) - 1, 0, 4); st.hot = 0;
       if (st.muffled || st.hush) openUp(0.05);
       bgm.start({ fadeIn: 0.3 });           // もう鳴っていれば何もしない
     },
@@ -705,6 +743,7 @@
     setGear: function (g) {
       play();
       st.level = clamp((g | 0) - 1, 0, 4);
+      st.hot = clamp((g | 0) - 5, 0, 4);                    // ★ ×5 から先：曲が 1段ごとに 少し速くなる
       layers(0.35);
       tempo();
     },
@@ -712,7 +751,7 @@
     calm: function () {
       var was = st.pat;
       st.armed = null;
-      st.home = true; st.level = 0; st.boost = 0; st.over = 0; st.ot = false; st.key = 0; st.pend = null; st.arrive = null;
+      st.home = true; st.level = 0; st.hot = 0; st.boost = 0; st.over = 0; st.ot = false; st.key = 0; st.pend = null; st.arrive = null;
       st.step = -1; st.combo = 0; st.missed = 0;       // れんさ音は1段目から（結果の画面で打つ、次の回の1問目のキーの音も）
       if (!bgm) return;
       openUp(0.3);
@@ -732,12 +771,24 @@
     beatPhase: function () { var p = pos(); return p ? ((p.step % 4) + p.phase) / 4 : null; },
 
     // ---- 耳の代わりの数値確認用（KG.Audio.render の中で BGM を作りなおす・れんさ音や曲の中身を読む）
-    _reset: function () { bgm = null; st.pat = 'home'; st.heard = 'home'; st.home = true; st.armed = null; st.ot = false; st.jump = false; st.hush = false; st.muffled = false; st.graceAt = 0; st.bigAt = -9; st.launchAt = -9; st.missAt = -9; st.skyAt = -9; st.starAt = -9; st.jumpAt = -9; st.dashAt = -9; st.naoAt = -9; st.way = null; },
+    _reset: function () { bgm = null; st.pat = 'home'; st.heard = 'home'; st.home = true; st.armed = null; st.ot = false; st.jump = false; st.hush = false; st.muffled = false; st.graceAt = 0; st.bigAt = -9; st.launchAt = -9; st.flyAt = -9; st.missAt = -9; st.skyAt = -9; st.starAt = -9; st.jumpAt = -9; st.dashAt = -9; st.naoAt = -9; st.way = null; },
     _last: function () { return st.last; },
     _bgm: function () { return bgm; },
     _state: function () { return st; },
     _song: function () { return { def: songDef(), info: SONG, ladders: LAD, base: LAD0, chords: CH }; },
   };
+
+  // ★ ×5・×6・×7・×8（gear 6〜9）：はやい駆け上がり。段が上がるほど 高い所から・音の数が多く・さいごの和音が厚い（×4 に入った合図より短い。何回も鳴るので）
+  function gearOver(g) {
+    var a = A(), c = CH_now(), k = g - 6, inv = [], m;
+    for (m = 88 + 5 * k; inv.length < 4 + k; m--) if ([0, c.t, 7].indexOf(((m - c.r) % 12 + 12) % 12) >= 0) inv.unshift(m);      // てっぺんから下へ 和音の音を拾う（3和音の すきまは 5半音まで。だから 5半音ずつ上げれば、かならず 前の段より高い。3.1kHz をこえない）
+    big(1);
+    a.tone({ type: 'triangle', freq: 1500 + 200 * k, slideTo: 900, slideTime: 0.02, dur: 0, attack: 0.0005, release: 0.03, vol: 0.12, tag: 'gk' });
+    a.arp(inv, 0.045, { preset: 'bell', vol: 0.22 + 0.012 * k, cresc: 0.4, reverb: rv(0.3), delay: 0.07 });
+    a.noise({ dur: 0.03, attack: 0.006, release: 0.6 + 0.12 * k, vol: 0.15, delay: 0.07 + 0.045 * inv.length, filter: { type: 'highpass', freq: 5600 }, tag: 'cym' });
+    a.chord([c.r, c.r + c.t, c.r + 7].concat(k >= 2 ? [c.r + 12] : []), { preset: 'epiano', dur: 0.35, vol: 0.16 + 0.03 * k, strum: 0.015, delay: 0.07 + 0.045 * inv.length, reverb: rv(0.3) });
+    a.noise({ color: 'pink', dur: 0.12, attack: 0.1, release: 0.25, vol: 0.14 + 0.02 * k, filter: { type: 'bandpass', freq: 700, slideTo: 5200 + 500 * k, slideTime: 0.28, q: 1.1 }, tag: 'rise' });      // 炎が ぼっと 大きくなる
+  }
 
   // いまの和音を、効果音の調で：{ r: 根音（C4 のオクターブの MIDI）, t: 第3音までの半音, set: 五音音階の組, k: 調 }
   function CH_now() { var c = chordNow(), k = keyNow(); return { r: 60 + c[0] + k, t: c[1], set: c[2], k: k }; }

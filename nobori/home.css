@@ -294,3 +294,35 @@
 .nb-cele span {
   font-size: calc(var(--kg-u) * 20);
 }
+
+/* ---------------------------------------------------------------- 小2の待機（第9版）：大きいボタンは「つぎの みち」「ずかん・かざり」「おわる」の3つ。とけい・とっくん・タイムアタックは、小さい「あそびかた」1つの中 */
+.nb-dockbtn.nb-more {
+  align-self: flex-end;
+  width: 104px;
+  height: 54px;
+  font-size: calc(var(--kg-u) * 15.5);
+  color: #ffffff;
+  background: rgba(58, 74, 150, 0.92);
+  box-shadow: 0 4px 0 rgba(20, 28, 90, 0.45), inset 0 0 0 2.5px rgba(255, 255, 255, 0.35);
+}
+
+.nb-app[data-grade="hi"] .nb-more,
+.nb-app[data-grade="lo"] .nb-dockbtn[data-kg-act="toku"],
+.nb-app[data-grade="lo"] .nb-dockbtn[data-kg-act="drills"],
+.nb-app[data-grade="lo"] .nb-play {
+  display: none !important;
+}
+
+.nb-tkgrid.nb-moregrid {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: calc(var(--kg-u) * 760);
+}
+
+.nb-tkgrid.nb-moregrid .nb-tkcard {
+  min-height: calc(var(--kg-u) * 226);
+}
+
+.nb-moregrid .nb-more-ico {
+  width: calc(var(--kg-u) * 92);
+  height: calc(var(--kg-u) * 76);
+}

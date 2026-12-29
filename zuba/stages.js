@@ -283,7 +283,7 @@
       var st = {
         id: k.id + n, kuni: k.id, ki: ki, n: n, kind: n === 3 ? 'shiro' : 'toride', pal: k.id, bg: k.id + (n === 3 ? '#c' : ''), mobs: k.id,
         melee: !(ki === 0 && n < 3),                // 国1のとりで2つは ④ のない短い合戦（はじめの2合戦）
-        gen: n === 3 ? k.gen : {}, i: LIST.length, mix: MIX[n - 1], half: n === 2, look: n === 3 ? 'lord_' + k.id : n === 2 ? 'gen2' : 'gen',
+        gen: n === 3 ? k.gen : {}, i: LIST.length, mix: MIX[n - 1], half: n === 2, look: (n === 3 ? 'lord_' : n === 2 ? 'ban_' : 'tai_') + k.id,
         lap: 1, season: '', odai: '', bgm: k.id,
       }, v = VARY[st.id], key;
       for (key in v) st[key] = v[key];
@@ -357,6 +357,8 @@
     kuni: function (id) { return kuniById[id] || null; },
     // 総大将の見た目の名前（art-chars.js の BOSS_LOOK）
     lookOf: function (st) { return (st && st.look) || 'gen'; },
+    // 大乱戦の まん中の ばんちょう：その国の番長。二のとりでは さいごの大将が番長なので、隊長の姿
+    midOf: function (st) { return st ? (st.n === 2 ? 'tai_' : 'ban_') + st.kuni + (st.season ? '@' + st.season : '') : 'gen2'; },
     // 背景の鍵（'kusa' / 'kusa#c'）→ 配色。'#c' は城（門のかわりに城が立つ）、'@haru' などは季節
     palOf: function (bg) {
       var q = split(bg), key = q.base + '@' + (q.season ? q.season.id : ''), base = PAL[q.base] || PAL.kusa;

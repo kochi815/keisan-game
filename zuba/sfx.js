@@ -26,7 +26,7 @@
     'bgmStart', 'bgmLevel', 'bgmMode', 'bgmStop', 'step', 'nigeIn', 'flee', 'nigeWin', 'meleeIn', 'tame', 'warm',
     'rushLast', 'danger', 'pushBack', 'crown', 'odai', 'lap',
     'waveIn', 'stepIn', 'held', 'pinch', 'lamp', 'reverse', 'lastIn', 'lastWin', 'lost', 'lit', 'strongIn', 'heatUp', 'threatWait', 'threat', 'threatBeat', 'flagDown', 'flagUp', 'waza', 'wazaReady', 'chip', 'rule', 'wake',
-    'go', 'enter', 'pick', 'page', 'locked', 'took', 'unlock', 'daily', 'wear', 'hero', 'poke', 'friend', 'naoOk', 'naoDone'].forEach(function (k) { Sfx[k] = noop; });
+    'kiwa', 'dodge', 'pickIn', 'pickOn', 'lordLand', 'lordReact', 'taunt', 'gateDown', 'gateCrack', 'gateBreak', 'go', 'enter', 'pick', 'page', 'locked', 'took', 'unlock', 'daily', 'wear', 'hero', 'poke', 'friend', 'naoOk', 'naoDone'].forEach(function (k) { Sfx[k] = noop; });
   if (!A) return;
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -437,6 +437,54 @@
     taiko(1, 1, 0.05, 0.8, 'sr1'); taiko(1, 1, 0.3, 0.8, 'sr2');
     hora(nt(0, -1), 0.3, 0.2, 0.36, 0.35); hora(nt(3, -1), 0.3, 0.21, 0.68, 0.35); hora(nt(5, -1), 0.42, 0.2, 1.0, 0.35);
     A.crash({ vol: 0.12, dur: 0.6, delay: 1.0 });
+  };
+  // 極！（めったに出ない）：いなずまの「シャキン」と、上へ ぬける鐘
+  Sfx.kiwa = function () {
+    A.duck(0.7, 0.6);
+    slash(1, 1.2, 0.02, 1, 'kw'); slash(0.8, 1.5, 0.1, 1, 'kw2');
+    A.arp(hi([3, 5, 8, 10, 12]), 0.045, { preset: 'bell', vol: 0.17, delay: 0.08, cresc: 0.4, reverb: rv(0.4), priority: 0.6 });
+    taiko(0.9, 1, 0.12, 0.7, 'kw3');
+  };
+  // 考えている間：敵の ひと振りを ひらりと とびこえて、突き返す（ふわっ → コン）
+  Sfx.dodge = function () {
+    A.noise({ dur: 0.02, attack: 0.04, release: 0.2, vol: 0.1, filter: { type: 'bandpass', freq: 700, slideTo: 1700, slideTime: 0.2, q: 1.2 }, delay: 0.12, tag: 'dg' });
+    A.arp(degs([3, 7]), 0.09, { preset: 'marimba', vol: 0.15, dur: 0.1, delay: 0.16 });
+    taiko(0.5, 0.7, 0.66, 0.35, 'dg1');
+  };
+  // 「どっちを 切る？」：札が2まい ならぶ／えらんだ（big = 大物）
+  Sfx.pickIn = function () { var d = cue(0.18, 0.3); ka(0.9, d, 0.4, 'pi'); A.arp(degs([3, 5, 3, 7]), 0.08, { preset: 'koto', vol: 0.2, delay: d + 0.04, reverb: rv(0.2) }); };
+  Sfx.pickOn = function (big) { ka(0.9, 0, 0.45, 'po'); if (big) { taiko(0.9, 0.85, 0.02, 0.6, 'po1'); hora(nt(3, -1), 0.3, 0.18, 0.06, 0.3); } else A.arp(degs([5, 8]), 0.06, { preset: 'koto', vol: 0.2 }); };
+  // ---- 大将の見せ場（show.js）
+  // 大王が 空からドスン：いちばん大きい太鼓2つと、地ひびき
+  Sfx.lordLand = function () {
+    A.duck(0.8, 0.7);
+    taiko(1, 1, 0, 0.85, 'll1'); taiko(1, 0.8, 0.07, 0.7, 'll2'); ka(1, 0.004, 0.6, 'll');
+    A.noise({ color: 'pink', dur: 0.06, attack: 0.002, release: 0.42, vol: 0.26, filter: { type: 'lowpass', freq: 1500, slideTo: 260, slideTime: 0.36, q: 0.8 }, priority: 0.6, tag: 'lln' });
+  };
+  // 体力が 半分（「やるな…！」ほら貝ひと声と太鼓）／のこり1割（「ま、まずい…！」木の音が あわてて下がる）
+  Sfx.lordReact = function (low) {
+    A.after(room(0.3), function () {
+      if (low) { A.arp(degs([7, 5, 6, 3, 5, 2]), 0.07, { preset: 'marimba', vol: 0.24, dur: 0.08 }); ka(0.8, 0.46, 0.4, 'lr'); suzu(0.7, 0.5); return; }
+      taiko(0.8, 0.9, 0, 0.5, 'lr1'); taiko(0.9, 0.95, 0.2, 0.55, 'lr2'); hora(nt(3, -1), 0.4, 0.2, 0.24, 0.4);
+    });
+  };
+  // 「まだまだだな！」：わっはっは、と はずむ低い管（おどさない。短く ゆかいに）
+  Sfx.taunt = function () {
+    ph('5 . 3 . 5 . 3 . | 2! . 3 .', { bpm: 250, div: 2, inst: { preset: 'brass', vol: 0.2, attack: 0.012, release: 0.05 }, oct: -1, delay: 0.1, reverb: rv(0.15) });
+    taiko(0.5, 0.6, 0.1, 0.35, 'ta1'); taiko(0.5, 0.6, 0.58, 0.35, 'ta2');
+  };
+  // 門：落ちてきて閉まる ／ ひびが入る（n 問目）／ 割れる
+  Sfx.gateDown = function () { taiko(1, 0.95, 0, 0.7, 'gd1'); ka(1, 0.002, 0.6, 'gd'); ka(0.7, 0.09, 0.4, 'gd2'); A.noise({ color: 'pink', dur: 0.02, attack: 0.001, release: 0.2, vol: 0.24, filter: { type: 'bandpass', freq: 420, q: 0.8 }, tag: 'gdn' }); };
+  Sfx.gateCrack = function (n) {
+    var k = clamp(n | 0, 1, 5) - 1;
+    slash(0.6, 0.6, 0, 1, 'gc'); taiko(0.7, 0.7 + 0.05 * k, 0.06, 0.6, 'gc1'); ka(1, 0.06, 0.5, 'gc2'); ka(0.8, 0.12, 0.4, 'gc3');
+    A.noise({ dur: 0.01, attack: 0.001, release: 0.14 + 0.02 * k, vol: 0.2, filter: { type: 'bandpass', freq: 1900, slideTo: 900, slideTime: 0.1, q: 1.4 }, delay: 0.06, tag: 'gcn' });
+  };
+  Sfx.gateBreak = function () {
+    A.duck(0.8, 0.9);
+    slash(1, 0.8, 0, 1, 'gb'); taiko(1, 1, 0.02, 0.85, 'gb1'); taiko(0.9, 0.8, 0.12, 0.7, 'gb2'); ka(1, 0.024, 0.6, 'gb3');
+    A.noise({ color: 'pink', dur: 0.06, attack: 0.002, release: 0.55, vol: 0.28, drive: 0.3, filter: { type: 'lowpass', freq: 3400, slideTo: 340, slideTime: 0.5, q: 0.9 }, reverb: rv(0.2), delay: 0.02, priority: 0.6, tag: 'gbn' });
+    A.crash({ vol: 0.16, dur: 1, delay: 0.03 });
   };
   // 敵が 本気を出した：炎の「ボッ」が lv 回
   Sfx.heatUp = function (lv) {

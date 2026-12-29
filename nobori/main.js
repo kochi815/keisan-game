@@ -41,7 +41,7 @@
   NB.Art.init(color);
   // ランチャーから直接入る入口：?go=toku:pi・toku:kuku7（とっくんが そのまま始まる）・?go=ta（タイムアタックの種目の一覧）・?go=honban（本番 10問。小5）。
   //   &back=table ＝「おわる」でランチャーの九九の表へ もどる。&from=launcher ＝ ランチャーから来た（「タップして スタート」をはさまない。きょうの控えは ランチャーが もう取っている）
-  var go = String(P.query('go') || ''), honban = go === 'honban' && profile.grade >= 4, fromHome = P.query('from') === 'launcher', goToku = /^toku:([a-z]+[2-9]?)$/.exec(go), goId = goToku ? ({ rev: 'inv', gyaku: 'inv', kufu: 'trick' }[goToku[1]] || goToku[1]) : '';
+  var go = String(P.query('go') || ''), honban = go === 'honban' && profile.grade >= 4, fromHome = P.query('from') === 'launcher', goTa = /^ta:([a-z0-9_]+)$/.exec(go), goToku = /^toku:([a-z]+[2-9]?)$/.exec(go), goId = goToku ? ({ rev: 'inv', gyaku: 'inv', kufu: 'trick' }[goToku[1]] || goToku[1]) : '';
   if (goId && !NB.Toku.find(profile.grade, goId)) goId = '';
   if (P.query('back') === 'table') { NB.backTo = '../index.html?open=table'; tx.quit = tx.backTable; tx.dock.quit = tx.backTableDock; app.setAttribute('data-back', 'table'); }
   G.init({ profile: profile, rng: rng, way: P.query('way'), keepToku: false, direct: !fromHome && !go });      // ?way=umi は確認用（その道から始める）
@@ -92,7 +92,7 @@
   P.onTap($('btnQuit2'), function () { G.quit(); }, { on: 'up' });
   P.onTap($('btnTitleBack'), function () { G.quit(); }, { on: 'up' });
   // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる。図鑑の中の見出し（ずかん・キャラ）も同じ
-  ['toku', 'drills', 'zukan'].forEach(function (name) {
+  ['toku', 'drills', 'more', 'zukan'].forEach(function (name) {
     P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name === 'zukan' ? Hub.album() : name); }, { on: 'up', sound: false });
   });
   ['zukan', 'chara', 'deco'].forEach(function (name) {
@@ -105,12 +105,12 @@
 
   // 直接入る入口・ランチャーから来たとき：タイトルをとばして、すぐ始められる所へ（まだ だれと とぶか えらんでいない子は、えらぶ画面から）。音は、最初に画面をさわって 指を離したときに解除される
   function goStart() {
-    if (!goToku && go !== 'ta' && !honban && (!fromHome || pickFirst)) return;      // その学年に無い特訓なら、ふつうの回の待機の画面を出す
+    if (!goToku && go !== 'ta' && !goTa && !honban && (!fromHome || pickFirst)) return;      // その学年に無い特訓なら、ふつうの回の待機の画面を出す
     var off = function () { Sfx.unlock(); };
     window.addEventListener('pointerup', off, { once: true });
     G.start();
-    if (go === 'ta' || honban) Hub.open('drills', { force: true });
-    if (honban) Hub.startDrill('honban');
+    if (go === 'ta' || goTa || honban) Hub.open('drills', { list: true });
+    if (honban || goTa) Hub.startDrill(honban ? 'honban' : goTa[1]);
   }
 
   window.__KG = {

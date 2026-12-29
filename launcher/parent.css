@@ -217,6 +217,23 @@
   color: #6d7099;
 }
 
+/* まだ出していない計算：いつ出るかごとに1行 */
+.pr-un {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-un li {
+  margin: 0 0 6px;
+  line-height: 1.55;
+}
+
+.pr-un b {
+  font-weight: normal;
+  color: #6d7099;
+}
+
 .pr-row {
   display: flex;
   align-items: center;

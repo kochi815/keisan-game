@@ -1,7 +1,7 @@
 /*
  * ズバッと！ほしがえし — にげモク12人（まちがえた問題を持って にげる いたずらもの。直すと なかまになる）と、相棒5ひきの絵
  * 名前・せいかく・どの計算を持って にげるかは stages.js の ZB.Foes と text.js。ここは絵だけ。
- * にげモク：200×220、足もと (100, 206)。右向き（主人公のほうを見る）。顔は4つ：iji いたずら／beh「べー！」（にげるとき）／joy にこにこ（なかま）／ko まいった
+ * にげモク：200×220、足もと (100, 206)。右向き（主人公のほうを見る）。顔は4つ：iji いたずら／bye「また くるね」（帰るとき。てれ笑い。からかわない）／joy にこにこ（なかま）／ko まいった
  *   Art.foe(id, 顔, 段) → 合戦で使う絵（少しだけ覚えておく）／Art.foeTo(g, id, 顔, x, y, k, かげ絵の色, 段) → 図鑑・地図に じかに描く（段 0〜3 ＝ なかまの育ち。省くと、joy は Art.grow[id]・ほかの顔は 0）／Art.foeBoss(id, 旗のしるし, 旗の色) → 武将の形（render.js の drawBoss 用）
  * 相棒：110×110、足もと (55, 100)。左向き。Art.petTo(g, id, うれしい顔か, x, y, k)・Art.pet(id, うれしい顔か)・Art.petIcon(id)
  */
@@ -34,14 +34,13 @@
       ell(g, x, y + 24 * s, 9 * s, 7 * s, '#a02c44', k, 4 * s);
       return;
     }
-    if (mood === 'beh') {                              // べー！：かた目を つぶって、したを出す
-      arc(x - d, 9 * s, 1);
-      ell(g, x + d, y, 12.5 * s, 14.5 * s, '#ffffff', k, 4 * s); disc(g, x + d + 1 * s, y - 3 * s, 5.6 * s, k); disc(g, x + d - 1 * s, y - 5 * s, 2 * s, '#ffffff');
-      g.beginPath(); g.arc(x + d, y + 15 * s, 9 * s, 0.15 * Math.PI, 0.85 * Math.PI); g.strokeStyle = '#e8485a'; g.lineWidth = 4.6 * s; g.stroke();      // あっかんべー の 下まぶた
-      line(g, x - d - 12 * s, y - 17 * s, x - d + 9 * s, y - 14 * s, k, 5.6 * s); line(g, x + d - 9 * s, y - 24 * s, x + d + 13 * s, y - 22 * s, k, 5.6 * s);
-      g.beginPath(); g.moveTo(x - 17 * s, y + 18 * s); g.quadraticCurveTo(x + 2 * s, y + 28 * s, x + 19 * s, y + 15 * s); g.strokeStyle = k; g.lineWidth = 5 * s; g.stroke();
-      g.beginPath(); g.moveTo(x - 9 * s, y + 23 * s); g.lineTo(x - 9 * s, y + 36 * s); g.quadraticCurveTo(x, y + 48 * s, x + 10 * s, y + 36 * s); g.lineTo(x + 10 * s, y + 22 * s); g.quadraticCurveTo(x, y + 27 * s, x - 9 * s, y + 23 * s); g.closePath(); fillStroke(g, '#ff7f92', k, 4.4 * s); g.fill();
-      line(g, x + 0.5 * s, y + 28 * s, x + 0.5 * s, y + 37 * s, '#d8485e', 2.6 * s);
+    if (mood === 'bye') {                              // また くるね：かた目を つぶった てれ笑いと、あせ1つぶ
+      arc(x - d, 9.5 * s, 1);
+      ell(g, x + d, y, 12 * s, 14 * s, '#ffffff', k, 4 * s); disc(g, x + d + 2 * s, y + 1 * s, 6.6 * s, k); disc(g, x + d - 0.6 * s, y - 2 * s, 2.4 * s, '#ffffff');
+      line(g, x - d - 11 * s, y - 20 * s, x - d + 9 * s, y - 23 * s, k, 5.4 * s); line(g, x + d - 9 * s, y - 24 * s, x + d + 11 * s, y - 20 * s, k, 5.4 * s);      // こまった まゆ
+      g.beginPath(); g.arc(x, y + 14 * s, 11 * s, 0.12 * Math.PI, 0.88 * Math.PI); g.strokeStyle = k; g.lineWidth = 5 * s; g.stroke();
+      ell(g, x - d - 11 * s, y + 15 * s, 8 * s, 5 * s, 'rgba(255,110,120,0.6)'); ell(g, x + d + 11 * s, y + 16 * s, 8 * s, 5 * s, 'rgba(255,110,120,0.6)');
+      e = x + d + 21 * s; g.beginPath(); g.moveTo(e, y - 28 * s); g.quadraticCurveTo(e + 8 * s, y - 14 * s, e, y - 11 * s); g.quadraticCurveTo(e - 8 * s, y - 14 * s, e, y - 28 * s); fillStroke(g, '#bfeaff', k, 3 * s); g.fill();
       return;
     }
     for (i = -1; i < 2; i += 2) {                      // いたずら：主人公（右）を 横目で見る。口は かた方だけ上がって、きば1本
@@ -64,7 +63,7 @@
       feet(g, 76, 128, 200);
       T.blob(g, CLOUD, '#a9aee0', INK, 5.5); g.save(); T.blobPath(g, CLOUD, 0); g.clip(); disc(g, 66, 78, 50, '#cdd2f4'); ell(g, 100, 208, 96, 26, '#8288c0'); g.restore();
       shape(g, [40, 104, 34, 46, 74, 34, 102, 34, 138, 34, 174, 48, 168, 98, 134, 82, 74, 84, 40, 104], '#3f9a68'); g.strokeStyle = '#a8e0bc'; g.lineWidth = 4; [[70, 66], [102, 54], [136, 64]].forEach(function (q) { g.beginPath(); g.arc(q[0], q[1], 9, 0.4, 5.2); g.stroke(); });
-      if (m !== 'beh') cut(g, [112, 152, 100, 142, 88, 150, 92, 164, 108, 164], '#3f9a68', 5); else cut(g, [84, 160, 72, 152, 62, 160, 66, 172, 80, 172], '#3f9a68', 5);
+      if (m !== 'bye') cut(g, [112, 152, 100, 142, 88, 150, 92, 164, 108, 164], '#3f9a68', 5); else cut(g, [84, 160, 72, 152, 62, 160, 66, 172, 80, 172], '#3f9a68', 5);
       face(g, 116, 116, 1, m);
     },
     // ぴょんきち：足が はやい うさぎモク。はちまきと、せなかの にんじん
@@ -85,7 +84,7 @@
       face(g, 108, 60, 0.92, m);
       shape(g, B, '#e0944a'); inside(g, B, function () { g.fillStyle = '#b86c2c'; g.fillRect(140, 90, 60, 130); g.fillStyle = '#3aa0a8'; g.fillRect(0, 140, 200, 28); g.strokeStyle = '#e8fbff'; g.lineWidth = 6; g.beginPath(); g.moveTo(10, 156); for (var i = 0; i < 7; i++) g.quadraticCurveTo(22 + i * 28, 134 + (i % 2) * 30, 36 + i * 28, 154); g.stroke(); disc(g, 56, 122, 9, '#ffc890'); });
       rrect(g, 44, 92, 112, 18, 9); fillStroke(g, '#f2b070', INK, 7); g.fill();
-      if (m === 'beh' || m === 'joy') face(g, 108, 60, 0.92, m);
+      if (m === 'bye' || m === 'joy') face(g, 108, 60, 0.92, m);
     },
     // てるぼう：ふわふわ とんでいる てるてるぼうず
     teru: function (g, m) {
@@ -157,7 +156,7 @@
       shape(g, B, '#6fa8e8'); inside(g, B, function () { disc(g, 64, 86, 34, '#a4ccfa'); ell(g, 102, 212, 84, 28, '#4a7cc0'); });
       shape(g, [36, 82, 44, 38, 84, 14, 130, 22, 168, 28, 196, 58, 190, 98, 184, 98, 178, 92, 176, 84, 150, 62, 80, 66, 36, 82], '#7a5cd0'); inside(g, [36, 82, 44, 38, 84, 14, 130, 22, 168, 28, 196, 58, 190, 98, 184, 98, 178, 92, 176, 84, 150, 62, 80, 66, 36, 82], function () { [[70, 48], [104, 36], [140, 48], [168, 66]].forEach(function (q) { T.starPath(g, q[0], q[1], 9, 4); g.fillStyle = '#ffe45c'; g.fill(); }); });
       disc(g, 188, 104, 15, INK); disc(g, 188, 104, 10.6, '#ffffff'); limb(g, [36, 86, 100, 58, 178, 84], '#ffffff', 11);
-      if (m === 'beh' || m === 'joy' || m === 'ko') face(g, 108, 118, 0.94, m, { noBrow: 1 });
+      if (m === 'bye' || m === 'joy' || m === 'ko') face(g, 108, 118, 0.94, m, { noBrow: 1 });
       else { [-20, 20].forEach(function (d) { g.beginPath(); g.arc(108 + d, 116, 12, 0, Math.PI); g.closePath(); fillStroke(g, '#ffffff', INK, 4); g.fill(); disc(g, 111 + d, 121, 5, INK); line(g, 95 + d, 116, 121 + d, 116, INK, 6); }); ell(g, 112, 142, 7, 5.4, '#a02c44', INK, 4); g.beginPath(); g.arc(132, 146, 9, 0, TAU); g.fillStyle = 'rgba(200,236,255,0.85)'; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke(); }
       g.save(); g.translate(82, 180); g.rotate(-0.1); shape(g, [-44, -14, -40, -24, 38, -26, 44, -16, 50, -2, 50, 14, 42, 20, 34, 28, -36, 28, -44, 20, -50, 10, -50, -4, -44, -14], '#fff6ea', 7); line(g, -28, -8, -28, 12, '#ffc0d0', 5); line(g, 28, -10, 28, 12, '#ffc0d0', 5); g.restore();
       limb(g, [36, 160, 52, 164, 66, 176], '#6fa8e8', 13);
@@ -178,7 +177,7 @@
       shape(g, B, '#ffb52e'); inside(g, B, function () { g.fillStyle = '#e8485a'; g.fillRect(0, 128, 220, 16); g.fillStyle = '#4ab8d8'; g.fillRect(0, 150, 220, 14); g.fillStyle = '#7a4a20'; g.fillRect(0, 180, 220, 40); });
       ell(g, 104, 88, 94, 30, '#ffd84a', INK, 8); ell(g, 104, 87, 70, 21, '#e8485a'); ell(g, 104, 86, 48, 14, '#ffffff'); line(g, 104, 82, 104, 40, INK, 20); line(g, 104, 84, 104, 40, '#c98a3e', 11);
       ell(g, 110, 126, 52, 30, '#fff3d0', INK, 6); face(g, 112, 119, 0.8, m, { noBrow: m !== 'iji', gap: 20 });
-      if (m === 'beh') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 6; [[-8, 60], [-14, 104]].forEach(function (q) { g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[0] + 30, q[1] + 4); g.stroke(); }); }
+      if (m === 'bye') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 6; [[-8, 60], [-14, 104]].forEach(function (q) { g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[0] + 30, q[1] + 4); g.stroke(); }); }
     },
   };
 

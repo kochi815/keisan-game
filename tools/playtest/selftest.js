@@ -15,6 +15,7 @@
  *   node tools/playtest/selftest.js --only form     分数の打ち方のまちがい（分子から・「分の」ぬけ）を、本物の判定が form で受け、ボットが「数えないミス」に数えるか
  *   node tools/playtest/selftest.js --only help     助けの段（KG.Help）となおし（KG.Naoshi）：手が止まるとヒントを押す・わくを たたいて消す・なおしを解く・要約の数（約 1 分）
  *   node tools/playtest/selftest.js --only v8       第8版：答えを写す子（copy）・うっかりの子（careless）・「本番」（blind）・分かれ道（fork）・考え方の行（約 1 分半）
+ *   node tools/playtest/selftest.js --only v9       第9版：ヒントを押さずに待つ子（*_wait）・まちがえたら もっと を押す子（*_more）・数え方・直した式・待機の間・--level（約 1 分）
  *   node tools/playtest/selftest.js --only nav      終わり方：--plays・プレイごとの表・ページをまたぐ実行の時間切れ・返事の来ない撮影・戻らない進め方
  *   --seconds 60   live の1回の長さ      --out <dir>  出力先（既定は一時フォルダ。--keep で残す）
  *   --port 8113    サーバのポート（既定は空きポート）
@@ -516,12 +517,13 @@ async function trust(base, outRoot) {
   // 進め方の見本（examples/）は、画面の要素を見るだけなら evaluate してよい（ボタンの場所が入れかわる画面など）。ゲームの中身（KG・ZB・NB）には触らない
   const evLib = ev.filter((x) => !/^examples\//.test(x));
   // 1つだけ例外：nobori.js の --poke（キャラクターを1回つつく）。canvas の中にいて要素が無いので、場所だけを NB.Render.charPoint() で読み、本物のタッチを1回出す（計算の答えには関係しない）
-  const evBad = Object.keys(src).filter((f) => /^examples\//.test(f)).filter((f) => src[f].split('\n').some((l) => /\.evaluate/.test(l) && !/NB\.Render\.charPoint\(\)/.test(l) && /\b(__)?KG\b|\bZB\b|\bNB\b|localStorage|\.click\(|dispatch|=(?![=>])[^=]*;\s*\}\)/.test(l.replace(/const el = /g, ''))));
+  // zuba.js の 必殺技の炎（canvas の右上。要素が無い）も同じ：場所の計算に ZB.Field.u（画面の大きさの単位）だけを読み、本物のタッチを1回出す
+  const evBad = Object.keys(src).filter((f) => /^examples\//.test(f)).filter((f) => src[f].split('\n').some((l) => /\.evaluate/.test(l) && !/NB\.Render\.charPoint\(\)|window\.ZB\.Field\.u\b/.test(l) && /\b(__)?KG\b|\bZB\b|\bNB\b|localStorage|\.click\(|dispatch|=(?![=>])[^=]*;\s*\}\)/.test(l.replace(/const (el|b) = /g, ''))));
   check('trust', 'page.evaluate は session.js の 2 か所だけ（状態の読み取りと、ゲームを開く前の録画の合図）。examples/ は画面の要素を見るだけ', evLib.join() === 'lib/session.js×2' && evBad.length === 0, ev.join(' ') + ' ' + evBad.join(' '));
   const forbid = count(/\.click\(|\.dblclick\(|\.tap\(\s*['"`]|\.fill\(\s*['"`]|\.press\(\s*['"`]|\.type\(\s*['"`]|\bkeyboard\b|\.mouse\b|dispatchEvent\(|exposeFunction|exposeBinding|addScriptTag|setContent\(|\$eval|\blocator\(/g);
   check('trust', 'クリック・キーボード・マウス・合成イベント・スクリプト注入の API を使っていない', forbid.length === 0, forbid.join(' '));
   const touch = count(/touchscreen\.tap\(|Input\.dispatchTouchEvent/g);
-  check('trust', 'タッチを出すのは session.js の Touch だけ（page.touchscreen.tap と CDP の Input.dispatchTouchEvent。examples/nobori.js の --poke の1回をのぞく）', touch.filter((x) => x !== 'examples/nobori.js×1').join() === 'lib/session.js×2', touch.join(' '));
+  check('trust', 'タッチを出すのは session.js の Touch だけ（page.touchscreen.tap と CDP の Input.dispatchTouchEvent。examples/ の、canvas の中を1回つつく2か所＝nobori.js の --poke・zuba.js の炎 をのぞく）', touch.filter((x) => x !== 'examples/nobori.js×1' && x !== 'examples/zuba.js×1').join() === 'lib/session.js×2', touch.join(' '));
   const init = count(/addInitScript\(/g);
   check('trust', 'ページに入れるスクリプトは inpage.js だけ', init.join() === 'lib/session.js×1', init.join(' '));
   // ページの中の観測スクリプトが __KG から読むのは game / state / events / perf だけ
@@ -1092,6 +1094,49 @@ async function helpChecks(base, outRoot) {
 }
 const sec1 = (ms) => (ms / 1000).toFixed(1) + '秒';
 
+// ---------------------------------------------------------------- 第9版：押さずに待つ子・もっと を押す子・数え方・直した式・待機の間
+async function v9Checks(base, outRoot) {
+  console.log('\n# 第9版：ヒントを押さずに待つ子（*_wait）・まちがえたら もっと を押す子（*_more）・数え方・直した式（echo）・待機の間（still）：lib/helppage.js のページで');
+  {
+    const N = 20000, w = makePersona('aoi_wait', { seed: 9 }), y = makePersona('yuki_wait', { seed: 9 }), m = makePersona('yuki_more', { seed: 9 }), a = makePersona('aoi', { seed: 9 });
+    let stall = 0, hints = 0, wrong = 0, long = 0;
+    for (let i = 0; i < N; i++) {
+      const info = { key: 'w' + i, keys: ['5', '6'], tier: 'easy', targetMs: 3000 }, p = w.startProblem(info), q = y.startProblem(info), r = m.startProblem(info);
+      if (p.distractMs >= 9000) stall++;
+      if (q.distractMs > 60000) long++;
+      if (w.planHint(p) !== null || y.planHint(q) !== null) hints++;
+      if (r.attempt.wrongAt >= 0) wrong++;
+    }
+    check('v9', 'aoi_wait / yuki_wait：3回に1回 手が止まる（小5は 60 秒をこえることも）。ヒントには手を伸ばさない。*_more：3回に1回まちがえ、「もっと」を押す。ほかの役は押さない',
+      near(stall / N, 0.35, 0.02) && long > N * 0.05 && hints === 0 && near(wrong / N, 0.34, 0.03) && m.moreGap() > 0 && a.moreGap() === null, `止まる ${f(stall / N * 100, 1)}%  60秒こえ ${f(long / N * 100, 1)}%  まちがい ${f(wrong / N * 100, 1)}%`);
+  }
+  const helppage = require('./lib/helppage');
+  const setup = (s) => helppage.install(s.page, base);
+  const page = '__help.html', calm = { slip: 0, onesFirst: 0, distract: { p: 0, ms: [0, 0] }, fracForm: { numFirst: 0, noSlash: 0 } }, quick = { sure: 0.35, easy: 0.35, core: 0.35, hard: 0.35 }, never = { sure: 0, easy: 0, core: 0, hard: 0 };
+  const anom = (r) => Object.keys(r.A.anomalies).map((k) => `${k}×${r.A.anomalies[k]}`).join(' ') || 'なし';
+  const badOf = (r) => BAD.concat(['no-confirm', 'stuck', 'how-mismatch']).filter((k) => r.A.anomalies[k]);
+  const [a, b, c, d] = await Promise.all([
+    play(base, { page, setup, persona: 'aoi_wait', seed: 61, seconds: 55, out: path.join(outRoot, 'wait'), query: 'grade=2&set=add,k67,sub&n=9&usual=2500&first=0', bursts: false, overrides: Object.assign({}, calm, { coef: quick, err: never, stall: { p: 0.6, ms: [9000, 12000] } }) }),
+    play(base, { page, setup, persona: 'yuki_wait', seed: 62, seconds: 55, out: path.join(outRoot, 'wait5'), query: 'grade=5&set=sub3,inv2&n=6&usual=6000&fast=6', bursts: false, overrides: Object.assign({}, calm, { coef: quick, err: never, stall: { p: 1, ms: [11000, 14000] }, hint: { press: 0, after: [1e9, 1e9], read: [100, 200], speed: 1, err: 1, more: 0 } }) }),
+    play(base, { page, setup, persona: 'yuki_more', seed: 63, seconds: 55, out: path.join(outRoot, 'more'), query: 'grade=5&set=sub3,inv2,carry&n=30&usual=4000', bursts: false, overrides: Object.assign({}, calm, { coef: quick, err: { sure: 0.6, easy: 0.6, core: 0.6, hard: 0.6 } }) }),
+    play(base, { page, setup, persona: 'aoi_wait', seed: 64, seconds: 40, out: path.join(outRoot, 'still'), query: 'grade=2&set=add,k67,sub&n=6&usual=2500&still=1', bursts: false, overrides: Object.assign({}, calm, { coef: quick, err: never, stall: { p: 1, ms: [10000, 12000] } }) }),
+  ]);
+  const files = (n) => ['summary.txt', 'problems.txt', 'timeline.txt'].map((x) => fs.readFileSync(path.join(outRoot, n, x), 'utf8'));
+  {
+    const seen = a.run.problems.filter((p) => p.outcome === 'solved' && p.help > 0), [s, p] = files('wait');
+    check('v9', '押さずに待つ子（小2）：時間で考え方が出た問題も「一発」に数える（ゲームの how と合う）。ヒントボタンは 0 回', seen.length >= 2 && seen.every((x) => x.how === 'one' && !x.asked) && a.A.help.press === 0 && a.A.autoClean === seen.length && a.A.how.seen === 0 && badOf(a).length === 0 && /数え方: 一発 \d+（うち 時間で考え方が出ていた [1-9]/.test(s) && /一発（押していない）/.test(p),
+      `時間で出た ${seen.length} 問  ${JSON.stringify(a.A.how)}  異常 ${anom(a)}`);
+  }
+  check('v9', '押さずに待つ子（小5）：60 秒ぶん止まっても、時間だけで 1けた・答えは出ない。「いっしょに やる？」が出る', b.A.autoAnswer.length === 0 && b.A.help.copy === 0 && b.A.askSeen >= 1 && b.A.how.one === b.A.solved && badOf(b).length === 0, `解いた ${b.A.solved}  やる？ ${b.A.askSeen} 問  ${JSON.stringify(b.A.how)}  異常 ${anom(b)}`);
+  {
+    const w = c.run.problems.filter((p) => p.outcome === 'solved' && p.misses > 0), [s, , t] = files('more');
+    check('v9', 'まちがえたら もっと を押す子：押した問題は「考え方を見て」（「自分で直した」に入らない）。ゲームの how と合う', w.length >= 4 && w.filter((p) => p.hintPress).length >= 3 && w.every((p) => p.how === (p.hintPress ? 'seen' : 'self')) && badOf(c).length === 0, `まちがえた ${w.length}（押した ${w.filter((p) => p.hintPress).length}）  ${JSON.stringify(c.A.how)}  異常 ${anom(c)}`);
+    check('v9', '直した式（echo）：まちがえて直した問題の数だけ残る。要約と時刻順の記録に出る', c.A.echo.n >= w.length - 1 && c.A.echo.fixed >= 3 && Math.abs(c.A.echo.n - c.A.echo.due) <= 1 && /直した式を残した \d+ 回/.test(s) && /直した式を残した（/.test(t), `残した ${c.A.echo.n}  はず ${c.A.echo.due}`);
+  }
+  check('v9', '待機の間（still）：待っていても、時間で考え方は出ない（state().still も読める）', d.A.solved >= 2 && !d.run.events.some((e) => e.type === 'help') && d.run.problems.every((p) => p.still === true) && d.A.autoRest.length === 0 && badOf(d).length === 0, `解いた ${d.A.solved}  異常 ${anom(d)}`);
+  check('v9', 'どの実行もコンソールエラー・フックの指摘なし', [a, b, c, d].every((r) => r.run.errors.length === 0 && Object.keys(r.run.hook).length === 0), [a, b, c, d].map((r) => r.run.errors.map((e) => e.kind + ':' + e.text.slice(0, 80)).join(' ') + JSON.stringify(r.run.hook)).join(' / ').slice(0, 300));
+}
+
 // ---------------------------------------------------------------- 第8版：写す子・うっかりの子・本番・分かれ道・考え方の行
 async function v8Checks(base, outRoot) {
   console.log('\n# 第8版：答えを写す子（copy）・うっかりの子（careless）・本番（blind）・分かれ道（fork）：lib/helppage.js のページで');
@@ -1310,6 +1355,7 @@ async function main() {
       if (!ONLY || ONLY === 'form') await formChecks(srv.url, path.join(outRoot, 'form'));
       if (!ONLY || ONLY === 'help') await helpChecks(srv.url, path.join(outRoot, 'help'));
       if (!ONLY || ONLY === 'v8') await v8Checks(srv.url, path.join(outRoot, 'v8'));
+      if (!ONLY || ONLY === 'v9') await v9Checks(srv.url, path.join(outRoot, 'v9'));
       if (!ONLY || ONLY === 'nav') await navChecks(srv.url, path.join(outRoot, 'nav'));
     } finally {
       await srv.close();

@@ -18,7 +18,9 @@
     else { k = Math.min(1, p.t / 0.42); a = 1.42 * k * k + (p.t > 0.42 && p.t < 0.7 ? -0.12 * Math.sin((p.t - 0.42) / 0.28 * 3.14) : 0); }
     var last = p.up && F.pinchA > 0.02 && p === F.lastPole(), lit = last ? F.pinchA : 0;
     if (p.up && F.threatA > 0.1 && F.th && F.th.kind !== 'boss' && !F.th.wait) shake = Math.sin(t * 40 + p.z * 9) * 0.02 * F.threatA;      // 敵が せまると ふるえる
-    if (p.up && F.stepA > 0.05) shake += Math.sin(t * 27 + p.z * 7) * 0.022 * F.stepA;                                      // 敵が あと1歩の所：かたかた ふるえる
+    k = Math.max(F.stepA, F.lureOn ? 0.8 : 0);
+    if (p.up && k > 0.05) shake += Math.sin(t * 27 + p.z * 7) * 0.022 * k;                                      // 敵が あと1歩の所：かたかた ふるえる
+    if (p.up && F.stepT > 0) shake += Math.sin(t * 15 + p.z * 5) * 0.2 * Math.min(1, F.stepT);                 // いま 1歩 来た：大きく ぐらり、ぐらり（字のかわりに）
     if (p.up && F.riskA > 0.05 && p === F.nextPole()) a += 0.62 * F.riskA + Math.sin(t * 21) * 0.03 * F.riskA;              // かたむいた：自分で直せば もどる
     if (lit) { h *= 1 + 0.22 * lit; top = -h; fw *= 1 + 0.26 * lit; fh *= 1 + 0.26 * lit; shake *= 0.6; }                    // さいごの1本は 大きく・金色
     if (lit) {
@@ -136,7 +138,7 @@
 
   // ------------------------------------------------------------ 群れのあとに
   function guard(ctx, g, t, u, W) {
-    var k = 178 * u / 64, x = g.x * W + (g.out < 0 ? F.tug() : 0), y = F.gy(g.z), hop = g.t < 0.45 ? Math.abs(Math.sin(g.t * 14)) * 16 * u : 0, sp = Art.guards && Art.guards[g.v], q = F.clashA;
+    var k = 178 * u / 64 * (g.big || 1), x = g.x * W + (g.out < 0 ? F.tug() : 0), y = F.gy(g.z), hop = g.t < 0.45 ? Math.abs(Math.sin(g.t * 14)) * 16 * u : 0, sp = Art.guards && Art.guards[g.v], q = F.clashA;
     if (!sp) return;
     ctx.fillStyle = 'rgba(22,24,72,0.3)'; ctx.beginPath(); ctx.ellipse(x, y, 66 * u, 10 * u, 0, 0, 6.283); ctx.fill();
     ctx.save(); ctx.translate(x, y - hop - (g.out >= 0 ? 40 * u : 0));

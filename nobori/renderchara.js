@@ -30,7 +30,7 @@
     var c = S.ch, t = S.gt - c.kickGt;
     if (!(c.kickAmp > 0) || t < 0 || t > 1600) return 0;
     if (t < T.KICK_UP_MS) { var a = 1 - t / T.KICK_UP_MS; return c.kickAmp * geo.u * (1 - a * a); }
-    return c.kickAmp * geo.u * Math.exp(-(t - T.KICK_UP_MS) / T.KICK_BACK_MS);
+    return c.kickAmp * geo.u * Math.exp(-(t - T.KICK_UP_MS) / (T.KICK_BACK_MS + T.KICK_BACK_ADD * Math.min(1.2, S.fl ? S.fl.pw : 0)));
   }
   function charX() { return geo.cx + S.ch.x * geo.u * (geo.flip ? -1 : 1); }
   // 雲に着地して待っている間に、雲ごと沈んだ量（px）
@@ -43,7 +43,9 @@
     return k * geo.u * (t < 0.2 ? 84 * (t / 0.2) * (t / 0.2) : t < 0.42 ? 84 - 104 * Math.sin((t - 0.2) / 0.22 * Math.PI / 2) : -20 * (1 - (t - 0.42) / 0.2));
   }
   function slipTilt() { var t = (S.gt - S.slip.gt) / 1000; return t < 0 || t > 0.8 ? 0 : 0.42 * Math.sin(t * 13) * (1 - t / 0.8) * (geo.flip ? -1 : 1); }
-  function charY() { return geo.foot - S.ch.y * geo.h - kickOff() + sinkOff() + slipOff(); }
+  // ◆ ためている間：足場ごと 少し下へ しずむ（とび出す前の ぎゅっ）
+  function tameOff() { var f = S.fl, a = NB.Flight.air().tame; return a > 0 && f ? Math.sin(a * Math.PI / 2) * (8 + 12 * Math.min(1, f.pw)) * geo.u : 0; }
+  function charY() { return Math.max(geo.foot - S.ch.y * geo.h - kickOff() + sinkOff() + slipOff() + tameOff(), Math.min(geo.foot, (S.ending > 0 ? 120 : 172) * geo.u)); }      // 頭が 画面の上の時計を こえない
 
   // いまの状態を、moves.js の言葉に直す
   function moveNow() {
@@ -52,7 +54,8 @@
     q.land = time - act.land; q.joy = time - act.joy; q.poke = time - act.poke; q.pk = act.pk; q.slip = (S.gt - S.slip.gt) / 1000;
     if (S.ending > 0) { q.mode = 'end'; q.ft = (S.endingMs - S.ending) / 1000 * 0.75; }
     else if (play && c.mode === 'fly') {
-      if (c.onStar) { q.mode = c.starIn ? 'hover' : 'up'; q.ft = t / 1000; }
+      if (NB.Flight.air().tame > 0) { q.mode = 'stand'; q.typed = 1; q.think = 0; }                 // ◆ ため：しゃがんで力をためる（ロケットは ふるえて 火をふく）
+      else if (c.onStar) { q.mode = c.starIn ? 'hover' : 'up'; q.ft = t / 1000; }
       else if (c.hover) { q.mode = t < 900 ? 'up' : 'hover'; q.ft = t / 1000; }
       else if (t < c.apexMs * 0.92) { q.mode = 'up'; q.ft = t / 1000; q.p = t / c.apexMs; }
       else { q.mode = 'fall'; q.ft = t / 1000; q.p = clamp((t - c.apexMs) / Math.max(1, c.landMs - c.apexMs), 0, 1); }
@@ -108,7 +111,7 @@
       arc[i].t += dt;
       if (arc[i].t > T.ARC_SEC) arc.splice(i, 1);
     }
-    if (S.scene === 'play' && c.mode === 'fly' && S.gt - c.kickGt < 520 && arc.length < MAXN - 1) {
+    if (S.scene === 'play' && c.mode === 'fly' && S.gt >= c.kickGt && S.gt - c.kickGt < 300 + 260 * (S.fl ? S.fl.pw : 0) && arc.length < MAXN - 1) {
       arc.push({ x: charX(), y: charY() - a.h * 0.3 * u, t: 0 });
     }
   }
@@ -175,7 +178,7 @@
   }
   // 節の列を、いまのキャラクターの尾として描く（タイトルの絵は、止めた形の節を渡す）
   function paintTail(pts, n, gear) {
-    var on = worn(), a = A(), cl = on && NB.Deco ? NB.Deco.cloth(on) : null, ctx = E.ctx, u = geo.u, i, own = on && on.tail, kind = a.trail;
+    var on = worn(), a = A(), cl = on && NB.Deco ? NB.Deco.cloth(on, E.charaId) : null, ctx = E.ctx, u = geo.u, i, own = on && on.tail, kind = a.trail;
     if (on && on.neck && !cl && (kind === 'scarf' || kind === 'ribbon')) kind = 'comet';      // 首に べつの かざりを付けた：布の尾のかわりに、光の尾
     var glowy = gear >= 3 || (kind === 'comet' && !own), s, k, spr, warm = gear >= 5, cx2;
     if (n < 2) return;
@@ -189,7 +192,7 @@
       }
       ctx.globalAlpha = 1;
     }
-    if (own && NB.Deco.trail(ctx, own, pts, n, u, gear, E.time, ribbon)) { ctx.globalAlpha = 1; return; }
+    if (own && NB.Deco.trail(ctx, own, pts, n, u, gear, E.time, ribbon, E.charaId)) { ctx.globalAlpha = 1; return; }
     ctx.lineJoin = 'round';
     function band(p2, w, w1, col, al) { ctx.globalAlpha = al; ctx.fillStyle = col; ribbon(p2, n, w * u, w1 * u); ctx.fill(); ctx.globalAlpha = 1; }
     function cloth(p2, w, w1) {                          // ふちどりつきの布。まん中にあかるい すじ
@@ -245,11 +248,12 @@
     // 新しい点ほど太い。古い点（arc[0]）は細く消えていく
     k = clamp(1 - arc[n - 1].t / 0.25, 0, 1) * (S.gear >= 5 ? 1 : 0.8);
     if (k <= 0.02) return;
-    var w = (26 + 6 * S.gear) * u;
-    ctx.globalAlpha = 0.55 * k * T.GLOW_SCALE;
+    // ◆ 太さは ジャンプの大きさで（前は倍率だけで決めていて、+12m でも 太い光の柱が立った）
+    var pw = Math.min(1.2, S.fl ? S.fl.pw : 0), w = (12 + 52 * pw) * u;
+    ctx.globalAlpha = (0.3 + 0.35 * pw) * k * T.GLOW_SCALE;
     ctx.fillStyle = S.gear >= 5 ? '#fff0b8' : lightCol();
     ribbon(arc, n, w * 0.15, w); ctx.fill();
-    ctx.globalAlpha = 0.7 * k;
+    ctx.globalAlpha = (0.45 + 0.35 * pw) * k;
     ctx.fillStyle = '#ffffff';
     ribbon(arc, n, 0, w * 0.42); ctx.fill();
     ctx.globalAlpha = 1;
@@ -277,8 +281,13 @@
       if (a.earAt) for (i = 0; i < 2; i++) {            // 耳：上がるときは後ろへなびき、落ちるときは立つ
         ctx.save(); ctx.translate(a.earAt[i][0], a.earAt[i][1]); ctx.rotate((i ? 0.17 : -0.17) + ears * (i ? 1.1 : 0.9) + (m.ear ? m.ear[i] : 0)); ctx.drawImage(a.ear, -a.ear.w / 2, -a.ear.h * 0.9, a.ear.w, a.ear.h); ctx.restore();
       }
+      // ◆ 乗り物に かざりを付けている：機体は NB.Deco が ぜんぶ描く（ここは 足・炎だけ。噴射の かざりがあれば、もとの炎は出さない）
+      var rd = D && NB.Deco.rides(id) && (on.neck || on.head || on.tail), pf = m.parts.flame;
+      if (D) D.parts = m.parts;
+      if (rd && on.tail) m.parts.flame = 0;
       if (a.back) a.back(ctx, m.parts);
-      ctx.drawImage(img, 0, 0, img.w, img.h);
+      m.parts.flame = pf;
+      if (!rd) ctx.drawImage(img, 0, 0, img.w, img.h);
       if (a.front) a.front(ctx, m.parts);
       if (!a.noScarf && !(on && on.neck)) ctx.drawImage(sc, a.neck[0] - sc.w / 2, a.neck[1] - sc.h / 2, sc.w, sc.h);      // 首のマフラー（結び目は、なびく側）
       if (D) { D.layer = 'front'; NB.Deco.draw(ctx, id, on, D); }
@@ -319,6 +328,14 @@
     }
     if (!pose) rot = (m.mid ? 0 : clamp(-c.vy * 0.12, -0.14, 0.14)) + slipTilt() * (geo.flip ? -1 : 1) + (m.mid ? 0 : 0.08 * S.cruise);          // 星にのってすべっている間は、進むほうへ少しかたむく
     rig(E.ctx, E.charaId, x, yFeet, u, geo.flip, m, alpha, sy, rot, pose ? 0 : earA, worn(), E.time);
+  }
+
+  // 残像（rush.js）：いまの しせいのまま、かざりなしで うすく
+  function echo(x, y, a) {
+    var on = worn(), ctx = E.ctx, u = geo.u, A0 = A(), img;
+    if (a <= 0.01) return;
+    if (on && on.neck && NB.Deco.rides(E.charaId) && mv) { rig(ctx, E.charaId, x, y, u, geo.flip, mv, a, 1, 0, 0, { neck: on.neck }, E.time); return; }      // 色を ぬりかえた乗り物は、その色で
+    img = A0.poses.up; ctx.globalAlpha = a; ctx.drawImage(img, x - A0.ax * u, y - A0.ay * u, img.w * u, img.h * u); ctx.globalAlpha = 1;
   }
 
   // 重い問題を考えている間：力の星が、まわりを回りながら1つずつ ふえていく（2.5 秒ごと・正しい1字ごと。S.charge）。答えた瞬間に ぜんぶ飛び出す。
@@ -385,7 +402,7 @@
     top: function () { return Art.chara[E.charaId].top; },
     charX: charX, charY: charY, sinkOff: sinkOff, slipTilt: slipTilt, streak: drawStreak,
     tailEnd: function () { return tail[tail.length - 1]; },
-    chara: drawChara, tail: drawTail, paintTail: paintTail, arc: drawArc, charge: drawCharge, shadow: drawShadow,
+    chara: drawChara, echo: echo, tail: drawTail, paintTail: paintTail, arc: drawArc, charge: drawCharge, shadow: drawShadow,
     neckPoint: function () { var a = A(); return a.trail === 'scarf' || a.trail === 'ribbon' ? neckNow(a) : { x: charX(), y: charY() - a.mid * geo.u }; },
   };
 
@@ -417,7 +434,8 @@
       q = { t: p.t, mode: 'stand', ft: 9, p: 0, typed: 0, think: a.think, land: 99, slip: 99, joy: p.t - a.joy, poke: p.t - a.poke, pk: a.pk, gear: 1, blink: p.blink > 0 };
       m = NB.Moves.of(p.id, q);
       var on = typeof p.o.wear === 'function' ? p.o.wear() : p.o.wear ? worn() : null, ch = Art.chara[p.id];
-      if (p.o.trail && on && on.tail) NB.Deco.wave(g, on.tail, fx + (m.x + ch.neck[0] - ch.ax) * k, fy + (ch.neck[1] - ch.ay - m.y) * k, k, p.t);
+      if (p.o.trail && on && on.tail) NB.Deco.wave(g, on.tail, fx + (m.x + ch.neck[0] - ch.ax) * k, fy + (ch.neck[1] - ch.ay - m.y) * k, k, p.t, p.id);
+      if (p.o.trail && on && on.tail && NB.Deco.rides(p.id)) { m.parts.flame = Math.max(m.parts.flame, 0.75); m.parts.legs = 0; m.y += 13 + 3 * Math.sin(p.t * 2.4); }      // ◆ 噴射を えらんだ乗り物：立っている間も ふかして見せる
       rig(g, p.id, fx, fy, k, !!p.o.flip, m, 1, 1 + 0.02 * Math.sin(p.t * 3), 0, 0.06 * Math.sin(p.t * 1.9), on, p.t, k > 1.5);
     };
     pups.push(p);

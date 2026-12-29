@@ -1,6 +1,7 @@
 /*
  * ほしのぼり — 待機・結果の画面からの寄り道（spec §8・§9・§10）。場面の切りかえだけを受け持つ。
  *   待機（ready）／結果（result）＝「もとの画面」。式バーには次の回の1問目が出たまま。
+ *     → more（小2：とけいの ありなし・とっくん・タイムアタック の入口。待機のボタンを へらすため、この中に まとめた）→ toku・drills
  *     → toku（とっくん＝自分で選ぶ。選ぶと すぐもどり、1問目が 選んだ計算に替わる。toku.js）
  *     → drills（タイムアタックの種目）→ drill / drillend（タイムアタック。drill.js）
  *     → zukan（図鑑と たび）⇔ chara（キャラクター）⇔ deco（かざり）。上の見出しで行き来する
@@ -11,14 +12,15 @@
  * （KG.Learn.discard は 13 問より前に出した問題を取り消せないので、タイムアタックの前に済ませる）。
  * もどったときに、次の回を用意しなおす。図鑑・星空・キャラクターなら、1問目は出したままにする。
  * 「本番 10問」（小5）も、タイムアタックの種目の1つとして drills から入る（drill-honban）。
- * ランチャーから直接入る入口（main.js）：?go=honban …本番の よーい が すぐ出る、?go=toku:pi / frac / ratio / rev（inv でも）/ trick …とっくんが そのまま始まる、?go=ta …タイムアタックの種目の一覧。
+ * ランチャーから直接入る入口（main.js）：?go=honban …本番の よーい が すぐ出る、?go=toku:pi / frac / ratio / rev（inv でも）/ trick …とっくんが そのまま始まる、?go=ta …タイムアタックの種目の一覧、
+ *   ?go=ta:<種目の id> …その種目の よーい。★ 名前と中身が合うかは tools/playtest/entries.js が検査する（入口ぜんぶ × 保存4種類）
  */
 (function () {
   'use strict';
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
   var I, S, C, L, Home, Drill, Sfx, UI, tx;
-  var SHEETS = { toku: 1, drills: 1, zukan: 1, chara: 1, deco: 1 }, TABS = { zukan: 1, chara: 1, deco: 1 };
+  var SHEETS = { more: 1, toku: 1, drills: 1, zukan: 1, chara: 1, deco: 1 }, TABS = { zukan: 1, chara: 1, deco: 1 };
   var from = 'ready';            // もとの画面（ready か result）
   var info = null;               // きょうの やること（さいごに作ったもの）
   var rec = null;                // おすすめの種目（種目の一覧を作ったとき）
@@ -42,16 +44,18 @@
     Home.sheetDrills(list, S.profile.grade >= 4 ? { best: hb && hb.best ? hb.best : null } : null);
   }
 
-  // o.fresh：結果の知らせから開いた（ふえたものの所まで送って光らせる）
+  // o.fresh：結果の知らせから開いた（ふえたものの所まで送って光らせる）、o.list：タイムアタックの さそいが出ていても、かならず種目の一覧を開く
+  //   ★ 前は、その日に2回以上とんだ保存だと、ランチャーの「本番 10問」が さそいの種目（小数の九九・25と125）へ飛んでいた
   function open(name, o) {
-    var tab = TABS[name] && TABS[S.scene];
-    if (!SHEETS[name] || name === S.scene || !(isHome(S.scene) || tab)) return;
-    var inv = name === 'drills' && info && info.invite, now = Date.now(), news = null;
-    if (!tab) from = S.scene;
+    var tab = TABS[name] && TABS[S.scene], sub = S.scene === 'more' && (name === 'toku' || name === 'drills');
+    if (!SHEETS[name] || name === S.scene || !(isHome(S.scene) || tab || sub)) return;
+    var inv = name === 'drills' && !sub && !(o && o.list) && info && info.invite, now = Date.now(), news = null;
+    if (!tab && !sub) from = S.scene;
     if (name === 'zukan') news = C.freshZoo(S.save, now, !!(o && o.fresh), S.result);
     C.markSeen(S.save, name);
     KG.Store.saveSoon(S.profile);
     if (name === 'drills') drillSheet();
+    else if (name === 'more') Home.sheetMore(info, { jiku: I.jikuOpen(), mode: S.nextMode });
     else if (name === 'toku') Home.sheetToku(NB.Toku.list(S.save, S.profile.learn, S.profile.grade, now), info ? info.tokuNow : null);
     else if (name === 'zukan') Home.sheetZukan(C.zooList(S.save), C.tabi(S.save, S.profile.grade), S.save, news);
     else if (name === 'chara') Home.sheetChara(C.charaList(S.save, S.profile.grade), NB.Render.charaId(), C.tabi(S.save, S.profile.grade), o && o.fresh && S.result && S.result.collect ? S.result.collect.charas : []);
@@ -77,7 +81,8 @@
   // もとの画面にもどる。次の回の1問目が無ければ（タイムアタックのあと）、用意しなおす
   function home(now) {
     I.setScene(from);
-    if (!S.item) {
+    if (from === 'result' && NB.Game.resting()) refresh();      // 小2の結果：盤は休ませている（つぎの1問は「もう1回！」を押してから）
+    else if (!S.item) {
       if (S.sessionOpen) { S.flow = null; I.closeSession(null); }
       I.prepare(now);
     } else refresh();
@@ -143,7 +148,14 @@
       I = NB.Game._; S = I.S; C = NB.Collect; L = KG.Learn; Home = NB.Home; Drill = NB.Drill; Sfx = NB.Sfx; UI = NB.UI;
       tx = NB.Text.get(S.profile.grade);
     },
-    refresh: refresh, open: open, back: back, wearDeco: wearDeco, startDrill: startDrill, pickChara: pickChara, pickToku: pickToku,
+    refresh: refresh, open: open, back: back,
+    // 小2の「あそびかた」で、とけいの ありなしを選んだ：すぐ もとの画面へ
+    pickPlay: function (mode) {
+      if (S.scene !== 'more') return;
+      if (S.nextToku) { NB.Toku.pick(S.save, null, Date.now()); NB.Game.setToku(); }      // とっくんを選んでいたら、ふつうの回に もどしてから
+      home(performance.now());
+      NB.Game.setPlay(mode);
+    }, wearDeco: wearDeco, startDrill: startDrill, pickChara: pickChara, pickToku: pickToku,
     // 「ずかん・かざり」のボタン：ふえたものがある見出しから開く
     album: function () { var t = info ? info.tabs : {}; return t.zukan ? 'zukan' : t.chara ? 'chara' : 'deco'; },
     info: function () { return info; },

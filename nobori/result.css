@@ -173,6 +173,16 @@
   display: none;
 }
 
+/* 新記録の回：どれだけ のびたか を 金色で大きく（前は うすい灰色の小さい字で、3倍に のびても 気づかなかった） */
+.nb-res-cmp[data-kind="was"] {
+  font-size: calc(var(--kg-u) * 26);
+  color: #ffe066;
+}
+
+.nb-res-cmp[data-kind="was"].nb-long {
+  font-size: calc(var(--kg-u) * 20);
+}
+
 .nb-res-cmp[data-kind="near"],
 .nb-res-cmp[data-kind="nearDay"] {
   font-size: calc(var(--kg-u) * 24);
@@ -303,6 +313,10 @@
 .nb-res-card[data-nao="1"][data-mode="toku"] .nb-acc,
 .nb-res-card[data-nao="1"][data-mode="toku"] .nb-res-legend {
   justify-self: center;
+}
+
+.nb-res-card[data-nao="1"] .nb-res-cmp[data-kind="was"] {
+  font-size: calc(var(--kg-u) * 20);
 }
 
 .nb-res-card[data-nao="1"] .nb-res-legend {
@@ -860,4 +874,96 @@
 .nb-app[data-back="table"] .nb-dockbtn[data-kg-act="quit"] {
   white-space: normal;
   line-height: 1.15;
+}
+
+/* ---------------------------------------------------------------- 小2の結果（第9版。docs/spec-final3.md 4.5）：テンキーと式は お休み。右は、いっしょに とんだ子と つぎに もらえる物だけ
+   押す所は「もう1回！」と、あと2つ（おわる・ずかん。写した式があるときは ずかんのかわりに なおす）。道は、つぎの待機の画面で えらぶ */
+.nb-rest {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--nb-side-w);
+  padding: calc(var(--kg-u) * 20) calc(var(--kg-u) * 24) calc(var(--kg-u) * 36);
+  border-radius: calc(var(--kg-u) * 30) 0 0 calc(var(--kg-u) * 30);
+  background: #2c3aa0;
+  box-shadow: -8px 0 0 rgba(255, 255, 255, 0.3), -8px 0 26px rgba(12, 20, 80, 0.4);
+}
+
+.nb-app[data-side="left"] .nb-rest {
+  right: auto;
+  left: 0;
+  border-radius: 0 calc(var(--kg-u) * 30) calc(var(--kg-u) * 30) 0;
+  box-shadow: 8px 0 0 rgba(255, 255, 255, 0.3), 8px 0 26px rgba(12, 20, 80, 0.4);
+}
+
+.nb-app[data-scene="result"] .nb-rest.nb-on {
+  display: flex;
+}
+
+.nb-app[data-scene="result"][data-rest="1"] .nb-side,
+.nb-app[data-scene="result"][data-rest="1"] .nb-res-low .nb-res-goal,
+.nb-app[data-scene="result"][data-rest="1"] #btnWay,
+.nb-app[data-scene="result"][data-rest="1"] .nb-dockbtn[data-kg-act="more"],
+.nb-app[data-scene="result"][data-rest="1"][data-fix="1"] .nb-dockbtn[data-kg-act="zukan"] {
+  display: none !important;
+}
+
+.nb-rest canvas#restCv {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+}
+
+.nb-rest .nb-res-goal {
+  flex: none;
+  margin: 0;
+  padding: calc(var(--kg-u) * 10) calc(var(--kg-u) * 26) calc(var(--kg-u) * 12) calc(var(--kg-u) * 16);
+  gap: calc(var(--kg-u) * 16);
+  border-radius: calc(var(--kg-u) * 28);
+  font-size: calc(var(--kg-u) * 31);
+  box-shadow: 0 6px 0 rgba(20, 28, 90, 0.4);
+}
+
+.nb-rest .nb-res-goal .nb-ico {
+  flex: none;
+  width: calc(var(--kg-u) * 78) !important;
+  height: calc(var(--kg-u) * 78) !important;
+}
+
+.nb-app[data-rest="1"] .nb-again {
+  min-height: calc(var(--kg-u) * 124);
+}
+
+.nb-app[data-rest="1"] .nb-again small:empty {
+  display: none;
+}
+
+.nb-app[data-rest="1"] .nb-fix {
+  left: calc(var(--kg-u) * 54 + 88px + var(--kg-u) * 16);
+  bottom: calc(10px + var(--kg-safe-b));
+  min-width: calc(var(--kg-u) * 158);
+  min-height: 68px;
+}
+
+.nb-app[data-rest="1"][data-side="left"] .nb-fix {
+  left: auto;
+  right: calc(var(--kg-u) * 54 + 88px + var(--kg-u) * 16);
+}
+
+/* 特訓：前の回より速くなったときだけの1行（小5） */
+.nb-res-legend .nb-avg {
+  font-size: calc(var(--kg-u) * 27);
+  white-space: nowrap;
+  color: #a9f5cf;
+}
+
+.nb-res-card[data-nao="1"] .nb-res-legend .nb-avg {
+  font-size: calc(var(--kg-u) * 19);
 }

@@ -167,14 +167,18 @@
       Hud.text(D.name, cx, 58 * u, 34 * u, '#ffffff', 8 * u, pop);
       Hud.text(tx.drReady, cx, 122 * u, (52 + 3 * Math.sin(time * 5)) * u, '#ffe066', 9 * u, pop);
     } else if (D.state !== 'end' || !v.card) {          // 結果のカード（home.js）が出たら、タイムはカードにまかせる
+      // ★ 本番：解いている間は、時計を見せない（何問目かだけ。大きく）。時間は、終わってから 結果に小さく（docs/spec-final3.md 4.5）
+      if (D.blind) Hud.text(Math.min(D.i + (running ? 1 : 0), n) + ' / ' + n, cx, 78 * u, (56 + 8 * v.pop) * u, running ? '#ffffff' : '#ffe066', 9 * u, impact);
+      else {
       var str = tx.drSec(ms), ts = (60 + 10 * v.pop) * u;
       Hud.text(str, cx - 14 * u, 66 * u, ts, D.state === 'end' ? '#ffe066' : '#ffffff', 9 * u, impact);
       ctx.font = Math.round(ts) + 'px ' + impact;
       var tw = ctx.measureText(str).width;
       Hud.text(tx.drUnit, cx - 14 * u + tw / 2 + 8 * u, 76 * u, 22 * u, '#ffffff', 6 * u, null, 'left');
       // 何問目か
-      if (running) { Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx - (D.target ? 70 * u : 0), 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u); if (!D.blind) race(ctx, cx, 152 * u, ms, n); }
+      if (running) { Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx - (D.target ? 70 * u : 0), 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u); race(ctx, cx, 152 * u, ms, n); }
       else Hud.text(n + ' / ' + n, cx, 118 * u, 28 * u, '#ffe066', 6.5 * u);          // ゴール：ぜんぶ やりきった
+      }
     }
     // つぎのメダルのタイム（目標。メダルの色の丸と秒数）
     if (D.target && D.state !== 'end') {

@@ -22,7 +22,7 @@
   var BOSS_BODY = [[100, 132, 60], [52, 152, 37], [148, 152, 37], [70, 94, 39], [128, 90, 43]];
   // 見た目の設定：体・よろい・かぶとの色と、頭のかざり（orn）、マントの色（cape。総大将だけ）。体の形は どれも同じ（動き・武器・わざは lords.js）。
   //   一騎打ちの8人は art-rival.js。duel ＝ 名前が分からないときの控え
-  //   総大将 ＝ 一のとりで gen（隊長）／二のとりで gen2（番長）／城 lord_◯◯（国ごとの大王。stages.js の look）
+  //   総大将 ＝ 一のとりで tai_◯◯（隊長：国ごとに 体の色と かぶとの かざりが ちがう）／二のとりで ban_◯◯（番長：国ごとに 体と髪の色が ちがう）／城 lord_◯◯（国ごとの大王。stages.js の look）
   function look(body, hi, lo, armor, armorLo, helm, helmLo, more) {
     var o = { body: body, hi: hi, lo: lo, armor: armor, armorLo: armorLo, helm: helm, helmLo: helmLo }, k;
     for (k in more) o[k] = more[k];
@@ -32,6 +32,24 @@
     duel: look('#5a60ac', '#7c83cf', '#40457f', '#e8553d', '#b93a2a', '#e8553d', '#b93a2a'),
     gen: look('#c4486a', '#e2708c', '#96304e', '#2f3580', '#20245c', '#2a2f72', '#191c4c', { cape: '#a3263c', capeLo: '#7c1a30', orn: 'tsuki' }),
     gen2: look('#3f8fb8', '#74bfe0', '#2a6588', '#e8553d', '#b93a2a', '#2a2f72', '#191c4c', { cape: '#f0ead6', capeLo: '#c4bca2', orn: 'regent' }),
+    // 隊長（一のとりで）：大王と まぎれない色。かぶとの かざり＝よつば・ささの葉・つらら・かにの はさみ・三つの火・せんす・つばさ・大きな星
+    tai_kusa: look('#c4486a', '#e2708c', '#96304e', '#2f7a44', '#1e5430', '#2f7a44', '#1e5430', { cape: '#f0e2b0', capeLo: '#c4b27c', orn: 'yotsuba' }),
+    tai_take: look('#d0a040', '#ecc870', '#9c7424', '#2a5e4a', '#1a4234', '#2a5e4a', '#1a4234', { cape: '#8a3a5a', capeLo: '#662842', orn: 'sasa' }),
+    tai_yuki: look('#7fb4ee', '#b4d8ff', '#5486c4', '#b0364e', '#80243a', '#b0364e', '#80243a', { cape: '#ffffff', capeLo: '#c4d0ec', orn: 'tsurara' }),
+    tai_umi: look('#ea7a5c', '#ffa88c', '#b8543c', '#1c4a80', '#12305a', '#1c4a80', '#12305a', { cape: '#3aa8a0', capeLo: '#267a74', orn: 'kani' }),
+    tai_kazan: look('#6a5468', '#927a90', '#4a384a', '#c43a2e', '#8c2620', '#2c1c2c', '#1a101c', { cape: '#ffb52e', capeLo: '#c4801c', orn: 'mitsubi' }),
+    tai_machi: look('#3c9c98', '#74ccc4', '#28706e', '#4a2a6c', '#321c4c', '#4a2a6c', '#321c4c', { cape: '#e8553d', capeLo: '#b03a28', orn: 'sensu' }),
+    tai_kumo: look('#e6e8fa', '#ffffff', '#b4b8dc', '#4a78d8', '#3256a4', '#4a78d8', '#3256a4', { cape: '#f0a8c8', capeLo: '#c87c9c', orn: 'tsubasa' }),
+    tai_hoshi: look('#34429c', '#6274d4', '#232e74', '#c4902c', '#8c6418', '#c4902c', '#8c6418', { cape: '#a070e0', capeLo: '#744cb0', orn: 'ooboshi' }),
+    // 番長（二のとりで）：前に つき出た リーゼントと はちまき。hair・shine・band ＝ 髪・つや・はちまきの玉の色
+    ban_kusa: look('#3f8fb8', '#74bfe0', '#2a6588', '#e8553d', '#b93a2a', '#2a2f72', '#191c4c', { cape: '#f0ead6', capeLo: '#c4bca2', orn: 'regent' }),
+    ban_take: look('#9cbc48', '#c8e080', '#6e8a2c', '#5a3a7a', '#3e2858', '#3a2418', '#24140c', { cape: '#f0c84a', capeLo: '#c4982c', orn: 'regent', hair: '#5a3220', shine: '#b0744c', band: '#2a8a5a' }),
+    ban_yuki: look('#d0c0f0', '#ece4ff', '#a08cc8', '#3a8ac0', '#28648e', '#28408c', '#1a2c64', { cape: '#5a7ae0', capeLo: '#4058b0', orn: 'regent', hair: '#3a6ae0', shine: '#a4c8ff', band: '#5ab4f0' }),
+    ban_umi: look('#48b8a0', '#88e0cc', '#2e8872', '#e88a3a', '#b4641e', '#8a2430', '#601620', { cape: '#28508c', capeLo: '#1a3664', orn: 'regent', hair: '#d8402e', shine: '#ff9c80', band: '#28508c' }),
+    ban_kazan: look('#f0a848', '#ffd088', '#bc7a24', '#4a2434', '#301420', '#2a1220', '#180810', { cape: '#c42a3a', capeLo: '#8c1a28', orn: 'regent', hair: '#3a1424', shine: '#ff7a3a', band: '#ff8a2e' }),
+    ban_machi: look('#dc84b0', '#ffb8d8', '#a85884', '#2c7a68', '#1c5446', '#2a2a68', '#1a1a48', { cape: '#4a3aa0', capeLo: '#342874', orn: 'regent', hair: '#2f7a6a', shine: '#8ce0c8', band: '#dc4a8a' }),
+    ban_kumo: look('#8cb4f0', '#c0dcff', '#5e86c4', '#f0f0ff', '#c0c4e4', '#a8842c', '#7c5e1a', { cape: '#5a4aa8', capeLo: '#3e327c', orn: 'regent', hair: '#f4c83c', shine: '#fff4b8', band: '#5a4aa8' }),
+    ban_hoshi: look('#b480ec', '#dcb8ff', '#8254b8', '#1c2050', '#101238', '#8a90b4', '#5e6488', { cape: '#2a3aa0', capeLo: '#1c2874', orn: 'regent', hair: '#dfe4f8', shine: '#ffffff', band: '#ffc93c' }),
     lord_kusa: look('#74a83e', '#a6d268', '#4f7a28', '#b8452c', '#8a2f20', '#c4572e', '#8f3a1e', { cape: '#e8a02c', capeLo: '#b4741a', orn: 'himawari' }),
     lord_take: look('#3f9a72', '#74c8a0', '#2a6e50', '#5a3a20', '#3e2814', '#20483c', '#143028', { cape: '#d8c050', capeLo: '#a08c30', orn: 'takenoko' }),
     lord_yuki: look('#eef2ff', '#ffffff', '#b4c2e8', '#3a5ab0', '#28407e', '#3a5ab0', '#28407e', { cape: '#8fb8f4', capeLo: '#6088c8', orn: 'baketsu' }),
@@ -56,13 +74,57 @@
       g.beginPath(); g.arc(100, 40, 20, 0.1 * Math.PI, 0.9 * Math.PI); g.arc(100, 31, 19, 0.82 * Math.PI, 0.18 * Math.PI, true); g.closePath();
       fillStroke(g, GOLD, INK, 5); g.fill();
     },
-    regent: function (g) {                                          // 番長：前に つき出た リーゼントと、白い はちまき
+    regent: function (g, p) {                                          // 番長：前に つき出た リーゼントと、白い はちまき
       g.beginPath(); g.moveTo(50, 64); g.bezierCurveTo(40, 40, 52, 22, 74, 18); g.bezierCurveTo(92, -14, 150, -22, 186, -8); g.bezierCurveTo(222, 6, 220, 46, 190, 52); g.bezierCurveTo(172, 55, 168, 42, 158, 44); g.bezierCurveTo(150, 46, 152, 58, 150, 64); g.closePath();
-      fillStroke(g, '#1c2050', INK, 6); g.fill();
-      g.beginPath(); g.moveTo(84, 26); g.bezierCurveTo(104, 0, 150, -8, 182, 4); g.strokeStyle = '#5a68d0'; g.lineWidth = 7; g.stroke();      // つや
-      g.beginPath(); g.moveTo(98, 38); g.bezierCurveTo(116, 18, 150, 10, 176, 18); g.bezierCurveTo(194, 24, 194, 38, 182, 38); g.strokeStyle = '#3a4498'; g.lineWidth = 4; g.stroke();
+      fillStroke(g, (p && p.hair) || '#1c2050', INK, 6); g.fill();
+      g.beginPath(); g.moveTo(84, 26); g.bezierCurveTo(104, 0, 150, -8, 182, 4); g.strokeStyle = (p && p.shine) || '#5a68d0'; g.lineWidth = 7; g.stroke();      // つや
+      g.globalAlpha = 0.6; g.beginPath(); g.moveTo(98, 38); g.bezierCurveTo(116, 18, 150, 10, 176, 18); g.bezierCurveTo(194, 24, 194, 38, 182, 38); g.strokeStyle = (p && p.shine) || '#3a4498'; g.lineWidth = 4; g.stroke(); g.globalAlpha = 1;
       rrect(g, 46, 60, 108, 15, 6); fillStroke(g, '#ffffff', INK, 5); g.fill();
-      disc(g, 100, 67, 5.4, '#e8553d');
+      disc(g, 100, 67, 5.4, (p && p.band) || '#e8553d');
+    },
+    // ---- 隊長の かざり（国ごと）
+    yotsuba: function (g) {                                         // よつばの クローバー
+      var i;
+      line(g, 100, 50, 100, 22, INK, 9); line(g, 100, 50, 100, 22, '#3f8a44', 4);
+      for (i = 0; i < 4; i++) { g.save(); g.translate(100, 12); g.rotate(i * Math.PI / 2 + Math.PI / 4); g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(-22, -8, -20, -32, -6, -31); g.quadraticCurveTo(0, -30, 0, -25); g.quadraticCurveTo(0, -30, 6, -31); g.bezierCurveTo(20, -32, 22, -8, 0, 0); g.closePath(); fillStroke(g, '#6cc84e', INK, 5); g.fill(); line(g, 0, -4, 0, -20, '#c4f09c', 3); g.restore(); }
+      disc(g, 100, 12, 4, '#c4f09c');
+    },
+    sasa: function (g) {                                            // ささの葉 5まい
+      [[-1.05, 40, '#4f9a4a'], [1.05, 40, '#4f9a4a'], [-0.52, 52, '#6cbc5a'], [0.52, 52, '#6cbc5a'], [0, 62, '#8cd870']].forEach(function (q) { g.save(); g.translate(100, 50); g.rotate(q[0]); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-15, -q[1] * 0.5, 0, -q[1]); g.quadraticCurveTo(15, -q[1] * 0.5, 0, 0); fillStroke(g, q[2], INK, 5); g.fill(); line(g, 0, -6, 0, -q[1] * 0.72, '#dff8b8', 2.4); g.restore(); });
+      disc(g, 100, 50, 8, INK); disc(g, 100, 50, 5, GOLD);
+    },
+    tsurara: function (g) {                                         // 氷の かんむり
+      poly(g, [64, 56, 58, 18, 74, 34, 84, 2, 94, 26, 100, -22, 106, 26, 116, 2, 126, 34, 142, 18, 136, 56]); fillStroke(g, '#a8e4ff', INK, 6); g.fill();
+      [[84, 6, 78, 50, 88, 50], [100, -16, 94, 50, 104, 50], [58, 22, 66, 52, 72, 52], [116, 6, 112, 50, 120, 50]].forEach(function (q) { poly(g, q); g.fillStyle = 'rgba(255,255,255,0.75)'; g.fill(); });
+    },
+    kani: function (g) {                                            // かにの はさみ 2つ
+      [[-1, 0], [1, 200]].forEach(function (q) { g.save(); g.translate(q[1], 0); g.scale(-q[0], 1);
+        g.beginPath(); g.moveTo(80, 52); g.quadraticCurveTo(58, 44, 56, 22); g.strokeStyle = INK; g.lineWidth = 18; g.stroke(); g.strokeStyle = '#f0503a'; g.lineWidth = 10; g.stroke();
+        g.beginPath(); g.moveTo(62, 26); g.bezierCurveTo(30, 26, 26, -14, 50, -26); g.quadraticCurveTo(46, -8, 58, -2); g.quadraticCurveTo(62, -20, 82, -20); g.bezierCurveTo(92, 2, 82, 24, 62, 26); g.closePath(); fillStroke(g, '#f0503a', INK, 6); g.fill();
+        ell(g, 48, 4, 5, 9, '#ff9c80'); g.restore(); });
+      disc(g, 100, 46, 9, INK); disc(g, 100, 46, 6, GOLD);
+    },
+    mitsubi: function (g) {                                         // 三つの火
+      [[68, 48, 0.8], [132, 48, 0.8], [100, 50, 1.25]].forEach(function (q) { g.save(); g.translate(q[0], q[1]); g.scale(q[2], q[2]);
+        g.beginPath(); g.moveTo(2, -48); g.bezierCurveTo(8, -32, 24, -24, 18, -4); g.quadraticCurveTo(14, 8, 0, 8); g.quadraticCurveTo(-16, 8, -18, -6); g.bezierCurveTo(-20, -20, -8, -22, -8, -34); g.bezierCurveTo(-2, -32, 0, -36, 2, -48); g.closePath(); fillStroke(g, '#ff6a2c', INK, 6 / q[2]); g.fill();
+        g.beginPath(); g.moveTo(1, -26); g.bezierCurveTo(6, -14, 11, -10, 8, 0); g.quadraticCurveTo(0, 8, -8, 0); g.bezierCurveTo(-10, -10, -2, -14, 1, -26); g.closePath(); g.fillStyle = '#ffd84a'; g.fill(); g.restore(); });
+    },
+    sensu: function (g) {                                           // ひらいた せんす
+      var i, a;
+      g.beginPath(); g.moveTo(100, 54); g.arc(100, 54, 72, Math.PI * 1.17, Math.PI * 1.83); g.closePath(); fillStroke(g, '#fff7e0', INK, 6); g.fill();
+      g.save(); g.clip(); disc(g, 100, 6, 17, '#e8553d'); for (i = 0; i < 9; i++) { a = Math.PI * (1.17 + 0.66 * i / 8); line(g, 100, 54, 100 + Math.cos(a) * 76, 54 + Math.sin(a) * 76, 'rgba(27,32,80,0.3)', 2.2); } g.restore();
+      g.beginPath(); g.moveTo(100, 54); g.arc(100, 54, 28, Math.PI * 1.17, Math.PI * 1.83); g.closePath(); fillStroke(g, '#8a5a2a', INK, 4); g.fill(); disc(g, 100, 52, 5, GOLD);
+    },
+    tsubasa: function (g) {                                         // 白い つばさ
+      [[1, 0], [-1, 200]].forEach(function (q) { g.save(); g.translate(q[1], 0); g.scale(q[0], 1);
+        g.beginPath(); g.moveTo(88, 50); g.bezierCurveTo(60, 44, 24, 22, 10, -26); g.bezierCurveTo(28, -14, 36, -16, 44, -18); g.bezierCurveTo(44, -8, 54, -6, 62, -6); g.bezierCurveTo(62, 6, 74, 10, 80, 10); g.bezierCurveTo(80, 24, 88, 30, 88, 50); g.closePath(); fillStroke(g, '#ffffff', INK, 6); g.fill();
+        [[24, -10, 60, 30], [46, -6, 72, 34], [66, 4, 80, 38]].forEach(function (z) { line(g, z[0], z[1], z[2], z[3], '#b8ccf8', 3.6); }); g.restore(); });
+      disc(g, 100, 42, 12, INK); disc(g, 100, 42, 8.6, '#5ac8ff'); disc(g, 97, 39, 3, '#ffffff');
+    },
+    ooboshi: function (g) {                                         // 大きな星と 輪
+      g.beginPath(); g.ellipse(100, 16, 50, 15, -0.24, 0, 6.283); g.strokeStyle = INK; g.lineWidth = 12; g.stroke(); g.strokeStyle = '#b48cff'; g.lineWidth = 6; g.stroke();
+      T.starPath(g, 100, 14, 34, 15); fillStroke(g, '#ffe45c', INK, 6); g.fill(); T.starPath(g, 98, 12, 17, 7.6); g.fillStyle = '#fffbe0'; g.fill();
+      g.beginPath(); g.ellipse(100, 16, 50, 15, -0.24, 0.25, 2.75); g.strokeStyle = INK; g.lineWidth = 12; g.stroke(); g.strokeStyle = '#b48cff'; g.lineWidth = 6; g.stroke();
     },
     himawari: function (g) {                                        // ひまわり
       var i;
@@ -184,6 +246,30 @@
     ell(g, 128, 151, 9.5, 8, '#8a2438', INK, 4); ell(g, 129, 155, 5.5, 3, '#ff9a9a');
   }
 
+  // 気持ちの顔（見せ場だけ）：laugh ふんぞり返って笑う（ばかにしない・こわくない）／worry あせる。顔の所だけ 体の色で塗りなおして描く
+  function drawMood(g, p, mood) {
+    g.save();
+    T.blobPath(g, BOSS_BODY, 0); g.clip();
+    g.beginPath(); g.ellipse(127, 122, 60, 45, 0, 0, Math.PI * 2); g.clip();
+    g.fillStyle = p.body; g.fillRect(60, 70, 130, 100);
+    disc(g, 62, 62, 56, p.hi);
+    g.restore();
+    if (mood === 'laugh') {
+      [[104, 112], [149, 110]].forEach(function (q) { g.beginPath(); g.arc(q[0], q[1] + 7, 13, 1.12 * Math.PI, 1.88 * Math.PI); g.strokeStyle = INK; g.lineWidth = 6.5; g.stroke(); });
+      line(g, 90, 92, 114, 88, INK, 6.5); line(g, 140, 87, 164, 90, INK, 6.5);
+      ell(g, 86, 131, 9, 5.4, 'rgba(255,120,110,0.6)'); ell(g, 168, 129, 7, 5, 'rgba(255,120,110,0.55)');
+      g.beginPath(); g.moveTo(104, 130); g.quadraticCurveTo(128, 134, 152, 128); g.quadraticCurveTo(150, 162, 128, 162); g.quadraticCurveTo(106, 162, 104, 130); g.closePath(); fillStroke(g, '#8a2438', INK, 5); g.fill();
+      g.save(); g.clip(); ell(g, 128, 160, 15, 9, '#ff8f9c'); g.restore();
+      poly(g, [112, 132, 120, 133, 116, 142]); fillStroke(g, '#ffffff', INK, 2.4); g.fill(); poly(g, [137, 132, 145, 131, 142, 141]); fillStroke(g, '#ffffff', INK, 2.4); g.fill();
+    } else {
+      ell(g, 104, 113, 14, 16.5, '#ffffff', INK, 3.4); ell(g, 149, 111, 14, 16.5, '#ffffff', INK, 3.4);
+      disc(g, 107, 117, 4.6, INK); disc(g, 151, 115, 4.6, INK);
+      line(g, 88, 90, 113, 82, INK, 7); line(g, 141, 80, 166, 87, INK, 7);
+      g.beginPath(); g.moveTo(110, 150); g.lineTo(117, 143); g.lineTo(124, 150); g.lineTo(131, 143); g.lineTo(138, 150); g.lineTo(145, 143); g.strokeStyle = INK; g.lineWidth = 5; g.lineJoin = 'round'; g.stroke();
+      g.beginPath(); g.moveTo(178, 84); g.quadraticCurveTo(190, 102, 178, 106); g.quadraticCurveTo(166, 102, 178, 84); fillStroke(g, '#bfe8ff', INK, 3.4); g.fill();
+    }
+  }
+
   // よろいの部品（同じ大きさの Canvas に1つずつ。割れたら描かないだけ）
   function plateStrips(g, x, p) {
     [[x + 3, 122], [x, 137], [x + 3, 152]].forEach(function (q, i) {
@@ -204,7 +290,7 @@
       T.starPath(g, 100, 177, 10, 4.5); g.fillStyle = GOLD; g.fill();
     },
     function (g, p, kind) {                                         // かぶと（総大将は、大きく ひらいた くわがた と、大王ごとの かざり）
-      if (p.orn === 'regent') { ORN.regent(g); if (p.season) Art.drawHat(g, p.season, 150, 67, 1.6); return; }
+      if (p.orn === 'regent') { ORN.regent(g, p); if (p.season) Art.drawHat(g, p.season, 150, 67, 1.6); return; }
       g.beginPath();
       if (kind === 'gen') {
         g.moveTo(100, 52); g.bezierCurveTo(60, 50, 40, 26, 44, -12);
@@ -272,6 +358,26 @@
       plateAt: [[-70, -64], [70, -64], [0, -30], [0, -150]],
     });
   }
+  // 気持ちの顔の重ね絵（基準点は体の絵と同じ足もと）
+  Art.moodOf = function (kind, name, mood) {
+    var key = 'mood|' + kind + '|' + name + '|' + mood, p;
+    if (faces[key]) return faces[key];
+    p = lookFor(name, kind);
+    return (faces[key] = T.sprite(136, 104, 42, 138, function (g) { g.translate(-58, -68); drawMood(g, p, mood); }));
+  };
+  // 顔だけの丸い絵（体力の棒・強敵のボタン）。半径 60 の円の中に、かぶとと顔
+  var faces = {};
+  Art.bossFace = function (name, mood) {
+    var key = 'face|' + name + '|' + (mood || ''), p;
+    if (faces[key]) return faces[key];
+    p = lookFor(name, 'gen');
+    return (faces[key] = T.sprite(132, 132, 66, 66, function (g) {
+      disc(g, 66, 66, 62, INK); g.save(); g.beginPath(); g.arc(66, 66, 56, 0, 6.283); g.clip();
+      g.fillStyle = p.cape || '#7c1a30'; g.fillRect(0, 0, 132, 132); disc(g, 44, 40, 44, 'rgba(255,255,255,0.22)');
+      g.translate(66, 72); g.scale(0.68, 0.68); g.translate(-114, -98);
+      drawBossBase(g, p, 'face'); if (mood) drawMood(g, p, mood); PLATES[3](g, p, 'gen'); g.restore();
+    }, 2));
+  };
   Art.bannerOf = function (kind, mark, flag) {
     var key = kind + '|' + (mark || '★') + '|' + (flag | 0), bn = banners.get(key);
     if (!bn) {
@@ -285,7 +391,7 @@
     var rv = String(name || ''), old = /\+$/.test(rv);           // 一騎打ちの8人（'r_kusa'。前にも会った相手は 'r_kusa+'）は art-rival.js
     if (Art.isRival && Art.isRival(old ? rv.slice(0, -1) : rv)) return Art.rivalBoss(old ? rv.slice(0, -1) : rv, mark, old);
     var b = bodyOf(kind, name);
-    return { base: b.base, ko: b.ko, plates: b.plates, plateAt: b.plateAt, banner: Art.bannerOf(kind, mark, flag) };
+    return { base: b.base, ko: b.ko, plates: b.plates, plateAt: b.plateAt, banner: Art.bannerOf(kind, mark, flag), look: name, kind: kind };
   };
   // 先に作っておく（1回に1種類。数 ms ずつ）
   Art.warmBoss = function (kind, name) { Art.makeBoss(kind, kind === 'gen' ? '★' : '+', 0, name); };
@@ -294,5 +400,5 @@
     var p = lookFor(name, kind), s = T.sprite(270, 260, 135, 240, function (q) { q.translate(35, 34); drawBossBase(q, p, kind); PLATES.forEach(function (fn) { fn(q, p, kind); }); if (shade) { q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = shade; q.fillRect(0, 0, 9999, 9999); } }, Math.max(1, Math.min(2, k * 2.4)));
     Art.put(g, s, x, y, k);
   };
-  Art.resetBoss = function () { bodies = {}; bodyKeys.length = 0; banners.clear(); if (Art.resetRival) Art.resetRival(); };
+  Art.resetBoss = function () { faces = {}; bodies = {}; bodyKeys.length = 0; banners.clear(); if (Art.resetRival) Art.resetRival(); };
 })();

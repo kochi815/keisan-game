@@ -74,7 +74,7 @@
     UI.setGrace(null);
     UI.setOver(false);
     UI.setFinal(true);
-    // なぜ終わるのかを言う（「24問目で 時間切れ！」。前は「神速！」のすぐあとに、だまって終わった）
+    // なぜ終わるのかを言う（前は「神速！」のすぐあとに、だまって終わった）。★「時間切れ」とは言わず、何問とんだかを言う
     if (S.over && S.over.n > 0) UI.banner(tx.overEnd(S.over.n, why), 'over');
     if (UI.help) UI.help.say(tx.finalAsk);                 // 目は式バーにあるので、式のすぐ下に出しておく
     Sfx.finalAsk();
@@ -82,7 +82,7 @@
   };
 
   // jumpK：ラストジャンプの大きさ（この回の高度に対する割合。tune.js の LAST_JUMP_RATE）
-  // why：'final'（さいごの1問に答えた）| 'timeout'（答えずに終わった）| 'clear'（延長 30 問）| 'toku'（とっくん 15 問）
+  // why：'final'（さいごの1問に答えた）| 'timeout'（答えずに終わった）| 'clear'（延長 15 問）| 'toku'（とっくん 15 問）
   function endPlay(now, why, jumpK) {
     var st = S.stats, prof = S.profile, toku = S.mode === 'toku', jiku = S.mode === 'jiku', overN = S.over ? S.over.n : S.final ? S.final.n : 0, overWhy = S.final ? S.final.why : why === 'clear' ? 'clear' : '';
     // 答えないまま終わった式に まちがいがあれば、まちがえた問題として記録する（取り消すと、復習に入らない）。時間は記録に使わない
@@ -137,18 +137,21 @@
     var run = { alt: alt, series: S.series.slice(0, T.SERIES_MAX), t: Date.now() };
     if (perfect) run.raw = raw;
     var entry = noteRun({ t: run.t, game: 'nobori', n: st.n, ok: st.ok, avgMs: med ? Math.round(med) : null, sec: Math.round(wallMs / 1000) }, learned);
-    if (toku) { entry.mode = 'toku'; entry.toku = S.toku.id; } else if (jiku) { entry.mode = 'jiku'; entry.alt = alt; } else entry.score = alt;      // score ＝ 60びょうの記録（じっくりは、くらべない。高さは alt）
+    if (toku) { entry.mode = 'toku'; entry.toku = S.toku.id; } else if (jiku) { entry.mode = 'jiku'; entry.alt = alt; } else entry.score = alt;      // score ＝ 時計ありの記録（じっくりは、くらべない。高さは alt）
+    if (learned.copied) entry.owe = true;                    // 写した問題が半分をこえた回：ごほうびの数え方を まだ進めていない（3問 直すと消える。ランチャーのホームの言葉も これを見る）
     var meta = null, zonesNow = S.zones, wayNow = S.way, overBest = S.mode === 'fly' && overN > (S.save.overBest || 0) && S.save.flights > 0, jikuWas = S.save.jikuBest || 0;
 
     // 保存（ゴースト・自己ベスト・基準高度・メダル。学習の記録は答えるたびに profile.learn へ入っている）
     try {
       meta = commit(function (pr) {
         var g = M.open(pr), x = { jump: 0, con: S.con, ok: st.ok, met: S.met, way: wayNow ? wayNow.id : '', over: overN, tier: S.zoneIdx, own: st.own, kakera: S.kakera };
+        if (!toku) g.lastWay = jiku ? 'calm' : 'clock';      // さいごの遊び方（ランチャーのホームが、どちらの自己ベストを出すか決める）
+        x.copied = !!learned.copied;                         // 写した問題が半分をこえた回：つぎの ごほうびの数え方を進めない（直せば 進む。naoshiDone）
         g.toku = S.save.toku; g.play = S.save.play;          // 選んでいる とっくん・遊び方（読み直した保存にも）
         g.kakera = (g.kakera || 0) + S.kakera;
         var r = toku ? M.finishToku(g, pr.grade, run, Date.now(), Object.assign(x, { toku: S.toku.id, n: st.n })) : jiku ? M.finishJiku(g, pr.grade, run, Date.now(), x) : M.finish(g, pr.grade, run, S.ghost, Date.now(), x);
         r.alt = alt;
-        r.news = NB.News ? NB.News.close(g, pr.learn, st, r, Date.now(), { perfect: perfect, over: overBest && overN >= 3 ? overN : 0, run: S.run, toku: toku ? S.toku : null, jiku: jiku, way: NB.Ways ? NB.Ways.next(g, pr.grade, Date.now()) : '', flown: wayNow ? wayNow.id : '', tier: S.zoneIdx }) : null;
+        r.news = NB.News ? NB.News.close(g, pr.learn, st, r, Date.now(), { perfect: perfect, over: overBest && overN >= 3 ? overN : 0, run: S.run, toku: toku ? S.toku : null, jiku: jiku, way: NB.Ways ? NB.Ways.next(g, pr.grade, Date.now()) : '', flown: wayNow ? wayNow.id : '', tier: S.zoneIdx, copied: x.copied }) : null;
         wearNote(entry, g);                                  // この回で もらった かざりも、もう つけている
         if (r.news && r.news.grew) entry.grew = r.news.grew;      // 画面に出した のび（成長ノート・みてみてカードが読む）
         KG.Store.logSession(pr, entry);
@@ -164,6 +167,7 @@
     S.result = {
       mode: S.mode, t: run.t, base: alt, nao0: 0, toku: toku ? { id: S.toku.id, n: st.n, ok: st.ok } : null, way: wayNow ? wayNow.id : '', tier: S.zoneIdx, met: S.met.slice(), nao: S.nao,
       alt: alt, n: st.n, ok: st.ok, miss: st.miss, own: st.own, copy: st.copy, medMs: med, sec: entry.sec, why: why, overN: overN, overBest: overBest, overHi: S.save.overBest || 0,
+      owe: !!learned.copied, avg: toku && learned.faster && learned.prevAvgMs > 0 ? { was: learned.prevAvgMs, ms: learned.avgMs } : null,      // avg ＝ 特訓の1問平均が 前の回より速くなった（おそくなった・はじめての回は 言わない）
       perfect: perfect, plus: plus, topCombo: st.topCombo, dodges: st.dodges, words: st.words,
       head: meta.news ? meta.news.head : null, mini: meta.news ? meta.news.mini : null, cmp: meta.news ? meta.news.cmp : null, goal: meta.news ? meta.news.goal : null,      // なにを言うか（news.js）。t ＝ その回の時刻、base ＝ なおしの分を足す前の高さ、nao0 ＝ なおしで足した数
       first1: learned.first, fixed: learned.fixed, hint: learned.hint, learned: learned, heat: learned.heat, heatUp: !!learned.up, weak: learned.weak, overWhy: overWhy, kakera: S.kakera, kakeraAll: S.save.kakera || 0, forks: st.forks, hards: st.hards, jikuWas: jikuWas, gains: st.gains, kins: st.kins,
@@ -190,6 +194,18 @@
   // 検査用の記録に残す形（問題そのものは、文だけにする）
   function plain(h) { if (!h) return null; var o = {}, k; for (k in h) o[k] = k === 'p' ? (Array.isArray(h.p) ? h.p.map(function (q) { return q.text; }) : h.p && h.p.text) : k === 'z' ? h.z.kind : h[k]; return o; }
 
+  // ◆ 「もらった！」で「あとで」を えらんだ（present.js）：付けたばかりの かざりを はずして、前のものに もどす。この回の控え（絵にっき）も
+  I.decoLater = function (id, was) {
+    var slot = NB.Deco.get(id).slot, t = S.result ? S.result.t : 0;
+    commit(function (pr) {
+      var g = M.open(pr);
+      NB.Deco.put(g, slot, was);
+      if (Array.isArray(pr.sessions)) pr.sessions.forEach(function (x) { if (x && x.game === 'nobori' && x.t === t) { delete x.deco; wearNote(x, g); } });
+      S.save = g;
+    });
+    ev('decolater', { id: id });
+  };
+
   // なおし（ui.js が開いた KG.Naoshi が終わった）：自分で直せた数だけ、この回の高さに足す（NAO_UP ずつ・NAO_MAX 問まで。とっくんの回は、高さの記録が無いので たびにだけ足す）
   //   戻り値 { m（足した高さ）, newBest（それで新記録になった）}
   //   all ＝ 今回の1組を ぜんぶ直せた：遊んだ回の控えに nao: true（小2の絵にっきの シール）
@@ -198,9 +214,19 @@
     if (!r) return out;
     n = Math.max(0, Math.min(T.NAO_MAX, r.nao0 + solved) - r.nao0);
     r.nao0 += n;
+    r.naoN = (r.naoN || 0) + solved;
     out.m = Math.round(r.base * T.NAO_UP * n);
     commit(function (pr) {
-      var g = M.open(pr), a;
+      var g = M.open(pr), a, wore, id, pay = r.owe && r.naoN >= NB.Deco.FIX_N;
+      if (pay) {
+        wore = Object.assign({}, g.deco && g.deco.on);
+        id = NB.Deco.earn(g, pr.grade, { own: NB.Deco.OWN_MIN, now: Date.now(), day: M.dayKey(Date.now()) });
+        if (id) out.deco = { id: id, was: wore[NB.Deco.get(id).slot] || '' };
+        r.owe = false;
+        r.goal = NB.Collect.cardGoal(g, pr.grade, Date.now(), { alt: r.alt, tier: r.tier, way: r.way, next: '', toku: r.mode === 'toku', jiku: r.mode === 'jiku', own: NB.Deco.OWN_MIN });
+        if (Array.isArray(pr.sessions)) pr.sessions.forEach(function (x) { if (x && x.game === 'nobori' && x.t === r.t) { delete x.owe; if (id) wearNote(x, g); } });
+        out.paid = true;
+      }
       if (out.m > 0) {
         if (r.mode !== 'fly') g.total = Math.round(g.total + out.m);
         else { a = M.addNao(g, r.t, out.m, pr.sessions); out.newBest = a.newBest && !r.newBest; }
@@ -209,7 +235,7 @@
       S.save = g;
     });
     if (all) r.naoAll = true;
-    if (out.m > 0) { r.alt += out.m; if (out.newBest) { r.newBest = true; r.cmp = { kind: 'was', m: r.best }; if (!r.head || r.head.kind !== 'perfect') r.head = { kind: 'best' }; } else if (r.cmp && r.cmp.kind !== 'was') { r.cmp = r.best - r.alt + 1 <= Math.max(T.NEAR_M, r.best * T.NEAR_RATE) ? { kind: 'near', m: r.best - r.alt + 1 } : { kind: 'best', m: r.best }; } }
+    if (out.m > 0) { r.alt += out.m; if (out.newBest) { r.newBest = true; r.cmp = { kind: 'was', m: r.best, d: r.alt - r.best }; if (!r.head || r.head.kind !== 'perfect') r.head = { kind: 'best' }; } else if (r.cmp && r.cmp.kind !== 'was') { r.cmp = r.best - r.alt + 1 <= Math.max(T.NEAR_M, r.best * T.NEAR_RATE) ? { kind: 'near', m: r.best - r.alt + 1 } : { kind: 'best', m: r.best }; } }
     ev('naoshidone', { solved: solved, plus: out.m, alt: r.alt, newBest: out.newBest });
     return out;
   };
@@ -229,8 +255,13 @@
     UI.setEnding(false);
     var r = S.result, gift = NB.Present ? NB.Present.pick(r) : null;
     r.more = gift ? gift.rest : [];                          // 画面いっぱいで見せるのは1つだけ。のこりは結果のカードに小さく
+    // ◆ 小5で、かざりが小さい知らせのほうに回った（なかまと重なった）：聞かずに付けない
+    r.more.forEach(function (m) { if (m.kind === 'deco' && S.profile.grade >= 4) I.decoLater(m.id, m.was); });
     // 結果のあいだは雲の上で待つ。次の回の相手と道もここで決まる
-    I.prepare(now);
+    // ★ 小2は、盤を休ませる（「おわったのに もう問題が出てる」）。つぎの1問は「もう1回！」を押してから
+    S.rest = S.profile.grade < 4;
+    if (S.rest) { S.nextGhost = null; S.nextWay = NB.Ways ? NB.Ways.next(S.save, S.profile.grade, Date.now()) : 'machi'; if (NB.Hub) NB.Hub.refresh(); }
+    else I.prepare(now);
     S.gift = !!gift;
     if (gift) {
       Fx.clear();                                            // ラストジャンプの言葉・粒を、カードの画面に のこさない
@@ -238,6 +269,12 @@
       NB.Present.open(gift, function (fly) { S.gift = false; if (fly) I.armTrait(); card(performance.now(), r); });
     } else card(now, r);
   }
+  // ★ 写した問題が半分をこえた回：3問 直したので、その場で ごほうびの数え方が進む。もらえたら、画面いっぱいの「もらった！」
+  I.giftNow = function (o, done) {
+    S.gift = true;
+    S.guardUntil = Infinity;
+    NB.Present.open(Object.assign({ kind: 'deco', rest: [] }, o), function () { S.gift = false; S.guardUntil = performance.now() + T.RESULT_GUARD_MS; S.guardMax = S.guardUntil + T.RESULT_GUARD_MAX_MS; done(); });
+  };
   function card(now, r) {
     UI.showResult(r);
     Sfx.result(true, r.medal);
@@ -284,11 +321,11 @@
 
   function update(dt, now) {
     var dms = dt * 1000, c = S.ch, i;
-    // 時計（60 秒・延長の持ち時間・止めた時間）は、頭打ちなしの実時間で進める（描画が遅い端末で時計が遅れない）
+    // 時計（延長の持ち時間・止めた時間）は、頭打ちなしの実時間で進める（描画が遅い端末で時計が遅れない）
     var rms = S.lastNow ? clamp(now - S.lastNow, 0, 250) : dms;
     S.lastNow = now;
     S.gt += dms;
-    if (S.padOff && !(S.ending > 0) && !S.gift && now >= S.guardUntil && !P.paused) padOn(true);
+    if (S.padOff && !(S.ending > 0) && !S.gift && !S.rest && now >= S.guardUntil && !P.paused) padOn(true);
     var fdt = dt * S.slow;        // 飛び方・エフェクトの時間（スローモーション）
 
     if (S.scene === 'play' && S.item) {
@@ -302,19 +339,20 @@
           var before = S.clockMs;
           S.clockMs += rms;
           if (Math.floor(S.clockMs / 1000) > Math.floor(before / 1000)) S.series.push(Math.round(S.alt));
-          if (S.phase === 'main' && S.clockMs >= (T.PLAY_SEC - T.SPURT_SEC) * 1000) {
+          if (S.phase === 'main' && S.clockMs >= S.playMs - T.SPURT_SEC * 1000) {
             S.phase = 'spurt';
             Sfx.spurt();
             UI.banner(tx.spurt, 'spurt');
             UI.setSpurt(true);
             ev('rush', { phase: 'spurt' });
           }
-          var leftSec = Math.ceil(T.PLAY_SEC - S.clockMs / 1000);
-          if (S.phase === 'spurt' && leftSec < Math.ceil(T.PLAY_SEC - before / 1000) && leftSec > 0 && leftSec <= 5) Sfx.tick(leftSec);
-          if (S.phase !== 'over' && S.clockMs >= T.PLAY_SEC * 1000) {
+          var leftSec = Math.ceil((S.playMs - S.clockMs) / 1000);
+          if (S.phase === 'spurt' && leftSec < Math.ceil((S.playMs - before) / 1000) && leftSec > 0 && leftSec <= 5) Sfx.tick(leftSec);
+          if (S.phase !== 'over' && S.clockMs >= S.playMs) {
             S.phase = 'over';
-            var g0 = Math.max(T.OVER_CARRY_MS, I.graceFor(it, 0) - (now - S.shownAt));
-            S.over = { n: 0, total: g0, left: g0 };
+            // ★ 時間が来たときに出ていた問題は、まだ延長に数えない：持ち時間の線も出さず、解けるまで待つ（まちがえても終わらない）。つぎの問題から延長の1問目
+            //   （前は、重い問題の とちゅうで時間が来た子が、延長を1問も とばないまま終わっていた：5回に1回）
+            S.over = { n: 0, total: 1, left: 1, carry: true };
             if (UI.help) UI.help.opts(I.helpOpts('play'));
             UI.banner(tx.overStart, 'over');                 // 決まりを、入るときに1度だけ（「まちがえるまで 飛べる！」）
             S.overBehind = !!S.ghost && S.alt <= S.ghostAlt;
@@ -327,16 +365,18 @@
         }
       }
 
-      if (S.gear >= T.GEAR_MAX) st.gear5Ms += dms;
+      if (S.gear >= T.FEVER) st.gear5Ms += dms;
 
       // ---- 延長フライトの持ち時間（式バーの下の光の線）
       if (S.final) {
         // （じっくりの さいごの1問は 待つだけ。ほかは、その子のふだんより ずっと長く さわらなければ終わる）
         if (S.mode === 'fly' && S.gt - S.inputGt >= (I.helpLevel() >= 3 ? T.FINAL_READ_MS : Math.max(T.FINAL_WAIT_MS, it.par.usual * 3))) { endPlay(now, 'timeout'); return; }
       } else if (S.over) {
-        S.over.left -= rms;
-        UI.setGrace(clamp(S.over.left / S.over.total, 0, 1));
-        Sfx.grace(S.over.left / S.over.total);
+        if (!S.over.carry) {
+          S.over.left -= rms;
+          UI.setGrace(clamp(S.over.left / S.over.total, 0, 1));
+          Sfx.grace(S.over.left / S.over.total);
+        }
         // 打っている最中には終わらせない（1文字でも打ってあれば、打ち終わるのを少し長く待つ）。切れた直後の正解も数える（OVER_LATE_MS）
         if (S.over.left <= -T.OVER_LATE_MS && now - S.lastKeyAt >= (j.count > 0 ? T.OVER_TYPING_MS : T.SWAP_QUIET_MS)) I.enterFinal('timeout');
       }
@@ -356,6 +396,7 @@
         if (UI.help.asleep) { NB.Game.pause('idle'); return; }
       }
       Th.update(dms);
+      NB.Rival.update(dms);
 
       // ---- むかしの自分（時計と同じ時間で登る。時計が止まっている間は、いっしょに待つ）
       if (S.ghost) {
@@ -365,7 +406,7 @@
         var ahead = S.alt > S.ghostAlt + T.GHOST_NEAR_M;
         if (ahead && !S.ghostAhead && S.clockMs > 4000) {
           var back = !!S.over && S.overBehind && !S.overPass;
-          if ((!S.passN && S.clockMs >= T.PASS_FROM_MS) || back) {
+          if ((!S.passN && S.clockMs >= Math.min(T.PASS_FROM_MS, S.playMs * T.PASS_FROM)) || back) {
             Sfx.passed();
             Fx.wave('190,255,220');
             UI.banner(back ? tx.comeback : tx.passed, 'pass');
@@ -398,8 +439,9 @@
 
     // ---- 飛ぶ・着地
     if (c.mode === 'fly') {
-      var t = (S.gt - c.t0);
-      if (S.slow !== 1) { c.t0 += dms * (1 - S.slow); t = S.gt - c.t0; }
+      var hold = S.fl ? S.fl.tame : 0, t;                     // ◆ ためている間は、まだ とび出さない（着地する時刻は 変えない）
+      if (S.slow !== 1) c.t0 += dms * (1 - S.slow);
+      t = Math.max(0, S.gt - c.t0 - hold);
       var y1 = I.flightY(c, t);
       c.vy = (y1 - c.y) / Math.max(dt, 0.001);
       c.y = y1;
@@ -411,7 +453,7 @@
         UI.landed('star');
         ev('land', { star: true });
       }
-      if (!c.hover && t >= c.landMs) I.land();
+      if (!c.hover && t >= c.landMs - hold) I.land();
     } else c.vy = 0;
     // 足場から足場へ、横にも跳びうつる
     c.x += (c.xT - c.x) * (1 - Math.exp(-fdt * 9));
@@ -422,9 +464,13 @@
       if (S.idleT >= beat) { S.idleT = 0; c.sv -= S.scene === 'play' && !S.clockStopped ? 2.6 : 1.7; }
     } else S.idleT = 0;
     // つぶれ・のび（ばね）。打っている間は一段しゃがむ
-    var target = 1 - 0.1 * c.crouch;
-    c.sv += ((target - c.sy) * 260 - c.sv * 15) * fdt;
-    c.sy = clamp(c.sy + c.sv * fdt, 0.55, 1.5);
+    var target = 1 - 0.1 * c.crouch, fl = S.fl;
+    if (c.mode === 'fly' && fl && fl.tame > 0 && S.gt < fl.t0 + fl.tame) { c.sy = 0.6; c.sv = 0; fl.sprung = false; }      // ◆ ためている間は、ぎゅっと ちぢむ
+    else {
+      if (c.mode === 'fly' && fl && fl.tame > 0 && fl.sprung === false) { fl.sprung = true; c.sv = 13 + 6 * Math.min(1.2, fl.pw); }
+      c.sv += ((target - c.sy) * 260 - c.sv * 15) * fdt;
+      c.sy = clamp(c.sy + c.sv * fdt, 0.55, 1.55);
+    }
     if (c.crouch > 0 && (!S.judge || S.judge.count === 0)) c.crouch = Math.max(0, c.crouch - dt * 6);
     if (c.spin > 0) c.spin = Math.max(0, c.spin - fdt * 2.2);
 
@@ -434,10 +480,7 @@
     S.camSky += (S.skyAlt - S.camSky) * ease;
     if (Math.abs(S.alt - S.camAlt) < 0.05) S.camAlt = S.alt;
     if (Math.abs(S.skyAlt - S.camSky) < 0.05) { S.camSky = S.skyAlt; if (S.diving) { S.diving = false; S.camK = 6.5; S.pxK = T.CAM_K; } }
-    var px0 = S.camPx, goal = S.step * T.STEP_PX;
-    S.camPx += (goal - S.camPx) * (1 - Math.exp(-fdt * S.pxK));
-    if (Math.abs(goal - S.camPx) < 0.4) S.camPx = goal;
-    S.scrollPx = S.camPx - px0;
+    NB.Flight.cam(dt, fdt);                                   // ◆ はしごのカメラ（ため → ばね）。S.scrollPx ＝ この1フレームで流れた px
     // 足場を1段ずつ通りすぎる（とばした段ほど、星が多く集まる）
     var kNow = Math.floor(S.camPx / T.STEP_PX + 0.25);
     if (S.diving || kNow < S.passK) S.passK = Math.max(0, kNow);
@@ -450,7 +493,7 @@
       var vyS = S.driftVy = (S.driftVy || 0) + (c.vy - (S.driftVy || 0)) * (1 - Math.exp(-dt * 6));
       if (c.hover) want = 0;
       else if (vyS < -0.015) want = Math.max(-150, vyS * 700);
-      else want = 26 + 12 * S.gear + Math.min(160, Math.max(0, vyS) * 420);
+      else want = 18 + 4 * S.gear + 150 * (S.fl ? S.fl.pw : 0) * NB.Flight.air().k + Math.min(120, Math.max(0, vyS) * 320);      // ◆ 大きく とんだあとほど、遠くの雲が長く流れつづける
     } else S.driftVy = 0;
     S.driftV += (want - S.driftV) * (1 - Math.exp(-dt * 3));
     S.drift += S.driftV * fdt;
@@ -516,7 +559,7 @@
   function onPause(reason) {
     pausedAt = performance.now();
     // タイムアタックの途中で止まったら、その回は無かったことにする（止めて考えた回を記録にしない）
-    if (NB.Drill && NB.Drill.active()) NB.Drill.interrupted('pause');
+    if (NB.Drill && NB.Drill.open && NB.Drill.active()) NB.Drill.interrupted('pause');
     if (S.scene === 'play') {
       S.sceneBefore = 'play';
       if (reason !== 'nobori') P.pause('nobori');       // 画面が戻っても、ボタンを押すまで止めておく

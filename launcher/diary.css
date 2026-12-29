@@ -47,6 +47,9 @@
 .nk-hop{animation:nk-hop .52s cubic-bezier(.3,.7,.4,1) 1 !important}
 @keyframes nk-hop{0%{transform:scale(1.08,.86)}30%{transform:translateY(-26%) scale(.94,1.1) rotate(-5deg)}62%{transform:translateY(0) scale(1.1,.88)}80%{transform:translateY(-6%) scale(.99,1.03) rotate(3deg)}100%{transform:none}}
 
+/* まだ1まいも無い日の ぬりえ */
+.nk-yet{box-shadow:inset 0 0 0 calc(var(--u)*2.5) #e6dac6}
+
 /* にっきの文（けい線の3行） */
 .nk-text{flex:none;margin-top:calc(var(--u)*10);min-height:calc(var(--u)*129)}
 .nk-text p{margin:0;height:calc(var(--u)*43);line-height:calc(var(--u)*41);font-size:calc(var(--u)*26);white-space:nowrap;border-bottom:calc(var(--u)*2) dashed #ecc9b0}
@@ -92,8 +95,9 @@
 .nk-wide .gr-hd[data-kg-act]{cursor:pointer;border-radius:50%}
 .nk-wide .gr-hd-on{box-shadow:0 0 0 calc(var(--u)*3) #ffffff}
 .nk-wide .gr-dan{--kg-btn-size:calc(var(--u)*23);flex:none;min-width:0;max-width:98%;min-height:72px;margin:calc(var(--u)*8) 0 calc(var(--kg-btn-depth,5px) + 4px);padding:.2em .7em .26em;white-space:nowrap}
-.nk-wide .gr-ask{margin-top:calc(var(--u)*8);color:#2c4aa8 !important}
+.nk-wide .gr-ask{word-break:keep-all;margin-top:calc(var(--u)*8);color:#2c4aa8 !important}
 .nk-wide .gr-lit{font-size:calc(var(--u)*38) !important;color:#e2620a}
+.nk-wide .gr-lit.gr-lit-ok{font-size:calc(var(--u)*31) !important}
 .nk-wide .gr-full{color:#b06a00 !important}
 .nk-wide .gr-born{z-index:2;animation:gr-born .7s cubic-bezier(.2,.9,.3,1.4) both}
 @keyframes gr-born{0%{transform:scale(.7);filter:brightness(1)}35%{transform:scale(1.45);filter:brightness(1.5)}100%{transform:none;filter:none}}

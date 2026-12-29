@@ -48,6 +48,11 @@
   transition: opacity 0.16s;
 }
 
+.nb-present[data-two="1"] .nb-pre-acts {      /* 付ける／あとで：右下の「次は ◯◯」に かからない所まで よせる */
+  box-sizing: border-box;
+  padding-right: calc(var(--kg-u) * 300);
+}
+
 .nb-pre-acts .kg-btn {
   min-width: calc(var(--kg-u) * 230);
 }

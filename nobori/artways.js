@@ -397,7 +397,7 @@
  *   大きな絵（Art.big に足す。はじめて使うときに1回だけ描く）：ringbig 土星の わ・cometbig すい星・nebula 星のゆりかご・hole ブラックホール・goldgalaxy 光のうずまき・minigal 遠くの ぎんが
  *   図鑑の なかま（Art.wayZoo に足す）：
  *     月の先 … wakka わっか星・hoshitori 星の鳥・akahoshi 赤ちゃん星・kuroana ブラックホールくん・hikari 光の王様
- *     延長で5問ごとに通りすぎる … ressha 星の列車・shiro 空飛ぶ城・kinryu 金の竜・daiya ダイヤの星・kanran 星の観覧車
+ *     延長で3問ごとに通りすぎる … ressha 星の列車・shiro 空飛ぶ城・kinryu 金の竜・daiya ダイヤの星・kanran 星の観覧車
  * 背景の大きな絵は ふちどりなし、なかまは紺のふちどり（ほかの絵と同じ決まり）。
  */
 (function () {

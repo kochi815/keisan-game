@@ -37,6 +37,7 @@
  *   ゆき型は通分・逆算・3.14 が弱い）。up の子は解くたびに少しずつ速く正確になる。steady の子は速さを固定する。
  * - 助けの順番は仕上げの形（docs/spec-final.md 2章）：まちがえたら考え方の1行（help 1）→ 2回目で 1けた光る（2）か、覚える型は答え（3）。小2は手が止まると考え方が出る。
  *   頼み方も役つき（first / duel / rush / calm / finish。連鎖は wide）。★（正確さ）と ⚡（速さ）は、エンジンが 1問ずつの記録から決めたもの。
+ *   ヒントを自分で押したか（asked）も渡す（第9版 2.4）。先取りは「切」のまま（第9版 2.3）。
  * - 1回＝ゲーム1プレイ（ゲームAとゲームBを交互に）。プレイごとに KG.Learn.begin / end（第8版）と sessions への記録を行う。弱点枠（role weak）も頼むので、
  *   弱点・本気度（learn.ht）・1日の記録（learn.days の 一発／直した／考え方を見た／写した）が、本物のゲームで遊んだ保存と同じ形で入る。
  *   形は、いまのゲーム本体の保存に合わせてある（zuba/game.js・result.js、nobori/meta.js・frame.js）：
@@ -178,6 +179,10 @@ function makeKid(name, rng, growth, upRate, fit) {
       if (s.id === 'inverse') base[s.id] = { p: 0.68, f: 1.6, floor: 0.75, rate: 0.992 };
       if (s.id === 'pi_mul') base[s.id] = { p: 0.65, f: 1.8, floor: 0.7, rate: 0.992 };
       if (s.id === 'trick_dist') base[s.id] = { p: 0.75, f: 1.5, floor: 0.75, rate: 0.994 };
+      // 第9版の新しい計算（sim-learn.js と同じ値）
+      if (s.id === 'frac_over_add' || s.id === 'frac_mixed') base[s.id] = { p: 0.7, f: 1.5, floor: 0.75, rate: 0.992 };
+      if (s.id === 'inv_long') base[s.id] = { p: 0.72, f: 1.5, floor: 0.75, rate: 0.992 };
+      if (/^(dec_frac|inv_dec|pct_off|frac_over_mul)$/.test(s.id)) base[s.id] = { p: 0.8, f: 1.35, floor: 0.75, rate: 0.993 };
       if (s.id === 'mul_2d2d') base[s.id] = { p: 0.6, f: 1.5, floor: 0.8, rate: 0.995 };
     }
   });
@@ -206,7 +211,7 @@ function makeKid(name, rng, growth, upRate, fit) {
       const n = p.answer.keys.length;
       let type = 0;
       for (let i = 1; i < n; i++) type += keyMs * lognormal(rng, 0.25);
-      const res = { ms: 0, firstKeyMs: 0, misses: 0, help: 0, revealed: false, assisted: false, quickFix: false, noTime: !!first, now };      // help ＝ 見せた段（0〜3）。revealed（答えを見た）・assisted（1けた光った）は、星・高度の計算用
+      const res = { ms: 0, firstKeyMs: 0, misses: 0, help: 0, revealed: false, assisted: false, quickFix: false, asked: false, noTime: !!first, now };      // help ＝ 見せた段（0〜3）。revealed（答えを見た）・assisted（1けた光った）は、星・高度の計算用
       let extra = 0;
       if (rng() > (easyStep ? Math.max(pOk, 0.97) : pOk)) {
         res.misses = 1;
@@ -217,7 +222,7 @@ function makeKid(name, rng, growth, upRate, fit) {
           else { res.misses = 2; res.help = p.recall ? 3 : 2; extra = 5000 + rng() * 3000; }
         }
       } else if (grade === 2 && think > Math.min(10000, Math.max(6000, 2 * par.usual))) res.help = 1;      // 小2：手が止まって、考え方が自動で出た
-      else if (grade === 5 && think > 12000 && rng() < 0.25) res.help = 1;                                 // 小5：自分でヒントを押した
+      else if (grade === 5 && think > 12000 && rng() < 0.25) { res.help = 1; res.asked = true; }           // 小5：自分でヒントを押した（asked。第9版 2.4）
       res.revealed = res.help === 3; res.assisted = res.help === 2;
       res.firstKeyMs = Math.round(think);
       res.ms = Math.round(think + type + extra);
@@ -243,7 +248,7 @@ function planner(mode, st, rng, per) {
         return { tier: rng() < 0.7 ? 'easy' : 'core' };
       }
       if (i < per - 2) return { tier: st.grade >= 5 ? 'core' : 'easy' };
-      if (i === per - 2) return L.peekDue(st, now) > 0 ? { tier: 'review', fallback: 'hard' } : { role: 'calm' };
+      if (i === per - 3 || i === per - 2) return { role: 'boss', last: i === per - 2 };                        // 強敵のひと言の問題（第9版 2.2）
       return { role: 'finish' };
     };
   }
@@ -316,7 +321,7 @@ function simulate(id, opts) {
         prob = L.nextChain(st, { from: ask.getFrom(), wide: true, tier: ask.tier, role: ask.role, rng, now, maxKeys: ask.maxKeys });
         if (!prob) { ask.cut(); prob = L.next(st, ask.role ? { role: ask.role, rng, now } : { tier: 'easy', rng, now }); ask.setFrom(ask.role ? prob.answer.text : null); } else ask.setFrom(prob.answer.text);
       } else {
-        prob = L.next(st, { tier: ask.tier, role: ask.role, rng, now, maxKeys: ask.maxKeys });
+        prob = L.next(st, { tier: ask.tier, role: ask.role, last: ask.last, rng, now, maxKeys: ask.maxKeys });
         if (!prob) prob = L.next(st, { tier: ask.fallback || 'core', rng, now });
       }
       const r = solveOne(prob, now, i === 0);

@@ -166,6 +166,27 @@
       ctx.globalAlpha = 1;
     },
   };
+  // 主人公えらび・きがえの札の うしろ：その子の必殺技の絵（字を読まなくても、4人の技が ちがうと分かる）。(w, h) = 札の絵の大きさ
+  var ghost = null;
+  Z.card = function (g, id, w, h) {
+    var L = LOOK[id] || LOOK.boy, gr = g.createLinearGradient(0, 0, 0, h), i, a, s = Math.min(w / 200, h / 260);
+    gr.addColorStop(0, L.a); gr.addColorStop(1, L.b); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(w * 0.5, h * 0.5); g.fillStyle = 'rgba(255,255,255,0.13)'; for (i = 0; i < 9; i++) { a = i * 0.698; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a - 0.11) * w * 1.4, Math.sin(a - 0.11) * w * 1.4); g.lineTo(Math.cos(a + 0.11) * w * 1.4, Math.sin(a + 0.11) * w * 1.4); g.closePath(); g.fill(); } g.restore();
+    if (id === 'girl') {
+      g.save(); g.translate(w * 0.62, h * 0.3); g.rotate(0.3); Art.put(g, bloom(), 0, 0, s * 0.78); g.restore();
+      for (i = 0; i < 15; i++) { g.save(); g.translate(w * ((i * 0.618 + 0.05) % 1), h * (0.05 + 0.9 * ((i * 0.381 + 0.1) % 1))); g.rotate(i * 1.7); g.scale(1, 0.7); Art.put(g, petal(), 0, 0, s * (0.7 + 0.12 * (i % 4))); g.restore(); }
+    } else if (id === 'boy') {
+      g.globalAlpha = 0.6; Art.putX(g, wave(), w * 0.62, h * 1.0, s * 0.62, s * 0.86); g.globalAlpha = 1; Art.put(g, wave(), w * 0.42, h * 1.09, s * 0.66);
+      g.fillStyle = '#ffffff'; for (i = 0; i < 12; i++) { g.beginPath(); g.arc(w * ((i * 0.618) % 1), h * (0.08 + 0.34 * ((i * 0.381) % 1)), (3 + (i % 3) * 2.4) * s, 0, 6.283); g.fill(); }
+    } else if (id === 'fox') {
+      Art.put(g, spirit(), w * 0.42, h * 0.36, s * 0.66);
+      [[0.1, 0.62, 0.8], [0.9, 0.56, 0.8], [0.06, 0.96, 1.05], [0.94, 0.96, 1.1], [0.72, 0.24, 0.6]].forEach(function (q) { g.globalAlpha = 0.55; Art.put(g, Art.glowW, w * q[0], h * q[1] - 40 * s * q[2], s * 2.4 * q[2]); g.globalAlpha = 1; Art.put(g, foxfire(), w * q[0], h * q[1], s * 0.62 * q[2]); });
+    } else {
+      if (!ghost) ghost = T.sprite(330, 260, 170, 232, function (q) { Art.heroSample(q, 'kage', Art.color, { w: 'fude', s: 'base', h: 'none', c: 'none' }, 'slash', 170, 232, 1, null); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-atop'; q.fillStyle = 'rgba(158,122,246,0.72)'; q.fillRect(0, 0, 9999, 9999); });
+      g.lineCap = 'round';
+      [[0.24, 0.4, 0.66], [0.84, 0.36, 0.66], [0.1, 0.76, 0.84], [0.94, 0.78, 0.84]].forEach(function (q) { g.strokeStyle = 'rgba(220,207,255,0.75)'; g.lineWidth = 6 * s; g.beginPath(); g.moveTo(w * 0.5, h * 0.62); g.lineTo(w * q[0], h * q[1] - 40 * s); g.stroke(); Art.put(g, ghost, w * q[0], h * q[1], s * q[2]); });
+    }
+  };
   Z.draw = function (ctx, o, u) {
     var t = o.t, W = F.W, H = F.H, L = LOOK[o.id] || LOOK.boy, v = Math.min(1, t / 0.1) * (1 - seg(t, 0.92, 1.16)), k, x, y, i;
     ctx.save();

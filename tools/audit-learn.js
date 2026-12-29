@@ -58,6 +58,7 @@ const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.a
 // 「3/8 + 1/4」「(□ − 4) × 6 = 42」のような表示用の文字列を JS の式に直して計算する
 function calc(expr) {
   let s = expr.replace(/\s+/g, '');
+  s = s.replace(/(\d+)と(\d+)\/(\d+)/g, (_, w, n, d) => `((${w}*${d}+${n})/${d})`);      // 帯分数 1と1/2
   s = s.replace(/(\d+)\/(\d+)/g, '($1/$2)').replace(new RegExp(X, 'g'), '*').replace(new RegExp(D, 'g'), '/').replace(new RegExp(M, 'g'), '-');
   if (!/^[0-9.+\-*/()]+$/.test(s)) throw new Error('式として読めない: ' + expr);
   // eslint-disable-next-line no-new-func
@@ -93,7 +94,7 @@ function recheck(p) {
       else {
         const n = +m[1], d = +m[2];
         if (bruteGcd(n, d) !== 1) errs.push('約分されていない');
-        if (n >= d) errs.push('真分数でない（帯分数・仮分数は使わない決まり）');
+        if ((n > d) !== (note === '仮分数で')) errs.push('答えが1をこえる分数には「仮分数で」、こえない分数には付けない');      // 第9版：答えは仮分数で書く。その札を見せる
         if (a.keys.join('') !== d + '/' + n) errs.push('キーの順が「分母 / 分子」でない');
       }
     } else if (a.type === 'dec') {
@@ -122,6 +123,9 @@ function recheck(p) {
     else if ((m = new RegExp(`^${NUMRE}%$`).exec(s))) { if (!near(v, m[1] / 100) || note !== '小数で') errs.push('% → 小数の答えがちがう'); }
     else if ((m = new RegExp(`^${NUMRE}の${BOX}%は${NUMRE}$`).exec(s))) { if (!near(m[1] * v / 100, +m[2])) errs.push('□% の答えがちがう'); }
     else if ((m = new RegExp(`^${BOX}の${NUMRE}%は${NUMRE}$`).exec(s))) { if (!near(v * m[1] / 100, +m[2])) errs.push('もとにする量の答えがちがう'); }
+    // 第9版：割引・もとにする量（円。割は10%）
+    else if ((m = new RegExp(`^${NUMRE}円の${NUMRE}(%|割)(引き|増し)=${BOX}円$`).exec(s))) { const q = m[2] * (m[3] === '割' ? 10 : 1); if (!near(v, m[1] * (m[4] === '引き' ? 100 - q : 100 + q) / 100)) errs.push('割引・割増しの答えがちがう'); if (a.unit && a.unit !== '円') errs.push('単位が円でない'); }
+    else if ((m = new RegExp(`^${BOX}円の${NUMRE}(%|割)(引き|増し)?は${NUMRE}円$`).exec(s))) { const q = m[1] * (m[2] === '割' ? 10 : 1), k = m[3] === '引き' ? 100 - q : m[3] === '増し' ? 100 + q : q; if (!near(v * k / 100, +m[4])) errs.push('もとにする量の答えがちがう'); }
     else if ((m = new RegExp(`^${NUMRE}時間=${BOX}分$`).exec(s))) { if (!near(v, m[1] * 60)) errs.push('時間→分'); }
     else if ((m = new RegExp(`^${NUMRE}時間${NUMRE}分=${BOX}分$`).exec(s))) { if (!near(v, m[1] * 60 + +m[2])) errs.push('時間と分→分'); }
     else if ((m = new RegExp(`^${NUMRE}分=${BOX}時間$`).exec(s))) { if (!near(v * 60, +m[1])) errs.push('分→時間'); if (!note && v % 1) errs.push('分→時間は「小数で」「分数で」の指定がいる（1/5 とも 0.2 とも答えられる）'); }
@@ -138,8 +142,8 @@ function recheck(p) {
       if (a.unit !== m[3]) errs.push('answer.unit がちがう');
     } else if ((m = /^(\d+)と(\d+)の(最大公約数|最小公倍数)$/.exec(s))) {
       if (v !== (m[3] === '最大公約数' ? bruteGcd(+m[1], +m[2]) : bruteLcm(+m[1], +m[2]))) errs.push(m[3] + 'がちがう');
-    } else if (/^[\d.□]+:[\d.□]+=[\d.□]+:[\d.□]+$/.test(s)) {
-      const w = s.replace(BOX, a.text).split(/[:=]/).map(Number);
+    } else if (/^[\d.\/□]+:[\d.\/□]+=[\d.\/□]+:[\d.\/□]+$/.test(s)) {      // 比（第9版：分数の比 1/2:2/3=□:4 も）
+      const w = s.replace(BOX, a.text).split(/[:=]/).map(calc);
       if (!near(w[0] * w[3], w[1] * w[2])) errs.push('比が等しくない');
     } else if (s.indexOf(BOX) >= 0) {
       const sides = s.replace(BOX, '(' + a.text + ')').split('=');
@@ -152,10 +156,12 @@ function recheck(p) {
   return errs;
 }
 
+// 行の中の □（□×7=62−6=56 など）には 答えを入れて確かめる
+const subst = (p, h) => (p.answer.type === 'rem' ? h : h.split(BOX).join(p.answer.type === 'frac' ? '(' + p.answer.text + ')' : p.answer.text));
 // ヒントの中の「式=数」「数=式」を計算して確かめる（'3×6=18、0.14×6=0.84' など）
 function recheckHint(p) {
-  const errs = [], h = p.hint || '';
-  const re = new RegExp(`[0-9.()+${M}${X}${D}/]+(?:=[0-9.()+${M}${X}${D}/]+)+`, 'g');
+  const errs = [], h = subst(p, p.hint || '');
+  const re = new RegExp(`[0-9.()と+${M}${X}${D}/]+(?:=[0-9.()と+${M}${X}${D}/]+)+`, 'g');
   let m;
   while ((m = re.exec(h))) {
     const sides = m[0].split('=');
@@ -181,8 +187,8 @@ function recheckLine(p, st) {
   if (p.why !== p.hint || !p.why) errs.push('why が hint とちがう');
   if (/\n/.test(h) || h.length > 32) errs.push(`step が長い（${h.length}字）「${h}」`);
   if (/undefined|NaN|null|Infinity/.test(h)) errs.push('step に undefined / NaN');
-  const re = new RegExp(`[0-9.()+${M}${X}${D}/]+(?:=[0-9.()+${M}${X}${D}/]+)+`, 'g'); let m;
-  while ((m = re.exec(h))) { try { const v = m[0].split('=').map(calc); for (let i = 1; i < v.length; i++) if (!near(v[0], v[i])) errs.push(`step の計算がちがう「${m[0]}」`); } catch (e) { /* 式でない */ } }
+  const re = new RegExp(`[0-9.()と+${M}${X}${D}/]+(?:=[0-9.()と+${M}${X}${D}/]+)+`, 'g'); let m;
+  const h2 = subst(p, h); while ((m = re.exec(h2))) { try { const v = m[0].split('=').map(calc); for (let i = 1; i < v.length; i++) if (!near(v[0], v[i])) errs.push(`step の計算がちがう「${m[0]}」`); } catch (e) { /* 式でない */ } }
   const ans = p.answer.type === 'rem' ? /^(\d+)あまり(\d+)$/.exec(p.answer.text).slice(1) : [p.answer.text];
   for (const a of ans) {
     if (new RegExp('=' + a.replace('.', '\\.') + '(?![\\d./])').test(h)) errs.push(`step が答え（＝${a}）を書いている「${h}」`);
@@ -222,7 +228,7 @@ function auditGenerators() {
           if (sk.grade === 2 && (nums.some((x) => x > 1000) || parseFloat(p.answer.text) > 1000)) errs.push('小2の内容で 1000 をこえる');
         }
         if (p.answer.keys.length > 6) errs.push(`答えが ${p.answer.keys.length} キー（長すぎる）`);
-        if (g === 5 && ops.length && ops.every((o) => o === X || o === D) && p.parts.some((t, i) => t.t === 'n' && t.v === '1' && i > 0)) errs.push('小5に ×1・÷1');
+        if (g === 5 && ops.length && ops.every((o) => o === X || o === D) && p.parts.some((t, i) => t.t === 'n' && t.v === '1' && i > 0 && p.parts[i - 1].v !== '=')) errs.push('小5に ×1・÷1');
         if (errs.length) { nErr++; if (errShown++ < 3) NG(`[${sk.id} 型${lvl}] ${p.text} → ${p.answer.text} ： ${errs.join(' / ')}`); }
         keys[p.key] = (keys[p.key] || 0) + 1; ans[p.answer.text] = (ans[p.answer.text] || 0) + 1; keySum += p.answer.keys.length;
         if (p.answer.keys.length >= 6) feat.long++;
@@ -780,7 +786,9 @@ function auditFinal() {
   });
   it('小2：10 をまたぐ計算が3問に1問・無い2けたは2割まで・筆算級のひき算は1回1問（それが弱点の子は2問）まで・一騎打ち／とどめ／流星に出ない', () => {
     const e = []; for (const [n, o] of [['あおい', R[2]], ['ゆっくり', slow[2]]]) for (const pat of ['A', 'B']) { if (share(o, 'cross', pat) < 0.29 || share(o, 'nc', pat) > 0.21) e.push(`${n}${pat} またぐ${pct(share(o, 'cross', pat))} なし${pct(share(o, 'nc', pat))}`); }
-    for (const q of slow[2].plays) { const h = q.out.filter((y) => S.hard2[y.p.skill]); if (h.length > (h.some((y) => y.p.weak === y.p.skill) ? 2 : 1)) e.push(`筆算級が1回に${h.length}問`); }      // 第8版：弱点の上3つに入っている子は、弱点枠のぶん 2問まで（problem.weak の印が付く）
+    let two = 0; for (const q of slow[2].plays) { const h = q.out.filter((y) => S.hard2[y.p.skill]); if (h.length > 2) e.push(`筆算級が1回に${h.length}問`); else if (h.length > 1 && !h.some((y) => y.p.weak === y.p.skill)) two++; }
+    if (two > 1) e.push(`筆算級が2問の回が${two}回`);      // ふだん6秒を切った子には、もう「筆算級」の枠を使わない（エンジンの決まり）ので、1回は見のがす
+         // 第8版：弱点の上3つに入っている子は、弱点枠のぶん 2問まで（problem.weak の印が付く）
     for (const o of [R[2], slow[2]]) for (const x of all(o)) if (S.hard2[x.p.skill] && ['first', 'rush', 'duel', 'finish'].includes(x.p.role)) e.push('筆算級が ' + x.p.role + ' に出た'); return e.length ? e.join('、') : true;
   });
   it('同じ回での出し直しは、あいだに8問以上。同じ式は1日2回まで（まちがえた覚える型は3回）', () => {

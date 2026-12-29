@@ -21,9 +21,11 @@
  *   var r = NB.Meta.addNao(save, t, m, sessions);          // なおし：時刻 t の回の高さに m を足す（同じ回の控えを ぜんぶ・遊んだ記録も）→ { alt, newBest }
  *
  *   var res = NB.Meta.finishToku(save, grade, run, now, extra);   // とっくんの1回：たびと図鑑にだけ足す（ベスト・相手・いつもの高さ・基準高度には入れない）
- *   var res = NB.Meta.finishJiku(save, grade, run, now, extra);   // じっくり（時計なし・15問）の1回：たび・図鑑・道に足し、じっくりだけの さいこう（jikuBest）を くらべる（newBest は その話。60びょうの記録とは まぜない）
+ *   var res = NB.Meta.finishJiku(save, grade, run, now, extra);   // じっくり（時計なし・15問）の1回：たび・図鑑・道に足し、じっくりだけの さいこう（jikuBest）を くらべる（newBest は その話。時計ありの記録とは まぜない）
  *
- * 保存の形（v4。v3 との ちがいは高さの物差しだけ：第8版で、はじめの3問の +40m をやめて「つづけるほど1歩が大きい」式にした。
+ * 保存の形（v5。v4 との ちがい：第9版で ×5〜×8 と「短い時計・5〜10問の延長」にしたので、高さの物差しと、1回の長さが変わった。v4 の保存を開くときに、同じ力の子が 新しい決まりで とぶ高さに直す
+ *   （conv5。学年べつの点 tune.js の V5）。むかしの自分の1秒ごとの高さは、新しい時計の長さに ちぢめる。たびは同じ割合で。延長の さいこう（問数）は ×0.37。2回目に開いても変わらない。
+ *   ここから下は、前の版の話：v4。v3 との ちがいは高さの物差しだけ：第8版で、はじめの3問の +40m をやめて「つづけるほど1歩が大きい」式にした。
  *   v3 の保存を開くときに、ベスト・ゴーストの控え・基準高度・いつもの高さ・遊んだ記録（profile.sessions の score）を、同じ力の子が新しい式で とぶ高さに直す（conv4。tune.js の V4）。
  *   たび（total・tabiGoal）は、進んだ割合が変わらないように同じ比で。メダル・図鑑・勝ち負けは そのまま。v2 → v3 は、どの回にも 200m を足す（前の版の決まり）。続けて2つとも直る）:
  *   plays（遊んだ回数）, flights（いまの物差しで遊んだ回数）, best（1プレイの最高高度 m）, total（累計の高さ＝つきまでの たび）,
@@ -33,6 +35,8 @@
  *   today { date, runs:[run…], medals:[kind…] }（きょうの回と、きょう取ったメダル）,
  *   hi（小5か。相手の決まりが学年でちがうので、開くときに控える）, recent（直近 10 プレイ。いつもの高さに使う）, usualHi・usualD（いつもの高さの これまでの最高と、のびたと言った日）,
  *   medals { bronze, silver, gold }（これまでに取った数。bronze は前の版のぶんだけ）, chara,
+ *   lastWay（さいごの遊び方 'clock' ＝ 時計あり｜'calm' ＝ 時計なし。'' ＝ まだ。ランチャーのホームが、どちらの自己ベストを出すかに使う）,
+ *   clk（1 ＝ 目安よりゆっくりな小5として「時計あり」を遊びはじめた子。時計が長い PLAY_SEC5S。速くなっても もどさない：上手になったのに 時計が短くなって記録が下がらないように）,
  *   play（えらんだ遊び方 'fly'|'jiku'。'' ＝ まだ）, jikuBest・jikuN・jikuLast（じっくりの さいこう・回数・前の回）, kakera（もらった 星のかけら。分かれ道の「むずかしい みち」の宝）,
  *   way（道すじ。ways.js）, overBest（延長フライトの さいこう）, metN（道ごとに段へ届いた回数。図鑑の会い方。collect.js）,
  *   stars・con・oks（星座さがし。stars.js）, toku・tokuAt・tokuMs（とっくん。toku.js）, focus・focusOld・starHi・low・polHi・prev・nearKind（結果で なにを言うかの控え。news.js）
@@ -50,7 +54,7 @@
   var RUNGS = ['bronze', 'silver', 'gold'];            // bronze は、前の版で取った分の数だけが残る
 
   var DEFAULTS = {
-    v: 4, play: '', jikuBest: 0, jikuN: 0, jikuLast: 0, kakera: 0, way: null, tokuRuns: 0, overBest: 0, metN: null, plays: 0, flights: 0, best: 0, total: 0,
+    v: 5, play: '', lastWay: '', clk: 0, jikuBest: 0, jikuN: 0, jikuLast: 0, kakera: 0, way: null, tokuRuns: 0, overBest: 0, metN: null, plays: 0, flights: 0, best: 0, total: 0,
     ref: 0, rank: 0, firstAlt: 0, refSamples: [], hist: [],
     lastRun: null, bestRun: null, dayBest: null, dayMedian: null, day: '',
     today: null, medals: null, chara: '',
@@ -129,13 +133,50 @@
     g.v = 4;
   }
 
+  // v4 → v5：高さは学年べつの点（tune.js の V5）。じっくり（時計なし15問）の さいこうは V5.jiku の倍
+  function conv5(a, hi) {
+    var q = hi ? T().V5.g5 : T().V5.g2, i;
+    if (!(a > 0)) return a;
+    for (i = 1; i < q.length - 1 && a > q[i][0]; i++) { /* その区間へ */ }
+    return Math.max(1, Math.round(q[i - 1][1] + (a - q[i - 1][0]) * (q[i][1] - q[i - 1][1]) / (q[i][0] - q[i - 1][0])));
+  }
+  function rescale5(g, profile) {
+    var hi = profile && profile.grade != null ? profile.grade >= 4 : !!g.hi, seen = [], was = g.ref > 0 ? g.ref : 0, was1 = g.firstAlt, k, len = (hi ? T().PLAY_SEC5 : T().PLAY_SEC) / 60, jk = hi ? T().V5.jiku5 : T().V5.jiku2;
+    function c(a) { return conv5(a, hi); }
+    function up(r) {
+      if (!isRun(r) || seen.indexOf(r) >= 0) return;
+      seen.push(r);
+      var from = Math.max(1, r.alt), to = c(r.alt), s = r.series, n = Math.max(1, Math.round((s.length - 1) * len)), out = [], i, x, a;
+      for (i = 0; i <= n; i++) { x = i / n * (s.length - 1); a = s[Math.floor(x)] + (s[Math.min(s.length - 1, Math.floor(x) + 1)] - s[Math.floor(x)]) * (x - Math.floor(x)); out.push(Math.round(to * Math.pow(Math.min(1, Math.max(0, a / from)), 1.2))); }
+      for (i = 1; i <= n; i++) out[i] = Math.max(out[i], out[i - 1]);
+      out[n] = to;
+      r.series = out; r.alt = to;
+      if (num(r.raw, 0) > 0) r.raw = Math.round(r.raw * to / from);
+    }
+    ['lastRun', 'bestRun', 'dayBest', 'dayMedian'].forEach(function (x) { up(g[x]); });
+    (g.recent || []).forEach(up);
+    if (g.today) g.today.runs.forEach(up);
+    ['best', 'ref', 'firstAlt', 'usualHi'].forEach(function (x) { if (g[x] > 0) g[x] = c(g[x]); });
+    ['refSamples', 'hist'].forEach(function (x) { g[x] = g[x].map(c); });
+    ['jikuBest', 'jikuLast'].forEach(function (x) { if (g[x] > 0) g[x] = Math.round(g[x] * jk); });
+    g.overBest = Math.min(T().OVER_MAX, Math.round(num(g.overBest, 0) * 0.37));
+    k = was > 0 ? g.ref / was : was1 > 0 ? g.firstAlt / was1 : 1;
+    if (g.total > 0) { g.total = Math.min(1e7, Math.round(g.total * k)); g.tabiGoal = Math.round(num(g.tabiGoal, 0) * k); }
+    if (profile && Array.isArray(profile.sessions)) profile.sessions.forEach(function (x) {
+      if (!x || x.game !== 'nobori') return;
+      if (!x.mode && num(x.score, 0) > 0) x.score = c(x.score);
+      if (x.mode === 'jiku' && num(x.alt, 0) > 0) x.alt = Math.round(x.alt * jk);
+    });
+    g.v = 5;
+  }
+
   function repair(g, profile) {
     if (num(g.v, 1) < 2) {
       // v1（核の試作）：高さの物差しがちがうので、最高高度とゴーストは引きつがない
       if (num(g.best, 0) > 0) g.bestV1 = g.best;
       g.best = 0; g.bestRun = null; g.lastRun = null;
       g.flights = 0; g.ref = 0; g.rank = 0;
-      g.v = 4;
+      g.v = 5;
     }
     g.plays = Math.max(0, Math.floor(num(g.plays, 0)));
     g.flights = Math.max(0, Math.floor(num(g.flights, 0)));
@@ -169,7 +210,10 @@
     if (typeof g.usualD !== 'string') g.usualD = '';
     if (num(g.v, 1) < 3) lift(g, profile);
     if (num(g.v, 1) < 4) rescale(g, profile);
+    if (num(g.v, 1) < 5) rescale5(g, profile);
     if (g.play !== 'fly' && g.play !== 'jiku') g.play = '';
+    g.clk = g.clk ? 1 : 0;
+    if (g.lastWay !== 'clock' && g.lastWay !== 'calm') g.lastWay = '';
     ['jikuBest', 'jikuN', 'jikuLast', 'kakera'].forEach(function (k) { g[k] = Math.max(0, Math.round(num(g[k], 0))); });
     g.overBest = Math.max(0, Math.floor(num(g.overBest, 0)));
     if (typeof g.chara !== 'string') g.chara = '';
@@ -206,6 +250,9 @@
     save.today = newToday(key);
     return true;
   }
+
+  // 遊んだ回の数（時計あり＋時計なし。はじめての回から時計なしの子もいる）
+  function runs(save) { return (save.flights || 0) + (save.jikuN || 0); }
 
   // いつもの高さ：直近 10 プレイのまん中（偶数なら低いほう。まだ少ないうちは、あるだけで）
   function usual(save) {
@@ -389,7 +436,7 @@
     return res;
   }
 
-  // じっくり（時計なし・15問）の1回：たび・図鑑・道の控えと、じっくりだけの さいこう。60びょうの記録・相手・いつもの高さ・基準高度には入れない（時計がちがうので、くらべられない）
+  // じっくり（時計なし・15問）の1回：たび・図鑑・道の控えと、じっくりだけの さいこう。時計ありの記録・相手・いつもの高さ・基準高度には入れない（時計がちがうので、くらべられない）
   function finishJiku(save, grade, run, now, extra) {
     var was = save.jikuBest, res = finishToku(save, grade, run, now, extra);
     save.tokuRuns--;                                         // とっくんの回数には数えない
@@ -406,7 +453,7 @@
   NB.Meta = {
     DEFAULTS: DEFAULTS, ZONE_IDS: ZONE_IDS, FAR_IDS: FAR_IDS, RUNGS: RUNGS,
     open: open, repair: repair, roll: roll, dayKey: dayKey,
-    zones: zones, zoneOf: zoneOf, tokuSky: tokuSky, finishToku: finishToku, finishJiku: finishJiku, conv4: conv4, addNao: addNao, opponent: opponent, finish: finish, usual: usual, rawUsual: rawUsual,
+    zones: zones, zoneOf: zoneOf, tokuSky: tokuSky, finishToku: finishToku, finishJiku: finishJiku, conv4: conv4, conv5: conv5, addNao: addNao, opponent: opponent, finish: finish, usual: usual, rawUsual: rawUsual, runs: runs,
   };
   if (typeof module !== 'undefined' && module.exports) {
     try { require('./artdeco.js'); require('./ways.js'); require('./stars.js'); require('./toku.js'); require('./collect.js'); require('./news.js'); } catch (e) { /* 無くても、ゴーストとゾーンは動く */ }

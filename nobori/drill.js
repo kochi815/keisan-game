@@ -51,7 +51,7 @@
     D.idleFrom = D.gt;
     D.inputGt = D.gt;
     UI.showProblem(D.item, mode);
-    if (UI.help) { UI.help.opts({ auto: false, button: D.state === 'run', toku: false, stop: false }); UI.help.start(p, D.judge, D.item.par, now, { note: UI.fracNote ? UI.fracNote(p) : null }); }
+    if (UI.help) { UI.help.opts({ auto: false, still: false, button: D.state === 'run', toku: false, stop: false }); UI.help.start(p, D.judge, D.item.par, now, { note: UI.fracNote ? UI.fracNote(p) : null }); }
     ev('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill, kind: D.state === 'run' ? 'drill' : 'drillwarm', timed: false });
   }
 
@@ -175,12 +175,13 @@
       return;
     }
     var ms = now - D.shownAt;
-    var lv = UI.help ? UI.help.level : 0, clean = j.misses === 0 && lv < 2;
+    var lv = UI.help ? UI.help.level : 0, asked = !!(UI.help && UI.help.asked), clean = j.misses === 0 && lv < 2;
     // （よそ見1回を「にがて」にしない決まりは、エンジンが持っている。ARCHITECTURE 13.1 の report().idle）
     var rep = L.report(learn(), p, {
       ms: ms, firstKeyMs: D.firstKeyAt != null ? D.firstKeyAt - D.shownAt : ms,
-      misses: j.misses, help: lv, quickFix: j.quickFix, wrong: j.wrong, now: Date.now(),
+      misses: j.misses, help: lv, asked: asked, quickFix: j.quickFix, wrong: j.wrong, now: Date.now(),
     }) || {};
+    if (UI.help && ((j.misses > 0 && !j.quickFix) || lv >= 3)) UI.help.echo(p, { kind: lv >= 3 ? 'copied' : 'fixed' });
     if (clean) D.clean++;
     if (lv >= 3) { D.penalty += T.DRILL_REVEAL_MS; D.reveals++; }
     var t = now - D.t0 + D.penalty;
@@ -401,7 +402,7 @@
     return D.state === 'end' && D.result ? D.result.ms : 0;
   }
 
-  NB.Drill = {
+  NB.Drill = Object.assign(NB.Drill || {}, {      // near（いちばん惜しい種目）は collect.js にある（DOM なし。ランチャーも読む）
     D: D,
     init: function () {
       T = NB.Tune; L = KG.Learn; C = NB.Collect; I = NB.Game._; S = I.S; Sfx = NB.Sfx; UI = NB.UI; V = NB.DrillView; Home = NB.Home; P = KG.Platform;
@@ -425,5 +426,5 @@
         drill: { id: D.id, i: D.i, n: D.n, running: D.state === 'run', ms: Math.round(elapsed(now)), misses: D.misses, runs: D.runs },
       };
     },
-  };
+  });
 })();

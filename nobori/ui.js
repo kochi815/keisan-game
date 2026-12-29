@@ -18,6 +18,8 @@
   var pokes = 0;               // 待機の画面で、つづけて つついた数
   var stand = null;            // なおしの画面に立つ1人（NB.Puppet）
   var ring = null;             // のびていく 正かくさの輪 { r, t }
+  var recT = 0;                // 記録をこえた光を けす時刻
+  var restMe = null;           // 小2の結果：右に大きく立つ、いっしょに とんだ子（NB.Puppet）
   var fracLeft = 0;            // 分数の打ち方の案内を出す残り回数（はじめての子だけ）
 
   function anim(node, frames, opts) {
@@ -34,8 +36,11 @@
   function setPreview(item) {
     var pv = item.preview || [], on = pv.length > 0 && !!pv[0].p.chain && NB.Game.shows('next') && /^[+\-−×÷]$/.test(pv[0].p.chain.op);
     var fresh = !!item.fresh && !!tx.fresh && item.kind !== 'hard' && NB.Game._.tell('fresh') && NB.Game.S.scene === 'play';       // 前の答えとつながらない式：「あたらしい くさり」と見せる
-    $('barNext').classList.toggle('nb-on', on || fresh);
-    $('freshTag').textContent = fresh ? tx.fresh : '';
+    // ★ きのう まちがえた式が もどってきた：「きのうの もんだい」と小さく（なぜ出たかが分かる。直せているか たしかめる楽しみにもなる）
+    var back = !!item.p.review && !!item.p.review.morning && !!tx.morning && NB.Game.S.scene === 'play' && item.p.review.ago !== 0;
+    $('barNext').classList.toggle('nb-on', on || fresh || back);
+    $('barNext').classList.toggle('nb-back', back);
+    $('freshTag').textContent = back ? tx.morning : fresh ? tx.fresh : '';
     $('nextTag').style.display = chips[0].style.display = on ? '' : 'none';
     fillChip(chips[0], on ? pv[0] : null);
   }
@@ -90,7 +95,7 @@
     max -= parseFloat(st.paddingLeft) + parseFloat(st.paddingRight);
     if (!(max > 0)) return;
     w = 0; Array.prototype.forEach.call(row.children, function (c) { w = Math.max(w, c.offsetWidth); });      // 中身の いちばん広いもの（折りかえす行は、1つずつ）
-    if (row.id === 'resGoal') w = row.scrollWidth + parseFloat(getComputedStyle(row).paddingRight); else if (row.id !== 'resMini') w = Math.max(w, row.scrollWidth);
+    if (row.id === 'resGoal' || row.id === 'restGoal') w = row.scrollWidth + parseFloat(getComputedStyle(row).paddingRight); else if (row.id !== 'resMini') w = Math.max(w, row.scrollWidth);
     if (w > max) row.style.fontSize = (parseFloat(getComputedStyle(row).fontSize) * max / w * 0.985).toFixed(1) + 'px';
   }
   function fitCard() { ['resHeadB', 'resHeadS', 'resMini'].forEach(function (id) { fitRow($(id)); }); fitRow($('resGoal').firstChild ? $('resGoal') : $('resMini')); }
@@ -153,6 +158,14 @@
         b.children[0].textContent = tx.play[m]; b.children[1].textContent = tx.playSub[m];
         KG.Platform.onTap(b, function () { NB.Game.setPlay(m); }, { on: 'up', sound: false });
       });
+      if (tx.lv) {
+        $('lvTitle').textContent = tx.lvTitle;
+        Array.prototype.forEach.call($('lvSel').querySelectorAll('button'), function (b) {
+          var v = b.getAttribute('data-lv');
+          b.textContent = tx.lv[v];
+          KG.Platform.onTap(b, function () { NB.Game.setLevel(v); }, { on: 'up', sound: false });
+        });
+      }
       NB.Fork.init({ tx: tx, onPick: function (kind) { NB.Game.chooseFork(kind); } });
       UI.setRank(o.save ? o.save.rank : 0);
     },
@@ -165,21 +178,48 @@
       app.setAttribute('data-hub', name === 'ready' || (name === 'result' && card) ? '1' : '0');
       KG.Platform.tapGuard(300);
       if (name === 'ready') $('balloon').textContent = UI.balloonText();
+      if (name === 'result' && card && NB.Game.resting()) UI.rest(NB.Game.S.result);      // 図鑑・かざりから もどった（着がえているかもしれない）
     },
     // 吹き出し：とっくんを選んでいる間は、つぎに始まるのが とっくんだと言う
-    // 遊び方（60びょう／じっくり）：2回目から。とっくんを選んでいる間は出さない
+    // 遊び方（時計あり／じっくり）：2回目から。とっくんを選んでいる間は出さない
     setPlay: function (bump) {
-      var S = NB.Game.S, el = $('playSel'), on = NB.Game._.jikuOpen() && !S.nextToku;
+      var S = NB.Game.S, el = $('playSel'), on = profile.grade >= 4 && NB.Game._.jikuOpen() && !S.nextToku;      // 小2は「あそびかた」の中（home.js の sheetMore）
       el.classList.toggle('nb-on', on);
       Array.prototype.forEach.call(el.children, function (b) { var cur = b.getAttribute('data-play') === S.nextMode; b.classList.toggle('nb-cur', cur); if (cur && bump) anim(b, [{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' }); });
+    },
+    // むずかしさ（小5の待機。1回とんでから。特訓を選んでいる間は出さない）。say ＝ 選びなおした：どうなるかを 吹き出しで ひとこと
+    setLevel: function (say) {
+      var S = NB.Game.S, el = $('lvSel'), cur;
+      if (!tx.lv) return;
+      cur = KG.Learn.level(S.profile.learn);
+      el.classList.toggle('nb-on', NB.Meta.runs(S.save) + (S.save.tokuRuns || 0) > 0 && !S.nextToku);
+      Array.prototype.forEach.call(el.querySelectorAll('button'), function (b) { var on = b.getAttribute('data-lv') === cur; b.classList.toggle('nb-cur', on); if (on && say) anim(b, [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' }); });
+      if (say) { $('balloon').textContent = tx.lvSay[cur]; anim($('balloon'), [{ transform: 'scale(0.7)', opacity: 0.2 }, { transform: 'scale(1.04)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 240, easing: 'ease-out' }); }
+    },
+    // ★ 小2の結果：右の列は お休み。いっしょに とんだ子を大きく（身につけた物も見える）・つぎに もらえる物を1つ。r が null なら しまう
+    rest: function (r) {
+      var box = $('rest'), cv = $('restCv');
+      if (!box) return;
+      app.setAttribute('data-rest', r ? '1' : '0');
+      box.classList.toggle('nb-on', !!r);
+      if (restMe) { restMe.off(); restMe = null; }
+      if (!r) return;
+ 
+      // 地の色は、着いた空と同じ（この回の つづきに見える）
+      var z = NB.Game.S.zones, q = z && z.sky[NB.Game.S.skyIdx], c = q && (q.look.sky || NB.Art._.SKY[q.id]);
+      box.style.background = c ? 'linear-gradient(180deg,' + c[0] + ' 0%,' + c[1] + ' 55%,' + c[2] + ' 100%)' : '';
+      UI.resultGoal(r, $('restGoal'), 72);
+      restMe = NB.Puppet.create(cv, R.charaId(), { plat: true, foot: 0.8, k: Math.min(cv.clientHeight / 205, cv.clientWidth / 185) || 1.6, wear: true, trail: true, flip: profile.settings && profile.settings.padSide === 'left' });
+      restMe.joy();
     },
     balloonText: function () { var t = NB.Game.S.nextToku; return t ? tx.tokuHint(tx.toku[t.id]) : tx.readyHint; },
     // つぎの道の絵ボタン（待機・結果）。1回目は出さない（はじめの道は決まっている）。bump＝選びなおした
     setWay: function (id, bump) {
-      var b = $('btnWay'), S = NB.Game.S, on = ((S.save.flights || 0) > 0 || (S.save.tokuRuns || 0) > 0) && !!NB.Ways;
+      var b = $('btnWay'), S = NB.Game.S, on = (NB.Meta.runs(S.save) > 0 || (S.save.tokuRuns || 0) > 0) && !!NB.Ways;
       b.classList.toggle('nb-on', on);
       $('balloon').textContent = UI.balloonText();
       UI.setPlay();
+      UI.setLevel();
       if (!on) return;
       $('wayTag').textContent = tx.way;
       $('wayName').textContent = tx.ways[id];
@@ -322,6 +362,13 @@
     star: function (con, r) { R.star(con, r); },
     starShow: function (con) { R.starShow(con); },
     passAgain: function () { R.passed(); },
+    // ◆ 自分の記録を こえた：空は金色に（render.js）、式の列は ふちだけ金色に光る（式とテンキーの上には何も重ねない）
+    record: function (base) {
+      R.record(base);
+      anim($('padGlow'), [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 0.9, offset: 0.55 }, { opacity: 0 }], { duration: 1200, easing: 'ease-out' });
+      app.setAttribute('data-rec', '1');
+      clearTimeout(recT); recT = setTimeout(function () { app.removeAttribute('data-rec'); }, 1200);
+    },
     found: function (id) { R.found(id); },
     passer: function (id) { R.passer(id); },
     banner: function (label, kind) { R.banner(label, kind); },
@@ -351,13 +398,14 @@
       $('resAlt').textContent = '0';
       $('resPlus').textContent = '';
       $('btnAgain').firstChild.textContent = tx.again;
-      $('btnAgain').lastChild.textContent = tx.againSub;
+      $('btnAgain').lastChild.textContent = NB.Game.resting() ? '' : tx.againSub;
       UI.resultHead(r);
       UI.resultLines(r);
       drawRing(r, 0); ring = { r: r, t: -0.25 };
       if (r.rankUp) UI.setRank(r.rankUp.rank);          // 知らせは空のまん中のお祝い（home.js の celebrate）が受け持つ
       $('result').classList.add('nb-on');
       app.setAttribute('data-hub', '1');
+      UI.rest(NB.Game.resting() ? r : null);
       fitCard();
       anim($('resCard'), [{ transform: 'translateY(-26px) scale(0.95)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
       anim($('resHeadB'), [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 340, delay: 90, fill: 'backwards', easing: 'ease-out' });
@@ -375,13 +423,18 @@
     },
     // 輪の中の数・色の説明・自己ベスト・計算の話・なおし・めあて
     resultLines: function (r) {
-      var lg = $('resCount'), box = $('resNao'), list = null, left = r.nao ? r.nao.left().length : 0, all = r.nao && r.nao.items.length > 0, hi = profile.grade >= 4, e;
+      var lg = $('resCount'), box = $('resNao'), list = null, left = UI.naoLeft(r).length, all = r.nao && (r.nao.count() > 0 || left > 0 || r.naoAll), hi = profile.grade >= 4, e;
       $('resOk').textContent = r.perfect ? r.n : r.first1;      // ヒントを見て解けた問題があっても、全問正解は 全問（「17／18なのに ぜんぶ せいかい？」にしない。内わけは 色と右の字で分かる）
       $('resOf').textContent = tx.ringOf(r.n);
       lg.textContent = '';
       ['first', 'fixed', 'hint'].forEach(function (k) { var n = k === 'first' ? r.first1 : r[k]; if (!(n > 0) && k !== 'first') return; e = document.createElement('span'); e.innerHTML = '<i></i>'; e.firstChild.style.background = RING[k]; e.appendChild(document.createTextNode(tx.legend[k] + ' ' + n)); lg.appendChild(e); });
+      // 特訓（小5）：前の回より速くなったときだけ「1問平均 9.5 → 8.9秒」（おそくなった・はじめての回は、なにも言わない）
+      if (r.avg && tx.tokuAvg) { e = document.createElement('span'); e.className = 'nb-avg'; e.textContent = tx.tokuAvg(r.avg.was, r.avg.ms); lg.insertBefore(e, lg.firstChild); }
+      // めったに出ない「極」が この回に何回 出たか（小5だけ）
+      if (tx.kiwami && r.words && r.words.kiwami > 0) { e = document.createElement('span'); e.className = 'nb-kiwami'; e.innerHTML = '<i></i>'; e.firstChild.style.background = '#ff7ad9'; e.appendChild(document.createTextNode(tx.kiwami + ' ' + r.words.kiwami)); lg.appendChild(e); }
       $('resCmp').textContent = r.cmp && r.mode !== 'toku' ? (r.cmp.kind === 'was' && r.head && r.head.kind === 'perfect' ? tx.head({ kind: 'best' }, tx).b + ' ' : '') + tx.cmp(r.cmp, tx) : '';      // 全問正解が見出しの回でも、新記録なら言う
-      $('resCmp').setAttribute('data-kind', r.cmp ? r.cmp.kind : '');
+      $('resCmp').setAttribute('data-kind', r.cmp && r.mode !== 'toku' ? r.cmp.kind : '');
+      $('resCmp').classList.toggle('nb-long', $('resCmp').textContent.length > 17);
       UI.resultMini(r);
       // なおし：小5は 式の一覧（答えは かくす）、小2は「なおす」のボタンだけ。全部直したら「ぜんぶ なおした！」
       box.textContent = '';
@@ -392,6 +445,7 @@
       e = $('btnFix');
       e.classList.toggle('nb-on', !hi && !!all && !!KG.Naoshi && (left > 0 || !!r.naoAll));
       e.classList.toggle('nb-done', !left);
+      app.setAttribute('data-fix', e.classList.contains('nb-on') ? '1' : '0');
       e.disabled = !left;
       e.textContent = left ? tx.fix(Math.min(left, 3)) : tx.fixed;
       UI.resultGoal(r);
@@ -403,26 +457,29 @@
       function add(cls) { s = document.createElement('span'); s.className = cls; box.appendChild(s); return s; }
       // 本気度が上がった（全問正解に近く、速かった）：つぎが手ごわくなることを、ここで言う
       if (r.heatUp && r.mode !== 'toku') { add('nb-mini-ok'); s.appendChild(NB.Home.flames(r.heat)); s.appendChild(document.createTextNode(' ' + tx.heatRes)); }
-      else if (o && o.kind === 'learned') add('nb-mini-ok').textContent = tx.learned(o.p.slice(0, 2).map(function (p) { return p.text; }));
+      else if (o && o.kind === 'learned') add('nb-mini-ok').textContent = tx.learned(o.p.slice(0, 2).map(NB.Text.whole));
       else if (o && (h = tx.head(o, tx))) { add('nb-mini-ok'); if (h.eq) s.appendChild(KG.ProblemView.equation(h.eq)); else if (h.s) s.appendChild(document.createTextNode(h.s + ' ')); var b = document.createElement('b'); b.textContent = h.b; s.appendChild(b); }
       if (more.length) { add('nb-mini-new'); more.slice(0, 2).forEach(function (m) { s.appendChild(m.kind === 'deco' ? NB.Home.icon(NB.Deco.icon(m.id), 30) : m.kind === 'chara' ? NB.Home.charaIcon(m.id, 30, false) : NB.Home.icon(m.kind === 'moon' ? NB.Art.dest(m.id) : NB.Art.zoo[m.id], 30)); }); s.appendChild(document.createTextNode(more.length > 1 ? (more.every(function (m) { return m.kind === 'zoo'; }) ? tx.zooNewN(more.length).replace('\n', ' ') : tx.moreGot(more.length)) : NB.Present.nameOf(more[0]) + ' ' + tx.got[more[0].kind])); }
       else if (c.medalStar) add('nb-mini-new').textContent = tx.medalStar(c.medalStar).replace('\n', ' ');
-      else if (st && !o && !(profile.grade >= 4 && r.nao && r.nao.items.length)) { add('nb-mini-new'); s.appendChild(NB.SkyShow.icon(st.id, 40, 30, st.gold)); s.appendChild(document.createTextNode(tx.starFound(tx.star(st.id)))); }
+      else if (st && !o && !(profile.grade >= 4 && r.nao && r.nao.count())) { add('nb-mini-new'); s.appendChild(NB.SkyShow.icon(st.id, 40, 30, st.gold)); s.appendChild(document.createTextNode(tx.starFound(tx.star(st.id)))); }
       box.classList.toggle('nb-on', !!box.firstChild);
       if (box.firstChild) fitRow(box);
     },
     // つぎの めあて（1つだけ）：絵と1行
-    resultGoal: function (r) {
-      var o = r.goal, box = $('resGoal'), H = NB.Home, A = NB.Art, s;
+    resultGoal: function (r, into, big) {
+      var o = r.goal, box = into || $('resGoal'), px = big || 44, H = NB.Home, A = NB.Art, s;
       box.textContent = '';
       box.setAttribute('data-kind', o ? o.kind : '');
       if (!o) return;
-      box.appendChild(o.kind === 'deco' ? H.icon(NB.Deco.icon(o.id), 44) : o.kind === 'chara' || o.kind === 'charaFar' ? H.charaIcon(o.id, 44, false) : o.kind === 'zone' ? UI.zonePic(o) : o.kind === 'tabi' ? H.icon(A.dest(o.id), 44) : o.kind === 'zoo' ? H.icon(A.shade(A.zoo[o.id], '#cfd8ff'), 40) : H.icon(A.spr.star, 40));
+      box.appendChild(o.kind === 'deco' ? H.icon(NB.Deco.icon(o.id), px) : o.kind === 'chara' || o.kind === 'charaFar' ? H.charaIcon(o.id, px, false) : o.kind === 'zone' ? UI.zonePic(o) : o.kind === 'tabi' ? H.icon(A.dest(o.id), px) : o.kind === 'zoo' ? H.icon(A.shade(A.zoo[o.id], '#cfd8ff'), px - 4) : H.icon(A.spr.star, px - 4));
       // 2行：なにが（小さく）・あと どれだけ（大きく）
       var g2 = tx.goal2(o, tx), b2;
       s = document.createElement('span'); if (g2.s) { b2 = document.createElement('small'); b2.textContent = g2.s; s.appendChild(b2); } b2 = document.createElement('b'); b2.textContent = g2.b; s.appendChild(b2); box.appendChild(s);
       fitRow(box, 1);
+      if (into) { px = parseFloat(getComputedStyle(box).fontSize); for (var t = 0; t < 6 && box.scrollWidth > box.clientWidth + 1; t++) box.style.fontSize = (px *= 0.95) + 'px'; }      // 絵と余白は ちぢまないので、入るまで少しずつ
     },
+    // なおす式：ふだんは nao.left()（小2は 写した式だけ）。写してばかりの回で「3もん なおすと もらえる！」と言ったときは、5問に足りるまで 直した式も足す
+    naoLeft: function (r) { var a = r.nao ? r.owe ? r.nao.left(5) : r.nao.left() : []; return r.owe && profile.grade < 4 ? a.slice(0, 3) : a; },      // 小2は、ボタンの「なおす 3もん」と 同じ数だけ ならべる
     // つぎの空の小さな絵（空の色と、そこにある大きなもの）
     zonePic: function (o) {
       var w = NB.Ways.get(o.way), id = o.z < 6 ? w.tiers[o.z] : w.far[o.z - 6], l = w.looks[id], c = document.createElement('canvas'), g, A = NB.Art, p = l.put && l.put[0] && l.put[0][0] !== 'tower' ? A.need(l.put[0][0]) : o.z === 5 ? A.need(w.goal) || A.spr[w.goal] : null, k;
@@ -435,12 +492,12 @@
     // ---- なおし：まちがえた問題を、その場で1問ずつ（shared/naoshi.js）。左に、いっしょに とんだ子が立って、直すたびに よろこぶ
     // hb ＝ 「本番」の結果から（{ nao, done }。高さの話は しない）
     openNaoshi: function (hb) {
-      var S = NB.Game.S, r = hb && hb.nao ? hb : S.result, set = S.profile.settings || {}, ctl, cv;
-      if (!r || !r.nao || (r !== hb && (S.scene !== 'result' || S.ending > 0 || S.gift)) || !r.nao.left().length) return;
+      var S = NB.Game.S, r = hb && hb.nao ? hb : S.result, set = S.profile.settings || {}, ctl, cv, items;
+      if (!r || !r.nao || (r !== hb && (S.scene !== 'result' || S.ending > 0 || S.gift)) || !(items = r === hb ? r.nao.left() : UI.naoLeft(r)).length) return;
       NB.Sfx.start();
       stand = null;
       ctl = KG.Naoshi.open({
-        host: app, learn: S.profile.learn, items: r.nao.left(), grade: profile.grade,
+        host: app, learn: S.profile.learn, items: items, max: 5, grade: profile.grade,
         padSide: set.padSide === 'left' ? 'left' : 'right', padLayout: set.padLayout === 'calc' ? 'calc' : 'phone', symbols: KG.Pad.symbolsFor(S.profile),
         sfx: { key: function (i) { NB.Sfx.key(i); }, ok: function (k, n) { NB.Sfx.naoOk(k, n); }, miss: function () { NB.Sfx.miss(); if (stand) stand.think(true); }, hint: function (lv) { if (lv >= 3) NB.Sfx.reveal(); else NB.Sfx.assist(); }, copy: function () { NB.Sfx.soft(); }, soft: function () { NB.Sfx.soft(); }, done: function (x) { if (x.solved) NB.Sfx.naoDone(x.solved); }, stamp: function () { NB.Sfx.naoAll(); } },
         onSolve: function () { if (stand) { stand.think(false); stand.joy(); } },
@@ -452,7 +509,7 @@
       ctl.stage.appendChild(cv);
       stand = NB.Puppet.create(cv, R.charaId(), { plat: true, foot: 0.78, k: R.geo.u * 1.45, shy: true, wear: true, flip: set.padSide === 'left' });
       KG.Platform.onTap(cv, function () { NB.Sfx.poke(R.charaId(), stand ? stand.poke() : 0); }, { sound: false });
-      NB.Game._.ev('naoshiopen', { n: r.nao.left().length });
+      NB.Game._.ev('naoshiopen', { n: items.length });
     },
     // なおしから もどった：直した分だけ 高さがのびる
     naoshiDone: function (x) {
@@ -467,11 +524,14 @@
         anim($('resPlus'), [{ transform: 'translateY(14px) scale(0.6)', opacity: 0 }, { transform: 'translateY(0) scale(1.15)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 340, delay: 260, fill: 'backwards', easing: 'ease-out' });
       }
       if (d.newBest) { anim($('resHeadB'), [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1.16)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 360, easing: 'ease-out' }); NB.Sfx.result(true, 'gold'); R.celebrate(); }
-      if (x.solved) R.joy(0.2);
+      if (x.solved) { R.joy(0.2); if (restMe) restMe.joy(); }
+      if (NB.Game.resting()) UI.resultGoal(r, $('restGoal'), 72);
+      if (d.deco) NB.Game._.giftNow(d.deco, function () { UI.resultLines(r); fitCard(); if (NB.Game.resting()) UI.rest(r); });      // 3問 直したので、もらえた
     },
     hideResult: function () {
       $('result').classList.remove('nb-on');
       $('cele').classList.remove('nb-on');
+      UI.rest(null);
       count = null; ring = null;
       R.restart();
     },

@@ -42,6 +42,10 @@
  *   正解・まちがいは、ゲームの commit イベント（ok）か stats で決める。problem.keys は judge.keys（あまりの前に 'r'）。
  * - 分かれ道（state().fork = [{ id, kind:'hard'|'easy', x, y }]）：問題が出ていなくても、選ぶまで待って、その場所を押す。
  *   どちらにするかは --fork hard|easy|mix（既定 mix ＝ 半々。0〜1 の数で、むずかしいほうの割合）。
+ * - まちがえたら「もっと」を押す子（persona の more。第9版）：まちがえるたびに、考え方の行が出おわるまでヒントボタンを押し、読んでから打ち直す。
+ *   ヒントを押さずに待つ子（stall）は、手が止まる問題があるだけで、ほかは同じ。
+ * - 押したか（problem.asked）・待機の間か（state().still）・直した式（state().echo）は、ゲームの state か、部品（KG.Help.current）から読む。
+ *   解き終わった問題ごとに、数え方 how（one 一発 / self 自分で直した / seen 考え方を見て / copy 写した）を記録し、ゲームの correct イベントに how があれば くらべる。
  * - 答えを写すだけの子（persona の copycat）：でたらめな数字を 2〜3 回 → 見えているヒントボタンを、答えが出るまで → 出た答えを写す。
  * - 押すべきキーが見えない・覆われているときは、出てくるのを 5 秒まで待つ（key-late）。出てこなければその問題はあきらめ（key-missing）、
  *   同じ問題で 2 回あきらめたら playProblems は 'stuck' で戻る
@@ -274,7 +278,7 @@ async function solveLoop(S, persona, ctl, check, done) {
       planThinkMs: Math.round(plan.thinkMs), distractMs: Math.round(plan.distractMs),
       thinkMs: null, totalMs: null, misses: 0, softMisses: 0, missKinds: [], revealed: !!pr.revealed, blockedMs: 0,
       kin: pr.kin || null, weak: pr.weak || null, blind: pr.blind === true, edits: 0,
-      help: 0, helpBy: [], hintPress: 0, erases: 0,
+      help: 0, helpBy: [], hintPress: 0, erases: 0, asked: false, how: null, still: p.st.still === true, askSeen: false,
       drops: 0, outcome: null, taps: 0, staleTaps: 0, blockedTaps: 0, ignoredTaps: 0, keyWaitMs: 0, missT: [],
     };
     S.rec.problems.push(rec);
@@ -296,6 +300,7 @@ async function solveLoop(S, persona, ctl, check, done) {
       seq: null,              // 「本番」：打つ つもりの並び（まちがいも入っている）
       mash: persona.mashTries ? persona.mashTries() : 0,      // 写す子：でたらめに押す残りの回数
       eraseAt: null,          // 答えのわくを たたく時刻
+      moreAt: null,           // まちがえたあと、「もっと」を押す子：つぎに押す時刻
     };
     const ha = persona.planHint(plan);
     if (ha != null) c.hintAt = shownT + ha;
@@ -332,6 +337,16 @@ async function solveLoop(S, persona, ctl, check, done) {
     for (let i = c.evFrom; i < S.rec.events.length; i++) {
       const e = S.rec.events[i];
       if (e.type === 'help' && e.key === c.rec.key && c.rec.helpBy.length < 6) { c.rec.help = Math.max(c.rec.help, e.level || 0); c.rec.helpBy.push(`${e.level}${e.level === 1 && e.lines > 1 ? '.' + e.line : ''}:${e.by}`); }
+    }
+    // 数え方（docs/spec-final3.md 2.4。KG.Help.howOf と同じ決まり）と、ゲームが言った言葉のもと（correct イベントの how）
+    if (outcome === 'solved' && !c.rec.blind) {
+      const R = c.rec, lv = Math.max(R.help, R.revealed ? 3 : 0);
+      if (R.helpBy.some((b) => b.split(':')[1] === 'button')) R.asked = true;
+      R.how = lv >= 3 ? 'copy' : R.asked || lv === 2 ? 'seen' : R.misses > 0 ? 'self' : 'one';
+      for (let i = c.evFrom; i < S.rec.events.length; i++) { const e = S.rec.events[i]; if (e.type === 'correct' && e.key === R.key && typeof e.how === 'string') R.gameHow = e.how; }
+      // 打ちすべり（すぐ直した1回のまちがい）は、ゲームは一発に数える。ボットからは見分けられないので、くいちがいにしない
+      if (R.misses === 1 && R.how === 'self' && R.gameHow === 'one') { R.how = 'one'; R.slip = true; }      // 要約の数え方・「直した式を残すはずの問題」も、ゲームに合わせる
+      if (R.gameHow && R.gameHow !== R.how) S.anomaly('how-mismatch', { problem: R.key, game: R.gameHow, bot: R.how, help: lv, asked: R.asked, misses: R.misses });
     }
     if (c.firstTapT != null) c.rec.thinkMs = Math.round(c.firstTapT - c.shownT);
     if (outcome === 'solved' && c.lastTapT != null) c.rec.totalMs = Math.round(c.lastTapT - c.shownT);
@@ -506,6 +521,19 @@ async function solveLoop(S, persona, ctl, check, done) {
       cur.attempt = a.attempt;
       cur.nextAt = Math.max((cur.lastTapT || 0) + Math.max(a.waitMs, AFTER_MISS_MIN), p.T + a.waitMs);
       cur.planned = false;
+    }
+
+    if (pr.asked === true) cur.rec.asked = true;
+    if (st.ask) cur.rec.askSeen = true;
+    // まちがえたあと「もっと」を押す子：考え方の行が出おわるまで押して、読んでから打ち直す
+    if (cur.moreAt != null) {
+      if (cur.copying || pr.help >= 2 || (pr.help === 1 && !(pr.line < pr.lines))) { cur.moreAt = null; cur.nextAt = S.T() + persona.moreRead(); cur.planned = false; cur.helpSeen = pr.help; cur.lineSeen = pr.line || 0; }
+      else if (S.T() < cur.moreAt || !st.accepting) { await sleep(40); continue; }
+      else {
+        if (await tapVisible('hint')) { cur.rec.hintPress++; cur.moreTry = 0; } else if ((cur.moreTry = (cur.moreTry || 0) + 1) > 8) { cur.moreAt = null; cur.nextAt = S.T() + 300; continue; }
+        cur.moreAt = S.T() + persona.moreGap();
+        continue;
+      }
     }
 
     // 助けの段が上がったのを見た：考え方を読む役は、読んでから、残りを少し速く・正確に
@@ -799,6 +827,8 @@ async function solveLoop(S, persona, ctl, check, done) {
       cur.attempt = cur.guided ? { wrongAt: -1, wrongKey: null } : a.attempt;
       cur.nextAt = tapT + Math.max(a.waitMs, AFTER_MISS_MIN);
       cur.planned = true;
+      const mg = !revealed && res.out === 'miss' && persona.moreGap ? persona.moreGap() : null;
+      if (mg != null) cur.moreAt = tapT + Math.max(AFTER_MISS_MIN, mg);
     } else if (res.out === 'stale') {
       // 押す直前に問題が入れ替わっていて、前の問題の答えを新しい問題に打った
       const x = res.extra;

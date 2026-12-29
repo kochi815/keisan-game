@@ -26,6 +26,10 @@
  *     after  … 問題が出てから、ボタンに手を伸ばすまで（ボタンがまだ出ていなければ、出るまで待つ）
  *     read / speed / err … 考え方を読む時間 / 読んだあとの残りの考える時間の倍率 / 誤答率の倍率
  *     more   … 読んでも分からず、もう1段 押す確率
+ * - stall（第9版。aoi_wait / yuki_wait）：「ヒントを押さずに待つ子」。p の割合の問題で、ms のあいだ手が止まる。ボタンは押さない。時間で考え方が出たら読む（hint.press 0）。
+ *     押していないのに「ヒントで とけた」と言われないか・待機や結果の画面で勝手に教えられないか・小5で時間だけで答えが出ないかを見る用
+ * - more（第9版。aoi_more / yuki_more）：「まちがえたら もっと を押す子」。3回に1回まちがえ、まちがえるたびにヒントボタンを、考え方の行が出おわるまで押して（gap ごと）、読んで（read）から直す。
+ *     「考え方を見て」に数えられているか（「自分で直した」に入っていないか）を見る用
  * - erase（最終版。どの解く役も）：分数の打ちまちがい（受理されたまま進む ちがう数字）に気づいたら、答えのわくを たたいて消す。
  *     notice … 打った直後に自分で気づく確率 / wait … 気づいてから たたくまで。行き止まりで案内（✕）が出たときは、必ず たたく
  *   どちらも乱数は別の流れから引く（ほかの判断の乱数の並びを変えない）
@@ -186,6 +190,13 @@ for (const k of Object.keys(DEFS)) if (DEFS[k].kind === 'solver') DEFS[k].fork =
 DEFS.aoi_slow = slower(DEFS.aoi, 'あおい（小2）・目安より遅い子', { sure: 1.25, easy: 1.5, core: 2.0, hard: 2.8 });
 DEFS.yuki_slow = slower(DEFS.yuki, 'ゆき（小5）・目安より遅い子', { sure: 1.15, easy: 1.4, core: 1.9, hard: 2.6 });
 DEFS.aoi_slow.hint = { press: 0.35, after: [4000, 8000], read: [1500, 3000], speed: 0.6, err: 0.5, more: 0.2 };
+// 第9版：ヒントを押さずに待つ子／まちがえたら もっと を押す子（同じ子・同じプレイヤー）
+const waits = (base, label, ms) => Object.assign({}, base, { label, stall: { p: 0.35, ms }, distract: { p: 0, ms: [0, 0] }, hint: { press: 0, after: [1e9, 1e9], read: [2000, 5000], speed: 0.8, err: 0.6, more: 0 } });
+DEFS.aoi_wait = waits(DEFS.aoi, 'あおい（小2）・ヒントを押さずに待つ子', [9000, 26000]);
+DEFS.yuki_wait = waits(DEFS.yuki, 'ゆき（小5）・ヒントを押さずに待つ子', [15000, 80000]);
+const mores = (base, label) => Object.assign({}, base, { label, err: { sure: 0.3, easy: 0.33, core: 0.36, hard: 0.4 }, retryOk: 1, more: { gap: [700, 1300], read: [900, 2200] } });
+DEFS.aoi_more = mores(DEFS.aoi, 'あおい（小2）・まちがえたら「もっと」を押す子');
+DEFS.yuki_more = mores(DEFS.yuki, 'ゆき（小5）・まちがえたら「もっと」を押す子');
 DEFS.yuki_slow.hint = { press: 0.4, after: [4000, 9000], read: [1200, 2600], speed: 0.55, err: 0.5, more: 0.2 };
 
 /** --player を省いたときのプレイヤー（aoi / aoi_slow → aoi、yuki / yuki_slow → yuki、ほかは guest） */
@@ -215,7 +226,7 @@ function estimateTargetMs(nKeys, tier) {
 
 /**
  * ペルソナを作る。
- * @param {string|object} name 'aoi' | 'yuki' | 'aoi_slow' | 'yuki_slow' | 'fast' | 'slow' | 'copy' | 'careless' | 'mash' | 'idle'、または DEFS と同じ形の定義
+ * @param {string|object} name 'aoi' | 'yuki' | 'aoi_slow' | 'yuki_slow' | 'aoi_wait' | 'yuki_wait' | 'aoi_more' | 'yuki_more' | 'fast' | 'slow' | 'copy' | 'careless' | 'mash' | 'idle'、または DEFS と同じ形の定義
  * @param {{seed?:number, memory?:object, overrides?:object}} [opts]
  */
 function persona(name, opts) {
@@ -255,7 +266,7 @@ function persona(name, opts) {
       }
       const noise = rng.lognormal(def.sigma);
       const thinkMs = Math.min(def.maxThinkMs || Infinity, Math.max(def.minThinkMs, target * def.coef[tier] * noise * speedF * (1 + def.gradeGap.slow * gap)));
-      const distractMs = rng.chance(def.distract.p) ? rng.range(def.distract.ms[0], def.distract.ms[1]) : 0;
+      const distractMs = (rng.chance(def.distract.p) ? rng.range(def.distract.ms[0], def.distract.ms[1]) : 0) + (def.stall && hrng.chance(def.stall.p) ? hrng.range(def.stall.ms[0], def.stall.ms[1]) : 0);
       const pErr = Math.min(0.9, def.err[tier] * accF + def.gradeGap.err * gap);
       let attempt = P.makeAttempt(keys, pErr);
       // 答えは合っているのに、一の位から打ち始める（最初と最後の数字が同じなら、外からは区別できないので対象外）
@@ -341,6 +352,9 @@ function persona(name, opts) {
       const more = ctx.level < 2 && left > 2500 && hrng.chance(h.more);
       return { waitMs: read + left, attempt: wrong ? ctx.attempt : { wrongAt: -1, wrongKey: null }, moreMs: more ? read + 1500 + hrng.range(0, 1500) : null };
     },
+    /** まちがえたあと、「もっと」を押す子：つぎに押すまで／出おわった考え方を読んで、打ち直すまで（ほかの役は null） */
+    moreGap() { const m = def.more; return m ? hrng.range(m.gap[0], m.gap[1]) : null; },
+    moreRead() { const m = def.more; return m ? hrng.range(m.read[0], m.read[1]) : 0; },
     /** 分数で、ちがう数字が受理された。自分で気づいて わくを たたくまでの時間（気づかなければ null）。force ＝ 消し方の案内が出ている */
     eraseWait(force) {
       const e = def.erase;

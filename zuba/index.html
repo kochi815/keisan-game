@@ -19,9 +19,9 @@
   ランチャーから来たとき（?from=launcher）は、タイトルを出さずに すぐ 主人公えらびか 地図へ。
   URL の指定：?player=aoi|yuki|guest（遊ぶ人）／?seed=123（出題の乱数を固定）／?debug=1（FPS 表示）／?side=left（テンキーを左に）／
               ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。2しゅうめ は kusa1_2 … 。一覧は stages.js）
-  場面（window.__KG.state().scene）：title / pick（主人公えらび。まだ えらんでいない子だけ）/ home（地図）/ flags（図鑑）/ dress（きがえ）/ play / pause / result / naoshi（なおし。shared/naoshi.js）
-  ボタン（data-kg-act）：start（タイトル）/ hero-girl・hero-boy・hero-fox・hero-kage（主人公）/ battle（しゅっぱつ！）/ retry（つぎへ）/ again（同じ合戦。もう1回・もう1回ねらう）/ naoshi（なおす・なおして とる）/ strong（強敵に いどむ：結果のボタンと、地図の強敵の札）/
-                        map（ちずへ）/ waza（必殺技）/ hint（ヒント。shared/help.js）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
+  場面（window.__KG.state().scene）：present（もらった！。結果の前）/ title / pick（主人公えらび。まだ えらんでいない子だけ）/ home（地図）/ flags（図鑑）/ dress（きがえ）/ play / pause / result / naoshi（なおし。shared/naoshi.js）
+  ボタン（data-kg-act）：start（タイトル）/ hero-girl・hero-boy・hero-fox・hero-kage（主人公）/ battle（しゅっぱつ！）/ retry（つぎへ）/ again（同じ合戦。もう1回・もう1回ねらう）/ naoshi（なおす・なおして とる）/ strong（強敵に いどむ：結果のボタンと、地図の2択。押すと すぐ始まる）/ present-ok・present-back（もらった！の「つぎへ」・「もとに もどす」）/
+                        map（ちずへ）/ waza（必殺技）/ pick-a・pick-b（「どっちを 切る？」の 大物・群れ）/ lv-auto・lv-hard・lv-exam（地図：問題の むずかしさ。小5だけ）/ hint（ヒント。shared/help.js）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
                         back（図鑑・きがえ → 地図、地図・タイトル → ランチャー）/ lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面のボタン）/
                         kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）/ foe（図鑑の1まい）
 -->
@@ -44,6 +44,11 @@
       <!-- 式と、その下の助けの行（考え方・ヒントボタン）は shared/help.js -->
       <div class="zb-eq"><div class="zb-eq-in" id="problem"></div></div>
       <div class="zb-bar"><i id="bar"></i></div>
+      <!-- 「どっちを 切る？」：2つの式の札（choice.js・ui.js の showPicks）。押すか、そのまま答えを打って えらぶ -->
+      <div class="zb-picks" id="picks">
+        <button class="zb-pickc zb-pick-a" type="button" data-kg-act="pick-a"><canvas></canvas><span></span><em id="pickGain"></em></button>
+        <button class="zb-pickc zb-pick-b" type="button" data-kg-act="pick-b"><canvas></canvas><span></span></button>
+      </div>
     </div>
     <div class="zb-padbox"><div class="zb-pad" id="pad"></div></div>
 
@@ -53,7 +58,9 @@
       <!-- 正解の中身：一発 6・自分で直した 4 -->
       <div class="zb-res-acc" id="resAcc"></div>
       <div class="zb-res-top">
-        <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
+        <!-- 自己ベストの回は この枠が 金に変わり、「前 3,903 → 7,860」と数が回る（ui.js の bestBox。どの見出しの回でも） -->
+        <em class="zb-best-tag" id="resBestTag"></em>
+        <div class="zb-res-stars"><span class="zb-best-prev" id="resPrev"></span><span class="zb-star"></span><b id="resStars">0</b></div>
         <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i><u class="zb-crown" id="resCrown"></u><u class="zb-odai" id="resOdai"></u></div>
       </div>
       <!-- つぎの★の条件（★3のときは空） -->
@@ -67,7 +74,11 @@
           <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="map" id="toMap"></button>
           <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="again" id="again"></button>
         </div>
-        <button class="kg-btn kg-btn-big zb-retry" type="button" data-kg-act="retry" id="retry"><span id="retryMain"></span><small id="retrySub"></small></button>
+        <!-- 強敵に はじめて会える回は、同じ大きさの2択（左が「強敵に挑む！」） -->
+        <div class="zb-res-bigs">
+          <button class="kg-btn kg-btn-big zb-retry zb-foe-btn" type="button" data-kg-act="strong" id="dareBig"><canvas></canvas><span id="dareMain"></span><small id="dareSub"></small></button>
+          <button class="kg-btn kg-btn-big zb-retry" type="button" data-kg-act="retry" id="retry"><canvas id="retryFace"></canvas><span id="retryMain"></span><small id="retrySub"></small></button>
+        </div>
       </div>
     </div>
   </div>
@@ -99,11 +110,17 @@
         <span class="zb-daily" id="daily"><span id="dailyL"></span><span class="zb-pips" id="dailyPips"></span><em id="dailyR"></em></span>
         <span class="zb-due" id="todayDue"></span>
       </div>
+      <!-- 小5：問題の むずかしさ（きょうの行の かわり） -->
+      <div class="zb-lvbox" id="lvBox" style="display:none"><span id="lvL"></span><div class="zb-lvrow" id="lvRow"></div></div>
       <div class="zb-pick">
         <div class="zb-pick-row" id="pickRow"></div>
         <div class="zb-pick-best" id="pickBest"></div>
       </div>
-      <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"><span id="goMain"></span></button>
+      <!-- 強敵に会えるようになったら、「強敵に挑む！」と「出陣！」の2択（押すと すぐ始まる） -->
+      <div class="zb-gos" id="gos">
+        <button class="kg-btn kg-btn-big zb-go zb-foe-btn" type="button" data-kg-act="strong" id="goFoe"><canvas></canvas><span id="goFoeMain"></span><small id="goFoeSub"></small></button>
+        <button class="kg-btn kg-btn-big zb-go" type="button" data-kg-act="battle" id="go"><span id="goMain"></span></button>
+      </div>
     </div>
   </div>
 
@@ -122,6 +139,15 @@
     <div class="zb-lap-a"><b id="lapA"></b><span id="lapASub"></span></div>
     <div class="zb-lap-b"><i id="lapCome"></i><b id="lapB"></b><strong id="lapSeason"></strong><span id="lapSub"></span>
       <button class="kg-btn kg-btn-big zb-lapgo" type="button" data-kg-act="next" id="lapGo"></button></div>
+  </div>
+
+  <!-- もらった！：結果の画面より先に、画面いっぱいに。「つぎへ」を押すまで消えない（present.js） -->
+  <div class="zb-present" id="present">
+    <canvas id="preCv"></canvas>
+    <div class="zb-pre-acts">
+      <button class="kg-btn kg-btn-small kg-btn-sub" type="button" data-kg-act="present-back" id="preBack"></button>
+      <button class="kg-btn kg-btn-big" type="button" data-kg-act="present-ok" id="preNext"></button>
+    </div>
   </div>
 
   <!-- 主人公えらび：はじめに1回だけ（あとは きがえの画面で かえられる）。札は nao.js が作る -->
@@ -182,6 +208,7 @@
 <script src="fx.js"></script>
 <script src="field.js"></script>
 <script src="lords.js"></script>
+<script src="show.js"></script>
 <script src="rival.js"></script>
 <script src="rules.js"></script>
 <script src="render.js"></script>
@@ -190,6 +217,7 @@
 <script src="render-x.js"></script>
 <script src="strike.js"></script>
 <script src="waza.js"></script>
+<script src="present.js"></script>
 <script src="ui.js"></script>
 <script src="nao.js"></script>
 <script src="home.js"></script>
@@ -200,6 +228,7 @@
 <script src="last.js"></script>
 <script src="game.js"></script>
 <script src="acts.js"></script>
+<script src="choice.js"></script>
 <script src="idle.js"></script>
 <script src="result.js"></script>
 <script src="touch.js"></script>

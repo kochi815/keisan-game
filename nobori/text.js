@@ -11,6 +11,16 @@
   function sec2(ms) { return (Math.round(ms / 10) / 100).toFixed(2); }
   function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 
+  // 式の文を、画面の言葉にする：「12/18（やくぶんして）」→「12/18の約分」、「0.6（分数で）」→「0.6を分数に」、「1/2 + 2/3（仮分数で）」→「1/2 + 2/3」（かっこの中の 生の書き方を出さない）
+  function plain(t) {
+    var m = /^(.*?)（(.*)）$/.exec(String(t || ''));
+    if (!m) return t || '';
+    if (/[+−×÷□]/.test(m[1])) return m[1];
+    return m[2] === 'やくぶんして' ? m[1] + 'の約分' : m[2] === '小数で' ? m[1] + 'を小数に' : m[2] === '分数で' ? m[1] + 'を分数に' : m[1];
+  }
+  // 丸ごと覚える式は、答えまで言う：「3.14 × 7 = 21.98」「0.6 = 3/5」
+  function whole(p) { return p.answer && p.text.indexOf('□') < 0 ? p.text.replace(/（.*）$/, '') + ' = ' + p.answer.text : plain(p.text); }
+
   // つつかれたときの ひとこと（学年に関係なく同じ。声のような短い言葉）
   var SAY = {
     usagi: ['ぴょん！', 'くすぐったい', 'えへへ'], neko: ['にゃ？', 'のび〜', 'ころん'], hoshi: ['くるん！', 'キラーン！', 'わわっ'], hikouki: ['ひらり', 'ゆら ゆら', 'くるん'],
@@ -26,10 +36,11 @@
     tapPad: 'すうじを おしてね',             // 吹き出し・キャラクター・式を押した子への案内
     next: 'つぎ',
     // ほめ言葉：KG.Learn.report の word で決める（docs/spec-final.md 3章）。ok は何通りか。copy は ほめない
-    words: { best: 'じぶん さいこう！', swift: 'しんそく！', fast: 'いつもより はやい！', again: 'こんどは せいかい！', kin: 'にた もんだいが できた！', fixed: 'じぶんで なおした！', hint: 'ヒントで とけた！', deep: 'よく かんがえた！', copy: 'つぎは じぶんで' },
+    words: { kiwami: '光の はやさ！！', best: 'じぶん さいこう！', swift: 'しんそく！', fast: 'いつもより はやい！', again: 'こんどは せいかい！', kin: 'にた もんだいが できた！', fixed: 'じぶんで なおした！', hint: 'ヒントで とけた！', deep: 'よく かんがえた！', copy: 'つぎは じぶんで' },
     oks: ['ナイス！', 'せいかい！', 'いいね！', 'その ちょうし！'],
     streak: function (n) { return n + ' れんぞく！'; },
     streakUp: { 1: '10 れんぞく！', 2: '25 れんぞく！', 3: '50 れんぞく！！' },
+    goUp: 'しゅっぱつ！',                     // その子の いちばん最初の1ジャンプ
     dodge: 'よけた！',
     slip: 'おっとっと！',
     back: 'もどった！',
@@ -37,6 +48,10 @@
     clockIs: 'これが とけい！',
     perfectUp: function (m) { return 'ぜんもん せいかい！ +' + num(m) + 'm'; },
     bestLine: 'じぶんの さいこう',
+    // ◆ 自分の記録を こえた瞬間・そのあとの高さの数字の下・つぎの相手（rival.js）
+    recNow: 'しんきろく！', recWas: function (m) { return 'まえの さいこう ' + num(m) + 'm'; }, recUp: function (m) { return 'きろく +' + num(m) + 'm'; }, future: 'みらいの じぶん',
+    // 考えている間に となりへ来る子（guest.js）。急がせない言葉だけ
+    guestHi: ['あそびに きたよ', 'いっしょに 考える', 'どれ どれ？', 'ゆっくりで いいよ'], guestBye: ['またね！', 'やったね！', 'たのしかった！'],
     tokuCount: function (i, n) { return i + ' / ' + n + 'もん'; },
     way: 'つぎの みち',
     ways: { machi: 'まち', okashi: 'おかしの くに', umi: 'うみ', yuki: '雪の 山', mori: 'ほたるの 森', yoru: '夜の まち', uchuu: 'うちゅう' },
@@ -58,18 +73,22 @@
     // 倍率（1歩の大きさ）：画面に いつも出ている札は「×2」だけ。流れ星モードに入ったときだけ、なにが すごいのかを言う
     mult: function (k) { return '×' + k; },
     gearMax: function (k) { return 'ながれぼし！ ' + k + 'ばい！'; },
+    gearOver: function (k, top) { return '×' + k + (top ? '！ いちばん 上！' : '！！'); },
     bigJump: function (n, m) { return n + ' れんぞく 大ジャンプ！'; },
     heatUp: '空が 高く なった！', heatRes: 'つぎは 空が 高く なる！ もんだいも 手ごわいよ',
     // 延長：入るときに決まりを1度だけ、終わるときに わけを言う
     overStart: 'まちがえるまで とべる！',
-    overEnd: function (n, why) { return why === 'timeout' ? n + 'もんめで 時間ぎれ！' : n + 'もん とんだ！'; },
+    overEnd: function (n, why) { return n + 'もん よけいに とんだ！'; },
     overCount: function (n) { return n > 0 ? 'まだ とべる！ ' + n + 'もん' : 'まだ とべる！'; },
     overMax: '空の はしまで とんだ！',
     overHi: function (n) { return n + 'もん！ さいこう きろく！'; },
     clockStop: '考え中',                       // 時計が止まっている（どの問題でも、考えている間）
     helpStop: 'とけい ストップ',               // ヒントのボタンに、はじめの3回だけ添える
     // 遊び方（待機・結果の、道のボタンのとなり）
-    play: { fly: '60びょう', jiku: 'じっくり' }, playSub: { fly: 'とけい あり', jiku: '15もん' },
+    play: { fly: 'とけい あり', jiku: 'とけい なし' }, playSub: { fly: 'どこまで いける？', jiku: 'じっくり 15もん' },
+    slowOff: 'とけいは なしに したよ。じっくり 15もん！',      // はじめての回の とちゅうで、時計なしに きりかえた
+    morning: 'きのうの もんだい',
+    more: 'あそびかた', moreBack: 'もどる',                     // 小2の待機：とっくん・タイムアタック・とけいの ありなし は、この中
     // 分かれ道
     fork: { ask: 'どっちの みちに する？', first: '雲を おして えらんでね', hard: 'むずかしい みち', easy: 'やさしい みち', x3: '×3', gem: '星の かけら' },
     treasure: function (x3) { return x3 ? '星の かけら ゲット！' : '星の かけら！'; },
@@ -89,10 +108,10 @@
         case 'over': return { s: 'まちがえるまで とぶ さいこう！', b: o.n + 'もん！' };
         case 'usualUp': return { s: 'いつもの 高さが のびた！', b: num(o.from) + ' → ' + num(o.to) + 'm' };
         case 'win': return { s: t.ghostName('silver', o.far) + 'を', b: 'こえた！' };
-        case 'clear': return { s: o.text, eq: o.p, b: 'できるように なった！' };
+        case 'clear': return { s: plain(o.text), eq: o.p, b: 'できるように なった！' };
         case 'first': return { s: '', eq: o.p, b: 'はじめて とけた！' };
         case 'again': return { s: '', eq: o.p, b: 'こんどは せいかい！' };
-        case 'kin': return { s: o.of ? o.of + ' に にた' : '', eq: o.of ? null : o.p, b: o.p.text + ' できた！' };
+        case 'kin': return { s: o.of ? plain(o.of) + ' に にた' : '', eq: o.of ? null : o.p, b: plain(o.p.text) + ' できた！' };
         case 'jiku': return { s: 'じっくり', b: 'さいこう きろく！' };
         case 'arrive': return { s: '', b: o.z > 0 ? t.place(o.way, o.z) + 'まで いった！' : 'とびたった！' };
         case 'moon': return { s: 'たびの ゴール', b: t.dests[o.id] + 'に とうちゃく！' };
@@ -106,7 +125,7 @@
     },
     // 高さの下の小さい1行（news.js の cmp）
     cmp: function (o, t) {
-      return o.kind === 'was' ? 'まえの さいこう ' + num(o.m) + 'm' : o.kind === 'near' ? 'さいこうまで あと ' + num(o.m) + 'm！' : o.kind === 'nearDay' ? t.ghostName('silver', o.far) + 'まで あと ' + num(o.m) + 'm！' : 'さいこう ' + num(o.m) + 'm';
+      return o.kind === 'was' ? '+' + num(o.d) + 'm！（まえ ' + num(o.m) + 'm）' : o.kind === 'near' ? 'さいこうまで あと ' + num(o.m) + 'm！' : o.kind === 'nearDay' ? t.ghostName('silver', o.far) + 'まで あと ' + num(o.m) + 'm！' : 'さいこう ' + num(o.m) + 'm';
     },
     // 一発 9・じぶんで なおした 2（できた数で言う。o ＝ 結果の first1・fixed・hint・n）
     count: function (o) { var a = []; if (o.first1 > 0) a.push('1かいで せいかい ' + o.first1); if (o.fixed > 0) a.push('なおした ' + o.fixed); if (o.hint > 0) a.push('ヒントで ' + o.hint); return a.length ? a.join('・') : o.n + 'もん といた'; },
@@ -137,7 +156,7 @@
     goal2: function (o, t) {
       switch (o.kind) {
         case 'chara': return { s: t.charas[o.id] + 'が なかまに なる！', b: 'つぎの 1回で！' };
-        case 'deco': return { s: o.name, b: o.own ? 'じぶんで ' + o.own + 'もん とくと もらえる！' : o.left <= 1 ? 'つぎの 1回で もらえる！' : 'あと ' + o.left + '回で もらえる！' };
+        case 'deco': return { s: o.name, b: o.fix ? o.fix + 'もん なおすと もらえる！' : o.own ? 'じぶんで ' + o.own + 'もん とくと もらえる！' : o.left <= 1 ? 'つぎの 1回で もらえる！' : 'あと ' + o.left + '回で もらえる！' };
         case 'zone': return { s: 'つぎの ' + t.place(o.way, o.z) + 'まで', b: 'あと ' + num(o.m) + 'm！' };
         case 'charaFar': return { s: t.charas[o.id] + 'が なかまに なるまで', b: 'あと ' + o.left + '回くらい' };
         case 'tabi': return { s: 'たびの つぎの 星 ' + t.dests[o.id] + 'まで', b: 'あと ' + o.left + '回くらい' };
@@ -162,7 +181,7 @@
     pickTitle: 'だれと とぶ？',
     // えらぶ画面の小さい1行と、つつかれたときの ひとこと（3とおりを順に。moves.js の poke と同じ順）
 // 得意（1人に1つ。tune.js の TRAIT。高さの差は 5% 以内）
-    traits: { usagi: 'スタートが とくい', neko: '1回だけ おちない', hikouki: 'じっくりが とくい', hoshi: '×4が 1回 きえない', penguin: 'さいごに つよい', kitsune: 'よけると 高く とぶ', doragon: 'むずかしい みちに つよい', glider: 'まだ とべる！が 長い', rocket: '大ジャンプが 高い' },
+    traits: { usagi: 'スタートが とくい', neko: '1回だけ おちない', hikouki: 'じっくりが とくい', hoshi: '1回だけ ×が へらない', penguin: 'さいごに つよい', kitsune: 'よけると 高く とぶ', doragon: 'むずかしい みちに つよい', glider: 'まだ とべる！が 長い', rocket: '大ジャンプが 高い' },
     pokeSay: SAY,
     meters: function (m) { return num(m); },
 
@@ -174,9 +193,11 @@
     dock: { quit: 'おわる', toku: 'とっくん', drills: 'タイムアタック', zukan: 'ずかん・かざり' },
     tabs: { zukan: 'ずかん', chara: 'キャラ', deco: 'かざり' },
     // ---- かざり（着せかえ。artdeco.js）と「もらった！」（present.js）
-    slots: { head: 'あたま', neck: 'くび', tail: 'とんだ あと' }, decoNone: 'なし', decoNext: 'つぎで！', decoLeft: function (n) { return 'あと ' + n + '回'; },
+    slots: { head: 'あたま', neck: 'くび', tail: 'とんだ あと' }, slotsRide: { head: '先・つばさ・マーク', neck: '体の 色', tail: 'うしろの 火' }, decoNone: 'なし', decoNext: 'つぎで！', decoLeft: function (n) { return 'あと ' + n + '回'; },
+    restSay: 'もう1回！を おすと つぎの 空へ',
+    mores: { fly: ['とけい あり', 'どこまで いける？'], jiku: ['とけい なし', 'じっくり 15もん'], toku: ['とっくん', 'けいさんを えらんで 15もん'], drills: ['タイムアタック', 'じぶんの きろくと しょうぶ'] },
     decoGem: '星の かけらを ひろうと 早く もらえるよ', decoAll: 'ぜんぶ あつめた！',
-    got: { deco: 'もらった！', chara: 'なかまに なった！', zoo: 'みつけた！', moon: 'とうちゃく！' }, gotNext: 'つぎは', gotGo: 'つぎへ', flyWith: 'この子で とぶ！', gotLater: 'あとで',
+    got: { deco: 'もらった！', chara: 'なかまに なった！', zoo: 'みつけた！', moon: 'とうちゃく！' }, gotNext: 'つぎは', gotGo: 'つぎへ', flyWith: 'この子で とぶ！', wearIt: 'つける！', gotLater: 'あとで',
     // ---- とっくん（自分で選ぶ。toku.js）
     toku: { auto: 'おまかせ', kuku2: '2のだん', kuku3: '3のだん', kuku4: '4のだん', kuku5: '5のだん', kuku6: '6のだん', kuku7: '7のだん', kuku8: '8のだん', kuku9: '9のだん', kuku: '6〜9のだん', borrow: 'くり下がり', carry: 'くり上がり', div: 'わり算' },
     tokuEx: { auto: 'いろいろ まぜて', kuku: '7×8', borrow: '43 − 8', carry: '38 + 7', div: '56 ÷ 7' },
@@ -271,10 +292,11 @@
     againHint: '答えたら もう1回！',
     tapPad: '数字を押してね',
     next: '次',
-    words: { best: '自己最速！', swift: '神速！', fast: 'いつもより速い！', again: '今度は正解！', kin: '同じ型が できた！', fixed: '自分で直した！', hint: 'ヒントで解けた！', deep: 'よく考えた！', copy: '' },
+    words: { kiwami: '極！！', best: '自己最速！', swift: '神速！', fast: 'いつもより速い！', again: '今度は正解！', kin: '同じ型が できた！', fixed: '自分で直した！', hint: 'ヒントで解けた！', deep: 'よく考えた！', copy: '' },
     oks: ['ナイス！', 'よし！', '正解！', 'その調子！'],
     streak: function (n) { return n + ' 連続！'; },
     streakUp: { 1: '10 連続！', 2: '25 連続！', 3: '50 連続！！' },
+    goUp: '発進！',
     dodge: 'かわした！',
     slip: 'おっと！',
     back: '取りもどした！',
@@ -282,6 +304,8 @@
     clockIs: 'これが 残り時間',
     perfectUp: function (m) { return '全問正解！ +' + num(m) + 'm'; },
     bestLine: '自己ベスト',
+    recNow: '新記録！', recWas: function (m) { return '前の記録 ' + num(m) + 'm'; }, recUp: function (m) { return '記録 +' + num(m) + 'm'; }, future: '未来の自分',
+    guestHi: ['どれどれ？', '遊びに来たよ', 'いっしょに考えるよ', 'ゆっくりでいいよ'], guestBye: ['またね！', 'やったね！', '楽しかった！'],
     tokuCount: function (i, n) { return i + ' / ' + n + '問'; },
     way: '次のコース',
     ways: { machi: '町', okashi: 'おかしの国', umi: '海', yuki: '雪山', mori: 'ほたるの森', yoru: '夜の街', uchuu: '宇宙港' },
@@ -301,16 +325,22 @@
     secs: function (ms) { return sec1(ms) + '秒'; },
     mult: function (k) { return '×' + k; },
     gearMax: function (k) { return '流れ星モード ' + k + '倍！'; },
+    gearOver: function (k, top) { return '×' + k + (top ? '！ 限界突破！' : '！！'); },
     bigJump: function (n, m) { return n + '連続 大ジャンプ！'; },
     heatUp: '空が 高くなった！', heatRes: '次は 空が高くなる！ 問題も手ごわいぞ',
     overStart: 'まちがえるまで 飛べる！',
-    overEnd: function (n, why) { return why === 'timeout' ? n + '問目で 時間切れ！' : n + '問 飛んだ！'; },
+    overEnd: function (n, why) { return '延長で ' + n + '問 飛んだ！'; },
     overCount: function (n) { return n > 0 ? '延長 ' + n + '問！' : '延長！ まだ飛べる！'; },
     overMax: '空の果てまで飛んだ！',
     overHi: function (n) { return '延長 ' + n + '問！ 最高記録！'; },
     clockStop: '考え中',
     helpStop: '時計 ストップ',
-    play: { fly: '60秒', jiku: 'じっくり' }, playSub: { fly: '時計あり', jiku: '15問' },
+    play: { fly: '時計あり', jiku: '時計なし' }, playSub: { fly: 'どこまで行ける？', jiku: 'じっくり15問' },
+    slowOff: '時計は 外したよ。じっくり15問で行こう！',
+    morning: 'きのうの問題',
+    more: '遊び方', moreBack: 'もどる',
+    // むずかしさ（自分で選ぶ。KG.Learn.setLevel。小5だけ）
+    lvTitle: 'むずかしさ', lv: { auto: 'おまかせ', hard: 'むずかしい', exam: '受験' }, lvSay: { auto: '正解が続くと 手ごわくなる', hard: '通分・逆算・3.14が ふえる', exam: '塾の計算テストと 同じ計算が 半分以上' },
     fork: { ask: 'どっちの道へ？', first: '雲を押して選ぼう', hard: 'むずかしい道', easy: 'やさしい道', x3: '×3', gem: '星のかけら' },
     treasure: function (x3) { return x3 ? '星のかけら ゲット！' : '星のかけら！'; },
     form: '下の数 →「分の」→ 上の数',
@@ -328,10 +358,10 @@
         case 'over': return { s: '延長の 最高記録！', b: o.n + '問！' };
         case 'usualUp': return { s: 'いつもの高さが のびた！', b: num(o.from) + ' → ' + num(o.to) + 'm' };
         case 'win': return { s: t.ghostName('silver', o.far) + 'に', b: '勝ち！ +' + num(o.m) + 'm' };
-        case 'clear': return { s: o.text, eq: o.p, b: 'こくふく！' };
+        case 'clear': return { s: plain(o.text), eq: o.p, b: 'こくふく！' };
         case 'first': return { s: '', eq: o.p, b: '初めて解けた！' };
         case 'again': return { s: '', eq: o.p, b: '今度は正解！' };
-        case 'kin': return { s: o.of ? o.of + ' と同じ型' : '', eq: o.of ? null : o.p, b: o.p.text + ' できた！' };
+        case 'kin': return { s: o.of ? plain(o.of) + ' と同じ型' : '', eq: o.of ? null : o.p, b: plain(o.p.text) + ' できた！' };
         case 'jiku': return { s: 'じっくり', b: '最高記録！' };
         case 'arrive': return { s: '', b: o.z > 0 ? t.place(o.way, o.z) + 'まで行った！' : '出発！' };
         case 'moon': return { s: '旅のゴール', b: t.dests[o.id] + 'に とうちゃく！' };
@@ -344,7 +374,7 @@
       return null;
     },
     cmp: function (o, t) {
-      return o.kind === 'was' ? 'これまでの自己ベスト ' + num(o.m) + 'm' : o.kind === 'near' ? '自己ベストまで あと ' + num(o.m) + 'm！' : o.kind === 'nearDay' ? t.ghostName('silver', o.far) + 'まで あと ' + num(o.m) + 'm！' : '自己ベスト ' + num(o.m) + 'm';
+      return o.kind === 'was' ? '+' + num(o.d) + 'm！（前 ' + num(o.m) + 'm）' : o.kind === 'near' ? '自己ベストまで あと ' + num(o.m) + 'm！' : o.kind === 'nearDay' ? t.ghostName('silver', o.far) + 'まで あと ' + num(o.m) + 'm！' : '自己ベスト ' + num(o.m) + 'm';
     },
     count: function (o) { var a = []; if (o.first1 > 0) a.push('一発 ' + o.first1); if (o.fixed > 0) a.push('自分で直した ' + o.fixed); if (o.hint > 0) a.push('ヒントで ' + o.hint); return a.length ? a.join('・') : o.n + '問 解いた'; },
     countUnit: function (n) { return '/ ' + n + '問'; },
@@ -371,7 +401,7 @@
     goal2: function (o, t) {
       switch (o.kind) {
         case 'chara': return { s: t.charas[o.id] + 'が仲間になる！', b: '次の1回で！' };
-        case 'deco': return { s: o.name, b: o.own ? '自分で' + o.own + '問 解くと もらえる！' : o.left <= 1 ? '次の1回で もらえる！' : 'あと' + o.left + '回で もらえる！' };
+        case 'deco': return { s: o.name, b: o.fix ? o.fix + '問 直すと もらえる！' : o.own ? '自分で' + o.own + '問 解くと もらえる！' : o.left <= 1 ? '次の1回で もらえる！' : 'あと' + o.left + '回で もらえる！' };
         case 'zone': return { s: '次の ' + t.place(o.way, o.z) + 'まで', b: 'あと ' + num(o.m) + 'm！' };
         case 'charaFar': return { s: t.charas[o.id] + 'が仲間になるまで', b: 'あと' + o.left + '回くらい' };
         case 'tabi': return { s: '旅の次の星 ' + t.dests[o.id] + 'まで', b: 'あと' + o.left + '回くらい' };
@@ -393,7 +423,7 @@
     zones: { town: '出発', cloud: '雲の上', sunset: '高い空', stars: '星空', aurora: '宇宙', moon: 'ゴールの星' },
     charas: { usagi: 'うさぎ', neko: 'ねこ', hikouki: '紙ひこうき', hoshi: '流れ星', penguin: 'ペンギン', kitsune: 'きつね', doragon: 'ドラゴン', glider: 'スターグライダー', rocket: 'ロケット' },
     pickTitle: 'だれと飛ぶ？',
-    traits: { usagi: 'スタートが得意', neko: '1回だけ落ちない', hikouki: 'じっくりの問題が得意', hoshi: '×4が1回だけ消えない', penguin: '最後の10秒に強い', kitsune: 'かわすと高く飛ぶ', doragon: 'むずかしい道に強い', glider: '延長の時間が長い', rocket: '大ジャンプが高い' },
+    traits: { usagi: 'スタートが得意', neko: '1回だけ落ちない', hikouki: 'じっくりの問題が得意', hoshi: '1回だけ ×が減らない', penguin: '最後の10秒に強い', kitsune: 'かわすと高く飛ぶ', doragon: 'むずかしい道に強い', glider: '延長の時間が長い', rocket: '大ジャンプが高い' },
     pokeSay: SAY,
     meters: function (m) { return num(m); },
 
@@ -403,14 +433,16 @@
     dests: { moon: '月', mars: '火星', jupiter: '木星', saturn: '土星', uranus: '天王星', neptune: '海王星', galaxy: 'アンドロメダ銀河' },
     dock: { quit: '終わる', toku: '特訓', drills: 'タイムアタック', zukan: 'ずかん・かざり' },
     tabs: { zukan: 'ずかん', chara: 'キャラ', deco: 'かざり' },
-    slots: { head: '頭', neck: '首', tail: '飛んだあと' }, decoNone: 'なし', decoNext: '次で！', decoLeft: function (n) { return 'あと' + n + '回'; },
+    slots: { head: '頭', neck: '首', tail: '飛んだあと' }, slotsRide: { head: '機首・翼・ステッカー', neck: '機体の色', tail: '噴射の炎' }, decoNone: 'なし', decoNext: '次で！', decoLeft: function (n) { return 'あと' + n + '回'; },
     decoGem: '星のかけらを拾うと、早くもらえる', decoAll: '全部 集めた！',
-    got: { deco: 'もらった！', chara: '仲間になった！', zoo: '見つけた！', moon: '到着！' }, gotNext: '次は', gotGo: '次へ', flyWith: 'この子で飛ぶ！', gotLater: 'あとで',
-    toku: { auto: 'おまかせ', dec: '小数・整数', pi: '3.14', frac: '分数', ratio: '割合と比', inv: '逆算と順序', trick: 'くふう計算' },
-    tokuEx: { auto: 'いろいろ混ぜて', dec: '2.4 × 0.5', pi: '3.14 × 8', frac: '1/2 + 1/3', ratio: '800の25%', inv: '(□ − 2) × 5 = 40', trick: '25 × 28' },
+    got: { deco: 'もらった！', chara: '仲間になった！', zoo: '見つけた！', moon: '到着！' }, gotNext: '次は', gotGo: '次へ', flyWith: 'この子で飛ぶ！', wearIt: '付ける！', gotLater: 'あとで',
+    toku: { auto: 'おまかせ', dec: '小数・整数', pi: '3.14', frac: '分数', ratio: '割合と比', inv: '逆算', trick: 'くふう計算' },
+    tokuEx: { auto: 'いろいろ混ぜて', dec: '2.4 × 0.5', pi: '3.14 × 8', frac: '1/2 + 1/3', ratio: '□の20%は30', inv: '(□ − 2) × 5 = 40', trick: '25 × 28' },
     tkTitle: '特訓',
     tokuHint: function (name) { return '答えたら ' + name + 'の特訓！'; },
     tkSub: '選んだ計算を15問。時計なし',
+    tokuAvg: function (a, b) { return '1問平均 ' + sec1(a) + ' → ' + sec1(b) + '秒'; },
+    kiwami: '極',
     tkOld: 'ひさしぶり',
     tkNow: '今これ',
     back: 'もどる',
@@ -511,6 +543,6 @@
 
   NB.Text = {
     get: function (grade) { return grade >= 4 ? KANJI : KANA; },
-    num: num, sec2: sec2,
+    num: num, sec2: sec2, plain: plain, whole: whole,
   };
 })();

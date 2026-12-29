@@ -213,6 +213,66 @@
 /* 助けが出た・まちがえた：敵が まっている。線は止まったまま青く、ふちも青く */
 .zb-panel.zb-hold { box-shadow: inset 0 0 0 4px #4aa8ff, 0 5px 0 #0c1034; }
 
+/* 「どっちを 切る？」：式のパネルに 2まいの札。上＝大物（金）、下＝群れ（青）。押すか、そのまま答えを打って えらぶ */
+.zb-picks {
+  position: absolute;
+  left: 8px; right: 8px; top: 8px; bottom: 8px;
+  display: none;
+  flex-direction: column;
+}
+.zb-panel.zb-picking { box-shadow: inset 0 0 0 4px #ffe45c, 0 5px 0 #0c1034; }
+.zb-panel.zb-picking .zb-picks { display: flex; }
+.zb-panel.zb-picking .zb-eq { visibility: hidden; }
+
+.zb-pickc {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0 12px 0 6px;
+  border: 0;
+  border-radius: 14px;
+  color: #1b2050;
+  background: linear-gradient(180deg, #fff3b0, #ffd23c);
+  box-shadow: 0 0 0 3px #1b2050, 0 4px 0 3px #0c1034;
+  font-family: var(--kg-font-round);
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+  outline: none;
+}
+.zb-pickc.zb-pick-b { margin-top: 10px; background: linear-gradient(180deg, #e8f0ff, #a9c2ff); }
+.zb-pickc.kg-pressed { filter: brightness(0.9); }
+.zb-pickc canvas { flex: none; width: calc(var(--kg-u) * 58); height: calc(var(--kg-u) * 58); }
+.zb-pickc > span {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 92%;
+  display: flex;
+  align-items: center;
+  margin-left: 8px;
+  font-size: calc(var(--kg-u) * 40);
+  line-height: 1.08;
+  white-space: nowrap;
+  --kg-problem-ink: #1b2050;
+}
+.zb-pickc > span > * { flex: none; }
+.zb-pickc i { margin-left: 8px; padding: 2px 7px; border-radius: 9px; background: #1b2050; color: #ffffff; font-style: normal; font-size: calc(var(--kg-u) * 17); line-height: 1.3; }
+.zb-pickc > em {
+  position: absolute;
+  right: 8px;
+  top: -3px;
+  padding: 2px 9px;
+  border-radius: 0 0 9px 9px;
+  background: #e8362a;
+  color: #ffffff;
+  font-style: normal;
+  font-size: calc(var(--kg-u) * 16);
+  line-height: 1.3;
+}
+
 /* 必殺技：戦場の左下（主人公や式から はなれた所）。いきおいが満タンのときだけ、ぽんと出る */
 .zb-waza {
   position: absolute;
@@ -351,6 +411,16 @@
   color: #ffffff;
 }
 
+/* 極（めったに出ない速さ）が出た回だけ */
+.zb-res-kiwa {
+  margin-left: 10px;
+  padding: 1px 10px 2px;
+  border-radius: 10px;
+  background: #7a2ae0;
+  box-shadow: 0 0 0 2px #d8a0ff;
+  font-style: normal;
+}
+
 .zb-res-may {
   min-height: calc(var(--kg-u) * 22);
   padding: 0 8px;
@@ -368,6 +438,18 @@
   --kg-btn-lo: #c43a2e;
   --kg-btn-edge: #7c1a30;
   --kg-btn-ink: #ffffff;
+}
+
+/* おうかんまで あと少しの回：地図へ行く回（国を取った）でも、もう1回 ねらえる（金の小さいボタン） */
+.zb-res-btns .zb-aims {
+  --kg-btn-hi: #fff0a8;
+  --kg-btn-bg: #ffd23c;
+  --kg-btn-lo: #f0a91c;
+  --kg-btn-edge: #a8690c;
+  --kg-btn-ink: #4a2408;
+  font-size: calc(var(--kg-u) * 21);
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
 .zb-res-top {
@@ -392,6 +474,66 @@
 .zb-res-stars b {
   font-weight: normal;
   font-variant-numeric: tabular-nums;
+}
+
+/* 自己ベスト：星の数の所が 金の枠に（1行目＝赤い札と★、2行目＝「前 3,903 → 7,860」と回る数）。見出しとは べつの場所なので、全問正解・王冠と重なっても 両方見える */
+.zb-best-tag { display: none; }
+.zb-best-prev { display: none; }
+
+.zb-res-top.zb-best {
+  flex-wrap: wrap;
+  row-gap: 0;
+  margin-top: calc(var(--kg-u) * 4);
+  padding: calc(var(--kg-u) * 5) 10px calc(var(--kg-u) * 3);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #4a2a8c 0%, #30206c 100%);
+  box-shadow: inset 0 0 0 4px #ffc93c, 0 0 22px 2px rgba(255, 201, 60, 0.4);
+  animation: zb-best 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.5) 0.2s both;
+}
+
+.zb-res-top.zb-best .zb-best-tag {
+  display: block;
+  order: 1;
+  padding: 0.05em 0.7em 0.1em;
+  border-radius: 10px;
+  font-family: var(--kg-font-impact);
+  font-style: normal;
+  font-size: calc(var(--kg-u) * 25);
+  line-height: 1.35;
+  white-space: nowrap;
+  color: #ffffff;
+  background: #e8362a;
+  box-shadow: 0 0 0 3px #ffffff;
+  transform: rotate(-3deg);
+}
+
+.zb-res-top.zb-best .zb-res-s3 { order: 2; }
+
+.zb-res-top.zb-best .zb-res-stars {
+  order: 3;
+  flex: 0 0 100%;
+  min-width: 0;
+  justify-content: center;
+  font-size: calc(var(--kg-u) * 60);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.zb-res-top.zb-best .zb-res-stars > * { flex: none; }
+
+.zb-res-top.zb-best .zb-best-prev {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.5em;
+  color: #cfc4ff;
+}
+
+.zb-res-top.zb-best .zb-best-prev::after {      /* やじるし */
+  content: '';
+  margin: 0 0.4em 0 0.5em;
+  border: 0.42em solid transparent;
+  border-left: 0.62em solid #ffe45c;
+  border-right: 0;
 }
 
 .zb-star {
@@ -624,12 +766,52 @@
   --kg-btn-size: max(17px, calc(var(--kg-u) * 20));
 }
 
+/* 大きいボタンの行：ふだんは1つ。強敵に はじめて会える回だけ、同じ大きさの2つ */
+.zb-res-bigs,
+.zb-gos {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.zb-res-bigs {
+  flex: 1 1 0;
+  min-height: 92px;
+  max-height: calc(var(--kg-vh) * 0.34);
+}
+
+/* 強敵のボタン（結果・地図で同じ形）：赤・大王の顔・ことば・名前 */
+.zb-foe-btn {
+  --kg-btn-hi: #ff8a5c;
+  --kg-btn-bg: #e8453a;
+  --kg-btn-lo: #b82a34;
+  --kg-btn-edge: #7c1a30;
+  --kg-btn-ink: #ffffff;
+  --kg-btn-glow: rgba(255, 110, 70, 0.5);
+  text-shadow: 0 2px 0 #7c1a30;
+}
+
+.zb-foe-btn canvas {
+  flex: 0 1 auto;
+  width: calc(var(--kg-u) * 96);
+  height: calc(var(--kg-u) * 96);
+  min-height: 0;
+  margin-bottom: calc(var(--kg-u) * 2);
+  object-fit: contain;
+}
+
+.zb-foe-btn small.zb-left { color: #fff27a; font-family: var(--kg-font-pop); font-size: calc(var(--kg-u) * 24); opacity: 1; }
+#retryFace { width: calc(var(--kg-u) * 84); height: calc(var(--kg-u) * 84); }
+.zb-two .zb-foe-btn { --kg-btn-size: calc(var(--kg-u) * 33); }
+
 .zb-retry {
   flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
   flex-direction: column;
   gap: 0;
   min-height: 92px;
-  max-height: calc(var(--kg-vh) * 0.34);
   padding-left: 0.2em;
   padding-right: 0.2em;
   --kg-btn-size: calc(var(--kg-u) * 54);
@@ -680,20 +862,66 @@
 .zb-nao .kg-naoshi-row { border-top-color: rgba(27, 32, 80, 0.16); font-size: 1.2em; }
 .zb-nao .kg-naoshi-mark { color: #1f9a5a; }
 
-/* なおしの画面に立つ主人公（nao.js） */
-.zb-nao-hero {
+/* なおしの画面：左は 合戦の絵（戦場の Canvas）が そのまま見える。式の札は 上に小さく2列、右の列だけ いつもの色で ふさぐ */
+.zb .kg-nao { background: transparent; }
+.zb .kg-nao-side { background: linear-gradient(180deg, #252d78 0%, #1b2160 55%, #141a4a 100%); }
+.zb .kg-nao-title { text-shadow: 0 0 6px #141a4a, 0 3px 0 #141a4a, 0 0 12px #141a4a; }
+.zb .kg-nao-cards { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.zb .kg-nao[data-n="1"] .kg-nao-cards { grid-template-columns: 1fr; width: 60%; margin-left: auto; margin-right: auto; }
+.zb .kg-nao .kg-nao-card { height: calc(var(--kg-u) * 58); min-width: 0; padding: 0 calc(var(--kg-u) * 8) 0 calc(var(--kg-u) * 16); border-radius: calc(var(--kg-u) * 16); background: rgba(28, 34, 100, 0.86); }
+.zb .kg-nao .kg-nao-card.kg-now { background: rgba(62, 72, 176, 0.95); }
+.zb .kg-nao .kg-nao-card.kg-done { background: rgba(150, 96, 20, 0.92); }
+.zb .kg-nao .kg-nao-card-eq { font-size: calc(var(--kg-u) * 29); opacity: 0.8; }
+.zb .kg-nao .kg-nao-star { width: calc(var(--kg-u) * 42); height: calc(var(--kg-u) * 42); }
+.zb .kg-nao-word { justify-content: flex-end; padding-bottom: calc(var(--kg-u) * 8); text-shadow: 0 0 8px #141a4a, 0 3px 0 #141a4a, 0 0 16px #141a4a; }
+.zb.zb-naoing .zb-nao,
+.zb.zb-naoing .zb-result { visibility: hidden; }
+
+/* ------------------------------------------------------------------ もらった！（present.js） */
+
+.zb-present {
   position: absolute;
-  right: 2%;
-  bottom: 0;
-  width: 44%;
-  height: 66%;                 /* 主人公の大きさは このうちの 40/66（nao.js の TALL）。上は 武器の ための空き */
+  left: 0;
+  top: 0;
+  z-index: 45;
+  display: none;
+  width: 100%;
+  height: 100%;
+  background: #1c2264;
+}
+
+.zb-present.zb-on { display: block; }
+
+.zb-present > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ボタンは、絵を見せてから（0.7秒）。テンキーのあった右の列より、まん中に */
+.zb-pre-acts {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--kg-u) * 16 + var(--kg-safe-b, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 22);
+  width: 100%;
+  opacity: 0;
   pointer-events: none;
 }
 
-.zb .kg-nao-cards { position: relative; z-index: 1; }
-.kg-nao[data-side="left"] .zb-nao-hero { right: auto; left: 2%; }
-.zb .kg-nao-word { padding-right: 40%; }
-.zb .kg-nao[data-side="left"] .kg-nao-word { padding-right: 0; padding-left: 40%; }
+.zb-present.zb-ready .zb-pre-acts {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.16s;
+}
+
+.zb-pre-acts .kg-btn { min-width: calc(var(--kg-u) * 260); min-height: calc(var(--kg-u) * 78); }
+.zb-pre-acts .kg-btn-small { position: absolute; right: calc(50% + var(--kg-u) * 156); min-width: calc(var(--kg-u) * 130); min-height: max(52px, calc(var(--kg-u) * 58)); }
 
 /* ------------------------------------------------------------------ 主人公えらび（はじめに1回だけ） */
 
@@ -747,22 +975,18 @@
   flex-direction: column;
   align-items: center;
   margin: 0;
-  padding: 10px 6px 16px;
+  padding: 8px 8px 14px;
   border: 0;
   border-radius: 28px;
   font: inherit;
   color: #1b2050;
-  background: linear-gradient(180deg, #dff0ff 0%, #a9c8ff 62%, #ffffff 62.5%);
-  box-shadow: inset 0 0 0 5px #ffffff, 0 8px 0 #0c1034;
+  background: #ffffff;
+  box-shadow: 0 8px 0 #0c1034;
   outline: none;
   -webkit-appearance: none;
   appearance: none;
   transition: transform 0.16s ease-out, opacity 0.2s;
 }
-
-.zb-hero:nth-child(1) { background: linear-gradient(180deg, #ffe6f0 0%, #ffb3cf 62%, #ffffff 62.5%); }
-.zb-hero:nth-child(3) { background: linear-gradient(180deg, #fff3d6 0%, #ffd08a 62%, #ffffff 62.5%); }
-.zb-hero:nth-child(4) { background: linear-gradient(180deg, #9a8ae0 0%, #5a4ab0 62%, #ffffff 62.5%); }
 
 .zb-hero canvas {
   flex: 1 1 0;

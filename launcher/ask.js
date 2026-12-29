@@ -1,31 +1,34 @@
 /*
- * 人ちがいの確認：あおい・ゆきの名前で、その日 はじめてゲームに入る前に1回だけ「あおいで あそぶよ！」と大きな絵と名前で見せる（「ちがう」で「だれが あそぶ？」へ）。
- *   KG.LauncherAsk.need(profile, now)          いま聞くか
- *   KG.LauncherAsk.open(host, profile, { yes, no, sfx })   画面いっぱいに出す
- *   KG.LauncherAsk.forget(id)                  聞いた印を消す（おうちの人ページで きょうの分を なかったことに したあと。もう一度 聞く）
+ * 人ちがいの確認「あおいで あそぶよ！」（大きな絵と名前。「ちがう」で「だれが あそぶ？」へ）。
+ * 聞くのは、前の人のホームが そのまま開いていたときだけ：名前を押して入ってきた子には聞かない（「さっき押したじゃん」と、3人が いやがった）。
+ *   KG.LauncherAsk.sure(id)                    いま遊ぶのは この子と分かった（名前を押した・「あそぶ！」を押した）
+ *   KG.LauncherAsk.unsure()                    分からなくなった（開き直し・10分以上 だれも さわらなかった・きょうの分を なかったことに した）
+ *   KG.LauncherAsk.fromGame(now)               このページは、たったいま ゲームから もどってきて開いたか（launcher/away.js の印。1回読んだら消す）
+ *   KG.LauncherAsk.need(profile)               いま聞くか
+ *   KG.LauncherAsk.open(host, profile, { yes, no })   画面いっぱいに出す
  *
  * ここで決めたこと:
- * - 友だちが かわいい星（あおい）を押して遊び、あおいの主人公と絵にっきが かわった（「あおいちゃん ですか？ って きいてほしい」）。名前を押した所でなく、ゲームに入る所で聞く：
- *   ホームや ノートを見るだけなら、だれの記録も かわらない。
- * - うるさくしない：1日1回。ただし、そのあとに「ともだち」が遊んだ日は、もう1回だけ聞く（友だちが来ている日に いちばん まちがえる）。
- * - ともだちは聞かない（日が変わると学年えらびが出る）。
- * - 印は この iPad の控え（localStorage の kg1:launcher）に置く。その子の保存には書かない（「きょうの分を なかったことに」しても残らないように）。
+ * - 分かっている間 ＝ 名前を押してから、だれも さわらない時間が 10 分に届くまで。ゲームへ行って もどってきても続く（もどってきた印は、ゲームのページを出るときに away.js が付ける。ゲームの中で10分以上 さわらなかった回には付かない）。
+ *   印が無いのに その人のホームから始まったとき（iPadOS が読み直した・控えのURLから開いた）は「開き直し」なので聞く。
+ * - 友だちに かすときは、ホームの「ともだちに かす」（学年えらびへ）。ともだちは聞かない（かすとき・日が変わったときに 学年えらびが出る）。
+ * - 聞くのは名前を押した所でなく、ゲームに入る所：ホームや ノートを見るだけなら、だれの記録も かわらない。
  */
 (function () {
   'use strict';
   var KG = (globalThis.KG = globalThis.KG || {});
-  var A = (KG.LauncherAsk = {}), PREF = 'kg1:launcher';
-  function read() { try { var p = JSON.parse(localStorage.getItem(PREF)); return p && typeof p === 'object' ? p : {}; } catch (e) { return {}; } }
-  function write(p) { try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* 残せない設定：毎回 聞くことになる */ } }
-  function guestLast() { try { var a = KG.Store.load('guest').sessions || [], x = a[a.length - 1]; return x && x.t > 0 ? x.t : 0; } catch (e) { return 0; } }
+  var A = (KG.LauncherAsk = {}), IDLE = 10 * 60000, FROM = 'kg1:launcher:from', FRESH = 30000;      // FROM は launcher/away.js と同じ名前（sessionStorage）
+  var who = '', last = Date.now();
 
-  A.need = function (profile, now) {
-    if (!profile || profile.id === 'guest') return false;
-    var t = (read().ask || {})[profile.id];
-    return !(t > 0) || KG.Growth.util.dayKey(t) !== KG.Growth.util.dayKey(now) || guestLast() > t;
+  A.sure = function (id) { who = id; last = Date.now(); };
+  A.unsure = function () { who = ''; };
+  A.need = function (profile) { return !!profile && profile.id !== 'guest' && who !== profile.id; };
+  A.fromGame = function (now) {
+    var t = 0;
+    try { t = +sessionStorage.getItem(FROM); sessionStorage.removeItem(FROM); } catch (e) { /* 使えない設定：毎回 聞くことになる */ }
+    return t > 0 && now - t >= 0 && now - t < FRESH;
   };
-  function done(id) { var p = read(); p.ask = p.ask || {}; p.ask[id] = Date.now(); write(p); }
-  A.forget = function (id) { var p = read(); if (p.ask) { delete p.ask[id]; write(p); } };
+  // 10分以上 さわらなかった：つぎにゲームへ入るときに聞く（その1回目のタッチが ゲームのカードでも、先にここを通る）
+  window.addEventListener('pointerdown', function () { var now = Date.now(); if (now - last >= IDLE || now < last - 60000) A.unsure(); last = now; }, true);
 
   A.open = function (host, profile, o) {
     var P = KG.Platform, Art = KG.LauncherArt, TX = KG.LauncherText, G = profile.grade, name = KG.Away.nameOf(profile), offs = [];
@@ -38,7 +41,7 @@
     no.appendChild(pi); no.appendChild(h('span', '', TX.t('askNo', G)));
     function close() { offs.forEach(function (f) { f(); }); if (box.parentNode) box.parentNode.removeChild(box); P.tapGuard(300); }
     offs.push(P.onTap(box, function () {}, { sound: false }));       // うしろの画面を押させない
-    offs.push(P.onTap(yes, function () { done(profile.id); close(); o.yes(); }, { sound: false }));
+    offs.push(P.onTap(yes, function () { A.sure(profile.id); close(); o.yes(); }, { sound: false }));
     offs.push(P.onTap(no, function () { close(); o.no(); }, { sound: false }));
     row.appendChild(no); row.appendChild(yes);
     card.appendChild(em); card.appendChild(h('b', '', TX.t('ask', G, { n: name }))); card.appendChild(h('p', '', TX.t('askSub', G, { n: name }))); card.appendChild(row);

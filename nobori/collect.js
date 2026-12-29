@@ -45,16 +45,16 @@
   //   need の数は、2週間（1日3回）で全部は そろわないように置いた。腕前（clean・combo・over）なら、はじめの日からでも会える
   var ZOO = [
     { id: 'bird', way: 'machi', tier: 0, kind: 'reach' }, { id: 'rainbow', way: 'machi', tier: 1, kind: 'reach' },
-    { id: 'ice', way: 'okashi', tier: 1, kind: 'reach' }, { id: 'gumi', way: 'okashi', tier: 2, kind: 'visits', need: 4 }, { id: 'balloon', way: 'okashi', tier: 2, kind: 'combo', need: 20 }, { id: 'konpei', way: 'okashi', tier: 4, kind: 'clean' }, { id: 'purin', way: 'okashi', tier: 5, kind: 'over', need: 8 },
+    { id: 'ice', way: 'okashi', tier: 1, kind: 'reach' }, { id: 'gumi', way: 'okashi', tier: 2, kind: 'visits', need: 4 }, { id: 'balloon', way: 'okashi', tier: 2, kind: 'combo', need: 20 }, { id: 'konpei', way: 'okashi', tier: 4, kind: 'clean' }, { id: 'purin', way: 'okashi', tier: 5, kind: 'over', need: 5 },
     { id: 'iruka', way: 'umi', tier: 1, kind: 'reach' }, { id: 'plane', way: 'umi', tier: 2, kind: 'visits', need: 3 }, { id: 'kujira', way: 'umi', tier: 3, kind: 'combo', need: 25 }, { id: 'kurage', way: 'umi', tier: 3, kind: 'visits', need: 6 }, { id: 'kame', way: 'umi', tier: 5, kind: 'clean' },
     { id: 'kessho', way: 'yuki', tier: 1, kind: 'reach' }, { id: 'yukiusagi', way: 'yuki', tier: 2, kind: 'visits', need: 4 }, { id: 'aurora', way: 'yuki', tier: 3, kind: 'reach', free: true, also: { machi: 4, yoru: 4 } }, { id: 'shirokuma', way: 'yuki', tier: 4, kind: 'clean' }, { id: 'yukidaruma', way: 'yuki', tier: 3, kind: 'combo', need: 35 },
     { id: 'hotaru', way: 'mori', tier: 0, kind: 'reach', free: true }, { id: 'fukuro', way: 'mori', tier: 3, kind: 'visits', need: 4 }, { id: 'firststar', way: 'mori', tier: 2, kind: 'combo', need: 15 }, { id: 'ryu', way: 'mori', tier: 4, kind: 'clean' }, { id: 'moonrabbit', way: 'mori', tier: 5, kind: 'reach' },
-    { id: 'kuroneko', way: 'yoru', tier: 1, kind: 'reach' }, { id: 'geese', way: 'yoru', tier: 2, kind: 'visits', need: 6 }, { id: 'meteor', way: 'yoru', tier: 3, kind: 'combo', need: 30 }, { id: 'ufo', way: 'yoru', tier: 4, kind: 'clean' }, { id: 'fune', way: 'yoru', tier: 5, kind: 'over', need: 12 },
+    { id: 'kuroneko', way: 'yoru', tier: 1, kind: 'reach' }, { id: 'geese', way: 'yoru', tier: 2, kind: 'visits', need: 6 }, { id: 'meteor', way: 'yoru', tier: 3, kind: 'combo', need: 30 }, { id: 'ufo', way: 'yoru', tier: 4, kind: 'clean' }, { id: 'fune', way: 'yoru', tier: 5, kind: 'over', need: 7 },
     { id: 'earth', way: 'uchuu', tier: 1, kind: 'reach', free: true, also: { machi: 4, umi: 4, mori: 4, yoru: 4 } }, { id: 'sat', way: 'uchuu', tier: 2, kind: 'visits', need: 3 }, { id: 'comet', way: 'uchuu', tier: 3, kind: 'visits', need: 8 }, { id: 'alien', way: 'uchuu', tier: 4, kind: 'clean' }, { id: 'hikoushi', way: 'uchuu', tier: 5, kind: 'reach' }, { id: 'robo', way: 'uchuu', tier: 3, kind: 'combo', need: 40 },
     // ■ ゴールの星の先（saki。sky ＝ その空の絵の id。どの道からでも、その空に着いたら会う）
     { id: 'wakka', way: 'saki', tier: 6, sky: 'fr_ring', kind: 'reach', free: true }, { id: 'hoshitori', way: 'saki', tier: 6, sky: 'fr_comet', kind: 'reach', free: true }, { id: 'akahoshi', way: 'saki', tier: 7, sky: 'fr_nest', kind: 'reach', free: true }, { id: 'kuroana', way: 'saki', tier: 8, sky: 'fr_hole', kind: 'reach', free: true }, { id: 'hikari', way: 'saki', tier: 9, sky: 'fr_end', kind: 'reach', free: true },
-    // ■ 延長で 5問ごとに通りすぎるもの（encho。game.js の passOver）
-    { id: 'ressha', way: 'encho', tier: 9, kind: 'over', need: 5, free: true }, { id: 'shiro', way: 'encho', tier: 9, kind: 'over', need: 10, free: true }, { id: 'kanran', way: 'encho', tier: 9, kind: 'over', need: 15, free: true }, { id: 'kinryu', way: 'encho', tier: 9, kind: 'over', need: 20, free: true }, { id: 'daiya', way: 'encho', tier: 9, kind: 'over', need: 25, free: true },
+    // ■ 延長で 3問ごとに通りすぎるもの（encho。game.js の passOver）
+    { id: 'ressha', way: 'encho', tier: 9, kind: 'over', need: 3, free: true }, { id: 'shiro', way: 'encho', tier: 9, kind: 'over', need: 6, free: true }, { id: 'kanran', way: 'encho', tier: 9, kind: 'over', need: 9, free: true }, { id: 'kinryu', way: 'encho', tier: 9, kind: 'over', need: 12, free: true }, { id: 'daiya', way: 'encho', tier: 9, kind: 'over', need: 15, free: true },
   ];
   var ENCHO = ZOO.filter(function (e) { return e.way === 'encho'; }).map(function (e) { return e.id; });
   // はじめから選べる子（小5は、ロケットも）。はじめの画面に出す順。先頭が、選ばないときの1人
@@ -212,14 +212,16 @@
     if (lap > legAt(goal, Math.max(0, total - alt)).lap) out.moon = lap;
     out.charas = openCharas(save, grade, day);
     // かざり（着せかえ）：1回とぶと星2つ、分かれ道の宝（星の かけら）1こで星1つ（artdeco.js）
-    if (NB.Deco) out.deco = NB.Deco.earn(save, grade, { own: extra ? num(extra.own, 0) : 20, kakera: extra ? num(extra.kakera, 0) : 0, now: now, day: day });
+    var wore = save.deco && save.deco.on ? Object.assign({}, save.deco.on) : {};
+    if (NB.Deco) out.deco = NB.Deco.earn(save, grade, { own: extra ? num(extra.own, 0) : 20, kakera: extra ? num(extra.kakera, 0) : 0, copied: !!(extra && extra.copied), now: now, day: day });
+    if (out.deco) out.decoWas = wore[NB.Deco.get(out.deco).slot] || '';      // ◆ その所に 前に付けていた物（「あとで」を えらんだら もどす。present.js）
     if (NB.Stars) {
       var con = extra ? extra.con : NB.Stars.arm(save, grade, now);        // extra が無い（作った保存）：1回に1つ見つけたことにする
       if (con && (con.done || !extra)) out.star = NB.Stars.found(save, con, day);
       else if (con) save.con = { id: con.id, k: con.k, need: con.need, miss: con.miss };       // つづきは 次の回に
     }
     // 結果の画面で、まだ開いていない入口を見せた回数（赤い丸を いつまでも出さない）
-    var f = save.flights || 0, sn = save.seen.n = obj(save.seen.n);
+    var f = M().runs(save), sn = save.seen.n = obj(save.seen.n);
     Object.keys(tn.DOCK_AT).forEach(function (k) { if (f >= tn.DOCK_AT[k] && !save.seen[k]) sn[k] = num(sn[k], 0) + 1; });
     return out;
   }
@@ -242,19 +244,20 @@
     // 相手が「きのう／このまえの じぶん」のときは、見出しも同じ言い方にそろえる（meta.js の far と同じ決まり）
     if (cont && opp && opp.kind === 'silver') cont = opp.far ? 'far' : 'yesterday';
     try { due = L().peekBack(learn, now) || 0; sm = L().summary(learn, now); } catch (e) { due = 0; }
-    var f = save.flights || 0, seen = save.seen || {};
+    var f = M().runs(save), seen = save.seen || {};
     var extra = 0, stN = NB.Stars ? NB.Stars.count(save) : 0;
     EXTRA_CHARAS.forEach(function (id) { if (met1(save, id)) extra++; });
     // 入口は、遊んだ回数で1つずつ出す（とっくんは、選べる組ができてから）。キャラクターと ほしぞらは「ずかん」の中
     var toku = NB.Toku && f >= (grade >= 4 ? tn.DOCK_AT_G5 : tn.DOCK_AT).toku ? NB.Toku.list(save, learn, grade, now, sm) : [], cur = NB.Toku ? NB.Toku.current(save, grade, now) : null;
     var dk = grade >= 4 ? tn.DOCK_AT_G5 : tn.DOCK_AT, dock = { quit: true, toku: toku.length > 0, drills: f >= dk.drills, zukan: f >= dk.zukan || zooCount(save) > 0 };
+    dock.more = grade < 4 && f > 1 && (dock.toku || dock.drills);          // ★ 小2：とけい・とっくん・タイムアタックは「あそびかた」1つの中
     var inv = dock.drills ? invite(learn, save, now, sm) : null, fresh = {}, shown = seen.n || {}, k;
     var day = M().dayKey(now), newZoo = zooCount(save) > (seen.zoo || 0) && (!!seen.zukan || (shown.zukan || 0) <= tn.SEEN_SHOWS || Object.keys(save.zoo).some(function (x) { return save.zoo[x] === day; }));
     var tabs = { chara: extra > (seen.charas || 0), deco: !!NB.Deco && NB.Deco.count(save) > (seen.decos || 0), zukan: newZoo || (!!seen.zukan && stN >= (seen.stars || 0) + 5) };
     // 「あたらしい」の印は、同時に1つだけ（全部に付いていると、どれも新しく見えない）：図鑑・なかまに増えたもの ＞ まだ開いていない入口（SEEN_SHOWS 回まで）。
     // （前は、図鑑を開いたことの無い子で「ずかんに ふえた！」と言いながら、印がタイムアタックに付いていた）
     k = tabs.chara || tabs.zukan || tabs.deco ? 'zukan' : ['drills', 'toku'].filter(function (x) { return dock[x] && !seen[x] && (shown[x] || 0) <= tn.SEEN_SHOWS && !(x === 'drills' && inv); })[0];
-    if (k && dock[k]) fresh[k] = true;
+    if (k && dock[k] && (grade >= 4 || k === 'zukan')) fresh[k] = true;
     var star = NB.Stars && f > 0 ? (save.con && save.con.k > 0 ? save.con.id : NB.Stars.next(save, now).id) : null;
     return {
       flights: f, ghost: opp || null, cont: cont, due: due, goal: f > 0 ? aimOf(save, grade, now, save.way && save.way.next) : null, tabi: tabi(save, grade), reward: nearReward(save, grade), usual: f >= tn.USUAL_MIN ? M().usual(save) : 0,
@@ -363,6 +366,25 @@
     return best;
   }
 
+  // ★ いちばん惜しい種目：もう記録があって、つぎのメダルまでの差が、自分のベストに くらべて いちばん小さいもの（差が 12% より大きいものは「惜しい」と言わない）。
+  //   ランチャーのホームが「あと0.78秒で虹」と言うのに使う：NB.Drill.near(profile) → { id, name, best（ms）, left（ms）, medal（'bronze'|'silver'|'gold'|'rainbow'|'kiwami'）} | null
+  function nearDrill(profile, now) {
+    var best = null, by = {}, sm;
+    try { sm = L().summary(profile.learn, now || Date.now()); } catch (e) { return null; }
+    L().drillsFor(sm.grade).forEach(function (d) { by[d.id] = d; });
+    sm.drills.forEach(function (d) {
+      var def = by[d.id], m, k;
+      if (!def || !(d.best > 0)) return;
+      m = nextMedal(def, d.best);
+      if (!m || !(m.gap > 0)) return;
+      k = m.gap / d.best;
+      if (k <= T().DRILL_NEXT_FAR && (!best || k < best.k)) best = { id: d.id, name: def.name, best: d.best, left: m.gap, medal: m.kind, k: k };
+    });
+    if (best) delete best.k;
+    return best;
+  }
+  NB.Drill = Object.assign(NB.Drill || {}, { near: nearDrill });
+
   // 1回ぶんを控える。run = { ms, splits:[1問ごとの通過タイム ms], t }、rep = KG.Learn.reportDrill の戻り値
   function drillDone(save, id, run, rep) {
     repair(save);
@@ -398,7 +420,7 @@
     // 金の輪を とったばかりの回のすぐあとには、同じことを言わない
     var last = (save.recent || []).slice(-1)[0];
     if (!(last && last.raw)) list.push({ kind: 'ring' });
-    return list.length ? list[(save.flights || 0) % list.length] : null;
+    return list.length ? list[M().runs(save) % list.length] : null;
   }
 
   // 結果の画面の めあて（1つだけ。4.6）：つぎの1回で かならず もらえるもの ＞ あと少しの空 ＞ かざり（あと2〜3回） ＞ なかま（あと◯回くらい） ＞ つぎの空 ＞ 金の輪。
@@ -407,6 +429,8 @@
     var rew = nearReward(save, grade), alts = (save.recent || []).slice(-5).map(function (r) { return r.alt; }), low = alts.length ? Math.min.apply(null, alts) : 0, mid = alts.length ? alts.slice().sort(function (a, b) { return a - b; })[alts.length >> 1] : 0;
     var d = NB.Deco ? NB.Deco.next(save, grade) : null, z = null, list, zone = null;
     if (rew.id && low > 0 && rew.left <= low) return { kind: 'chara', id: rew.id };
+    // ★ 写した問題が半分をこえた回：取り上げないが、数え方を進めない。3問 直せば もらえる（artdeco.js の earn・frame.js の naoshiDone）
+    if (d && o.copied) return { kind: 'deco', id: d.id, name: d.name, left: d.left, fix: NB.Deco.FIX_N };
     // 答えを写してばかりの回には かざりの星が たまらない（artdeco.js の OWN_MIN）。「つぎの 1回で もらえる」と言わずに、どうすれば もらえるかを言う
     if (d && o.own != null && o.own < NB.Deco.OWN_MIN) return { kind: 'deco', id: d.id, name: d.name, left: 1, own: NB.Deco.OWN_MIN };
     if (d && d.left <= 1) return { kind: 'deco', id: d.id, name: d.name, left: 1 };
@@ -423,7 +447,7 @@
     if (mid > 0 && leg.left <= mid * 12) list.push({ kind: 'tabi', id: leg.dest, left: Math.max(1, Math.ceil(leg.left / mid)) });
     if (a && !(a.kind === 'over' && (o.jiku || o.toku))) list.push(a);
     if (zone && zone.m <= Math.max(80, o.alt * 0.3)) list.push(zone);
-    return list.length ? list[(save.flights || 0) % list.length] : zone || { kind: 'ring' };
+    return list.length ? list[M().runs(save) % list.length] : zone || { kind: 'ring' };
   }
 
   NB.Collect = {

@@ -11,8 +11,8 @@
   var KG = globalThis.KG;
   var $ = function (id) { return document.getElementById(id); };
   var tx, Art, profile, taps = [], stand = null;
-  var DOCK = ['quit', 'toku', 'drills', 'zukan'];
-  var DOCK_ID = { quit: 'btnQuit', toku: 'btnToku', drills: 'btnDrills', zukan: 'btnZukan' };
+  var DOCK = ['quit', 'toku', 'drills', 'zukan', 'more'];
+  var DOCK_ID = { more: 'btnMore', quit: 'btnQuit', toku: 'btnToku', drills: 'btnDrills', zukan: 'btnZukan' };
   var TAB_ID = { zukan: 'tabZukan', chara: 'tabChara', deco: 'tabDeco' };
 
   function el(tag, cls, text) {
@@ -93,8 +93,9 @@
   function todoRows(box, info, mode) {
     clear(box);
     var rows = [], row, head, o = info.goal, A = Art;
-    if (mode === 'ready' && info.ghost) rows.push([icon(A.spr.ghost, 26), tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far, info.ghost.old), info.ghost.alt)]);
-    if (o && !info.tokuNow) rows.push([o.kind === 'chara' ? charaIcon(o.id, 30, false) : o.kind === 'deco' ? icon(NB.Deco.icon(o.id), 30) : o.kind === 'zoo' ? icon(A.shade(A.zoo[o.id], '#cfd8ff'), 28) : o.kind === 'ring' ? ring() : icon(A.spr.star, 26), tx.goal(o, tx)]);
+    if (mode === 'ready' && info.ghost && info.ghost.alt >= 1) rows.push([icon(A.spr.ghost, 26), tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far, info.ghost.old), info.ghost.alt)]);
+    if (o && !info.tokuNow) rows.push([o.kind === 'chara' ? charaIcon(o.id, 30, false) : o.kind === 'deco' ? icon(NB.Deco.icon(o.id, 0, NB.Render.charaId()), 30) : o.kind === 'zoo' ? icon(A.shade(A.zoo[o.id], '#cfd8ff'), 28) : o.kind === 'ring' ? ring() : icon(A.spr.star, 26), tx.goal(o, tx)]);
+    if (profile.grade >= 4 && mode === 'ready' && rows.length > 1) rows.shift();      // ★ 小5の待機は むずかしさの札が ふえたので、ここは1行だけ（めあて。無ければ相手）
     box.classList.toggle('nb-on', info.flights > 0 && rows.length > 0);
     if (!(info.flights > 0) || !rows.length) return;
     head = el('div', 'nb-todo-head');
@@ -136,6 +137,41 @@
       grid.appendChild(b);
     });
     body.appendChild(grid);
+  }
+
+  // ★ 小2の「あそびかた」：とけいの ありなし・とっくん・タイムアタック。待機のボタンを へらすため、ここに まとめた（どれも 押すと すぐ始められる所へ）
+  function sheetMore(info, o) {
+    var body = sheet(tx.more, ''), grid = el('div', 'nb-tkgrid nb-moregrid');
+    [['jiku', o.jiku], ['fly', o.jiku], ['toku', info && info.dock.toku], ['drills', info && info.dock.drills]].forEach(function (q) {
+      var k = q[0], on = (k === 'fly' || k === 'jiku') && !(info && info.tokuNow) && o.mode === k, b, inv = k === 'drills' && info && info.invite;
+      if (!q[1]) return;
+      b = el('button', 'nb-tkcard' + (on ? ' nb-cur' : ''));
+      b.setAttribute('data-kg-act', k === 'toku' || k === 'drills' ? k : 'play-' + k);
+      b.appendChild(moreIcon(k));
+      b.appendChild(el('b', '', tx.mores[k][0]));
+      b.appendChild(el('span', '', k === 'toku' && info.tokuNow ? 'いま ' + tx.toku[info.tokuNow] : inv ? (tx.drShort[inv.id] || inv.name) + (tx.drInvite(inv) ? '：' + tx.drInvite(inv) : '') : tx.mores[k][1]));
+      if (on || (k === 'toku' && info.tokuNow)) b.appendChild(el('i', 'nb-tk-tag', tx.tkNow));
+      tap(b, function () { if (k === 'toku' || k === 'drills') NB.Hub.open(k); else NB.Hub.pickPlay(k); });
+      grid.appendChild(b);
+    });
+    body.appendChild(grid);
+  }
+  // 「あそびかた」の絵：時計（ありは 針が動く色・なしは うすい時計に ななめの線でなく 雲と15この丸）・とっくん（本）・タイムアタック（ストップウォッチ）
+  function moreIcon(k) {
+    var c = el('canvas', 'nb-ico nb-more-ico'), g, i, I = Art.INK;
+    c.width = 184; c.height = 152; g = c.getContext('2d'); g.lineJoin = g.lineCap = 'round';
+    function dot(x, y, r, f, w) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = f; g.fill(); if (w) { g.lineWidth = w; g.strokeStyle = I; g.stroke(); } }
+    function clock(x, y, r, a, face) { dot(x, y, r, face, 9); g.beginPath(); g.moveTo(x, y); g.arc(x, y, r * 0.76, -Math.PI / 2, -Math.PI / 2 + a); g.closePath(); g.fillStyle = '#ffc93c'; g.fill(); g.strokeStyle = I; g.lineWidth = 8; g.beginPath(); g.moveTo(x, y - r * 0.55); g.lineTo(x, y); g.lineTo(x + r * 0.4, y + r * 0.2); g.stroke(); }
+    if (k === 'fly') clock(92, 78, 58, 4.4, '#ffffff');
+    else if (k === 'drills') { g.fillStyle = I; g.fillRect(80, 4, 24, 26); g.save(); g.translate(92, 84); g.rotate(0.75); g.fillRect(-8, -74, 16, 20); g.restore(); clock(92, 88, 54, 1.9, '#ffe9a8'); }
+    else if (k === 'jiku') { i = Art.spr.platCloud; g.drawImage(i, 12, 66, 160, 160 * i.h / i.w); for (i = 0; i < 5; i++) dot(28 + i * 32, 40 + 6 * Math.sin(i * 1.4), 12, i < 3 ? '#ffd84a' : '#ffffff', 6); }
+    else {
+      // ひらいた ノート
+      g.lineWidth = 9; g.strokeStyle = I; g.fillStyle = '#ffffff';
+      [[-1, '#ffffff'], [1, '#eef4ff']].forEach(function (q) { g.beginPath(); g.moveTo(92, 40); g.quadraticCurveTo(92 + q[0] * 40, 18, 92 + q[0] * 76, 34); g.lineTo(92 + q[0] * 76, 122); g.quadraticCurveTo(92 + q[0] * 40, 106, 92, 128); g.closePath(); g.fillStyle = q[1]; g.fill(); g.stroke(); });
+      g.font = "46px 'KG Round', sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ff6b9a'; g.fillText('7', 52, 74); g.fillStyle = '#4f7cff'; g.fillText('×', 132, 74);
+    }
+    return c;
   }
 
   function sheetDrills(list, honban) {
@@ -218,7 +254,7 @@
     g.drawImage(id === 'saki' ? Art.sky.fr_ring : Art.sky.over1, 0, 0, 4, 256, 0, 0, W, H2); g.drawImage(p, (W - p.w * k) / 2, (H2 - p.h * k) / 2, p.w * k, p.h * k);
   }
   function skyCss(z) {
-    if (z.way === 'saki' || z.way === 'encho') { var q = z.way === 'saki' ? NB.Ways.FAR[z.sky].sky : NB.Ways.OVER[Math.max(0, z.need / 5 - 1) % NB.Ways.OVER.length].look.sky; return 'linear-gradient(180deg,' + q[0] + ' 0%,' + q[1] + ' 55%,' + q[2] + ' 100%)'; }
+    if (z.way === 'saki' || z.way === 'encho') { var q = z.way === 'saki' ? NB.Ways.FAR[z.sky].sky : NB.Ways.OVER[Math.max(0, Math.round(z.need / NB.Tune.OVER_PASS) - 1) % NB.Ways.OVER.length].look.sky; return 'linear-gradient(180deg,' + q[0] + ' 0%,' + q[1] + ' 55%,' + q[2] + ' 100%)'; }
     var w = NB.Ways.get(z.way), id = w.tiers[z.tier], c = w.looks[id].sky || Art._.SKY[id];
     return 'linear-gradient(180deg,' + c[0] + ' 0%,' + c[1] + ' 55%,' + c[2] + ' 100%)';
   }
@@ -316,26 +352,26 @@
   }
 
   // ますの中の名前：長いものは、ことばの切れ目で2行に
-  function cellName(s) { return s.indexOf(' ') > 0 ? s.replace(' ', '\n') : s.length > 4 ? s.replace(/^(.{2,}?)(ぼうし|マフラー|マント|ゴーグル|首かざり|かざり|カチューシャ|リボン|足あと|あしあと|メダル|ふぶき|かんむり|流れ星|ホン)$/, '$1\n$2') : s; }
+  function cellName(s) { return s.indexOf(' ') > 0 ? s.replace(' ', '\n') : s.length > 4 ? s.replace(/^(.{2,}?)(ぼうし|マフラー|マント|ゴーグル|首かざり|翼|噴射|カラー|レッド|メッキ|ライン|ブラック|フェイス|ノーズ|アンテナ|ライト|エンブレム|ステッカー|ジェット|ウェーブ|バーナー|スパーク|フレイム|かざり|カチューシャ|リボン|足あと|あしあと|メダル|ふぶき|かんむり|流れ星|ホン)$/, '$1\n$2') : s; }
   // かざり：左に、いま いっしょに とぶ子が 身につけて立つ。右に、付ける所ごとの3段（もらった物・まだの物は影）。1画面に ぜんぶ入る
   function sheetDeco(save, grade) {
-    var body = sheet('', ''), D = NB.Deco, d = D.repair(save), nx = D.next(save, grade), all = D.LIST.length, n = D.count(save), wrap = el('div', 'nb-deco'), left = el('div', 'nb-deco-me'), right = el('div', 'nb-deco-rows'), cv = el('canvas', ''), p, line;
+    var body = sheet('', ''), D = NB.Deco, d = D.repair(save), nx = D.next(save, grade), all = D.LIST.length, n = D.count(save), rideId = NB.Render.charaId(), wrap = el('div', 'nb-deco'), left = el('div', 'nb-deco-me'), right = el('div', 'nb-deco-rows'), cv = el('canvas', ''), p, line;
     $('sheetSub').textContent = tx.tabs.deco + ' ' + n + ' / ' + all;
     if (stand) { stand.off(); stand = null; }
     left.appendChild(cv); left.appendChild(el('b', '', tx.charas[NB.Render.charaId()]));
     line = el('div', 'nb-deco-next' + (nx && nx.left <= 1 ? ' nb-soon' : ''));
-    if (nx) { line.appendChild(shadow(D.icon(nx.id), 58)); p = el('span', ''); p.appendChild(el('small', '', tx.gotNext + ' ' + nx.name)); p.appendChild(el('b', '', nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left))); line.appendChild(p); } else line.appendChild(el('span', '', tx.decoAll));
+    if (nx) { line.appendChild(shadow(D.icon(nx.id, 0, rideId), 58)); p = el('span', ''); p.appendChild(el('small', '', tx.gotNext + ' ' + nx.name)); p.appendChild(el('b', '', nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left))); line.appendChild(p); } else line.appendChild(el('span', '', tx.decoAll));
     left.appendChild(line);
     if (nx && n >= 3) left.appendChild(el('p', 'nb-deco-gem', tx.decoGem));
     D.SLOTS.forEach(function (slot) {
       var row = el('div', 'nb-deco-row'), grid = el('div', 'nb-deco-grid'), items = D.order(grade).filter(function (id) { return D.get(id).slot === slot; });
-      row.appendChild(el('h3', '', tx.slots[slot]));
+      row.appendChild(el('h3', '', (D.rides(rideId) ? tx.slotsRide : tx.slots)[slot]));
       row.setAttribute('data-n', String(items.length));
       function cell(id, own) {
         var on = id ? d.on[slot] === id : !d.on[slot], b = el(own ? 'button' : 'div', 'nb-dcell' + (on && own ? ' nb-cur' : '') + (own ? '' : ' nb-lock') + (nx && id === nx.id ? ' nb-soonest' : ''));
         if (own) { b.setAttribute('data-kg-act', id ? 'deco-' + id : 'deco-none-' + slot); tap(b, function () { NB.Hub.wearDeco(id, slot); }); }
-        if (id) b.appendChild(own ? icon(D.icon(id), 74) : shadow(D.icon(id), 74)); else b.appendChild(el('i', 'nb-dnone'));
-        b.appendChild(el('span', '', !id ? tx.decoNone : own ? cellName(D.name(id, grade)) : nx && id === nx.id ? (nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left)) : ''));
+        if (id) b.appendChild(own ? icon(D.icon(id, 0, rideId), 74) : shadow(D.icon(id, 0, rideId), 74)); else b.appendChild(el('i', 'nb-dnone'));
+        b.appendChild(el('span', '', !id ? tx.decoNone : own ? cellName(D.name(id, rideId, grade)) : nx && id === nx.id ? (nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left)) : ''));
         if (id && own && b.lastChild.textContent.split('\n').some(function (x) { return x.length > 5; })) b.lastChild.className = 'nb-long';
         grid.appendChild(b);
       }
@@ -468,7 +504,7 @@
       tx = o.tx; profile = o.profile; Art = NB.Art;
       DOCK.forEach(function (k) {
         var b = $(DOCK_ID[k]);
-        b.textContent = tx.dock[k];
+        b.textContent = k === 'more' ? tx.more : tx.dock[k];
         b.appendChild(el('i', 'nb-dot'));
       });
       Object.keys(TAB_ID).forEach(function (k) { $(TAB_ID[k]).textContent = tx.tabs[k]; $(TAB_ID[k]).appendChild(el('i', 'nb-dot')); });
@@ -532,7 +568,7 @@
       setTimeout(function () { box.classList.remove('nb-on'); }, 2800);
     },
 
-    sheetToku: sheetToku, sheetDrills: sheetDrills, sheetZukan: sheetZukan, sheetChara: sheetChara, sheetDeco: sheetDeco,
+    sheetToku: sheetToku, sheetMore: sheetMore, sheetDrills: sheetDrills, sheetZukan: sheetZukan, sheetChara: sheetChara, sheetDeco: sheetDeco,
     drillEnd: drillEnd, honbanEnd: honbanEnd,
   };
 })();

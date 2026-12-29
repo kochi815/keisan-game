@@ -1,5 +1,5 @@
 /*
- * 「おうちの人へ」のページ（大人向け）。仕様は docs/spec-final2.md 5章・docs/spec-final.md 9章・docs/spec-launcher.md の 1-4。
+ * 「おうちの人へ」のページ（大人向け）。仕様は docs/spec-final3.md 5章・docs/spec-final2.md 5章・docs/spec-launcher.md の 1-4。
  *   KG.LauncherParent.open(root, { profile, toast, confirm, sfx, close(dirty) })
  * 中身：保存できないときの注意／この7日間のまとめ（子どもごと：答えを写している子なら その知らせ → 結論の1〜2文 → おうちでできること（紙で5問・声のかけ方）→ 数字4つ → 解き方（自分で／考え方を見て／写した）→ 弱点 → まちがえた式 →
  *       できるようになった計算・のびた計算・解いた計算 →「くわしい記録」。さいごに、このゲームで鍛えられるものの範囲）／
@@ -16,7 +16,9 @@
  *   写したのが3割をこえたら、弱点の話より先に、それを言う：でたらめに押して答えを写した54問を「弱点は くり上がり（8問中0問）」と書くと、「うちの子は くり上がりが全然できない」と読みちがえる。
  *   割合は、この7日間か きょう（15問以上の日）の、高いほうで見る。
  * - きょうの分を なかったことに する：何が消えるかを数字で見せて、確かめてから。消した直後は、このページを閉じるまで「やっぱり、きょうの分を残す」で もどせる。土台は KG.Store.snapDay（ランチャーがゲームへ行く前に控える）・undoDay。
- * - 先取りの説明の「65」は KG.Learn.KUKU_KNOW、いまの数は 子どもの九九の表の「おぼえた」と同じ数。
+ * - 先取り（習っていない計算）は 切・入 の2つ。はじめは「切」。説明の「65」は KG.Learn.KUKU_KNOW、いまの数は 子どもの九九の表の「おぼえた」と同じ数。
+ * - 「まだ出していない計算」（summary().untried）を、いつ出るか（理由）ごとに1行。出てきた計算の成績だけを並べると、「引き算の筆算は大丈夫なのか、ここからは分からない」。
+ * - 「考え方を見て」は、ヒントか「もっと」を自分で押した問題と 1けた教わった問題（まちがえたあとに押したものも）。時間で出ただけなら「自分で」。数えるのは KG.Learn.report（asked）。
  * - 1文目：速くなった計算より遅くなった計算のほうが多い週は「横ばい」と書く（はかりのゆれで上に来た1つを「いちばんのびた」と言わない）。
  * - 記録を読み込んだ・消したあとは close(true) で閉じ、ランチャーに古い内容を捨てさせる。ともだちの学年は、ランチャーの「ともだち」を押したあとの画面で えらぶ。
  * 文言は launcher/text.js の parent.* 。
@@ -55,6 +57,20 @@
   function comma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function nmOf(grade) { return function (name) { return KG.LauncherText.skill(name, grade); }; }      // 計算の名前（わかち書きの空白を取る。ノートと同じ名前）
   var nm = nmOf(5);
+
+  // まだ出していない計算：いつ出るか（理由）ごとに1行。「次の回から出ます：長さ・重さ・かさの単位」（名前の中に「・」があるので、名前どうしは「、」で区切る）。多いときは1行に8つまで
+  function untriedList(list, nm) {
+    var T = KG.LauncherText.t, by = {}, keys = [], ul = h('ul', 'pr-un');
+    list.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return (KG.Growth.isExam(b[0].id) ? 1 : 0) - (KG.Growth.isExam(a[0].id) ? 1 : 0) || a[1] - b[1]; })      // 小5は、受験の計算を先に
+      .forEach(function (q) { var x = q[0]; if (!by[x.why]) { by[x.why] = []; keys.push(x.why); } by[x.why].push(nm(x.name)); });
+    keys.sort(function (a, b) { return (/^次/.test(b) ? 1 : 0) - (/^次/.test(a) ? 1 : 0); });      // すぐ出るものから
+    keys.forEach(function (k) {
+      var a = by[k], li = h('li');
+      add(li, h('b', '', k + '：'), doc.createTextNode(a.slice(0, 8).join('、') + (a.length > 8 ? fill(T('parent.wUntriedMore'), { n: a.length - 8 }) : '')));
+      ul.appendChild(li);
+    });
+    return ul;
+  }
 
   KG.LauncherParent = {
     open: function (root, api) {
@@ -191,6 +207,15 @@
           if (!w.kindsAll && w.totals.n > w.n) line.appendChild(h('span', 'pr-nb', fill(T('wKindsTail'), { n: comma(w.totals.n) })));
           add(box, h('h3', '', T(w.kindsAll ? 'wKindsAll' : 'wKinds')), line, p.grade >= 5 && ex > 0 && all > 0 ? h('p', '', fill(T('wExam'), { n: comma(ex), p: Math.round(ex / all * 100) })) : null);
         }
+        // 小2：九九の表を1行で（子どもの表と同じ数え方。「おぼえた」＝すぐ言える）
+        var tb = w.tables.filter(function (x) { return x.id === 'mul9'; })[0];
+        if (p.grade < 5 && tb && tb.done > 0) {
+          var lv = [0, 0, 0, 0, 0]; tb.rows.forEach(function (r) { r.forEach(function (c) { lv[c.level]++; }); });
+          box.appendChild(h('p', '', fill(T('wKuku'), { n: lv[3] + lv[4], c: lv[2], p: lv[1], r: lv[0] })));
+        }
+        // まだ出していない計算：親は「出てきた計算」の成績だけを見て、足りていると読む
+        if (w.untried.length && w.totals.n >= 20) add(box, h('h3', '', T('wUntried')), untriedList(w.untried, nm));
+        if (p.grade >= 5) box.appendChild(h('p', 'pr-small', fill(T('wLevel'), { s: TX.t('level.' + KG.Learn.level(p.learn), 5) })));
         var more = btn('kg-btn kg-btn-sub kg-btn-small pr-detail', 'detail-' + id, fill(T('detail'), { n: p.name }));
         tap(more, function () { detail(id); });
         box.appendChild(more);
@@ -252,8 +277,8 @@
           var sm = p.grade < 5 && p.learn && p.learn.band !== '34' ? KG.Learn.summary(p.learn, Date.now()) : null;
           if (sm && sm.ahead) {
             var av = T('aheadV');
-            add(body, row(T('ahead'), seg('ahead', ['off', 'auto', 'on'].map(function (v, i) { return { id: v, v: v, label: av[i] }; }), sm.ahead.mode, function (v) { KG.Learn.setAhead(p.learn, v); S.save(p); tell(v); })), h('p', 'pr-small', fill(T('aheadNote'), { need: KG.Learn.KUKU_KNOW })));
-            var tb = KG.Growth.model(p, Date.now(), {}).tables.filter(function (x) { return x.id === 'mul9'; })[0], live = h('p', 'pr-small'), tell = function (mode) { live.textContent = fill(T('aheadNow'), { n: tb ? tb.known : sm.ahead.known, s: T(mode === 'off' ? 'aheadOff' : mode === 'on' ? 'aheadOn' : sm.ahead.ready ? 'aheadOpen' : 'aheadYet') }); };
+            add(body, row(T('ahead'), seg('ahead', ['off', 'on'].map(function (v, i) { return { id: v, v: v, label: av[i] }; }), sm.ahead.mode === 'on' ? 'on' : 'off', function (v) { KG.Learn.setAhead(p.learn, v); S.save(p); tell(v); })), h('p', 'pr-small', fill(T('aheadNote'), { need: KG.Learn.KUKU_KNOW })));
+            var tb = KG.Growth.model(p, Date.now(), {}).tables.filter(function (x) { return x.id === 'mul9'; })[0], live = h('p', 'pr-small'), tell = function (mode) { live.textContent = fill(T('aheadNow'), { n: tb ? tb.known : sm.ahead.known, s: T(mode === 'on' ? 'aheadOn' : 'aheadOff') }); };
             tell(sm.ahead.mode);
             body.appendChild(live);
           }
@@ -307,7 +332,7 @@
               if (!done) { dayMsg = T('undoFail'); api.sfx.ng(); render(); return; }
               dayBack = keep ? { id: id, name: name, text: JSON.stringify({ app: 'keisan-game', kind: 'backup', v: 1, profiles: (function () { var o = {}; o[id] = keep; return o; })() }) } : null;
               dayMsg = fill(T('undoDone'), { name: name });
-              if (KG.LauncherAsk) KG.LauncherAsk.forget(id);           // つぎにゲームへ入るとき、もう一度 名前を確かめる
+              if (KG.LauncherAsk) KG.LauncherAsk.unsure();             // つぎにゲームへ入るとき、名前を確かめる
               dirty = true;
               api.sfx.ok();
               render();

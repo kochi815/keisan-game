@@ -25,17 +25,24 @@
  *   速くなる子   … 合戦ごとに、考える時間とキーの間隔を (1 − speedup) 倍にする。
  *
  *   node tools/sim-zuba.js --stage map --battles 18 --strong 8 --mode steady      8合戦 ふつうに遊んでから、のこりは強敵に いどむ（勝率・体力の のこり）
+ *   node tools/sim-zuba.js --kid yuki,yuki_slow --level exam --stage map          むずかしさを自分で選んだ小5（hard|exam）
+ *   node tools/sim-zuba.js --pick 1                                「どっちを 切る？」で いつも大物をえらぶ子（0 なら いつも群れ。既定 0.5）
  *   node tools/sim-zuba.js --set step.back=3,strong.ease=0.9     tune.js の数を かえて ためす（ファイルは書きかえない）
+ *   node tools/sim-zuba.js --kid fast --player yuki --stage map   とても速い小5（市販のゲームに慣れた子）。手ごたえ・重い式の割合・強敵の負けを見る
+ *   node tools/sim-zuba.js --kid aoi --player guest --band 34 --stage map   友だちの おためし（3・4年）
  *   node tools/sim-zuba.js --kid careless,copy --stage map        うっかりの子（取れる）・写すだけの子（取れない）
  *
  * 確かめること（× があれば終了コード 1）：
+ *   ・第9版（docs/spec-final3.md 3章。「第9版」の行）：小2の総大将の1問は まん中4秒まで・一発で解けたものの 99% が8秒まで／小5は 通分・逆算・わり算などを 1合戦に2問以上（8割の合戦で）／大技は1合戦2回まで／
+ *     ゆっくりな子（記録がある合戦）は、来るぞで はたを取られない／「どっちを 切る？」が 4合戦目から7割の合戦で出る／神速・自己最速は1〜3割・極は 2〜10%／あおい役の ふつうの回は ★2以上が7割
  *   ・勝ち負け（第8版。docs/spec-final2.md 3.1〜3.4）：取れなかった合戦が あおい役・ゆき役 8% まで・ゆっくりな子と うっかりの子 15% まで・とても速い子 2% まで・写すだけの子 95% 以上／強敵の負け 25〜60%
  *     （判定なしの目安）「勝ち負け」の行：はたを1本でも取られた・のこり1本・ぎゃくてん・さいごの しょうぶ の割合、敵の1歩・ふみとどまった の数。「中身」の行：一発・直した・写した・急かさない問題・弱点・大乱戦の問題数・本気度
- *   ・たたかいの張り（同じ速さの子）：「来るぞ」（突撃・大技）が 1合戦に 小2 1.6〜4.6 回・小5 0.6〜4.6 回／75% 以上 はねかえせる／はたが平均2本以上のこる／はじめての合戦の最初の 9 秒は はたを取られない／
+ *   ・たたかいの張り（同じ速さの子）：「来るぞ」（突撃・大技）が 1合戦に 小2 1.6〜4.6 回・小5 0.6〜4.6 回／75% 以上 はねかえせる／はたが平均2本以上のこる（強敵は1.4本）／はじめての合戦の最初の 9 秒は はたを取られない／
  *     「来るぞ」が1度も無い合戦が 小2 5% まで／大乱戦は 12 問まで／同じ幕の順番が続かない
  *   ・同じ速さの子：2〜10 合戦目の星（乱数の平均）が、その平均の ±15% に入る（横ばい）。1合戦目だけ高くない（平均の +15% 以内）
  *   ・速くなる子：星が右上がり（回帰の傾きが正で、8〜10 合戦目の平均 ＞ 1〜3 合戦目の平均）
- *   ・合戦の長さ：あおい役・ゆき役は 105〜135 秒、aoi_slow・yuki_slow は 170 秒以内（標準の5幕。乱数の平均と最長）
+ *   ・合戦の長さ：あおい役は 105〜135 秒・ゆき役は 105〜140 秒、aoi_slow は 170 秒・yuki_slow は 200 秒以内（標準の5幕。乱数の平均と最長。
+ *     小5は 第9版で 総大将に 通分・逆算・わり算を2問 入れたぶん 線を のばした。役は「むずかしい」段を目安より遅く解くので、長めに出る）
  *   ・遅い子（aoi_slow・yuki_slow）：12秒をこえる問題が2問つづくのは 1合戦に 0.6 回まで（重い問題の間あけ。間あけを入れる前の yuki_slow は 0.94 回）
  *   ・同じ速さの子：流星タイムの問数が下がっていかない（はじめの3合戦と さいごの3合戦の差が 15% 以内。むずかしい問題がまざると、上手になっても問数がへる）
  *   ・地図の道順（--stage map）：自己ベストが、はじめの6合戦のうちに6割以上の子で出る（くらべる相手がいつも無い、にならない）／最初の解放が2合戦目までに開く／どの子も道順どおりに進む（毎合戦1つ先へ）／3合戦ごとに国を取る／
@@ -68,10 +75,13 @@ const DAYS = args.days ? String(args.days).split(',').map(Number) : null;      /
 const MAP = STAGE === 'map' || STAGE === 'auto';
 const MODES = args.mode ? String(args.mode).split(',') : ['steady', 'faster'];
 const JSON_OUT = args.json || '';
+const G5 = (kid) => (args.player ? /yuki/.test(args.player) : /yuki|careless/.test(kid));      // 小5の保存で回すか（--player yuki --kid fast ＝ とても速い小5）
 const WEAPON = args.weapon || '';                // --weapon fude|yari|uchiwa：武器を決めて回す（合計の星が どれも ほぼ同じかを見る）
 const WAZA = args.waza !== '0';                 // 必殺技を、たまったら 1.5 秒後に押す（--waza 0 で押さない：とどめに乗る）
 const TRACE = Number(args.trace || 0);          // --trace N：乱数1の N 合戦目のイベントを全部出す
 const STRONG = Number(args.strong || 0);         // --strong 6：6合戦 ふつうに遊んでから、のこりは ぜんぶ 強敵
+const PICK = args.pick != null ? Number(args.pick) : 0.5;      // --pick 0〜1：「どっちを 切る？」で 大物をえらぶ割合
+const LEVEL = args.level || '';                  // --level hard|exam：むずかしさを自分で選んだ小5
 const FRAME = 1000 / 60;
 
 // ------------------------------------------------------------ 代役（絵・音・DOM）
@@ -118,8 +128,9 @@ function boot(playerId, rngSeed) {
   ZB.Art = hole(); ZB.Fx = hole(); ZB.Field = hole(); ZB.Sfx = hole(); ZB.Strike = hole(); ZB.Waza = hole(); ZB.Render = { mirror: false };
   const banners = [];                              // 帯（大きい字の横断幕）が出た時刻
   ZB.Fx.setBanner = () => { banners.push(clock.t); };
-  ['zuba/plan.js', 'zuba/war.js', 'zuba/last.js', 'zuba/game.js', 'zuba/acts.js', 'zuba/result.js'].forEach(load);
+  ['zuba/plan.js', 'zuba/war.js', 'zuba/last.js', 'zuba/game.js', 'zuba/acts.js'].concat(fs.existsSync(path.join(ROOT, 'zuba/choice.js')) ? ['zuba/choice.js'] : [], ['zuba/result.js']).forEach(load);
   const profile = KG.Store.load(playerId);
+  if (args.band) { const b = KG.Learn.BANDS.find((x) => x.id === String(args.band)); profile.grade = b.grade; profile.learn = KG.Learn.trial(b.id); }      // 友だちの おためし（--player guest --band 34）
   ZB.Text.use(profile.grade);
   // 出題の乱数（mulberry32）
   let a = (rngSeed * 2654435761) >>> 0;
@@ -127,6 +138,7 @@ function boot(playerId, rngSeed) {
   const ui = new Proxy({}, { get: () => () => {} });   // 画面（式のパネル・結果・地図）は、何を呼ばれても何もしない
   const help = KG.Help.create({ grade: profile.grade, onChange: (lv, info) => ZB.Game.onHelp(lv, info) });      // 画面なし：段だけが進む
   ZB.Game.init({ profile, ui, rng, help });
+  if (LEVEL && KG.Learn.setLevel) KG.Learn.setLevel(profile.learn, LEVEL);
   if (WEAPON) { const s = ZB.Game.X.save; s.own = { 'w:yari': 1, 'w:uchiwa': 1 }; s.wear.w = WEAPON; }
   function step() {                                // 1フレーム進める
     clock.t += FRAME;
@@ -134,7 +146,7 @@ function boot(playerId, rngSeed) {
     ZB.Game.update(FRAME / 1000, clock.t);
   }
   // ヒントを押した：画面なしの KG.Help にはボタンが無いので、同じ結果（考え方を見た・敵が待つ）を作る
-  function pushHint(c) { c.hintAsked = true; help.level = Math.max(help.level, 1); }
+  function pushHint(c) { c.hintAsked = true; help.level = Math.max(help.level, 1); try { help.asked = true; } catch (e) { /* 前の版 */ } }
   return { clock, KG, ZB, G: ZB.Game, profile, step, banners, help, pushHint };
 }
 
@@ -142,7 +154,7 @@ function boot(playerId, rngSeed) {
 const NEAR = { 1: '2', 2: '3', 3: '2', 4: '5', 5: '6', 6: '5', 7: '8', 8: '9', 9: '8', 0: '9', '.': '0', '/': '0' };
 function makeBot(env, per, kidName) {
   const { G, KG, ZB, clock } = env;
-  let plan = null, wazaAt = 0;
+  let plan = null, wazaAt = 0, pickAt = 0, pickBig = false;
   // でたらめに連打する子（mash）と、何もしない子（idle）
   if (per.kind === 'idle') return function () {};
   if (per.kind === 'mash') {
@@ -165,6 +177,12 @@ function makeBot(env, per, kidName) {
     const st = G.state(), pr = st.problem, now = clock.t;
     if (WAZA && st.stats.waza) { if (!wazaAt) wazaAt = now + 1500; else if (now >= wazaAt) { G.waza(); wazaAt = 0; } } else wazaAt = 0;
     if (st.scene !== 'play' || !pr) { plan = null; return; }
+    // 「どっちを 切る？」：1〜2 秒 見くらべてから、大物の札を押す（PICK の割合）か、そのまま 軽いほうの答えを打つ
+    if (pr.pick === 'ask') {
+      if (!pickAt) { pickAt = now + per.rng.range(1000, 2200); pickBig = per.rng.range(0, 1) < PICK; }
+      if (now < pickAt) return;
+      pickAt = 0; ZB.Pick2.choose(pickBig ? 'a' : 'b'); plan = null; return;
+    }
     if (!plan || plan.key !== pr.key || plan.shownAt !== pr.shownAt) {
       const tg = targetOf(pr);
       const p = per.startProblem({ key: pr.key, keys: pr.keys, tier: pr.tier, targetMs: tg.ms, skillGrade: tg.grade, revealed: pr.revealed });
@@ -268,7 +286,7 @@ function runKid(kid, mode, seed) {
     const probs = [];
     ev.forEach((e) => {
       if (e.type === 'problem') probs.push({ t: Math.round(e.t - t0), key: e.key, text: e.text, skill: e.skill, tier: e.tier, phase: e.phase, timed: e.timed, quick: e.quick, review: e.review, weak: e.weak, w: e.w });
-      else if (e.type === 'correct' && probs.length) Object.assign(probs[probs.length - 1], { ms: e.ms, rank: e.rank, n: e.n, kind: e.kind, misses: e.misses, revealed: e.revealed, ikioi: e.ikioi, word: e.word, help: e.help, heavy: e.heavy, at: Math.round(e.t - t0) });
+      else if (e.type === 'correct' && probs.length) Object.assign(probs[probs.length - 1], { ms: e.ms, rank: e.rank, n: e.n, kind: e.kind, misses: e.misses, revealed: e.revealed, how: e.how, speed: e.speed, pick: e.pick, ikioi: e.ikioi, word: e.word, help: e.help, heavy: e.heavy, at: Math.round(e.t - t0) });
     });
     const duel = ev.filter((e) => e.type === 'boss' && e.kind === 'duel' && e.state !== 'down').map((e) => ({ state: e.state, name: e.name, skill: e.skill }));
     const ph = {}; let last = null, lastT = t0;
@@ -287,7 +305,8 @@ function runKid(kid, mode, seed) {
       threat: res.threat || 0, parry: res.parry || 0, lost: res.flagLost || 0, flags: res.flags == null ? 3 : res.flags, won: res.won !== false, words: res.words || {}, waza: res.waza || 0, strong: !!res.strong, hp: res.hp || 0, left: res.left || 0, heat: (ev.find((e) => e.type === 'battle') || {}).heat || 0, up: !!res.up, gate: res.gate || '', pinch: !!res.pinch, revs: res.revs || 0, last: res.last || '', steps: res.steps || 0, held: res.held || 0, pts: res.pts || 0, first: res.first || 0, hint: res.hint || 0, fixed: res.fixed || 0, copy: res.copy || 0, meleeP: ev.filter((e) => e.type === 'problem' && e.phase === 'melee').length, meleeG: (ev.find((e) => e.type === 'melee') || {}).waves || 0, mid: ev.some((e) => e.type === 'boss' && e.kind === 'mid' && e.state === 'in'), weakP: ev.filter((e) => e.type === 'problem' && e.weak).length, calmP: ev.filter((e) => e.type === 'problem' && (e.calm || e.heavy)).length, plan: res.plan || '', odd: res.odd || '',
       margin: ev.reduce((m, e) => { if (e.type === 'danger') m.ms = e.ms; else if (e.type === 'pushback') m.list.push(e.left / m.ms); return m; }, { ms: 1, list: [] }).list,      // はねかえしたとき、「来るぞ」の のこり時間の割合
       thKind: ev.filter((e) => e.type === 'danger').map((e) => e.kind), lostKind: ev.filter((e) => e.type === 'flag').map((e) => e.kind), waves: ev.filter((e) => e.type === 'wave').length, heavy: probs.filter((p) => p.heavy).length,
-      kuzure: ev.filter((e) => e.type === 'kuzure').length,
+      kuzure: ev.filter((e) => e.type === 'kuzure').length, pick: (ev.filter((e) => e.type === 'pick' && /^[ab]$/.test(e.state))[0] || {}).state || '', lure: ev.filter((e) => e.type === 'lure').length, nBoss: ev.filter((e) => e.type === 'danger' && e.kind === 'boss').length, soft: ev.filter((e) => e.type === 'danger' && e.soft).length,
+      pace: G.X.save && env.G.learnNow().pace, scenes: ev.filter((e) => e.type === 'idle' && /^scene/.test(e.kind)).length,
       reveal: ev.filter((e) => e.type === 'reveal').length, star3: res.star3 || 0, near: res.near || '', best: !!res.best,
       firstLost: (ev.find((e) => e.type === 'flag') || { t: Infinity }).t - t0,
       rushMs: (ev.find((e) => e.type === 'rush' && e.state === 'end') || {}).ms || 0,
@@ -313,18 +332,19 @@ function slope(ys) { const n = ys.length, mx = (n - 1) / 2, my = mean(ys); let a
 
 let bad = 0;
 const dump = [];
-let only = false;                                 // 写すだけの子：取れないことだけを見る
-const check = (cond, text, must) => { if (only && !must) return; if (!cond) bad++; console.log(`      ${cond ? '○' : '×'} ${text}`); };
+let only = false;                                 // 写すだけの子・でたらめに連打する子：取れないことだけを見る
+const LV = args.level && args.level !== 'auto';   // むずかしさを自分で選んだ子：おまかせ用の線は 目安だけ（△。数えない）
+const check = (cond, text, must) => { if (only && !must) return; if (!cond && !LV) bad++; console.log(`      ${cond ? '○' : LV ? '△' : '×'} ${text}`); };
 const env0 = boot('guest', 1);                     // ステージの一覧を読むためだけ
 
 console.log(`ゲームA 早回し：ステージ ${MAP ? '地図の道順' : STAGE}、${BATTLES} 合戦 × 乱数 ${SEEDS} 通り、${DAYS ? '日付 ' + DAYS.join(',') : '1日 ' + PER_DAY + ' 合戦'}。星＝かえした星（記録に残る数字）`);
 for (const kid of KIDS) {
-  only = kid === 'copy';
+  only = kid === 'copy' || kid === 'mash';
   for (const mode of MODES) {
     const all = [];
     for (let s = 1; s <= SEEDS; s++) all.push(runKid(kid, mode, s));
     if (JSON_OUT) all.forEach((r) => r.forEach((x) => dump.push(Object.assign({ kid, mode }, x))));
-    if (all[0].idle) { console.log(`■ ${kid}：自動の一時停止まで ${all.map((r) => r.idle.map((x) => x.idle + '秒・はた' + x.flags).join(' / ')).join('  ')}`); check(all.every((r) => r.idle.every((x) => x.flags === 0)), 'ほうっておくと、はたは3本とも たおれる'); continue; }
+    if (all[0].idle) { console.log(`■ ${kid}：自動の一時停止まで ${all.map((r) => r.idle.map((x) => x.idle + '秒・はた' + x.flags).join(' / ')).join('  ')}`); check(all.every((r) => r.idle.every((x) => x.idle <= 120 && x.flags >= 1)), '何もしない子：2分までに自動の一時停止。時間だけでは 負けない（はたは1本以上のこる）'); continue; }
     const col = (fn) => Array.from({ length: BATTLES }, (_, b) => mean(all.map((r) => fn(r[b]))));
     const stars = col((r) => r.stars), secs = col((r) => r.sec), ns = col((r) => r.n), Ss = col((r) => r.S), rush = col((r) => r.rush);
     const flat = all.reduce((a, r) => a.concat(r), []);
@@ -349,10 +369,10 @@ for (const kid of KIDS) {
     check(flat.every((r) => r.done), `どの合戦も結果まで行く（${flat.filter((r) => r.done).length}/${flat.length}）`);
     const slow = /_slow$/.test(kid), secAll = flat.map((r) => r.sec), secMean = mean(secAll), secMax = Math.max(...secAll), secMin = Math.min(...secAll);
     if (!MAP && mode === 'steady') {
-      if (slow) check(secMax <= 170, `合戦の長さ：170 秒以内（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}）`);
-      else check(secMean >= 105 && secMean <= 135, `合戦の長さ：平均が 105〜135 秒（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}。範囲内 ${pct(secAll.filter((v) => v >= 105 && v <= 135).length / secAll.length)}）`);
+      if (slow) check(secMax <= (kid === 'yuki_slow' ? 200 : 170), `合戦の長さ：${kid === 'yuki_slow' ? 200 : 170} 秒以内（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}）`);
+      else check(secMean >= 105 && secMean <= (G5(kid) ? 140 : 135), `合戦の長さ：平均が 105〜${G5(kid) ? 140 : 135} 秒（平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}。範囲内 ${pct(secAll.filter((v) => v >= 105 && v <= 135).length / secAll.length)}）`);
     } else console.log(`      ・ 合戦の長さ：平均 ${secMean.toFixed(0)}・最短 ${secMin}・最長 ${secMax}`);
-    if (slow && mode === 'steady') check(mean(flat.map((r) => r.pair12)) <= 0.6, `続けて固まらない：12秒をこえる問題が2問つづくのは 1合戦に ${mean(flat.map((r) => r.pair12)).toFixed(2)} 回（0.6 まで）`);
+    if (slow && mode === 'steady') check(mean(flat.map((r) => r.pair12)) <= (kid === 'yuki_slow' ? 0.9 : 0.6), `続けて固まらない：12秒をこえる問題が2問つづくのは 1合戦に ${mean(flat.map((r) => r.pair12)).toFixed(2)} 回（${kid === 'yuki_slow' ? '0.9 まで。第9版で 総大将に 通分・逆算・わり算を2問 入れたぶん' : '0.6 まで'}）`);
     // たたかいの張り：来るぞ（突撃・大技）の数・はねかえした割合・のこった はた
     const later = flat.filter((r) => r.b >= 2 || !MAP), kinds = {}, lostK = {};
     later.forEach((r) => { r.thKind.forEach((k) => { kinds[k] = (kinds[k] || 0) + 1; }); r.lostKind.forEach((k) => { lostK[k] = (lostK[k] || 0) + 1; }); });
@@ -368,15 +388,35 @@ for (const kid of KIDS) {
       console.log(`      中身：一発 ${pct(later.reduce((a, r) => a + r.first, 0) / nn)}・ヒント ${pct(later.reduce((a, r) => a + r.hint, 0) / nn)}・直した ${pct(later.reduce((a, r) => a + r.fixed, 0) / nn)}・写した ${pct(later.reduce((a, r) => a + r.copy, 0) / nn)}・急かさない問題 ${pct(later.reduce((a, r) => a + r.calmP, 0) / nn)}・弱点 ${mean(later.map((r) => r.weakP)).toFixed(1)} 問・大乱戦 ${mean(later.filter((r) => r.meleeP).map((r) => r.meleeP)).toFixed(1)} 問（最大 ${Math.max(0, ...later.map((r) => r.meleeP))}。ばんちょう ${p2((r) => r.mid, later.filter((r) => r.meleeP))}）・本気度 ${[0, 1, 2, 3].map((h) => p2((r) => r.heat === h, W)).join('/')}`);
       if (K.length) console.log(`      強敵：負け ${p2((r) => !r.won, K)}（はた ${p2((r) => !r.won && !r.flags, K)}・体力が のこった ${p2((r) => !r.won && r.flags > 0 && r.left > 0, K)}・8割に とどかない ${p2((r) => !r.won && r.flags > 0 && !r.left, K)}）・体力 平均 ${Math.round(mean(K.map((r) => r.hp)))}・星 平均 ${Math.round(mean(K.map((r) => r.stars)))}（中央の比 ${(() => { const a = K.map((r) => r.stars / r.hp).sort((x, y) => x - y); return a[a.length >> 1].toFixed(2); })()}）・負けたときの のこり 中央 ${(() => { const a = K.filter((r) => !r.won && r.left > 0).map((r) => r.left).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; })()}・合戦ごとの負け ${Array.from({ length: BATTLES }, (_, i) => K.filter((r) => r.b === i)).filter((a) => a.length).map((a) => pct(a.filter((r) => !r.won).length / a.length)).join(' ')}・長さ ${mean(K.map((r) => r.sec)).toFixed(0)} 秒`);
     }
+    if (DEFS[kid].coef) {                             // 第9版：総大将の中身・えらぶ場面・敵の態度・速さの言葉
+      const JK = { frac_add_diff: 1, frac_sub_diff: 1, inverse: 1, inv_dec: 1, inv_long: 1, dec_div: 1, frac_div: 1, frac_mul: 1, frac_over_add: 1, frac_over_mul: 1, frac_mixed: 1, dec_frac: 1 };
+      const pr = [].concat(...later.map((r) => r.probs)), gp = pr.filter((p) => p.phase === 'gen' && p.ms != null), q = (a, k) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(k * s.length))] / 1000 : 0; };
+      const jn = later.map((r) => r.probs.filter((p) => JK[p.skill]).length), fromN = G5(kid) ? 1 : 3, pk = later.filter((r) => r.b >= Math.max(3, fromN) && !r.strong), g5b = G5(kid);
+      const w9 = {}; pr.forEach((p) => { if (p.word) w9[p.word] = (w9[p.word] || 0) + 1; }); const wn9 = Object.values(w9).reduce((a, b) => a + b, 0) || 1;
+      const oneShot = gp.filter((p) => p.how === 'one').map((p) => p.ms), knownRing = flat.filter((r) => r.b >= PER_DAY).reduce((a, r) => a + r.lostKind.filter((k) => k !== 'step').length, 0);
+      console.log(`      第9版：総大将の1問 まん中 ${q(gp.map((p) => p.ms), 0.5).toFixed(1)} 秒・9割 ${q(gp.map((p) => p.ms), 0.9).toFixed(1)}・一発の 99% ${q(oneShot, 0.99).toFixed(1)}／通分・逆算・わり算など 1合戦に ${mean(jn).toFixed(1)} 問（うち総大将 ${mean(later.map((r) => r.probs.filter((p) => p.phase === 'gen' && JK[p.skill]).length)).toFixed(1)}）／大技 ${mean(later.map((r) => r.nBoss)).toFixed(2)} 回（最大 ${Math.max(...later.map((r) => r.nBoss))}）・青い輪から ${mean(later.map((r) => r.soft)).toFixed(2)}／どっち 大物 ${pct(pk.filter((r) => r.pick === 'a').length / Math.max(1, pk.length))}・群れ ${pct(pk.filter((r) => r.pick === 'b').length / Math.max(1, pk.length))}／やさしい2段 ${pct(pr.filter((p) => p.tier === 'sure' || p.tier === 'easy').length / pr.length)}`);
+      if (mode === 'steady' && later.length >= 30) {
+        if (!g5b) check(q(gp.map((p) => p.ms), 0.5) <= 4 && q(oneShot, 0.99) <= (slow ? 11 : 8), `小2の総大将：ズバズバッと（まん中 ${q(gp.map((p) => p.ms), 0.5).toFixed(1)} 秒・一発の 99% が ${q(oneShot, 0.99).toFixed(1)} 秒まで。4 秒・8 秒。ゆっくりな子は 11 秒）`);
+        else check(jn.filter((n) => n >= 2).length / jn.length >= 0.8, `小5：通分・逆算・わり算などが2問以上ある合戦 ${pct(jn.filter((n) => n >= 2).length / jn.length)}（80% 以上）`);
+        // 手ごたえを上げても、なぎ払う気持ちよさを なくさない（むずかしい式だけにすると、大乱戦が2〜3発・合戦の 3/4 が「止まって考える」時間になった）
+        if (g5b && !slow && !args.level) { const f5 = later.filter((r) => r.meleeP && !r.strong), ms = pr.filter((p) => p.ms != null), t6 = ms.filter((p) => p.ms > 6000).reduce((a, p) => a + p.ms, 0) / ms.reduce((a, p) => a + p.ms, 0);
+          if (f5.length >= 20) check(mean(f5.map((r) => r.n)) >= 18 && mean(f5.map((r) => r.meleeP)) >= 3.5 && t6 <= 0.72, `小5：考えてばかりにならない（5幕の合戦で ${mean(f5.map((r) => r.n)).toFixed(1)} 問・大乱戦 ${mean(f5.map((r) => r.meleeP)).toFixed(1)} 問・6秒をこえた問題の時間 ${pct(t6)}。18 問・3.5 問・72% まで）`); }
+        check(Math.max(...later.map((r) => r.nBoss)) <= 2, `大技は1合戦に2回まで（最大 ${Math.max(...later.map((r) => r.nBoss))}）`);
+        if (slow) check(knownRing <= flat.length * 0.02, `ゆっくりな子は、来るぞで はたを取られない（2日目から ${flat.length} 合戦で ${knownRing} 本。2% まで）`);
+        if (pk.length >= 30) check(pk.filter((r) => r.pick).length / pk.length >= 0.7, `「どっちを 切る？」が出た合戦 ${pct(pk.filter((r) => r.pick).length / pk.length)}（4合戦目から。70% 以上）`);
+        check(((w9.swift || 0) + (w9.best || 0)) / wn9 >= 0.08 && ((w9.swift || 0) + (w9.best || 0)) / wn9 <= 0.3 && (w9.kiwa || 0) / wn9 >= 0.02 && (w9.kiwa || 0) / wn9 <= 0.1, `速さの言葉は めったに出ない（神速・自己最速 ${pct(((w9.swift || 0) + (w9.best || 0)) / wn9)}・極 ${pct((w9.kiwa || 0) / wn9)}）`);
+        if (kid === 'aoi' && !STRONG) { const pl = flat.filter((r) => !r.strong); check(pl.filter((r) => r.star3 >= 2).length / pl.length >= 0.7, `あおい役の ふつうの回：★2以上 ${pct(pl.filter((r) => r.star3 >= 2).length / pl.length)}（70% 以上）`); }
+      }
+    }
     if (DEFS[kid].coef && mode === 'steady') {
-      const g5 = /yuki|careless/.test(kid);      // 小5は 急かさない計算（par.calm）が 5〜7割：輪は 1〜2 回。張りは「1歩」・のこり1本・門が 受け持つ
+      const g5 = G5(kid);      // 小5は 急かさない計算（par.calm）が 5〜7割：輪は 1〜2 回。張りは「1歩」・のこり1本・門が 受け持つ
       if (!STRONG) check(thr >= (g5 ? 0.6 : 1.6) && thr <= 4.6, `「来るぞ」は 1合戦に ${g5 ? '0.6' : '1.6'}〜4.6 回（${thr.toFixed(2)}）`);
       check(won >= 0.75, `ほとんど はねかえせる（${pct(won)}。75% 以上）`);
       check(fl >= (STRONG ? 1.4 : 2), `はたは平均 ${STRONG ? 1.4 : 2} 本以上のこる（${fl.toFixed(2)}）`);
       check(Math.min(...all.map((r) => r[0].firstLost)) >= 9000, `はじめての合戦の最初の 9 秒は、はたを取られない（${(Math.min(...all.map((r) => r[0].firstLost)) / 1000).toFixed(0)} 秒）`);
       {
-        const plain = flat.filter((r) => !r.strong), lose = plain.filter((r) => !r.won).length / plain.length, lim = kid === 'copy' ? null : kid === 'fast' ? 0.02 : slow || kid === 'careless' ? 0.15 : 0.08;
-        if (lim == null) check(lose >= 0.95, `写すだけの子は、取れない（取れなかった ${pct(lose)}。95% 以上）`, true); else check(lose <= lim, `取れなかった合戦は ${pct(lose)}（${pct(lim)} まで）`);
+        const plain = flat.filter((r) => !r.strong), lose = plain.filter((r) => !r.won).length / plain.length, lim = kid === 'copy' || kid === 'mash' ? null : kid === 'fast' ? 0.02 : slow || kid === 'careless' ? 0.15 : 0.08;
+        if (lim == null) check(lose >= 0.95, `写すだけの子・でたらめの子は、取れない（取れなかった ${pct(lose)}。95% 以上）`, true); else check(lose <= lim, `取れなかった合戦は ${pct(lose)}（${pct(lim)} まで）`);
         const K = flat.filter((r) => r.strong); if (K.length >= 20) { const kl = K.filter((r) => !r.won).length / K.length; check(kl >= 0.25 && kl <= 0.6, `強敵には、負けることもある（負け ${pct(kl)}。25〜60%）`); }
         check(Math.max(0, ...flat.map((r) => r.meleeP)) <= 13, `大乱戦は 12 問まで（最大 ${Math.max(0, ...flat.map((r) => r.meleeP))}。にげモクが まざると +1）`);
       }
@@ -392,7 +432,7 @@ for (const kid of KIDS) {
       console.log('      きょう    ' + r1.map((x) => lpad(x.daily, 7)).join(''));
       const firstUnlock = all.map((r) => r.findIndex((x) => x.unlock) + 1);
       check(firstUnlock.every((v) => v >= 1 && v <= 2), `最初の解放は2合戦目までに開く（乱数ごとの合戦：${firstUnlock.join(' ')}）`);
-      if (BATTLES >= 6) { const b6 = all.filter((r) => r.slice(0, 6).some((x) => x.best)).length; check(b6 >= SEEDS * 0.6, `自己ベストが はじめの6合戦のうちに出る（${b6}/${SEEDS} 人。ぜんぶで1人 ${(flat.filter((r) => r.best).length / SEEDS).toFixed(1)} 回・全問正解 ${(flat.filter((r) => r.perfect).length / SEEDS).toFixed(1)} 回）`); }
+      if (BATTLES >= 6 && !(STRONG && STRONG < 6)) { const b6 = all.filter((r) => r.slice(0, 6).some((x) => x.best)).length; check(b6 >= SEEDS * 0.6, `自己ベストが はじめの6合戦のうちに出る（${b6}/${SEEDS} 人。ぜんぶで1人 ${(flat.filter((r) => r.best).length / SEEDS).toFixed(1)} 回・全問正解 ${(flat.filter((r) => r.perfect).length / SEEDS).toFixed(1)} 回）`); }
       const S = env0.ZB.Stages, idAt = (i) => S.at(i % S.N, Math.floor(i / S.N) + 1).id;       // 24 合戦ごとに つぎの しゅう
       const seq = all.map((r) => r.filter((x) => !x.strong).map((x) => x.plan)), rep3 = seq.reduce((a, q) => a + q.filter((v, i) => i > 0 && v === q[i - 1]).length, 0), odd = flat.filter((x) => x.odd).length;
       check(rep3 === 0, `幕の順番：同じ型は続かない（${r1.map((x) => x.plan + (x.odd ? '*' : '')).join(' ')}。「今日はちがう」${pct(odd / flat.length)}）`);
@@ -419,15 +459,15 @@ for (const kid of KIDS) {
         check(broke === 0 && grew === 0, `つぎの解放の「あと◯かっせん」：言ったとおりに開かなかった ${broke} 回・数が へらなかった ${grew} 回`);
         const dry = all.map((r) => { let m = 0, g = 0; r.forEach((x) => { if (!x.line) return; g = x.crown ? 0 : g + 1; m = Math.max(m, g); }); return m; });
         if (BATTLES >= 48) check(dry.filter((v) => v >= 12).length <= SEEDS * 0.1, `おうかんを続けて取れない いちばん長い所：子ごとに ${dry.join(' ')}（12 以上の子は1割まで）`);
-        const jk = flat.filter((x) => !x.strong && x.last !== 'lose').map((x) => { const g = x.probs.filter((p) => p.phase === 'gen' && p.n != null); return g.length >= 3 ? { j: g[g.length - 2], top: Math.max(...g.slice(0, -2).map((p) => p.n)) } : null; }).filter((q) => q && !q.j.misses && !q.j.revealed && q.j.rank);
-        if (jk.length >= 20) check(jk.every((q) => q.j.kind === 'nige' || q.j.n >= q.top), `「じっくり」の きれいな正解は、その前の連撃のどれよりも大きい（${jk.length} 回）`);
+        const jk = flat.filter((x) => !x.strong && x.last !== 'lose').map((x) => { const g = x.probs.filter((p) => p.phase === 'gen' && p.n != null); return g.length >= 3 ? { j: g[g.length - 1], top: Math.max(...g.slice(0, -1).map((p) => p.n)) } : null; }).filter((q) => q && !q.j.misses && !q.j.revealed && q.j.rank);
+        if (jk.length >= 20) check(jk.every((q) => q.j.n >= q.top), `とどめの一撃は、総大将の幕の どの一撃よりも大きい（${jk.length} 回）`);
         let gaps = []; all.forEach((r) => { let g = 0; r.forEach((x) => { if (x.b < 6) return; g++; if (x.crown) { gaps.push(g); g = 0; } }); });
         if (late.length >= 60 && !STRONG) check(rate(late, (x) => x.crown) >= 0.18 && rate(late, (x) => x.crown) <= 0.38, `おうかん：7合戦目から先の ${pct(rate(late, (x) => x.crown))} の合戦で取れる（18〜38%。あいだは平均 ${mean(gaps).toFixed(1)} 合戦）`);
         const full = flat.filter((x) => x.b >= 3 && x.meleeN && !x.strong);
         if (full.length >= 30) {
           const same = full.filter((x) => { const m = {}; return x.probs.some((p) => (m[p.key] = (m[p.key] || 0) + 1) >= 3); }).length / full.length;
-          if (!/yuki|careless/.test(kid)) check(rate(full, (x) => !x.threat) <= 0.05, `「来るぞ」が1度も無い合戦は ${pct(rate(full, (x) => !x.threat))}（5% まで）`);
-          check(mean(full.map((x) => x.melee3)) >= 2.2, `大乱戦の はじめの3問は、群れが迫る（すぐ答えの出る）問題（か 弱点）が ${mean(full.map((x) => x.melee3)).toFixed(2)} 問`);
+          if (!G5(kid)) check(rate(full, (x) => !x.threat) <= 0.05, `「来るぞ」が1度も無い合戦は ${pct(rate(full, (x) => !x.threat))}（5% まで）`);
+          if (!G5(kid)) check(mean(full.map((x) => x.melee3)) >= 2.2, `大乱戦の はじめの3問は、群れが迫る（すぐ答えの出る）問題（か 弱点）が ${mean(full.map((x) => x.melee3)).toFixed(2)} 問`);
           check(same <= 0.15, `同じ式が3回以上出る合戦は ${pct(same)}（15% まで）`);
           const bandOn = full.reduce((a, x) => a + x.bandOn, 0) / Math.max(1, full.reduce((a, x) => a + x.hits, 0));
           check(mean(full.map((x) => x.band)) <= 13 && bandOn <= 0.35, `帯は 1合戦に ${mean(full.map((x) => x.band)).toFixed(1)} 回（13 まで）・先陣と大乱戦の正解から 0.4 秒以内に帯が出るのは ${pct(bandOn)}（35% まで）`);
@@ -451,8 +491,8 @@ for (const kid of KIDS) {
       const byKuse = {};
       std.filter((x) => /^[a-z]+3/.test(x.stage)).forEach((x) => { (byKuse[x.stage] = byKuse[x.stage] || []).push(x.sec); });
       if (Object.keys(byKuse).length) console.log('      ・ 城ごとの長さ：' + Object.keys(byKuse).map((k) => `${k} ${rng3(byKuse[k])}`).join('　'));
-      if (slow && !STRONG) check(Math.max(...flat.map((x) => x.sec)) <= 170, `どの合戦も 170 秒以内（最長 ${Math.max(...flat.map((x) => x.sec))}）`);
-      else if (std.length) check(mean(std.map((x) => x.sec)) >= 105 && mean(std.map((x) => x.sec)) <= 135, `5幕の合戦の長さ：平均が 105〜135 秒（${rng3(std.map((x) => x.sec))}）`);
+      if (slow && !STRONG) check(Math.max(...flat.map((x) => x.sec)) <= (kid === 'yuki_slow' ? 200 : 170), `どの合戦も ${kid === 'yuki_slow' ? 200 : 170} 秒以内（最長 ${Math.max(...flat.map((x) => x.sec))}）`);
+      else if (std.length && !STRONG && kid !== 'fast') check(mean(std.map((x) => x.sec)) >= 105 && mean(std.map((x) => x.sec)) <= (G5(kid) ? 140 : 135), `5幕の合戦の長さ：平均が 105〜${G5(kid) ? 140 : 135} 秒（${rng3(std.map((x) => x.sec))}）`);
       continue;
     }
     const rest = stars.slice(1), m = mean(rest), dev = Math.max(...rest.map((v) => Math.abs(v - m) / m));

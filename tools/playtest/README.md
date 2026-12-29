@@ -54,6 +54,15 @@ node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi --pla
 node tools/playtest/run.js --url http://127.0.0.1:8080/zuba/ --persona aoi --minutes 3 --sessions 5 --day-step 1 --out /tmp/pt/zuba-aoi-5days
 ```
 
+### ホームのボタンの名前と中身（`entries.js`）
+
+ランチャーから ほしのぼりへ直接入る入口（特訓の全部の組・九九の2〜9のだん・本番 10問・タイムアタック・ふつうの回）が、名前どおりの中身で始まるかを、保存4種類
+（まっさら／その日に5回遊んだ／2週間／第8版の形）で見る。入口・特訓の組・さそいをさわったら、かならず両方の子で走らせる（それぞれ 2〜3 分）。
+
+```sh
+tools/playtest/slot.sh shared node tools/playtest/entries.js --kid yuki      # --kid aoi も。--file <localStorage.json> で保存を足せる。-v のかわりに --v 1 で出た式も表示
+```
+
 ### よく使う形
 
 ```sh
@@ -63,6 +72,9 @@ node tools/playtest/run.js --url … --persona yuki --minutes 3 --profile-dir /t
 
 # 操作性の確認：全部「押している時間つき」で、半分は前のキーを離す前に次を押す
 node tools/playtest/run.js --url … --persona fast --minutes 1 --hold 1 --rollover 0.5
+
+# むずかしさを選んだ子（小5。KG.Learn.setLevel で、遊ぶ前の保存に書く）
+node tools/playtest/run.js --url … --persona yuki --level exam --minutes 3 --out /tmp/pt/y-exam
 
 # 画面サイズを変えて（Safari のタブバーで縦が削られた状態／9.7 型／12.9 型）
 node tools/playtest/run.js --url … --viewport ipad-safari --seconds 60
@@ -173,6 +185,8 @@ module.exports = async ({ page, bot, persona, log, session, timeLeft, playDefaul
 | `slow` | 500〜900ms | 1.4 / 1.8 / 2.8 / 4.0 | 8% / 12% / 30% / 50% | 下限の確認用。よそ見 8%。一の位から 5% |
 | `copy`（既定のプレイヤー aoi） | 260〜480ms | – | – | **答えを写すだけの子**。0.5〜1.2 秒で でたらめな数字を 2〜3 回押し、答えが出たら写す。それでも出なければ、見えているヒントのボタンを答えまで押す。写しても得をしないか・記録に「写した」と出るかを見る |
 | `careless`（既定のプレイヤー yuki） | 180〜320ms | 0.5 / 0.6 / 0.9 / 1.3 | 24% / 24% / 24% / 26% | **うっかりの子**。ゆきより速いが、どの段でも 4 回に 1 回まちがえる。すぐ気づいて（0.5〜1.1 秒）96% は自分で直す。直したことが得になるか・まちがいの多い回の結果がどう見えるかを見る |
+| `aoi_wait` / `yuki_wait`（第9版） | もとの子と同じ | 同じ | 同じ | **ヒントを押さずに待つ子**。3回に1回、手が止まる（小2 9〜26 秒、小5 15〜80 秒）。ボタンは押さない。時間で考え方が出たら読む。押していないのに「ヒントで とけた」と言われないか・待機や結果の画面で勝手に教えられないか・小5で時間だけで答えが出ないかを見る |
+| `aoi_more` / `yuki_more`（第9版） | もとの子と同じ | 同じ | 30% / 33% / 36% / 40% | **まちがえたら「もっと」を押す子**。まちがえるたびに、考え方の行が出おわるまでヒントボタンを押し、読んでから正しく直す。「考え方を見て」に数えられているか（「自分で直した」に入っていないか）を見る |
 | `mash` | 90〜220ms ごと | – | – | 問題を見ずに連打。2本指・キー以外・すばやい2度押し・なぞりも混ぜる |
 | `idle` | – | – | – | メニューは進めるが、問題には触らない |
 
@@ -245,6 +259,7 @@ state() → {
   problem: {                       // 答えられる問題が無いときは null
     key, text, keys, tier, review, skill, revealed, shownAt, timed,      // これまでどおり
     help: help.level,              // 助けの段 0〜3
+    asked: help.asked,             // 本人がヒントのボタンを押したか（第9版。書かなくても、ボットは KG.Help.current から読む）
     line: help.line, lines: help.lines,       // 考え方の何行目まで出したか／全部で何行か（KG.Help が持っている）
     weak: p.weak || null,          // 弱点枠（KG.Learn の role 'weak'）で出た問題なら、スキルの id
     kin: p.kin || null,            // 前にまちがえた式の類題なら、もとの式
@@ -252,14 +267,18 @@ state() → {
   },
   // 分かれ道（指で雲を押して選ぶ）。出ていないときは null か、書かない。問題は出さない（problem: null か accepting: false）
   fork: [ { id: 'left', kind: 'hard', x: 210, y: 300 }, { id: 'right', kind: 'easy', x: 520, y: 300 } ],
+  still, echo,                     // 第9版：待機の間か（help.opts の still）・いま残している直した式の文。書かなくても、ボットは KG.Help.current.state() から読む
 }
 ```
+
+- **数え方**（第9版。docs/spec-final3.md 2.4）：ボットは、解き終わった問題ごとに `how`（`one` 一発／`self` 自分で直した／`seen` 考え方を見て／`copy` 写した）を、押した記録から決める。
+  ゲームが `correct` イベントに `how: KG.Help.howOf(…)` を積んでいれば くらべて、合わなければ `how-mismatch` として気づきに出す（打ちすべりを一発に数えるのは、くいちがいにしない）。
 
 - `fork` の `x`・`y` は、**押す所のまん中の、画面の上の位置（CSS px。`getBoundingClientRect` と同じ）**。canvas に描いた雲なら、描いた場所から計算して出す。
   `kind` は `'hard'`（むずかしい みち）か `'easy'`（やさしい みち）。`id` は何でもよい（記録に残る）。選ばれたら `fork` を null にもどす。
 - 積むと役に立つイベント（`events.push({ t: performance.now(), type, … })`）：
   `fork`（選んだ。`{ kind }`）／`commit`（本番の判定。`{ key, ok, reason, text, edits, saved }`。**`ok` が無いと、ボットは `stats.miss` で決める**）／
-  `help`・`erase`・`tell`・`ask`（`KG.Help` が自分で積む。`help` には `level, by, line, lines`）／`naoshi`（`KG.Naoshi` が自分で積む）。
+  `help`・`erase`・`tell`・`ask`・`echo`（`KG.Help` が自分で積む。`echo` は直した式を残した（`key, kind`）。`help` には `level, by, line, lines`）／`naoshi`（`KG.Naoshi` が自分で積む）。
 - 本番のテンキーの「けす」「決定」は `data-kg-key="back"`・`"enter"`（`KG.Pad` の `blind`）。
 
 ## 要約の読み方
@@ -273,6 +292,8 @@ state() → {
   `problems.txt` のメモに `助け1考え方(ボタン)`、`timeline.txt` に `助け 1：考え方（まちがい。42−7）` の形で1つずつ出る。
   「答えを写した割合」が高い・きっかけが「保険」ばかりなら、考え方の文か、ボタンの見つけやすさを見直す。
   考え方が何行かあるときは、`problems.txt` のメモは同じ形のまま、`timeline.txt` に `考え方 2/3行目` と出る。
+- **数え方**（第9版）：一発（うち、時間で考え方が出ていた数）・自分で直した・考え方を見て・写した。直した式を残した回数と、残すはずの問題の数。「いっしょに やる？」が出た問題の数。
+  「まず見る所」には、**待機・結果の画面で時間で考え方が出た**（`still` の書き忘れ）・**小5に時間だけで 1けた・答えが出た** が `!` で出る。
 - **本番・分かれ道・弱点枠・類題**：それぞれ、あった回だけ 1 行ずつ出る（上の「ゲームが state に出すもの」の `blind`・`fork`・`weak`・`kin`）。
 - **問題が出た場面**：場面の名前はゲームごとに自由なので、「問題が出たことのある場面」を遊んでいる場面として集計する。
   1分あたりの問題数・入力できない時間・fps はその場面の時間が分母。待機や結果の画面にも問題を出すゲーム（B）は「場面ごと」の行で分けて見る。

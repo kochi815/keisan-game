@@ -234,26 +234,81 @@
   font-size: calc(var(--u) * 52);
 }
 
-.lc-bandnote {
-  font-size: calc(var(--u) * 23);
-  color: rgba(255, 255, 255, 0.92);
+/* 左＝学年の3まい、右＝「だれが あそぶ？」の ともだちのカードと同じ場所。ここには押して進むものを置かない */
+.lc-bandrow {
+  display: flex;
+  align-items: center;
+  width: calc(var(--u) * 952);
 }
 
 .lc-bands {
+  flex: 0 0 calc(var(--u) * 652);
   display: flex;
-  gap: calc(var(--u) * 26);
+  gap: calc(var(--u) * 17);
+}
+
+.lc-bandme {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lc-bandme canvas {
+  width: calc(var(--u) * 220);
+  height: calc(var(--u) * 220);
+}
+
+.lc-bandme canvas.lc-hop {
+  animation: lc-hop 0.5s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+@keyframes lc-hop {
+  0% { transform: scale(1.06, 0.9); }
+  35% { transform: translateY(-16%) rotate(-7deg); }
+  70% { transform: scale(1.05, 0.92); }
+  100% { transform: none; }
+}
+
+.lc-bandsay {
+  position: relative;
+  padding: calc(var(--u) * 10) calc(var(--u) * 20) calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 24);
+  font-size: calc(var(--u) * 21);
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  color: #0b4a3c;
+  background: #ffffff;
+}
+
+.lc-bandsay::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * -13);
+  margin-left: calc(var(--u) * -11);
+  border: calc(var(--u) * 11) solid transparent;
+  border-top-color: #ffffff;
+  border-bottom: 0;
+  border-top-width: calc(var(--u) * 14);
+}
+
+.lc-bandsay span {
+  display: block;
 }
 
 .lc-band {
   position: relative;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  width: calc(var(--u) * 300);
-  height: calc(var(--u) * 372);
+  height: calc(var(--u) * 344);
   margin: 0 0 calc(var(--u) * 12);
-  padding: calc(var(--u) * 10);
+  padding: calc(var(--u) * 9);
   border: 0;
-  border-radius: calc(var(--u) * 40);
+  border-radius: calc(var(--u) * 36);
   font: inherit;
   color: #0b4a3c;
   background: linear-gradient(180deg, #d9fff2 0%, #6fe0c2 46%, #35c7a8 100%);
@@ -262,7 +317,13 @@
   outline: none;
   -webkit-appearance: none;
   appearance: none;
-  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.6);
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.6), opacity 0.2s;
+}
+
+/* 出てから 0.9 秒：まだ押せないことが見える（うすく、少し下がって待つ） */
+.lc-bandrow.lc-wait .lc-band {
+  opacity: 0.42;
+  transform: translateY(calc(var(--u) * 14)) scale(0.96);
 }
 
 .lc-band canvas {
@@ -277,8 +338,9 @@
   padding: calc(var(--u) * 6) 0 calc(var(--u) * 4);
   font-family: var(--kg-font-pop);
   font-weight: normal;
-  font-size: calc(var(--u) * 48);
+  font-size: calc(var(--u) * 42);
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .lc-band.kg-pressed {
@@ -569,5 +631,41 @@
 
 .lc-toast.lc-show {
   opacity: 1;
+  transform: translateX(-50%);
+}
+
+/* むずかしさを選んだとき：そのボタンのすぐ下に（下の段の特訓を かくさない） */
+.lc-toast.lc-top {
+  bottom: auto;
+  top: calc(var(--kg-vh, 768px) / 2 - var(--u) * 252);
+  left: auto;
+  right: calc(50% - var(--u) * 472);
+  max-width: none;
+  transform: translateY(-8px);
+  color: #2a2a50;
+  background: #fff7d6;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 0 0 2px #ffcf4a;
+}
+
+.lc-toast.lc-top.lc-show {
+  transform: none;
+}
+
+/* 特訓の級が上がった：特訓の段のすぐ上に、金色で大きく */
+.lc-toast.lc-up {
+  bottom: auto;
+  top: calc(var(--kg-vh, 768px) / 2 + var(--u) * 28);
+  left: calc(50% - var(--u) * 176);
+  padding: 0.4em 1.2em 0.5em;
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--u) * 30);
+  color: #5a2a00;
+  background: linear-gradient(180deg, #fffbe0, #ffd84a 60%, #ffb52e);
+  box-shadow: 0 0 0 calc(var(--u) * 3) #ffffff, 0 0 calc(var(--u) * 24) calc(var(--u) * 5) rgba(255, 226, 120, 0.8);
+  transform: translateX(-50%) scale(0.6);
+  transition: opacity 0.2s, transform 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.6);
+}
+
+.lc-toast.lc-up.lc-show {
   transform: translateX(-50%);
 }

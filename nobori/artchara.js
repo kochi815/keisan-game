@@ -551,7 +551,7 @@
   // art.js の init から呼ばれる
   Art.initChara = function (color) {
     var c = Art.chara;
-    ME = color; MED = darker(color, 0.66);
+    ME = Art.me = color; MED = darker(color, 0.66);      // me ＝ プレイヤーの色（artdeco.js の 乗り物が使う）
     [['usagi', usagi], ['neko', neko], ['hoshi', hoshi], ['hikouki', hikouki], ['penguin', penguin], ['kitsune', kitsune], ['doragon', doragon], ['glider', glider], ['rocket', rocket]].forEach(function (q) { lazy(c, q[0], q[1]); });
     Art.spr.scarf = scarfBand(color, darker(color, 0.72));
     Art.spr.flame = flame();

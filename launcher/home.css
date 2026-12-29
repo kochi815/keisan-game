@@ -66,6 +66,75 @@
   margin-left: auto;
 }
 
+/* 貸している間の「あおいに かえす」（人をかえる の場所） */
+.lc-hbar .lc-giveback {
+  --kg-btn-bg: #c9f7e8;
+  --kg-btn-hi: #ffffff;
+  --kg-btn-lo: #7fe0c4;
+  --kg-btn-edge: #1b8a70;
+}
+
+/* 小5：むずかしさ（おまかせ・むずかしい・受験）。いま選んでいるものだけ光る */
+.lc-level {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  margin-left: auto;
+  padding: calc(var(--u) * 4);
+  padding-left: calc(var(--u) * 16);
+  border-radius: 999px;
+  background: rgba(8, 10, 52, 0.62);
+  box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(150, 170, 255, 0.35);
+}
+
+.lc-level > span {
+  margin-right: calc(var(--u) * 5);
+  font-size: calc(var(--u) * 17);
+  font-size: max(15px, calc(var(--u) * 17));
+  color: #c4d0ff;
+  white-space: nowrap;
+}
+
+.lc-lv {
+  min-width: 88px;
+  height: calc(var(--u) * 56);
+  min-height: 56px;
+  margin: 0;
+  padding: 0 calc(var(--u) * 15) calc(var(--u) * 2);
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: calc(var(--u) * 20);
+  color: #aebcf2;
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lc-lv.lc-on {
+  color: #ffffff;
+  background: linear-gradient(180deg, #6f9bff, #3a5fe0);
+  box-shadow: 0 calc(var(--u) * 3) 0 #233a9a, inset 0 2px 0 rgba(255, 255, 255, 0.45);
+}
+
+.lc-lv-hard.lc-on {
+  color: #4a2000;
+  background: linear-gradient(180deg, #ffd98a, #ff9f3a);
+  box-shadow: 0 calc(var(--u) * 3) 0 #a85408, inset 0 2px 0 rgba(255, 255, 255, 0.6);
+}
+
+.lc-lv-exam.lc-on {
+  background: linear-gradient(180deg, #ff7a8a, #d42e55);
+  box-shadow: 0 calc(var(--u) * 3) 0 #7c1230, 0 0 calc(var(--u) * 16) rgba(255, 90, 120, 0.6), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+}
+
+.lc-lv.kg-pressed {
+  filter: brightness(1.18);
+}
+
 .lc-btn-ico {
   width: 1.3em;
   height: 1.3em;
@@ -249,6 +318,14 @@
   color: #ffe9b0;
 }
 
+/* さいごに負けた強敵の のこり：「もう1回」と いちばん言いたくなる数。札の中で いちばん強い色 */
+.lc-game .lc-game-meta span.lc-k-foe {
+  font-size: calc(var(--u) * 21);
+  color: #ffffff;
+  background: linear-gradient(180deg, #ff8a4a, #d81f3c);
+  box-shadow: 0 0 0 calc(var(--u) * 2.5) #ffe08a, 0 0 calc(var(--u) * 14) rgba(255, 120, 80, 0.8);
+}
+
 /* きょう たおした・ぜんぶ終わった（あわてさせる黄色から、おちついた みどりへ） */
 .lc-game .lc-game-meta span.lc-k-won {
   color: #0d3a2c;
@@ -304,6 +381,36 @@
   opacity: 0.92;
 }
 
+/* 小5：札の右に ならべる（入らないときは launcher.js の level() が、絵と％だけにする） */
+.lc-tabi.lc-tabi-in {
+  flex: 1 1 calc(var(--u) * 126);
+  min-width: 0;
+  margin: 0;
+}
+
+.lc-game .lc-game-meta .lc-tabi span {
+  flex: 1 1 auto;
+  display: block;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  background: rgba(0, 20, 80, 0.45);
+}
+
+.lc-tabi.lc-tabi-min {
+  flex: 0 0 auto;
+}
+
+.lc-game .lc-game-meta .lc-tabi-min span,
+.lc-tabi.lc-tabi-no {
+  display: none;
+}
+
+.lc-game .lc-tabi.lc-tabi-in canvas {
+  width: calc(var(--u) * 32);
+  height: calc(var(--u) * 32);
+}
+
 /* きょう 自己ベストを こえた：金の札（1日 残る） */
 .lc-game .lc-game-meta span.lc-k-new {
   font-size: calc(var(--u) * 21);
@@ -312,6 +419,7 @@
   box-shadow: 0 0 0 calc(var(--u) * 2.5) #ffffff, 0 0 calc(var(--u) * 16) calc(var(--u) * 3) rgba(255, 226, 120, 0.85);
 }
 
+.lc-tk-rank.lc-pop,
 .lc-game-meta span.lc-pop {
   animation: lc-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.5) both;
 }
@@ -355,32 +463,34 @@
   50% { transform: scale(1.08); }
 }
 
-/* 小5：じっくり特訓（左・6つ）と 力だめし（右・本番とタイムアタック）。金色は「今日のおすすめ」の1つだけ */
+/* 小5の下の段：左＝じっくり特訓（金色のおすすめ1つ ＋ 静かなボタン5つ ＋ 特訓の級）、右＝タイムアタックと 本番 */
 .lc-tk {
   display: flex;
-  gap: calc(var(--u) * 12);
+  align-items: stretch;
+  gap: calc(var(--u) * 14);
   width: calc(var(--u) * 944);
-  margin-top: calc(var(--u) * -4);
-}
-
-.lc-tk-l,
-.lc-tk-r {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--u) * 9);
-  padding: calc(var(--u) * 8) calc(var(--u) * 14) calc(var(--u) * 13);
-  border-radius: calc(var(--u) * 26);
-  background: rgba(8, 10, 52, 0.66);
-  box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(150, 170, 255, 0.35);
+  margin-top: calc(var(--u) * -2);
 }
 
 .lc-tk-l {
   flex: 1 1 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 7) calc(var(--u) * 12) calc(var(--u) * 13);
+  border-radius: calc(var(--u) * 26);
+  background: rgba(8, 10, 52, 0.55);
 }
 
 .lc-tk-r {
-  flex: 0 0 calc(var(--u) * 232);
+  flex: 0 0 calc(var(--u) * 352);
+  min-width: 0;
+  width: calc(var(--u) * 352);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 14);
+  padding-bottom: calc(var(--u) * 6);
 }
 
 .lc-tk-h {
@@ -389,7 +499,7 @@
   gap: calc(var(--u) * 10);
   height: calc(var(--u) * 32);
   font-family: var(--kg-font-pop);
-  font-size: calc(var(--u) * 23);
+  font-size: calc(var(--u) * 22);
   color: #e6edff;
   white-space: nowrap;
 }
@@ -402,76 +512,25 @@
   padding: 0.1em 0.8em 0.16em;
   border-radius: 999px;
   font-family: var(--kg-font);
-  font-size: calc(var(--u) * 18);
-  font-size: max(15px, calc(var(--u) * 18));
+  font-size: calc(var(--u) * 17);
+  font-size: max(15px, calc(var(--u) * 17));
   color: #0d3a2c;
   background: linear-gradient(180deg, #d9ffe6, #8fe3b4);
 }
 
-/* 特訓した日のスタンプ（10こで1枚） */
-.lc-tk-card {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 4);
-  margin-left: auto;
-  font-family: var(--kg-font);
-}
-
-.lc-tk-card span {
-  margin-right: calc(var(--u) * 4);
-  font-size: 14px;
-  font-size: max(14px, calc(var(--u) * 14.5));
-  color: rgba(214, 224, 255, 0.92);
-}
-
-.lc-tk-card i {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(var(--u) * 21);
-  height: calc(var(--u) * 21);
-  border-radius: 50%;
-  overflow: hidden;
-  font-style: normal;
-  font-size: 0;
-  box-shadow: inset 0 0 0 calc(var(--u) * 1.6) rgba(170, 190, 255, 0.5);
-}
-
-.lc-tk-card i.lc-on {
-  box-shadow: none;
-  background: radial-gradient(circle, #ff8fa8 0, #f0445e 70%);
-}
-
-.lc-tk-card i.lc-on::after {
-  content: '';
-  width: 68%;
-  height: 68%;
-  background: #fff;
-  -webkit-clip-path: polygon(50% 2%, 62% 35%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 35%);
-  clip-path: polygon(50% 2%, 62% 35%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 35%);
-}
-
-.lc-tk-card i.lc-now {
-  box-shadow: 0 0 0 calc(var(--u) * 2.5) #ffe48a;
-}
-
 .lc-tk-g {
+  flex: 1 1 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: calc(var(--u) * 13) calc(var(--u) * 9);
+  grid-template-columns: minmax(0, 2.6fr) repeat(6, minmax(0, 1fr));
+  grid-template-rows: 1fr 1fr;
+  gap: calc(var(--u) * 9) calc(var(--u) * 9);
 }
 
-.lc-tk-b,
-.lc-tk-t {
+.lc-tk button {
   position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 88px;
-  height: calc(var(--u) * 60);
-  min-height: 56px;
+  min-width: 0;
   margin: 0;
   border: 0;
-  border-radius: calc(var(--u) * 18);
   font: inherit;
   color: #ffffff;
   white-space: nowrap;
@@ -481,92 +540,224 @@
   appearance: none;
 }
 
-.lc-tk-b {
-  justify-content: space-between;
-  padding: 0 calc(var(--u) * 12) calc(var(--u) * 3) calc(var(--u) * 16);
-  background: linear-gradient(180deg, #5a7cf0, #3a51c4);
-  box-shadow: 0 calc(var(--u) * 5) 0 #202f86, inset 0 2px 0 rgba(255, 255, 255, 0.35);
-}
-
-.lc-tk-b b {
+.lc-tk button b {
   font-weight: normal;
-  font-size: calc(var(--u) * 25);
 }
 
-.lc-tk-b small {
-  flex: none;
-  padding: 0.16em 0.7em 0.22em;
-  border-radius: 999px;
-  font-size: 14px;
-  font-size: max(14px, calc(var(--u) * 15));
-}
-
-.lc-tk-weak {
-  color: #ffffff;
-  background: #f0445e;
-}
-
-.lc-tk-did {
-  color: #0d3a2c;
-  background: #a8ecc4;
-}
-
-.lc-tk-b.lc-did {
-  background: linear-gradient(180deg, #4764c8, #30439f);
-}
-
-.lc-tk-b.lc-rec {
+/* 今日のおすすめ（1つだけ金色） */
+.lc-tk .lc-tk-hero {
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 calc(var(--u) * 6) calc(var(--u) * 4);
+  border-radius: calc(var(--u) * 22);
   color: #5a2a00;
   background: linear-gradient(180deg, #ffe48a, #ffb52e);
-  box-shadow: 0 calc(var(--u) * 5) 0 #b56a08, 0 0 calc(var(--u) * 14) rgba(255, 214, 92, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.6);
+  box-shadow: 0 calc(var(--u) * 6) 0 #b56a08, 0 0 calc(var(--u) * 16) rgba(255, 214, 92, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.6);
 }
 
-.lc-tk-b em {
-  position: absolute;
-  left: calc(var(--u) * 12);
-  top: calc(var(--u) * -10);
-  padding: 0.06em 0.75em 0.12em;
-  border-radius: 999px;
-  font-style: normal;
-  font-size: 13px;
-  font-size: max(13px, calc(var(--u) * 13.5));
-  line-height: 1.35;
-  color: #ffffff;
-  background: #d2560a;
-}
-
-.lc-tk-b.lc-rec b {
-  padding-top: calc(var(--u) * 5);
-}
-
-.lc-tk-t {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 0 calc(var(--u) * 16) calc(var(--u) * 3);
-  background: linear-gradient(180deg, #2f3a8c, #1f2768);
-  box-shadow: 0 calc(var(--u) * 5) 0 #10153f, inset 0 0 0 calc(var(--u) * 2) rgba(150, 190, 255, 0.55);
-}
-
-.lc-tk-t + .lc-tk-t {
-  margin-top: calc(var(--u) * 4);
-}
-
-.lc-tk-t b {
-  font-weight: normal;
-  font-size: calc(var(--u) * 22);
+.lc-tk-hero small {
+  font-size: calc(var(--u) * 15);
+  font-size: max(14px, calc(var(--u) * 15));
   line-height: 1.2;
 }
 
-.lc-tk-t small {
-  font-size: 13px;
-  font-size: max(13px, calc(var(--u) * 13.5));
-  line-height: 1.25;
-  color: #bcd0ff;
+.lc-tk-hero b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--u) * 32);
+  line-height: 1.3;
 }
 
-.lc-tk-b.kg-pressed,
-.lc-tk-t.kg-pressed {
+.lc-tk-hero b.lc-long {
+  font-size: calc(var(--u) * 26);
+  line-height: 1.5;
+}
+
+.lc-tk-hero em {
+  padding: 0.06em 0.9em 0.14em;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: calc(var(--u) * 15);
+  font-size: max(14px, calc(var(--u) * 15));
+  line-height: 1.35;
+  color: #ffffff;
+  background: #1f8f5f;
+}
+
+/* ほかの組：わくだけ。押せることは分かるが、呼びかけない */
+.lc-tk .lc-tk-b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  grid-column: span 2;
+  min-height: 56px;
+  padding: 0 calc(var(--u) * 4) calc(var(--u) * 2);
+  border-radius: calc(var(--u) * 18);
+  color: #dfe6ff;
+  background: rgba(120, 146, 255, 0.16);
+  box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(150, 172, 255, 0.42);
+}
+
+.lc-tk .lc-tk-b:nth-child(n + 5) {
+  grid-column: span 3;
+}
+
+.lc-tk-b b {
+  font-size: calc(var(--u) * 21);
+}
+
+.lc-tk .lc-did b::after {
+  content: '';
+  display: inline-block;
+  width: 0.62em;
+  height: 0.34em;
+  margin-left: 0.4em;
+  border-left: 0.16em solid #7fe6a8;
+  border-bottom: 0.16em solid #7fe6a8;
+  transform: translateY(-0.24em) rotate(-45deg);
+}
+
+/* 特訓の級：いまの級と、つぎの級までの丸 */
+.lc-tk-rank {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  margin-left: auto;
+  font-family: var(--kg-font);
+  white-space: nowrap;
+  color: #ffe9b0;
+}
+
+.lc-tk-rank > b {
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  font-size: calc(var(--u) * 25);
+  line-height: 1;
+}
+
+.lc-tk-to {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+
+.lc-tk-rank small {
+  font-size: calc(var(--u) * 14);
+  font-size: max(13px, calc(var(--u) * 14));
+  line-height: 1.1;
+  color: rgba(214, 224, 255, 0.92);
+}
+
+.lc-tk-dots {
+  display: flex;
+  gap: calc(var(--u) * 4);
+}
+
+.lc-tk-dots i {
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 calc(var(--u) * 1.6) rgba(190, 205, 255, 0.6);
+}
+
+.lc-tk-dots i.lc-on {
+  background: #ffd34d;
+  box-shadow: none;
+}
+
+.lc-tk-dots i.lc-now {
+  box-shadow: 0 0 0 calc(var(--u) * 2.5) rgba(255, 240, 180, 0.75);
+}
+
+/* タイムアタック・本番：特訓より目立つ、ゲームの色 */
+.lc-tk .lc-tk-t {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  min-height: 72px;
+  padding: 0 calc(var(--u) * 12) calc(var(--u) * 3) calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 24);
+  text-align: left;
+}
+
+.lc-tk .lc-tk-ta {
+  background: linear-gradient(100deg, #7a3ff0 0%, #d63fb4 58%, #ff7a5a 100%);
+  box-shadow: 0 calc(var(--u) * 6) 0 #5a1f8c, 0 0 calc(var(--u) * 16) rgba(214, 90, 200, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+}
+
+.lc-tk .lc-tk-hon {
+  background: linear-gradient(100deg, #0f8f9a 0%, #1fb48a 100%);
+  box-shadow: 0 calc(var(--u) * 6) 0 #0a5560, inset 0 2px 0 rgba(255, 255, 255, 0.4);
+}
+
+.lc-tk-t canvas {
+  flex: none;
+  width: calc(var(--u) * 52);
+  height: calc(var(--u) * 52);
+}
+
+.lc-tk-t span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lc-tk-t b {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--u) * 6);
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--u) * 21);
+  line-height: 1.3;
+}
+
+.lc-tk-t b i {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--kg-font);
+  font-style: normal;
+  font-size: calc(var(--u) * 15.5);
+  font-size: max(14px, calc(var(--u) * 15.5));
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.lc-tk-t.lc-near b {
+  justify-content: flex-start;
+  font-size: calc(var(--u) * 18.5);
+}
+
+.lc-tk-t.lc-near b i {
+  font-size: calc(var(--u) * 17);
+}
+
+.lc-tk-t strong {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-weight: normal;
+  font-size: calc(var(--u) * 24);
+  line-height: 1.25;
+  color: #fff2a0;
+  text-shadow: 0 calc(var(--u) * 2) 0 rgba(60, 0, 70, 0.45);
+}
+
+.lc-tk-t small {
+  display: block;
+  font-size: calc(var(--u) * 15.5);
+  font-size: max(14px, calc(var(--u) * 15.5));
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.lc-tk-t strong small {
+  text-shadow: none;
+}
+
+.lc-tk button.kg-pressed {
   transform: translateY(calc(var(--u) * 4));
   filter: brightness(1.12);
 }
@@ -612,6 +803,10 @@
   color: #d24a00;
 }
 
+.lc-note small.lc-up {
+  color: #b4480a;
+}
+
 .lc-note small.lc-fresh::before {
   content: '';
   display: inline-block;
@@ -631,6 +826,50 @@
 .lc-home .lc-plink {
   right: calc(var(--u) * -28);
   bottom: calc(var(--u) * 4);
+}
+
+/* ともだちに かす（左のすみ。小さく1つ。おうちの人へ と同じ高さ） */
+.lc-lend {
+  position: absolute;
+  left: calc(var(--u) * -28);
+  bottom: calc(var(--u) * 4);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  min-width: 128px;
+  min-height: 64px;
+  margin: 0;
+  padding: 0 calc(var(--u) * 14) 0 calc(var(--u) * 6);
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: calc(var(--u) * 18);
+  font-size: max(16px, calc(var(--u) * 18));
+  color: #0b4a3c;
+  background: linear-gradient(180deg, #e4fff6, #8fe6cc);
+  box-shadow: 0 calc(var(--u) * 5) 0 #1b8a70, 0 calc(var(--u) * 9) calc(var(--u) * 14) rgba(5, 6, 30, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.8);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lc-lend canvas {
+  flex: none;
+  width: calc(var(--u) * 46);
+  height: calc(var(--u) * 46);
+}
+
+.lc-lend.kg-pressed {
+  transform: translateY(calc(var(--u) * 4));
+  filter: brightness(1.06);
+}
+
+.lc-home[data-kid="big"] .lc-lend {
+  color: #d9fff2;
+  background: rgba(20, 90, 84, 0.72);
+  box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(120, 240, 210, 0.55);
 }
 
 /* ノートのボタンが まだ無い日（はじめの1回の前）も、下の段の高さは同じ */

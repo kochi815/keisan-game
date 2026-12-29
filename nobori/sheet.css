@@ -24,6 +24,7 @@
 }
 
 .nb-app[data-scene="toku"] .nb-sheet,
+.nb-app[data-scene="more"] .nb-sheet,
 .nb-app[data-scene="drills"] .nb-sheet,
 .nb-app[data-scene="zukan"] .nb-sheet,
 .nb-app[data-scene="chara"] .nb-sheet {
@@ -519,6 +520,7 @@
 
 /* 入口の先の画面の間は、下の式バーとテンキーを見せない（かぶせた画面ごしに押せそうに見えない） */
 .nb-app[data-scene="toku"] .nb-side,
+.nb-app[data-scene="more"] .nb-side,
 .nb-app[data-scene="drills"] .nb-side,
 .nb-app[data-scene="zukan"] .nb-side,
 .nb-app[data-scene="chara"] .nb-side {

@@ -291,6 +291,16 @@
     if (n > 1) { c.fillStyle = '#7a3d00'; c.font = Math.round(r * 1.05) + "px 'KG Pop','KG Round',sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), x, y + r * 0.04); }
     else star(c, x, y + r * 0.02, r * 0.52, '#f29a00', 0);
   }
+  // さいごに負けた強敵（launcher/games.js の foe）：左から にらんでいる。頭の上に、のこりの体力の棒。勝つと いなくなる
+  function foeOn(c, w, h, u, foe) {
+    var x = w * 0.18, y = h * 1.02, k = 0.72 * u, bw = 128 * u, bh = 15 * u, bx = Math.max(10 * u, x - bw / 2), by = h * 0.86;
+    glow(c, x, y - 80 * u, 128 * u, '255,80,70', 0.6);
+    foe.draw(c, x, y, k);
+    c.fillStyle = '#ffffff'; rr(c, bx - 4 * u, by - 4 * u, bw + 8 * u, bh + 8 * u, 11.5 * u); c.fill();
+    c.fillStyle = '#3a1024'; rr(c, bx - 1 * u, by - 1 * u, bw + 2 * u, bh + 2 * u, 8.5 * u); c.fill();
+    c.fillStyle = '#ff4a36'; rr(c, bx, by, Math.max(bh, bw * foe.frac), bh, 7.5 * u); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.55)'; rr(c, bx + 4 * u, by + 3 * u, Math.max(6 * u, bw * foe.frac - 8 * u), 3.4 * u, 1.7 * u); c.fill();
+  }
   Art.gameA = function (canvas, look, grade) {
     var p = prep(canvas), c = p.c, w = p.w, h = p.h, i, R = rng(7), u = h / 230, PI = Math.PI;
     if (grade >= 5) {
@@ -315,10 +325,11 @@
       c.fillStyle = A5.near; hill(c, w, h, h * 0.97, h * 0.02, 1.1, 4.2); c.fill();
       var k5 = u * 1.46, x5 = w * 0.72, y5 = h * 1.1, BR5 = h * 0.72, t5 = look ? look.tall() * k5 + 5 * u : 0;
       if (t5 > y5) { y5 = Math.min(t5, h * 1.24); k5 = Math.min(k5, k5 * (y5 - 5 * u) / (t5 - 5 * u)); }      // かんむりの先まで 絵に入れる
-      if (look) [[0.05, 0.94, 0.78], [0.2, 0.99, 0.92], [0.35, 0.96, 0.7]].forEach(function (m, j) { look.mob(c, w * m[0], h * m[1] - 28 * m[2] * u, m[2] * u, 0, j + 2); });
-      slash(c, u, x5 - 4 * u, y5 - 78 * u, BR5, A5, look, [[0.24, 1.2, 0.92, -0.5], [0.62, 1.2, 1.02, 0.35], [0.42, 1.62, 0.6, -0.9]]);
+      if (look && look.foe) foeOn(c, w, h, u, look.foe);
+      else if (look) [[0.05, 0.94, 0.78], [0.2, 0.99, 0.92], [0.35, 0.96, 0.7]].forEach(function (m, j) { look.mob(c, w * m[0], h * m[1] - 28 * m[2] * u, m[2] * u, 0, j + 2); });
+      slash(c, u, x5 - 4 * u, y5 - 78 * u, BR5, A5, look, look && look.foe ? [] : [[0.24, 1.2, 0.92, -0.5], [0.62, 1.2, 1.02, 0.35], [0.42, 1.62, 0.6, -0.9]]);
       homeStars(c, w, h, u, [[0.08, 0.13, 11, 0.4], [0.24, 0.07, 14, -0.3], [0.4, 0.12, 9, 0.2], [0.94, 0.12, 15, -0.15]]);
-      if (look) { strongMark(c, w * 0.085, h * 0.3, 17 * u, look.strong); if (look.pet) look.pet(c, w * 0.43, h * 0.985, 0.5 * u); look.hero(c, x5, y5, k5, PI + 0.62); }
+      if (look) { if (!look.foe) strongMark(c, w * 0.085, h * 0.3, 17 * u, look.strong); if (look.pet) look.pet(c, w * (look.foe ? 0.46 : 0.43), h * 0.985, 0.5 * u); look.hero(c, x5, y5, k5, PI + 0.62); }
       return;
     }
     // 小2：さくらの朝。明るい空・花びら・まるい木
@@ -338,11 +349,12 @@
     // 足もとの花
     for (i = 0; i < 16; i++) { var fx2 = R() * w, fy2 = h * (0.955 + R() * 0.04); c.fillStyle = ['#ffffff', '#ffe27a', '#ffb0cf'][i % 3]; c.beginPath(); c.arc(fx2, fy2, (1.6 + R() * 1.6) * u, 0, TAU); c.fill(); }
     var hx = w * 0.64, hy = h * 0.965, BR = h * 0.6;
-    if (look) [[0.03, 0.9, 0.5], [0.13, 0.93, 0.56], [0.23, 0.9, 0.5], [0.07, 1.0, 0.66], [0.19, 1.02, 0.7]].forEach(function (m, j) { look.mob(c, w * m[0], h * m[1] - 28 * m[2] * u, m[2] * u, 0, j); });
-    slash(c, u, hx - 4 * u, hy - 56 * u, BR, A2, look, [[-0.1, 1.22, 0.86, -0.7], [0.34, 1.3, 0.98, -0.25], [0.78, 1.28, 0.9, 0.5], [0.12, 1.72, 0.66, -1.0]]);
+    if (look && look.foe) foeOn(c, w, h, u, look.foe);
+    else if (look) [[0.03, 0.9, 0.5], [0.13, 0.93, 0.56], [0.23, 0.9, 0.5], [0.07, 1.0, 0.66], [0.19, 1.02, 0.7]].forEach(function (m, j) { look.mob(c, w * m[0], h * m[1] - 28 * m[2] * u, m[2] * u, 0, j); });
+    slash(c, u, hx - 4 * u, hy - 56 * u, BR, A2, look, look && look.foe ? [[0.78, 1.28, 0.9, 0.5]] : [[-0.1, 1.22, 0.86, -0.7], [0.34, 1.3, 0.98, -0.25], [0.78, 1.28, 0.9, 0.5], [0.12, 1.72, 0.66, -1.0]]);
     homeStars(c, w, h, u, [[0.62, 0.1, 10, 0.4], [0.73, 0.17, 13, -0.3], [0.83, 0.08, 16, 0.2], [0.94, 0.17, 19, -0.15]]);
     for (i = 0; i < 26; i++) petal(c, R() * w, R() * h * 0.9, (2.6 + R() * 3) * u, R() * TAU, i % 3 ? '#ffd3e3' : '#ff9fc4');
-    if (look) { strongMark(c, w * 0.085, h * 0.2, 17 * u, look.strong); if (look.pet) look.pet(c, w * 0.4, h * 0.985, 0.5 * u); look.hero(c, hx, hy, Math.min(u * 1.06, (hy - 4 * u) / look.tall()), PI + 0.62); }
+    if (look) { if (!look.foe) strongMark(c, w * 0.085, h * 0.2, 17 * u, look.strong); if (look.pet) look.pet(c, w * 0.4, h * 0.985, 0.5 * u); look.hero(c, hx, hy, Math.min(u * 1.06, (hy - 4 * u) / look.tall()), PI + 0.62); }
   };
 
   // ================================================================ ゲームB：届いた空の色（キャラクターは、ゲーム本体の絵）
@@ -513,10 +525,26 @@
       c.strokeStyle = col; c.lineWidth = s * 0.14; c.lineCap = 'round';
       c.beginPath(); c.moveTo(s * 0.28, s * 0.28); c.lineTo(s * 0.72, s * 0.72); c.moveTo(s * 0.72, s * 0.28); c.lineTo(s * 0.28, s * 0.72); c.stroke();
     },
+    // タイムアタックの メダル（リボンつき。col ＝ メダルの色。'rainbow' は虹）
+    medal: function (c, s, col) {
+      var g = c.createLinearGradient(s * 0.2, s * 0.35, s * 0.8, s * 0.95);
+      if (col === 'rainbow') ['#ff7a8a', '#ffc24a', '#fff27a', '#7cf0a0', '#6cc8ff', '#b48cff'].forEach(function (q, i) { g.addColorStop(i / 5, q); }); else { g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, col); g.addColorStop(1, col); }
+      c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(s * 0.2, s * 0.02); c.lineTo(s * 0.44, s * 0.02); c.lineTo(s * 0.6, s * 0.4); c.lineTo(s * 0.4, s * 0.46); c.closePath(); c.fill();
+      c.globalAlpha = 0.75; c.beginPath(); c.moveTo(s * 0.8, s * 0.02); c.lineTo(s * 0.56, s * 0.02); c.lineTo(s * 0.4, s * 0.4); c.lineTo(s * 0.6, s * 0.46); c.closePath(); c.fill(); c.globalAlpha = 1;
+      c.beginPath(); c.arc(s * 0.5, s * 0.64, s * 0.33, 0, TAU); c.fillStyle = g; c.fill(); c.lineWidth = s * 0.055; c.strokeStyle = '#ffffff'; c.stroke();
+      star(c, s * 0.5, s * 0.645, s * 0.17, '#ffffff', 0);
+    },
+    // 本番の 答案用紙と えんぴつ
+    paper: function (c, s, col) {
+      c.fillStyle = '#ffffff'; rr(c, s * 0.12, s * 0.08, s * 0.58, s * 0.8, s * 0.07); c.fill();
+      c.fillStyle = col; for (var i = 0; i < 4; i++) c.fillRect(s * 0.22, s * (0.22 + i * 0.16), s * (i === 3 ? 0.2 : 0.38), s * 0.055);
+      c.save(); c.translate(s * 0.68, s * 0.58); c.rotate(0.6); c.fillStyle = '#ffd34d'; c.fillRect(-s * 0.075, -s * 0.36, s * 0.15, s * 0.5); c.fillStyle = '#ff7a9a'; c.fillRect(-s * 0.075, -s * 0.42, s * 0.15, s * 0.09);
+      c.fillStyle = '#ffe9c4'; c.beginPath(); c.moveTo(-s * 0.075, s * 0.14); c.lineTo(s * 0.075, s * 0.14); c.lineTo(0, s * 0.33); c.closePath(); c.fill(); c.fillStyle = '#3a3050'; c.beginPath(); c.moveTo(-s * 0.03, s * 0.255); c.lineTo(s * 0.03, s * 0.255); c.lineTo(0, s * 0.33); c.closePath(); c.fill(); c.restore();
+    },
     star: function (c, s, col) { star(c, s / 2, s * 0.52, s * 0.46, col); }
   };
   Art.icon = function (canvas, name, color) {
-    var s = 64;
+    var s = 96;
     canvas.width = canvas.height = s;
     var c = canvas.getContext('2d');
     c.clearRect(0, 0, s, s);

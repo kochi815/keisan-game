@@ -283,25 +283,13 @@
       if (seat.kind === 'nakama') Art.foeTo(g, seat.id, 'joy', x, gy, s);
       else {
         if (seat.flag > 0) Art.put(g, Art.flags[seat.flag], x + h * 0.12, gy - h * 0.06, h * 0.42 / 48);
-        g.globalAlpha = 0.85; Art.foeTo(g, seat.id, 'beh', x - h * 0.02, gy + h * 0.01, s * 0.86); g.globalAlpha = 1;
+        g.globalAlpha = 0.85; Art.foeTo(g, seat.id, 'bye', x - h * 0.02, gy + h * 0.01, s * 0.86); g.globalAlpha = 1;
       }
     }
     M.heroTo(g, w * 0.17, h * 0.95, h * 0.56 / 150, model.pose);
     M.pet(g, w * 0.3, h * 0.97, h * 0.3 / 110, model.pose === 'joy');
   };
 
-  // きがえの画面：主人公を大きく（身につけているものが見える）
-  M.portrait = function (cv, w, h, dpr, pose) {
-    var g = fit(cv, w, h, dpr), k = Math.min(h * 0.62 / 150, w * 0.56 / 150), i, s;
-    g.clearRect(0, 0, w, h);
-    T.ell(g, w * 0.46, h * 0.9, w * 0.4, h * 0.06, 'rgba(10,12,50,0.45)');
-    // 斬撃の ひとふり（尾の色が分かるように、うしろに うすく）
-    s = Math.min(w, h) * 0.9 / 256;
-    g.globalAlpha = 0.9; g.drawImage(Art.crescent.c, w * 0.02, h * 0.1, 256 * s, 256 * s); g.globalAlpha = 1;
-    for (i = 0; i < 3; i++) Art.put(g, Art.spark, w * (0.12 + 0.1 * i), h * (0.22 + 0.2 * i), k * (1.1 - 0.2 * i));
-    M.heroTo(g, w * 0.5, h * 0.88, k, pose);
-    M.pet(g, w * 0.84, h * 0.93, k * 0.62, pose === 'joy');
-  };
   // 相棒（つれていれば）
   M.pet = function (g, x, y, k, joy) { var id = Art.wear.p; if (id && id !== 'none') Art.petTo(g, id, !!joy, x, y - (Art.petFly[id] ? 40 * k : 0), k); };
 })();

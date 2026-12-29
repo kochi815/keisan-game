@@ -92,8 +92,49 @@
     }
   }
 
+  // ============================================================ 髪の色・くつ・おび（きがえの 小さい品。どの子にも・どの姿勢にも付く）
+  // いま描いている子の えらんだ品（drawHero が はじめに入れる）
+  var pick = { r: 'none', k: 'none', o: 'none' };
+  function rainbow(g, x0, y0, x1, y1) { var q = g.createLinearGradient(x0, y0, x1, y1); ['#ff5a6a', '#ff9a3c', '#ffe04a', '#5ad06a', '#4ab4ff', '#a070f0'].forEach(function (c, i) { q.addColorStop(i / 5, c); }); return q; }
+  // 髪の色：m 前の髪・h つや・b うしろの髪・bh うしろの つや（コンは 毛・かげは ずきん）
+  var HAIR = {
+    kin: { m: '#f6c63e', h: '#fff2ae', b: '#d49c20', bh: '#ffe588' },
+    momo: { m: '#ff92c4', h: '#ffd6ea', b: '#e0649e', bh: '#ffbada' },
+    ao: { m: '#3f8eea', h: '#a4d4ff', b: '#2868bc', bh: '#7cbafa' },
+    gin: { m: '#dde3f4', h: '#ffffff', b: '#a8b0cc', bh: '#f2f5ff' },
+    niji: { m: function (g) { return rainbow(g, 40, 8, 108, 52); }, h: 'rgba(255,255,255,0.6)', b: function (g) { return rainbow(g, 112, -6, 154, 112); }, bh: 'rgba(255,255,255,0.55)' },
+  };
+  function hair(g, role, def) { var q = HAIR[pick.r], c = q && q[role]; return !c ? def : typeof c === 'function' ? c(g) : c; }
+  function shoe(g, x, y, r, col, sole) {
+    var k = pick.k;
+    g.save(); g.translate(x, y); g.rotate(r);
+    if (k === 'none') { ell(g, -1, 3, 15, 4.2, sole || INK); ell(g, 0, 0, 13, 6.2, col, INK, 3); g.restore(); return; }
+    if (k === 'hane') {                              // はねの くつ：かかとに 白い つばさ
+      ell(g, -1, 3.4, 17, 4.6, INK); ell(g, -1, -1, 14.6, 7.6, '#5ac0ff', INK, 3.2); line(g, -9, -2, 3, -4, '#d4f0ff', 2.6);
+      shape(g, [6, -2, 10, -14, 20, -22, 32, -22, 30, -17, 28, -14, 26, -13, 28, -10, 26, -7, 22, -6, 20, -1, 12, 2, 6, -2], '#ffffff', 3.2); line(g, 12, -6, 25, -17, '#b8d4ff', 2);
+    } else if (k === 'boots') {                      // 黒い ブーツ：足首まで。金の ふち
+      rrect(g, -6, -17, 17, 18, 4); fillStroke(g, '#2f3560', INK, 5); g.fill(); ell(g, -1, 3.4, 17, 4.6, INK); ell(g, -1, -1, 14.6, 7.8, '#2f3560', INK, 3.2);
+      g.fillStyle = GOLD; g.fillRect(-5, -16, 15, 4.4); line(g, -10, -2.6, 0, -5, '#6a74b0', 2.8);
+    } else if (k === 'hoshi') {                      // 星の くつ
+      ell(g, -1, 3.4, 17, 4.6, INK); ell(g, -1, -1, 14.6, 7.8, '#ffcf3a', INK, 3.2); line(g, -9, -3, -2, -5, '#fff6c4', 2.4); T.starPath(g, 7, -4, 9.5, 4.2); fillStroke(g, '#ff6a8a', INK, 3); g.fill();
+    } else {                                         // 赤い くつ：白い ストラップ
+      ell(g, -1, 3.4, 17, 4.6, INK); ell(g, -1, -1, 14.6, 7.8, '#f0342e', INK, 3.2); line(g, -10, -2.6, -3, -5, '#ff9c8c', 2.6); line(g, 4, -7.4, 7, 2, '#ffffff', 3.4); disc(g, 5.4, -2.4, 1.9, GOLD);
+    }
+    g.restore();
+  }
+  // おび：[明るい色, かげの色, つや]
+  var OBI = { aka: ['#f0403a', '#b8262a', '#ff9a8c'], ao: ['#5ac4f4', '#2f8cc4', '#c8f0ff'], kin: ['#ffd23c', '#d8941c', '#fff6b8'], niji: null };
+  function obiCol(g, i) { var q = OBI[pick.o]; return q ? q[i] : i === 2 ? 'rgba(255,255,255,0.65)' : i ? rainbow(g, 98, 122, 122, 92) : rainbow(g, 100, 70, 134, 98); }
+  function obiBand(g) { rrect(g, 50.5, 87.5, 53, 11.5, 3.6); fillStroke(g, pick.o === 'niji' ? rainbow(g, 52, 90, 102, 90) : obiCol(g, 0), INK, 4.6); g.fill(); g.fillStyle = 'rgba(255,255,255,0.4)'; g.fillRect(53.5, 89.6, 46, 2.6); }
+  function obiKnot(g) {                              // うしろの 大きな ちょうむすび
+    shape(g, [98, 94, 114, 98, 130, 114, 124, 130, 112, 130, 100, 112, 96, 96], obiCol(g, 1), 5);
+    shape(g, [94, 90, 88, 66, 104, 56, 116, 62, 114, 76, 106, 88, 94, 90], obiCol(g, 1), 5);
+    shape(g, [94, 90, 106, 68, 140, 62, 142, 82, 142, 100, 112, 102, 94, 92], obiCol(g, 0), 5.4);
+    g.beginPath(); g.moveTo(106, 86); g.quadraticCurveTo(118, 78, 131, 78); g.strokeStyle = obiCol(g, 2); g.lineWidth = 4.4; g.stroke();
+    disc(g, 98, 90, 8.6, INK); disc(g, 98, 90, 5.8, pick.o === 'niji' ? '#fff6c4' : obiCol(g, 2));
+  }
+
   // ============================================================ 足と服
-  function shoe(g, x, y, r, col, sole) { g.save(); g.translate(x, y); g.rotate(r); ell(g, -1, 3, 15, 4.2, sole || INK); ell(g, 0, 0, 13, 6.2, col, INK, 3); g.restore(); }
   function hakama(g, P, c0, c1, hi) {                  // すそが広がった はかま。前の足は明るく、うしろの足は かげの色
     var f = FEET[P.feet], x = P.dx, y = P.dy, m = [79 + x * 0.7, 112 + y * 0.6], F = [56 + x, 93 + y, m[0], m[1], f[0] + 22, f[1] - 4.5, f[0] - 14, f[1] - 4.5 - (f[2] ? 3 : 0)], B = [m[0], m[1], 87 + x, 95 + y, 96 + x, 93 + y, f[3] + 15, f[4] - 4.5, f[3] - 13, f[4] - 4.5];
     shoe(g, f[3], f[4], f[5], '#f6f2e4'); shoe(g, f[0], f[1], f[2], '#f6f2e4');
@@ -136,13 +177,14 @@
     // すず：高く結んだ長いポニーテールと、ひらひらの はかまスカート
     girl: {
       hand: SKIN, cuff: '#ffffff', shoe: '#e8485a',
-      back: function (g) {                             // うしろの帯：大きな ちょうむすび
+      back: function (g) {                             // うしろの帯：大きな ちょうむすび（おびを えらんでいれば、そちらが付く）
+        if (pick.o !== 'none') return;
         shape(g, [96, 88, 104, 72, 130, 70, 128, 86, 128, 98, 108, 98, 96, 92], '#ffd84a', 5);
         shape(g, [98, 92, 112, 96, 124, 108, 118, 120, 108, 120, 100, 106, 96, 94], '#f0b02c', 5);
       },
       hairBack: function (g) {
-        shape(g, [92, 14, 122, -14, 164, 10, 152, 52, 146, 76, 168, 88, 156, 116, 150, 104, 138, 102, 132, 90, 126, 76, 134, 56, 122, 42, 114, 32, 104, 34, 94, 32], '#8a4560');
-        g.beginPath(); g.moveTo(120, 8); g.bezierCurveTo(144, 6, 146, 32, 138, 52); g.bezierCurveTo(134, 66, 140, 76, 146, 86); g.strokeStyle = '#c9788e'; g.lineWidth = 6; g.stroke();
+        shape(g, [92, 14, 122, -14, 164, 10, 152, 52, 146, 76, 168, 88, 156, 116, 150, 104, 138, 102, 132, 90, 126, 76, 134, 56, 122, 42, 114, 32, 104, 34, 94, 32], hair(g, 'b', '#8a4560'));
+        g.beginPath(); g.moveTo(120, 8); g.bezierCurveTo(144, 6, 146, 32, 138, 52); g.bezierCurveTo(134, 66, 140, 76, 146, 86); g.strokeStyle = hair(g, 'bh', '#c9788e'); g.lineWidth = 6; g.stroke();
       },
       legs: function (g, P, c) {
         var x = P.dx, y = P.dy, w = P.feet === 'lunge' ? 9 : P.feet === 'jump' ? 6 : P.feet === 'crouch' ? 6 : 0, j = P.air ? -5 : 0, hem = 121 + y * 0.6 + j, i, px;
@@ -161,8 +203,8 @@
         g.beginPath(); circ(g, 72, 41, 30); fillStroke(g, SKIN, INK, 6); g.fill();
         face(g, mood, { lash: 1, big: 1.12, brow: 2.6 });
         // 前髪は まるく、ほおの横に ひとふさ
-        shape(g, [40, 60, 30, 26, 44, 5, 74, 5, 106, 5, 114, 34, 105, 66, 102, 74, 96, 70, 95, 62, 96, 50, 92, 42, 86, 34, 80, 40, 70, 42, 62, 38, 56, 41, 52, 42, 49, 40, 47, 48, 50, 56, 48, 63, 46, 70, 41, 66, 40, 60], '#a85672');
-        g.beginPath(); g.moveTo(47, 24); g.bezierCurveTo(56, 11, 74, 8, 92, 14); g.bezierCurveTo(74, 14, 60, 18, 53, 28); g.closePath(); g.fillStyle = '#dd90a6'; g.fill();
+        shape(g, [40, 60, 30, 26, 44, 5, 74, 5, 106, 5, 114, 34, 105, 66, 102, 74, 96, 70, 95, 62, 96, 50, 92, 42, 86, 34, 80, 40, 70, 42, 62, 38, 56, 41, 52, 42, 49, 40, 47, 48, 50, 56, 48, 63, 46, 70, 41, 66, 40, 60], hair(g, 'm', '#a85672'));
+        g.beginPath(); g.moveTo(47, 24); g.bezierCurveTo(56, 11, 74, 8, 92, 14); g.bezierCurveTo(74, 14, 60, 18, 53, 28); g.closePath(); g.fillStyle = hair(g, 'h', '#dd90a6'); g.fill();
         // 髪かざり：星のピンと、結び目の玉
         T.starPath(g, 50, 24, 9.5, 4.2); fillStroke(g, GOLD, INK, 4); g.fill();
         disc(g, 101, 17, 8, INK); disc(g, 101, 17, 5.2, '#ffffff');
@@ -174,7 +216,7 @@
       legs: function (g, P) { hakama(g, P, '#2f3780', '#262d6c', '#4852aa'); },
       body: function (g, c) { happi(g, c); },
       head: function (g, mood) {
-        var H = '#232a66';
+        var H = hair(g, 'm', '#232a66');
         g.beginPath(); circ(g, 72, 41, 30); fillStroke(g, SKIN, INK, 6); g.fill();
         g.beginPath();
         g.moveTo(98, 20); g.quadraticCurveTo(124, 4, 136, 22); g.quadraticCurveTo(122, 22, 114, 36); g.quadraticCurveTo(106, 30, 98, 31);
@@ -183,7 +225,7 @@
         g.moveTo(41, 42); g.quadraticCurveTo(37, 7, 73, 7); g.quadraticCurveTo(108, 7, 104, 50);
         g.lineTo(97, 39); g.lineTo(92, 53); g.lineTo(84, 37); g.lineTo(73, 34); g.lineTo(66, 43); g.lineTo(60, 31); g.lineTo(51, 41); g.lineTo(46, 33);
         g.closePath(); fillStroke(g, H, INK, 6); g.fill();
-        g.beginPath(); g.moveTo(47, 24); g.quadraticCurveTo(58, 9.5, 79, 10.5); g.quadraticCurveTo(62, 14, 54, 25); g.closePath(); g.fillStyle = '#3d48a8'; g.fill();
+        g.beginPath(); g.moveTo(47, 24); g.quadraticCurveTo(58, 9.5, 79, 10.5); g.quadraticCurveTo(62, 14, 54, 25); g.closePath(); g.fillStyle = hair(g, 'h', '#3d48a8'); g.fill();
         g.beginPath(); g.moveTo(40.5, 31.5); g.quadraticCurveTo(70, 15.5, 104, 27.5);
         g.strokeStyle = INK; g.lineWidth = 10.4; g.lineCap = 'butt'; g.stroke();
         g.strokeStyle = '#ffffff'; g.lineWidth = 5.6; g.stroke(); g.lineCap = 'round';
@@ -196,24 +238,24 @@
     fox: {
       hand: '#fff6ea', cuff: '#ffffff',
       back: function (g) {
-        shape(g, [90, 104, 116, 122, 150, 116, 152, 84, 154, 60, 138, 44, 122, 40, 130, 54, 128, 66, 118, 74, 106, 82, 92, 88, 90, 104], '#ff9a3c');
+        shape(g, [90, 104, 116, 122, 150, 116, 152, 84, 154, 60, 138, 44, 122, 40, 130, 54, 128, 66, 118, 74, 106, 82, 92, 88, 90, 104], hair(g, 'b', '#ff9a3c'));
         shape(g, [152, 80, 154, 60, 138, 44, 122, 40, 127, 49, 129, 57, 126, 64, 134, 60, 137, 70, 141, 66, 146, 76, 148, 74, 152, 80], '#fff6ea', 5);
-        g.beginPath(); g.moveTo(104, 100); g.bezierCurveTo(118, 108, 136, 106, 142, 92); g.strokeStyle = '#ffc07a'; g.lineWidth = 6; g.stroke();
+        g.beginPath(); g.moveTo(104, 100); g.bezierCurveTo(118, 108, 136, 106, 142, 92); g.strokeStyle = hair(g, 'bh', '#ffc07a'); g.lineWidth = 6; g.stroke();
       },
-      legs: function (g, P) { legs2(g, P, 14, '#2f3780', '#ff9a3c', 0.6, '#6a3326'); cut(g, [56 + P.dx, 92 + P.dy, 97 + P.dx, 92 + P.dy, 100 + P.dx, 110 + P.dy * 0.8, 79 + P.dx, 112 + P.dy * 0.8, 53 + P.dx, 110 + P.dy * 0.8], '#2f3780'); },
+      legs: function (g, P) { legs2(g, P, 14, '#2f3780', pick.r === 'niji' ? '#ff9a3c' : hair(g, 'm', '#ff9a3c'), 0.6, '#6a3326'); cut(g, [56 + P.dx, 92 + P.dy, 97 + P.dx, 92 + P.dy, 100 + P.dx, 110 + P.dy * 0.8, 79 + P.dx, 112 + P.dy * 0.8, 53 + P.dx, 110 + P.dy * 0.8], '#2f3780'); },
       body: function (g, c) { happi(g, c); },
       head: function (g, mood) {
         var y = 41, L = 56, R = 80;
         // 耳：大きな三角。先は こげ茶、中は うすい桃
         [[46, 22, 30, -26, 68, 6, -0.02], [80, 8, 112, -28, 106, 26, 0]].forEach(function (q) {
-          cut(g, [q[0], q[1], q[2], q[3], q[4], q[5]], '#ff9a3c', 6);
+          cut(g, [q[0], q[1], q[2], q[3], q[4], q[5]], hair(g, 'm', '#ff9a3c'), 6);
           g.save(); poly(g, [q[0], q[1], q[2], q[3], q[4], q[5]]); g.clip(); g.fillStyle = '#6a3326'; g.fillRect(20, -40, 110, 28); g.restore();
           poly(g, [q[0] + (q[2] - q[0]) * 0.1 + 4, q[1] - 5, q[2] + (q[2] < 72 ? 5 : -5), q[3] + 18, q[4] - 5, q[5] - 1]); g.fillStyle = '#ffd9c4'; g.fill();
         });
         // 顔：ほおが とがった形。口もとは白
-        shape(g, [38, 40, 38, 14, 54, 8, 73, 8, 96, 8, 108, 22, 107, 42, 107, 48, 116, 54, 118, 62, 106, 62, 98, 72, 74, 72, 52, 72, 44, 64, 30, 62, 32, 54, 38, 48, 38, 40], '#ff9a3c');
+        shape(g, [38, 40, 38, 14, 54, 8, 73, 8, 96, 8, 108, 22, 107, 42, 107, 48, 116, 54, 118, 62, 106, 62, 98, 72, 74, 72, 52, 72, 44, 64, 30, 62, 32, 54, 38, 48, 38, 40], hair(g, 'm', '#ff9a3c'));
         g.save(); blobby(g, [38, 40, 38, 14, 54, 8, 73, 8, 96, 8, 108, 22, 107, 42, 107, 48, 116, 54, 118, 62, 106, 62, 98, 72, 74, 72, 52, 72, 44, 64, 30, 62, 32, 54, 38, 48, 38, 40]); g.clip();
-        disc(g, 52, 16, 20, '#ffb968'); ell(g, 62, 67, 34, 20, '#fff6ea'); ell(g, 112, 66, 16, 14, '#fff6ea'); T.starPath(g, 70, 21, 7.5, 3.3); g.fillStyle = '#fff6ea'; g.fill();
+        disc(g, 52, 16, 20, hair(g, 'h', '#ffb968')); ell(g, 62, 67, 34, 20, '#fff6ea'); ell(g, 112, 66, 16, 14, '#fff6ea'); T.starPath(g, 70, 21, 7.5, 3.3); g.fillStyle = '#fff6ea'; g.fill();
         g.restore();
         if (mood === 'ouch') { xEye(g, L, y, 1); xEye(g, R, y, -1); mouthOpen(g, 65, 58.5, 5, 3.8); sweat(g, 36, 24); }
         else if (mood === 'joy') { arcEye(g, L, y, 6.4, 1); arcEye(g, R, y, 6.4, 1); mouthOpen(g, 65, 58.8, 6.6, 4.6, 1); }
@@ -249,8 +291,8 @@
       head: function (g, mood, c) {
         var i, e, y = 45;
         // ずきん：うしろへ とがって ながれる
-        shape(g, [40, 44, 34, 14, 54, 2, 78, 3, 100, 4, 122, -4, 148, -20, 144, 6, 130, 20, 112, 30, 116, 50, 104, 74, 74, 73, 48, 73, 38, 62, 40, 44], '#343c80');
-        g.beginPath(); g.moveTo(48, 24); g.bezierCurveTo(56, 8, 78, 6, 100, 10); g.bezierCurveTo(80, 12, 62, 16, 55, 28); g.closePath(); g.fillStyle = '#5a64b8'; g.fill();
+        shape(g, [40, 44, 34, 14, 54, 2, 78, 3, 100, 4, 122, -4, 148, -20, 144, 6, 130, 20, 112, 30, 116, 50, 104, 74, 74, 73, 48, 73, 38, 62, 40, 44], hair(g, 'm', '#343c80'));
+        g.beginPath(); g.moveTo(48, 24); g.bezierCurveTo(56, 8, 78, 6, 100, 10); g.bezierCurveTo(80, 12, 62, 16, 55, 28); g.closePath(); g.fillStyle = hair(g, 'h', '#5a64b8'); g.fill();
         shape(g, [40, 40, 52, 30, 86, 30, 99, 39, 102, 48, 100, 56, 94, 60, 78, 56, 60, 56, 46, 61, 39, 56, 38, 48, 40, 40], '#0e1136', 4.4);      // 顔のまど（まっくら）
         cut(g, [47, 14, 92, 14, 95, 27, 44, 28], '#c9d4f0', 4.6); T.starPath(g, 69, 21, 6.4, 2.8); g.fillStyle = '#e8553d'; g.fill();      // ひたいの板
         disc(g, 49, 21, 1.6, INK); disc(g, 89, 21, 1.6, INK);
@@ -273,17 +315,31 @@
 
   // ============================================================ かぶりもの（形で分かる大きさ）。(x, y) = 頭のてっぺん（すぐ前髪の上）
   function catEar(g, x, y, r, col, inn) { g.save(); g.translate(x, y); g.rotate(r); cut(g, [-15, 10, -10, -22, 0, -24, 15, 8], col, 5); poly(g, [-8, 4, -6, -13, 0, -15, 8, 4]); g.fillStyle = inn; g.fill(); g.restore(); }
-  var GEAR = {
-    ribbon: function (g, x, y) {                       // 大きな リボン
+  function ribbonOf(A, B, C) {                         // 大きな リボン（A 前・B かげ・C まん中の玉）
+    return function (g, x, y) {
       g.save(); g.translate(x + 24, y - 2); g.rotate(0.12);
-      shape(g, [2, 4, 14, 14, 28, 26, 24, 40, 14, 40, 6, 28, -2, 8], '#e84c8a', 5);
-      shape(g, [0, 2, -16, -24, -44, -24, -40, -2, -38, 16, -16, 18, 0, 2], '#ff7fb4', 5.6);
-      shape(g, [0, 2, 16, -26, 44, -24, 40, -2, 38, 18, 16, 18, 0, 2], '#ff7fb4', 5.6);
-      [[-4, 2, -18, -8, -32, -10], [4, 2, 18, -9, 32, -10]].forEach(function (q) { g.beginPath(); g.moveTo(q[0], q[1]); g.quadraticCurveTo(q[2], q[3], q[4], q[5]); g.strokeStyle = '#e84c8a'; g.lineWidth = 4; g.stroke(); });
-      disc(g, 0, 2, 10, INK); disc(g, 0, 2, 7.2, '#ffd0e4');
+      shape(g, [2, 4, 14, 14, 28, 26, 24, 40, 14, 40, 6, 28, -2, 8], B, 5);
+      shape(g, [0, 2, -16, -24, -44, -24, -40, -2, -38, 16, -16, 18, 0, 2], A, 5.6);
+      shape(g, [0, 2, 16, -26, 44, -24, 40, -2, 38, 18, 16, 18, 0, 2], A, 5.6);
+      [[-4, 2, -18, -8, -32, -10], [4, 2, 18, -9, 32, -10]].forEach(function (q) { g.beginPath(); g.moveTo(q[0], q[1]); g.quadraticCurveTo(q[2], q[3], q[4], q[5]); g.strokeStyle = B; g.lineWidth = 4; g.stroke(); });
+      disc(g, 0, 2, 10, INK); disc(g, 0, 2, 7.2, C);
       g.restore();
-    },
-    neko: function (g, x, y) { catEar(g, x - 20, y - 2, -0.34, '#3a3f86', '#ff9ac8'); catEar(g, x + 28, y - 3, 0.34, '#3a3f86', '#ff9ac8'); g.beginPath(); g.moveTo(x - 32, y + 14); g.quadraticCurveTo(x + 4, y - 10, x + 42, y + 14); g.strokeStyle = INK; g.lineWidth = 8.6; g.stroke(); g.strokeStyle = '#ff9ac8'; g.lineWidth = 4.2; g.stroke(); disc(g, x + 34, y + 9, 7, INK); disc(g, x + 34, y + 9, 4.6, GOLD); },
+    };
+  }
+  function nekoOf(A, inn, band, bell) { return function (g, x, y) { catEar(g, x - 20, y - 2, -0.34, A, inn); catEar(g, x + 28, y - 3, 0.34, A, inn); g.beginPath(); g.moveTo(x - 32, y + 14); g.quadraticCurveTo(x + 4, y - 10, x + 42, y + 14); g.strokeStyle = INK; g.lineWidth = 8.6; g.stroke(); g.strokeStyle = band; g.lineWidth = 4.2; g.stroke(); disc(g, x + 34, y + 9, 7, INK); disc(g, x + 34, y + 9, 4.6, bell); }; }
+  function boushiOf(A, hiC, brim, star) {              // 星の とんがりぼうし
+    return function (g, x, y) {
+      shape(g, [x - 24, y + 8, x - 16, y - 20, x + 4, y - 40, x + 44, y - 58, x + 34, y - 40, x + 34, y - 18, x + 40, y + 8, x + 20, y + 14, x - 8, y + 14, x - 24, y + 8], A);
+      g.beginPath(); g.moveTo(x - 14, y - 2); g.quadraticCurveTo(x - 6, y - 24, x + 16, y - 38); g.strokeStyle = hiC; g.lineWidth = 6; g.stroke();
+      g.save(); g.translate(x + 7, y + 9); g.rotate(0.02); ell(g, 0, 0, 52, 10, brim, INK, 6); ell(g, 0, -4, 33, 6.4, star, INK, 4); g.restore();
+      T.starPath(g, x + 10, y - 14, 10, 4.4); fillStroke(g, star, INK, 3.6); g.fill(); T.starPath(g, x + 27, y - 30, 5, 2.2); g.fillStyle = star; g.fill();
+      disc(g, x + 45, y - 58, 8, INK); disc(g, x + 45, y - 58, 5.4, star);
+    };
+  }
+  var GEAR = {
+    ribbon: ribbonOf('#ff7fb4', '#e84c8a', '#ffd0e4'), ribbon_ao: ribbonOf('#7cd0ff', '#3f94dc', '#ffffff'),
+    neko: nekoOf('#3a3f86', '#ff9ac8', '#ff9ac8', GOLD), neko_shiro: nekoOf('#ffffff', '#ffb4d4', '#5ac0ff', '#ff6a8a'),
+    boushi: boushiOf('#6a4ac0', '#9c7cec', '#7e5cd8', '#ffd84a'), boushi_aka: boushiOf('#d8343e', '#ff8a7a', '#ec5a50', '#fff6e0'),
     omen: function (g, x, y) {                         // 頭の横につけた きつねの お面
       g.save(); g.translate(x + 33, y + 16); g.rotate(0.3);
       cut(g, [-17, -8, -20, -32, -3, -20], '#ffffff', 5); cut(g, [17, -8, 20, -32, 3, -20], '#ffffff', 5);
@@ -302,13 +358,6 @@
       g.save(); blobby(g, [x - 32, y + 20, x - 34, y - 14, x - 12, y - 24, x + 8, y - 24, x + 32, y - 24, x + 48, y - 8, x + 46, y + 20, x + 24, y + 8, x - 8, y + 8, x - 32, y + 20]); g.clip(); disc(g, x - 14, y - 16, 20, '#ff8a6a'); [-14, 6, 28].forEach(function (d) { line(g, x + d, y - 26, x + d * 1.25 - 1, y + 16, '#b93a2a', 3); }); g.restore();
       g.beginPath(); g.moveTo(x - 38, y + 23); g.quadraticCurveTo(x + 6, y + 2, x + 50, y + 22); g.strokeStyle = INK; g.lineWidth = 13; g.stroke(); g.strokeStyle = GOLD; g.lineWidth = 7; g.stroke();
       T.starPath(g, x + 2, y - 2, 12, 5.4); fillStroke(g, '#fff6c4', INK, 4); g.fill();
-    },
-    boushi: function (g, x, y) {                       // 星の とんがりぼうし
-      shape(g, [x - 24, y + 8, x - 16, y - 20, x + 4, y - 40, x + 44, y - 58, x + 34, y - 40, x + 34, y - 18, x + 40, y + 8, x + 20, y + 14, x - 8, y + 14, x - 24, y + 8], '#6a4ac0');
-      g.beginPath(); g.moveTo(x - 14, y - 2); g.quadraticCurveTo(x - 6, y - 24, x + 16, y - 38); g.strokeStyle = '#9c7cec'; g.lineWidth = 6; g.stroke();
-      g.save(); g.translate(x + 7, y + 9); g.rotate(0.02); ell(g, 0, 0, 52, 10, '#7e5cd8', INK, 6); ell(g, 0, -4, 33, 6.4, '#ffd84a', INK, 4); g.restore();
-      T.starPath(g, x + 10, y - 14, 10, 4.4); fillStroke(g, '#ffd84a', INK, 3.6); g.fill(); T.starPath(g, x + 27, y - 30, 5, 2.2); g.fillStyle = '#ffd84a'; g.fill();
-      disc(g, x + 45, y - 58, 8, INK); disc(g, x + 45, y - 58, 5.4, '#ffd84a');
     },
     // ---- 強敵の品（4つ）：ほかの かぶりものより ひとまわり大きい
     oni: function (g, x, y) {                          // 鬼の お面：頭の上に はね上げて。つの2本・ぎょろ目・きば・もじゃもじゃの かみ
@@ -375,62 +424,74 @@
     };
   }
   var SAKURA = coat('#ffaed0', '#f27fae', '#ffffff', function (g) { [[46, 110, 1.35], [51, 86, 0.95], [112, 104, 1.5], [104, 82, 1], [126, 119, 0.9]].forEach(function (q) { Art.drawHat(g, 'haru', q[0], q[1], q[2]); }); });
-  SAKURA.sleeve = '#ffaed0'; SAKURA.cuff = '#ffffff';
+  SAKURA.sleeve = '#ffaed0'; SAKURA.cuff = '#ffffff'; SAKURA.open = true;      // open ＝ 前が あいている（おびは 下に見える）
+  var AOZAKURA = coat('#8accff', '#5296dc', '#ffffff', function (g) { [[46, 110, 1.35], [51, 86, 0.95], [112, 104, 1.5], [104, 82, 1], [126, 119, 0.9]].forEach(function (q) { disc(g, q[0], q[1], 7.4 * q[2], 'rgba(255,255,255,0.55)'); Art.drawHat(g, 'haru', q[0], q[1], q[2] * 0.9); }); });
+  AOZAKURA.sleeve = '#8accff'; AOZAKURA.cuff = '#ffffff'; AOZAKURA.open = true;
   var YORU = coat('#33287a', '#221a58', GOLD, function (g) { [[46, 108, 6.5], [51, 86, 4], [113, 102, 8], [105, 82, 4], [126, 117, 4.4]].forEach(function (q) { T.starPath(g, q[0], q[1], q[2], q[2] * 0.44); g.fillStyle = '#fff2a8'; g.fill(); }); [[43, 96], [54, 116], [101, 92], [120, 92], [108, 120]].forEach(function (q) { disc(g, q[0], q[1], 1.5, '#b9c4ff'); }); });
-  YORU.sleeve = '#33287a'; YORU.cuff = GOLD;
-  var CLOTH = {
-    sakura: SAKURA,
-    yoru: YORU,
-    mant: {                                            // 赤いマント：うしろへ 大きく ふくらむ
+  YORU.sleeve = '#33287a'; YORU.cuff = GOLD; YORU.open = true;
+  var ASA = coat('#ff9668', '#e2624e', '#fff3bc', function (g) {      // 朝やけ：のぼる日と 雲
+    disc(g, 114, 108, 11, '#fff3bc'); [0, 1, 2, 3, 4, 5, 6, 7].forEach(function (i) { var a = i * 0.785; line(g, 114 + Math.cos(a) * 14, 108 + Math.sin(a) * 14, 114 + Math.cos(a) * 18, 108 + Math.sin(a) * 18, '#fff3bc', 3); });
+    [[44, 112, 1], [106, 84, 0.72], [52, 92, 0.7]].forEach(function (q) { disc(g, q[0] - 6 * q[2], q[1], 5 * q[2], '#ffe0e8'); disc(g, q[0], q[1] - 3 * q[2], 6.4 * q[2], '#ffe0e8'); disc(g, q[0] + 7 * q[2], q[1], 4.6 * q[2], '#ffe0e8'); });
+  });
+  ASA.sleeve = '#ff9668'; ASA.cuff = '#fff3bc'; ASA.open = true;
+  function mantOf(A, B) { return {                     // マント：うしろへ 大きく ふくらむ
       back: function (g) {
-        shape(g, [60, 62, 50, 88, 46, 112, 40, 132, 60, 126, 72, 138, 92, 130, 112, 142, 128, 128, 148, 134, 168, 130, 172, 104, 146, 78, 106, 62, 92, 57, 72, 57, 60, 62], '#d8364a');
+        shape(g, [60, 62, 50, 88, 46, 112, 40, 132, 60, 126, 72, 138, 92, 130, 112, 142, 128, 128, 148, 134, 168, 130, 172, 104, 146, 78, 106, 62, 92, 57, 72, 57, 60, 62], A);
         g.save(); blobby(g, [60, 62, 50, 88, 46, 112, 40, 132, 60, 126, 72, 138, 92, 130, 112, 142, 128, 128, 148, 134, 168, 130, 172, 104, 146, 78, 106, 62, 92, 57, 72, 57, 60, 62]); g.clip();
-        [[104, 60, 118, 100, 112, 142], [112, 62, 146, 94, 150, 138]].forEach(function (q) { g.beginPath(); g.moveTo(q[0], q[1]); g.quadraticCurveTo(q[2], q[3], q[4], q[5]); g.strokeStyle = '#a82038'; g.lineWidth = 8; g.stroke(); });
+        [[104, 60, 118, 100, 112, 142], [112, 62, 146, 94, 150, 138]].forEach(function (q) { g.beginPath(); g.moveTo(q[0], q[1]); g.quadraticCurveTo(q[2], q[3], q[4], q[5]); g.strokeStyle = B; g.lineWidth = 8; g.stroke(); });
         g.beginPath(); g.moveTo(60, 128); g.quadraticCurveTo(100, 136, 168, 126); g.strokeStyle = GOLD; g.lineWidth = 6; g.stroke();
         g.restore();
       },
-      front: function (g) { shape(g, [49, 72, 50, 60, 64, 58, 76, 58, 90, 58, 102, 60, 104, 72, 94, 80, 58, 80, 49, 72], '#d8364a', 5); disc(g, 62, 77, 7.4, INK); disc(g, 62, 77, 5, GOLD); },
-    },
-    hane: {                                            // 天の はね
+      front: function (g) { shape(g, [49, 72, 50, 60, 64, 58, 76, 58, 90, 58, 102, 60, 104, 72, 94, 80, 58, 80, 49, 72], A, 5); disc(g, 62, 77, 7.4, INK); disc(g, 62, 77, 5, GOLD); },
+    }; }
+  function haneOf(A, B, C) { return {                  // はね（A 羽・B すじ・C さきの星。無ければ なし）
       back: function (g) {
         var W = [[94, 86, 104, 44, 138, 12, 184, 10, 182, 28, 172, 34, 164, 38, 176, 46, 170, 58, 156, 60, 162, 70, 152, 80, 140, 80, 140, 90, 124, 96, 110, 96, 102, 96, 96, 92, 94, 86], [58, 84, 46, 50, 24, 28, -10, 28, -10, 42, 0, 50, 8, 52, -2, 60, 4, 70, 18, 70, 14, 80, 24, 88, 34, 86, 38, 94, 52, 94, 58, 84]];
         W.forEach(function (q, i) {
-          shape(g, q, '#ffffff', 5.6);
-          g.save(); blobby(g, q); g.clip(); g.strokeStyle = '#b8d4ff'; g.lineWidth = 5;
+          shape(g, q, A, 5.6);
+          g.save(); blobby(g, q); g.clip(); g.strokeStyle = B; g.lineWidth = 5;
           (i ? [[52, 74, 30, 52, 2, 46], [52, 84, 34, 70, 10, 64], [52, 90, 40, 82, 26, 82]] : [[104, 76, 134, 42, 168, 34], [104, 86, 134, 62, 160, 58], [104, 92, 126, 80, 146, 78]]).forEach(function (z) { g.beginPath(); g.moveTo(z[0], z[1]); g.quadraticCurveTo(z[2], z[3], z[4], z[5]); g.stroke(); });
           g.restore();
         });
+        if (C) [[160, 24, 6.4], [142, 40, 4], [150, 62, 5], [6, 40, 5.6], [24, 54, 3.8], [26, 74, 4.4]].forEach(function (q) { T.starPath(g, q[0], q[1], q[2], q[2] * 0.44); g.fillStyle = C; g.fill(); });
       },
       front: null,
-    },
-    dress: {                                           // ほしぞらドレス：3だんの フリル
-      back: function (g) { shape(g, [92, 88, 104, 72, 134, 70, 130, 88, 134, 104, 108, 102, 92, 92], '#ffffff', 5); shape(g, [94, 92, 110, 98, 126, 114, 118, 128, 106, 126, 98, 110, 92, 96], '#e4f2ff', 5); },
+    }; }
+  function dressOf(F3, F2, F1, bow) { return {         // ドレス：3だんの フリル（下・中・上の色と、うしろの むすび目の かげ）
+      back: function (g) { shape(g, [92, 88, 104, 72, 134, 70, 130, 88, 134, 104, 108, 102, 92, 92], '#ffffff', 5); shape(g, [94, 92, 110, 98, 126, 114, 118, 128, 106, 126, 98, 110, 92, 96], bow, 5); },
       front: function (g) {
-        [[126, 21, 131, '#5fb4f4'], [112, 32, 119, '#8fd4ff'], [98, 44, 107, '#c4ecff']].forEach(function (q) {
+        [[126, 21, 131, F3], [112, 32, 119, F2], [98, 44, 107, F1]].forEach(function (q) {
           var y = q[0], a = q[1], b = q[2], n = 6, i;
           g.beginPath(); g.moveTo(56, 90); g.lineTo(98, 90); g.lineTo(b, y - 4);
           for (i = 0; i < n; i++) { var x0 = b - (b - a) * i / n, x1 = b - (b - a) * (i + 1) / n; g.quadraticCurveTo((x0 + x1) / 2, y + 9, x1, y - 4); }
           g.closePath(); fillStroke(g, q[3], INK, 5); g.fill();
         });
         [[48, 119, 4.6], [76, 122, 5.6], [106, 118, 4.6], [62, 105, 4], [94, 105, 4.4]].forEach(function (q) { T.starPath(g, q[0], q[1], q[2], q[2] * 0.44); g.fillStyle = '#ffffff'; g.fill(); });
-        shape(g, [54, 66, 60, 60, 92, 60, 99, 66, 101, 80, 101, 88, 100, 94, 84, 98, 68, 98, 53, 94, 51, 84, 52, 76, 54, 66], '#8fd4ff', 5);
+        shape(g, [54, 66, 60, 60, 92, 60, 99, 66, 101, 80, 101, 88, 100, 94, 84, 98, 68, 98, 53, 94, 51, 84, 52, 76, 54, 66], F2, 5);
         poly(g, [64, 64, 76, 80, 88, 64]); g.fillStyle = '#ffffff'; g.fill(); T.starPath(g, 76, 88, 7.6, 3.4); fillStroke(g, GOLD, INK, 3); g.fill();
       },
-      sleeve: '#8fd4ff', cuff: '#ffffff',
-    },
-    yoroi: {                                           // 金の よろい
+      sleeve: F2, cuff: '#ffffff',
+    }; }
+  function yoroiOf(A, B, hiC, S1, S2, trim, star) { return {      // よろい（A 板・B かげ・hiC つや・S1 S2 おどしの色・trim ふち・star むねの星）
       back: null,
       front: function (g) {
-        [[50, 98, 60, 116, 44, 122, 38, 104], [62, 100, 78, 100, 78, 122, 60, 122], [81, 100, 96, 99, 104, 120, 82, 122]].forEach(function (q, i) { cut(g, q, i === 1 ? '#e8553d' : '#c43a34', 5); line(g, q[0] + 5, q[1] + 10, q[2] - 3, q[3] + 10, GOLD, 3); });
-        shape(g, [52, 66, 62, 60, 90, 60, 100, 66, 104, 82, 103, 92, 99, 100, 84, 104, 68, 104, 53, 100, 49, 92, 48, 80, 52, 66], '#ffcf4a', 5.6);
-        g.save(); blobby(g, [52, 66, 62, 60, 90, 60, 100, 66, 104, 82, 103, 92, 99, 100, 84, 104, 68, 104, 53, 100, 49, 92, 48, 80, 52, 66]); g.clip(); g.fillStyle = '#e09a24'; g.fillRect(88, 58, 20, 50); disc(g, 60, 70, 10, '#fff0a8'); g.restore();
-        line(g, 54, 92, 99, 92, '#c47a1c', 3); T.starPath(g, 74, 80, 9, 4); fillStroke(g, '#e8485a', INK, 3.4); g.fill();
-        [[42, 64, 0], [94, 62, 1]].forEach(function (q) { rrect(g, q[0], q[1], 19, 9, 3); fillStroke(g, '#ffcf4a', INK, 4.4); g.fill(); rrect(g, q[0] - 3 + q[2] * 4, q[1] + 9, 21, 9, 3); fillStroke(g, '#e8553d', INK, 4.4); g.fill(); });
+        [[50, 98, 60, 116, 44, 122, 38, 104], [62, 100, 78, 100, 78, 122, 60, 122], [81, 100, 96, 99, 104, 120, 82, 122]].forEach(function (q, i) { cut(g, q, i === 1 ? S1 : S2, 5); line(g, q[0] + 5, q[1] + 10, q[2] - 3, q[3] + 10, trim, 3); });
+        shape(g, [52, 66, 62, 60, 90, 60, 100, 66, 104, 82, 103, 92, 99, 100, 84, 104, 68, 104, 53, 100, 49, 92, 48, 80, 52, 66], A, 5.6);
+        g.save(); blobby(g, [52, 66, 62, 60, 90, 60, 100, 66, 104, 82, 103, 92, 99, 100, 84, 104, 68, 104, 53, 100, 49, 92, 48, 80, 52, 66]); g.clip(); g.fillStyle = B; g.fillRect(88, 58, 20, 50); disc(g, 60, 70, 10, hiC); g.restore();
+        line(g, 54, 92, 99, 92, B, 3); T.starPath(g, 74, 80, 9, 4); fillStroke(g, star, INK, 3.4); g.fill();
+        [[42, 64, 0], [94, 62, 1]].forEach(function (q) { rrect(g, q[0], q[1], 19, 9, 3); fillStroke(g, A, INK, 4.4); g.fill(); rrect(g, q[0] - 3 + q[2] * 4, q[1] + 9, 21, 9, 3); fillStroke(g, S1, INK, 4.4); g.fill(); });
       },
-      sleeve: '#c43a34', cuff: GOLD,
-    },
+      sleeve: S2, cuff: trim,
+    }; }
+  var CLOTH = {
+    sakura: SAKURA, sakura_ao: AOZAKURA,
+    yoru: YORU, yoru_asa: ASA,
+    mant: mantOf('#d8364a', '#a82038'), mant_ao: mantOf('#2f78dc', '#1c509c'),
+    hane: haneOf('#ffffff', '#b8d4ff', ''), hane_yoru: haneOf('#3a3590', '#6a62d0', '#ffe45c'),
+    dress: dressOf('#5fb4f4', '#8fd4ff', '#c4ecff', '#e4f2ff'), dress_momo: dressOf('#f470a8', '#ff9cc8', '#ffd2e6', '#ffe8f2'),
+    yoroi: yoroiOf('#ffcf4a', '#d48e20', '#fff0a8', '#e8553d', '#c43a34', GOLD, '#e8485a'), yoroi_gin: yoroiOf('#d4dcf0', '#94a0c4', '#ffffff', '#3f78d8', '#2a549c', '#f2f5ff', '#ffc93c'),
     // ---- 強敵の品（2つ）
-    yukihime: {                                        // 雪姫の衣：ふわふわの えり・長い そで・雪の もよう・うしろに 羽衣
+    yukihime: { open: true,                                        // 雪姫の衣：ふわふわの えり・長い そで・雪の もよう・うしろに 羽衣
       back: function (g) {
         g.beginPath(); g.moveTo(58, 74); g.bezierCurveTo(-6, 40, 10, -20, 74, -30); g.bezierCurveTo(150, -40, 190, 10, 162, 60); g.bezierCurveTo(150, 84, 176, 92, 184, 112); g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 17; g.stroke(); g.strokeStyle = 'rgba(190,240,255,0.95)'; g.lineWidth = 10.4; g.stroke(); g.beginPath(); g.moveTo(58, 70); g.bezierCurveTo(-2, 38, 14, -18, 74, -27); g.bezierCurveTo(146, -36, 184, 10, 158, 58); g.strokeStyle = '#ffffff'; g.lineWidth = 3.4; g.stroke();
         shape(g, [54, 63, 42, 86, 30, 112, 20, 130, 46, 142, 78, 134, 104, 144, 130, 134, 158, 142, 174, 128, 156, 106, 130, 80, 102, 63, 90, 59, 66, 59, 54, 63], '#9cc8f8', 5.6);
@@ -468,15 +529,16 @@
   var GRIP = { think: [98, 92], joy: [107, 62], ouch: [106, 86] };
   function drawHero(g, id, col, scarf, wear, pose) {
     var H = HERO[id] || HERO.boy, P = POSE[pose] || POSE.stand, K = CLOTH[wear.c] || null, sl = (K && K.sleeve) || H.sleeve || col.main, cf = (K && K.cuff) || H.cuff, top = H.top || [66, 9];
+    pick = { r: wear.r || 'none', k: wear.k || 'none', o: wear.o || 'none' };
     ell(g, 73, 142, P.air ? 36 : P.feet === 'lunge' ? 62 : 50, P.air ? 4.5 : 6.5, 'rgba(22,24,72,0.3)');
-    inTorso(g, P, function () { if (K && K.back) K.back(g, col); if (H.back) H.back(g, col); });
+    inTorso(g, P, function () { if (K && K.back) K.back(g, col); if (H.back) H.back(g, col); if (pick.o !== 'none') obiKnot(g); });
     if (H.hairBack) inHead(g, P, function () { H.hairBack(g, col); });
     if (!P.arm) inTorso(g, P, function () {            // うしろの そで
       cut(g, [94, 68, 117, 76, 114, 95, 96, 91], K && K.sleeve ? sl : H.sleeve || col.lo);
       poly(g, [110.5, 74, 117, 76, 114, 95, 107.5, 93.5, 111, 89, 106.5, 84.5, 110.5, 80, 106.5, 77]); g.fillStyle = cf; g.fill();
     });
     H.legs(g, P, col);
-    inTorso(g, P, function () { H.body(g, col); if (K && K.front) K.front(g, col); });
+    inTorso(g, P, function () { H.body(g, col); if (pick.o !== 'none' && K && K.open) obiBand(g); if (K && K.front) K.front(g, col); if (pick.o !== 'none' && !(K && K.open)) obiBand(g); });
     inHead(g, P, function () { H.head(g, P.mood, col); drawOrnament(g, wear.h, top[0], top[1]); });
     inTorso(g, P, function () { ell(g, 76, 69, 23, 8, scarf || col.scarf, INK, 3); if (P.arm) freeArm(g, P.arm, sl, cf, H.hand); });
   }
@@ -628,7 +690,7 @@
   };
   var BOX = { x: 62, y: 70, w: 290, h: 220 };       // 絵の余白（つの・ぼうし・しっぽ・はね が切れない大きさ）。(75, 142) が足もと
 
-  // ------------------------------------------------------------ 主人公を用意する。wear = { w: 武器, h: かぶりもの, c: はおり … }（省くと最初の形）、who = 主人公の id
+  // ------------------------------------------------------------ 主人公を用意する。wear = { w: 武器, h: かぶりもの, c: はおり, o: おび, k: くつ, r: 髪の色 … }（省くと最初の形）、who = 主人公の id
   var now = null, poses = {};                       // いまの主人公の材料と、作ってある姿勢の絵
   function sprite(o, pose) { return T.sprite(BOX.w, BOX.h, 75 + BOX.x, 142 + BOX.y, function (g) { g.translate(BOX.x, BOX.y); drawHero(g, o.id, o.col, o.scarf, o.wear, pose); }); }
   Art.buildHero = function (col, scarf, wear, who) {
@@ -650,6 +712,9 @@
     var P = POSE[pose] || POSE.stand, gr = GRIP[pose] || [73, 90];
     return spots[pose] || (spots[pose] = { hand: at(P, gr[0], gr[1]), neck: at(P, 95, 69), shoulder: GRIP[pose] ? at(P, 95, 74) : at(P, 93, 78), one: !!GRIP[pose] });
   };
+  // 応援に来る ほかの主人公（考えている間。idle.js）：うでを上げた姿を1枚。足もとが基準。はじめて使うときに1回だけ描く
+  var pals = {};
+  Art.pal = function (id) { return pals[id] || (pals[id] = Art.tools.sprite(230, 240, 115, 212, function (g) { Art.heroSample(g, id, ZB.Colors[{ girl: 'aoi', boy: 'guest', fox: 'yuki', kage: 'yuki' }[id]] || Art.color, ZB.Wear.first, 'joy', 105, 212, 1.06, 'free'); })); };
   // 主人公えらび・着がえの見本：いまの主人公に関係なく、1人ぶんを g に描く。(x, y) = 足もと、k = 倍率、an = 武器の角度（null なら武器なし・'free' なら 武器なしで うでだけ）
   Art.heroSample = function (g, id, col, wear, pose, x, y, k, an) {
     var H = HERO[id] || HERO.boy, w = Art.realWear(wear || {}), scarf = ZB.Wear.s[w.s] || col.scarf, wp = WEAPON[w.w] || WEAPON.fude, a = Art.heroAt(pose), K = CLOTH[w.c], keep = [sleeveCol, cuffCol], i, pts = [], hx, hy;
@@ -674,22 +739,39 @@
   // きがえの画面の小さな絵：武器（w）・かぶりもの（h）・はおり（c：ころもだけを、人に着せない形で）
   // 強敵の品は大きいので、まん中の位置と倍率を1つずつ持つ [x, y, 倍率]
   var ICON = { oni: [8, -34, 0.6], shinju: [7, -2, 0.56], chouchin: [8, -22, 0.52], daiou: [3, -35, 0.55], yukihime: [95, 53, 0.37], ryu: [93, 70, 0.36] };
-  function clothIcon(g, id, col) { var K = CLOTH[id], q = ICON[id]; if (q) { g.save(); g.translate(40, 36); g.scale(q[2], q[2]); g.translate(-q[0], -q[1]); if (K.back) K.back(g, col); if (K.front) K.front(g, col); g.restore(); return; } g.save(); g.translate(40, 36); g.scale(0.5, 0.5); g.translate(id === 'hane' ? -87 : -92, id === 'hane' ? -52 : -94); if (id === 'hane') g.scale(0.82, 0.82); if (K.back) K.back(g, col); if (K.front) K.front(g, col); g.restore(); }
+  var CI = { sakura: [97, 97, 0.57], yoru: [97, 97, 0.57], mant: [108, 99, 0.6], dress: [78, 98, 0.66], yoroi: [74, 91, 0.86], hane: [87, 53, 0.4] };      // ふくの絵の まん中と倍率（80×72 に いっぱい）
+  function clothIcon(g, id0, col) { var K = CLOTH[id0], q = ICON[id0] || CI[id0.split('_')[0]] || CI.sakura; g.save(); g.translate(40, 36); g.scale(q[2], q[2]); g.translate(-q[0], -q[1]); if (K.back) K.back(g, col); if (K.front) K.front(g, col); g.restore(); }
   function none(g) { g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4; g.beginPath(); g.arc(40, 36, 15, 0, Math.PI * 2); g.stroke(); }
-  function gearIcon(g, id) { var big = !!GEAR[id], q = ICON[id]; if (q) { g.save(); g.translate(40, 36); g.scale(q[2], q[2]); GEAR[id](g, -q[0], -q[1], true); g.restore(); return; } g.save(); g.translate(40, 36); g.scale(big ? 0.66 : 0.9, big ? 0.66 : 0.9); drawOrnament(g, id, big ? (id === 'omen' ? -26 : id === 'ribbon' ? -24 : id === 'kabuto' ? -14 : -8) : 0, big ? (id === 'omen' ? -12 : id === 'boushi' ? 26 : id === 'kabuto' ? 12 : 4) : 16, true); g.restore(); }
+  function gearIcon(g, id0) { var id = id0.split('_')[0], big = !!GEAR[id0], q = ICON[id0]; if (q) { g.save(); g.translate(40, 36); g.scale(q[2], q[2]); GEAR[id0](g, -q[0], -q[1], true); g.restore(); return; } g.save(); g.translate(40, 36); g.scale(big ? 0.66 : 0.9, big ? 0.66 : 0.9); drawOrnament(g, id0, big ? (id === 'omen' ? -26 : id === 'ribbon' ? -24 : id === 'kabuto' ? -14 : -8) : 0, big ? (id === 'omen' ? -12 : id === 'boushi' ? 26 : id === 'kabuto' ? 12 : 4) : 16, true); g.restore(); }
+  // 小さい品の絵：おび（むすび目つき）・くつ（1足）・髪の色（いまの子の 頭）
+  function smallIcon(k, id, col, ss) {
+    var was = pick, who = HERO[Art.heroId] ? Art.heroId : 'girl', H = HERO[who];
+    if (id === 'none' && k !== 'r') return T.sprite(80, 72, 40, 36, none);
+    pick = { r: k === 'r' ? id : 'none', k: k === 'k' ? id : 'none', o: k === 'o' ? id : 'none' };
+    var s = T.sprite(80, 72, 40, 36, function (g) {
+      if (k === 'o') { g.translate(40, 36); g.scale(0.78, 0.78); g.translate(-97, -93); obiKnot(g); obiBand(g); }
+      else if (k === 'k') { g.translate(k === 'k' && id === 'hane' ? 33 : 40, 38); g.scale(1.24, 1.24); shoe(g, 9, -6, 0, '#ffffff'); shoe(g, -9, 11, 0, '#ffffff'); }
+      else { g.translate(40, 36); g.scale(0.62, 0.62); g.translate(who === 'girl' ? -100 : who === 'kage' ? -88 : -76, who === 'fox' ? -28 : -36); if (H.hairBack) H.hairBack(g, col); H.head(g, 'cool', col); }
+    }, ss);
+    pick = was;
+    return s;
+  }
   Art.wearIcon = function (k, id, col) {
     var wp;
     id = Art.real(k, id);
+    if (k === 'o' || k === 'k' || k === 'r') return smallIcon(k, id, col);
     if (k === 'w') { wp = WEAPON[id] || WEAPON.fude; return T.sprite(wp.w, wp.h, wp.w / 2, wp.h / 2, function (g) { wp.fn(g, col, null, false); }); }
     return T.sprite(80, 72, 40, 36, function (g) { if (id === 'none') none(g); else if (k === 'c') clothIcon(g, id, col); else gearIcon(g, id); });
   };
 
   // 結果の画面で空から落ちてくる、もらったものの絵（大きく見せる）。マフラー（s）は結んだ帯、わざの光（t）は その色の三日月、相棒（p）は art-foe.js
-  Art.prizeIcon = function (k, id, col) {
+  // ss = 細かさ（「もらった！」で画面いっぱいに出すとき 5。省くと いつもの大きさ）
+  Art.prizeIcon = function (k, id, col, ss) {
     var c, wp;
     id = Art.real(k, id);
     if (k === 'p' && Art.petIcon) return Art.petIcon(id);
-    if (k === 'w') { wp = WEAPON[id] || WEAPON.fude; return T.sprite(wp.w + 12, wp.h + 12, (wp.w + 12) / 2, (wp.h + 12) / 2, function (g) { g.translate(6, 6); wp.fn(g, col, null, false); }); }
+    if (k === 'o' || k === 'k' || k === 'r') return smallIcon(k, id, col, ss);
+    if (k === 'w') { wp = WEAPON[id] || WEAPON.fude; return T.sprite(wp.w + 12, wp.h + 12, (wp.w + 12) / 2, (wp.h + 12) / 2, function (g) { g.translate(6, 6); wp.fn(g, col, null, false); }, ss); }
     if (k === 't') return Art.crescentOf(ZB.Wear.t[id] || col);
     if (k === 's') {
       c = ZB.Wear.s[id] || col.scarf;
@@ -699,9 +781,9 @@
         Art.ribbon(g, b, 1.7, c); Art.ribbon(g, a, 1.7, c);
         ell(g, 36, 38, 26, 14, c, INK, 5);
         ell(g, 30, 34, 12, 4.5, 'rgba(255,255,255,0.4)');
-      });
+      }, ss);
     }
-    return T.sprite(80, 72, 40, 36, function (g) { if (k === 'c') clothIcon(g, id, col); else gearIcon(g, id); });
+    return T.sprite(80, 72, 40, 36, function (g) { if (k === 'c') clothIcon(g, id, col); else gearIcon(g, id); }, ss);
   };
 
   // 絵の作り直しのはじめに呼ぶ（ランチャーも呼ぶ）。主人公と武器の絵は Art.setWear → Art.buildHero が作る

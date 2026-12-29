@@ -1149,6 +1149,58 @@ button {
   opacity: var(--kg-help-prev, 0.66);
 }
 
+/* いまの行と いっしょに出た行（九九などの1回目のまちがい）：まだ読んでいないので、うすくしない */
+.kg-help-prev.kg-help-both {
+  opacity: 0.94;
+}
+
+/* 直した式（help.echo）：次の式の下に、小さな札で 1.5 秒。次の式より目立たせない。打ちはじめたら（kg-dim）もっと うすく */
+.kg-help-echo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.28em;
+  width: max-content;          /* 折らない（入らないほど長い式は、JS が字を小さくする） */
+  white-space: nowrap;
+  padding: 0.12em 0.75em 0.12em 0.55em;
+  border-radius: 1.4em;
+  color: var(--kg-echo-ink, #ffffff);
+  background: var(--kg-echo-bg, rgba(8, 12, 50, 0.42));
+  transition: opacity 0.2s linear;
+  --kg-eq-ans-ink: var(--kg-echo-ans, #ffe45c);
+}
+
+.kg-help-echo .kg-eq {
+  flex: none;
+}
+
+.kg-help-echo .kg-eq-c {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+.kg-help-echo i {
+  display: block;
+  flex: none;
+  width: 0.95em;
+  height: 0.95em;
+  color: var(--kg-echo-tick, #6df0a6);
+}
+
+.kg-help-echo i svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kg-help-echo.kg-echo-copied i {
+  width: 0;
+}
+
+.kg-help-echo.kg-dim {
+  opacity: 0.55;
+}
+
 .kg-help-line.kg-help-big {
   color: var(--kg-help-ink-big, var(--kg-accent));
 }
@@ -1350,6 +1402,11 @@ button {
   opacity: 0.72;
 }
 
+/* 小2の一覧：答えを赤い字で ならべない（まちがいの赤に見える）。式と同じ色で */
+.kg-naoshi.kg-kid .kg-eq-ans {
+  color: var(--kg-naoshi-kid-ans, inherit);
+}
+
 /* 「見る」：押すと、その行の答えだけが見える */
 .kg-naoshi-look {
   padding: 0.12em 0.7em 0.16em;
@@ -1391,6 +1448,21 @@ button {
 
 .kg-nao[data-side="left"] {
   flex-direction: row-reverse;
+}
+
+/* ゲームの場面の上で直す（open({ scene: true })）：左は まるごとゲームのもの（塗らない・指も すり抜ける） */
+.kg-nao.kg-nao-scene {
+  background: none;
+  pointer-events: none;
+}
+
+.kg-nao-scene .kg-nao-side,
+.kg-nao-scene .kg-nao-quit {
+  pointer-events: auto;
+}
+
+.kg-nao-scene .kg-nao-side {
+  background: var(--kg-nao-side-bg, linear-gradient(180deg, var(--kg-bg-hi) 0%, var(--kg-bg) 100%));
 }
 
 .kg-nao-stage {

@@ -12,15 +12,15 @@
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-  // 連続正解 → いきおい（0〜4）。weapon = 武器（大ふで は いきおいが早くたまる：tune.weapon）
-  function steps(weapon) { var w = Tune.weapon[weapon]; return (w && w.ikioi) || Tune.ikioiAt; }
-  S.ikioiLevel = function (streak, weapon) {
-    var lv = 0, a = steps(weapon);
+  // 連続正解 → いきおい（0〜4）。weapon = 武器（大ふで は いきおいが早くたまる：tune.weapon）、gk = 学年の鍵（2 | 5）
+  function steps(weapon, gk) { var w = Tune.weapon[weapon]; return ((w && w.ikioi) || Tune.ikioiAt)[gk] || Tune.ikioiAt[2]; }
+  S.ikioiLevel = function (streak, weapon, gk) {
+    var lv = 0, a = steps(weapon, gk);
     while (lv < a.length && streak >= a[lv]) lv++;
     return lv;
   };
   // いきおいが lv のとき、連続正解は少なくともいくつか（1段さがったあとの数え直し用）
-  S.streakAt = function (lv, weapon) { return lv > 0 ? steps(weapon)[lv - 1] : 0; };
+  S.streakAt = function (lv, weapon, gk) { return lv > 0 ? steps(weapon, gk)[lv - 1] : 0; };
 
   // 1問の正解で倒す数（＝かえした星）。
   // o = { w: par().w, rank: 'S'|'A'|'B'|null, ikioi: 0〜4, revealed, rush: 流星タイム中か, rushStep: 流星タイムの何発目か（0〜）,
@@ -51,22 +51,26 @@
   // スタンプの言葉と絵。言葉は出題エンジンの word だけで決める（docs/spec-final.md 3章）。run = れんぞく正解の数・i = この合戦の何問目か（ふつうの正解の言いかえに使う）
   //   best・again・kin・fixed・hint・deep は、いつでも その言葉。ふつうの正解（ok・fast）と swift は、れんぞくの節目（5・10・15・20・25…）なら「10れんぞく！」
   // 戻り値 { key: text.js の鍵, n: 言葉に入れる数（無ければ 0）, style: 絵の種類, fancy: 節目か }
-  var W_STYLE = { best: 'stampS3', swift: 'stampS', fast: 'stampA', again: 'stampG', kin: 'stampG', fixed: 'stampG', hint: 'stampG', deep: 'stampG' };
+  //   kiwa（極。rep.speed 3：その子の さいきんの中で いちばん速い 3〜8%）は いつでも。copy（答えを写した）は「つぎは じぶんで！」と小さく。fast（少し速い）は 字の色だけ
+  var W_STYLE = { kiwa: 'stampK', copy: 'stampB', best: 'stampS3', swift: 'stampS', fast: 'stampF', again: 'stampG', kin: 'stampG', fixed: 'stampG', hint: 'stampG', deep: 'stampG' };
   var OK_WORDS = 4;
   S.stamp = function (word, run, i) {
     var mile = run >= 5 && run % 5 === 0;
-    if (word === 'copy') return null;
     if (mile && (word === 'ok' || word === 'fast' || word === 'swift')) return { key: 'run', n: run, style: run >= 25 ? 'stampS3' : run % 10 === 0 ? 'stampS2' : 'stampA2', fancy: run % 10 === 0 || run === 25 };
     if (word === 'ok') return { key: 'w_ok' + (i | 0) % OK_WORDS, n: 0, style: 'stampB', fancy: false };
-    return { key: 'w_' + word, n: 0, style: word === 'swift' && run % 2 ? 'stampS2' : W_STYLE[word] || 'stampB', fancy: word === 'best' };
+    return { key: 'w_' + word, n: 0, style: word === 'swift' && run % 2 ? 'stampS2' : W_STYLE[word] || 'stampB', fancy: word === 'best' || word === 'kiwa' };
   };
 
-  // 合戦の★3つ（正確さだけ。速さと量は おうかん）：★1 とりでを取った ／ ★2 はじめの1回で正解が 90% ／ ★3 95%（問題の少ない合戦は、まちがい1つまで）。
-  // d = { n: 解いた数, ok: はじめの1回で正解した数, won: とりでを取ったか }。needOk = つぎの★まで あと何問 正解が要ったか（★3なら 0）。
-  // next / may = つぎの★の数と、この問題数なら まちがいが いくつまで だったか（結果の画面が「★2は まちがい 2つ まで」と言う）
+  // 合戦の★3つ（正確さだけ。速さと量は おうかん。docs/spec-final3.md 3.1）：★1 とりでを取った ／ ★2 点（一発 1・自分で直した 0.5・写した 0）が 88% 以上か、まちがい1つまで ／
+  //   ★3 まちがいなし（star3One 問以上なら 1つまで）。問題の少ない ゆっくりな子にも、同じ「1つ」で決まる。
+  // d = { n: 解いた数, ok: はじめの1回で正解した数, own: 自分で解けた数（直したものも入る。省くと ok）, won: とりでを取ったか }。
+  // needOk = つぎの★まで あと何問 一発で解ければ よかったか（★3なら 0）。next / may = つぎの★の数と、★3は まちがいが いくつまで だったか
   S.stars3 = function (d) {
-    var n = Math.max(1, d.n | 0), ok = d.ok | 0, a2 = Math.ceil(Tune.star2Acc * n), a3 = n <= Tune.star3One ? n - 1 : Math.ceil(Tune.star3Acc * n), c = d.won === false ? 0 : ok >= a3 ? 3 : ok >= a2 ? 2 : 1;
-    return { count: c, gold: c === 3 && ok >= n, needOk: c === 3 ? 0 : c === 2 ? a3 - ok : Math.max(1, a2 - ok), next: c === 3 || c === 0 ? 0 : c + 1, may: c === 3 || c === 0 ? 0 : n - (c === 2 ? a3 : a2) };
+    var n = Math.max(1, d.n | 0), ok = d.ok | 0, own = Math.max(ok, d.own == null ? ok : d.own | 0), miss = n - ok, pts = ok + (own - ok) * Tune.half, may = n >= Tune.star3One ? 1 : 0, line = Tune.star2Rate * n - 1e-9;
+    var c = d.won === false ? 0 : miss <= may ? 3 : miss <= 1 || pts >= line ? 2 : 1, need = 0, copy = n - own;
+    if (c === 2) need = miss - may;
+    else if (c < 2) while (pts < line && need < miss - 1) { need++; pts += copy-- > 0 ? 1 : 1 - Tune.half; }      // 写した問題が一発に かわると 1点、直した問題なら 0.5点
+    return { count: c, gold: c === 3 && ok >= n, needOk: c === 3 ? 0 : Math.max(1, need), next: c === 3 || c === 0 ? 0 : c + 1, may: may };
   };
 
   // レベル（経験値＝かえした星の合計。開くのは見た目だけで、威力には影響しない）。
@@ -80,7 +84,7 @@
   // レベル lv に届くまでに要る星の合計
   S.levelAt = function (lv) { var n = Math.max(0, (lv | 0) - 1); return Tune.levelBase * n + Tune.levelStep * n * (n - 1) / 2; };
 
-  // 結果の画面の「あと少し」を1つだけ選ぶ：本当に近い（tune.nearK まで）もののうち、いちばん近いもの。遠いものは言わない
+  // 結果の画面の「あと少し」を1つだけ選ぶ：本当に近い（tune.nearK まで。おうかんは線の85%から＝tune.nearCrown）もののうち、いちばん近いもの。遠いものは言わない
   // （「あと 2079」が毎回出ると、足りない話ばかりになる。遠い日は、結果の画面が自分の伸びのほうを見せる）。つぎに開くものは、下の丸ポチが言う
   // d = { stars, prevBest（同じ形の合戦の今までの自己ベスト。無ければ 0）, crown: おうかんの線（こえれば もらえる。まだ無ければ 0）, crowned: もらったか,
   //       star: stars3 の戻り値, n: 解いた数, shiro: つぎの合戦が城で、勝てば国を取れるか }
@@ -90,7 +94,7 @@
     if (line > 0 && d.stars <= line) c.push({ kind: d.crown > 0 ? 'crown' : 'best', n: line - d.stars + 1, dist: (line - d.stars + 1) / line });
     if (st && st.count > 0 && st.count < 3) c.push({ kind: 'starOk', n: st.needOk, to: st.count + 1, dist: st.needOk / n });
     if (d.shiro) c.push({ kind: 'kuni', n: 1, dist: 0.1 });
-    c = c.filter(function (x) { return x.dist <= Tune.nearK; }).sort(function (x, y) { return x.dist - y.dist; });
+    c = c.filter(function (x) { return x.dist <= (x.kind === 'crown' ? Tune.nearCrown : Tune.nearK); }).sort(function (x, y) { return (x.kind === 'starOk' ? 1 : 0) - (y.kind === 'starOk' ? 1 : 0) || x.dist - y.dist; });      // ★の条件は いつも★の下に書いてあるので、おうかん・自己ベストが先
     return c.length ? c[0] : null;
   };
 

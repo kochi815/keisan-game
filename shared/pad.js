@@ -57,6 +57,9 @@
  *                      受け流す（第4版。0.875 の 8 を 8分の7 の分母として、0.1 の 1 を 10分の1 の分母として受け取らない。
  *                      小数第4位まで）。小数点だけを押した（指すべりかもしれない）あとと、とちゅうで「分の」を押したあと
  *                      （0 → ． →「分の」→ 8。分数を打ち直しはじめた）は、今までどおり受け取る。
+ *     reason:'mixed'   （第9版）答えが1をこえる分数（仮分数）なのに、帯分数のつもりで整数の部分から打った（5/4 に 1、または 1 → 4 →「分の」）。
+ *                      入力を消す。1問に1回だけ（2回目からは、ふつうの まちがい）。light は null。KG.Help が「仮分数で！」と言う。
+ *                      整数の部分のあとに小数点を打ったとき（5/4 に 1 → ．）は 'decimal'。
  *   戻り値は { status:'form', reason, light, expected, got, entered（打ったキーの並び）}。
  *   light（第4版）＝光らせてよいキー。打ち方の案内が、まだ計算していない子に答えの一部を教えないためのもの：
  *     'slash' は '/'。正しい分子を打ち終えてからの 'swap'（＝計算は済んでいる）は正解の分母の1文字目。
@@ -157,6 +160,8 @@
  *   （同じ problem から作った judge の入力も reset() する。打ちかけが残ると薄い答えが隠れたままになるため）。
  *   見せたあとは、その judge を strict にする（約分前の分数などを受理しない。受理すると、打った字で薄い答えがまた隠れる）。
  * - 小さい文字（単位などの漢字・「あまり」・note の札）は、式を縮めても 15px より小さくしない（core.css）。
+ * - 帯分数（第9版）：トークン { t:'f', w:'1', n:'1', d:'2' } ＝ 1と1/2。式・inline・equation・考え方の行のどれでも同じ。文字だけの考え方は「1と1/2」と書けばよい（textParts）。
+ *   答えが1をこえる分数は仮分数で打つ（keys は今までどおり 分母 →「分の」→ 分子。札は note:'仮分数で'）。「本番」では帯分数でも仮分数でも正解で、札は「分数で」と出す。
  * - note は式の右に札として、hint は reveal() のときに式の下に出す。reveal() しても式は動かない
  *   （下の余白に hint が入りきらない低いコンテナでは、最初から式を少し上に寄せておく）。
  *   長い hint は、式ではなく hint だけを縮めて幅に収める。
@@ -268,6 +273,7 @@
       var decZero = false;     // 直前の1打が、小数で答えようとした「0」か
       var decLead = false;     // 「0 → ．」と打ったか（小数で答えようとしているのが確か）
       var decPos = 0;          // 小数点のあと、何けた受け流したか
+      var mixedUsed = false;   // 帯分数のつもりで打った（'mixed'）を、もう1回 見のがしたか
       var redo = false;        // keep：ミスのあと、残した字の続きから打つのか はじめから打ち直すのかが、まだ決まっていない
       var tailN = 0;           // tail：受け流す残りの数と、最後に受け流した時刻
       var tailAt = 0;
@@ -317,6 +323,7 @@
         if (!parts.length) return natBase;
         var nums = [];
         var dens = [];
+        var hasF = parts.some(function (t) { return t && t.t === 'f'; });
         function add(v, isDenom) {
           v = /^\d+$/.test(String(v)) ? parseInt(v, 10) : 0;
           if (!(v >= 1 && v <= 9999)) return;
@@ -325,8 +332,15 @@
         }
         parts.forEach(function (t) {
           if (!t) return;
-          if (t.t === 'f') { add(t.n); add(t.d, true); if (t.w != null) add(t.w); }
-          else if (t.t === 'n') add(t.v);
+          var m;
+          if (t.t === 'f') {
+            add(t.n); add(t.d, true);
+            if (t.w != null && t.w !== '') { add(t.w); add(String(+t.w * +t.d + +t.n)); }        // 帯分数：仮分数に直した分子も（1と1/3 ÷ … の 4）
+          } else if (t.t === 'n') {
+            m = hasF ? /^(\d+)\.(\d{1,3})$/.exec(String(t.v)) : null;
+            if (m) { add(String(parseInt(m[1] + m[2], 10))); add(String(Math.pow(10, m[2].length)), true); }      // 小数と分数のまじり：0.75 ＝ 75/100
+            else add(t.v);
+          }
         });
         var base = nums.slice();
         for (var a = 0; a < nums.length; a++) for (var b = a + 1; b < nums.length; b++) base.push(nums[a] * nums[b]);
@@ -393,6 +407,16 @@
         var head = s.slice(0, i);
         if (i !== s.length - 1 || (head !== numStr && head !== numStr + denStr)) return null;
         return isDen(head) ? null : 'swap';
+      }
+
+      // 1をこえる分数の答え（仮分数）を、帯分数のつもりで打っているか。seq ＝ いま打ったキーまでの並び
+      //   1と1/4（＝5/4）を 1 →（4 →「分の」→ 1）と打つ子、小数のつもりで 1 → ． と打つ子
+      function mixedState(seq) {
+        if (!(frac.num > frac.den)) return false;
+        var s = seq.join(''), w = String(Math.floor(frac.num / frac.den)), full = w + denStr;
+        // 整数の部分から（13/12 に 1と1/12 のつもりで 1 → 1）。分母の途中にも見えるときは、受け取っておく
+        if ((full + '/' + frac.num % frac.den).indexOf(s) === 0 && looseState(seq) === 0) return true;
+        return s === full + '/' && !isNaturalDen(parseInt(full, 10));                      // 「と」のつもりで 1 → 4 →「分の」
       }
 
       // その数が、この式で自然に出てくる約分前の分母か（式が分からなければ false）
@@ -586,6 +610,8 @@
               // 分子 → 分母 と「分の」なしで打ちきった（3分の2 を 2 → 3）。その並びが約分前の分母（の途中）にも見えるときは、
               // この式で自然に出てくる分母でなければ 'swap'。式が分からないときは、約分前の分母として受け取っておく
               if (st === 1 && digit && str === numStr + denStr && naturalDen(str) === false) return formResult('swap', key, at, [], keys[0], false, keys[0]);
+              // 帯分数のつもり（11/4 に 2 → 4 →「分の」）：24 は約分前の分母（4 の6倍）にも見えるが、この式から出てこない数なら、帯分数と見る
+              if (key === '/' && !mixedUsed && mixedState(seq)) { mixedUsed = true; return formResult('mixed', key, at, [], keys[0], false, null); }
               if (st === 1) {
                 accept(key, t, true);
                 return result('ok', { index: at, loose: true });
@@ -599,7 +625,13 @@
                 clearInput();
                 return result('unreduced', { entered: entered, partial: j.partial });
               }
+              // 小数のつもり（5/4 に 1 → ．）：整数の部分のあとの小数点
+              if (key === '.' && frac.num > frac.den && typed.join('') === String(Math.floor(frac.num / frac.den))) {
+                decDot = decLead = true; decZero = false; decPos = 0; decAt = t;
+                return formResult('decimal', key, at, [], keys[0], false, null);
+              }
               var how = formState(seq);
+              if (!mixedUsed && how !== 'num' && mixedState(seq)) { mixedUsed = true; return formResult('mixed', key, at, [], keys[0], false, null); }
               if (how === 'num') {
                 accept(key, t, true);
                 return result('ok', { index: at, loose: true });
@@ -659,6 +691,8 @@
         stuck: function () {
           if (j.done || !frac || !typed.length || (!loose && isPrefix(typed, keys))) return false;
           var d = typedDen();
+          // 帯分数のつもりで打ちきった（3/2 に 1 → 2 →「分の」→ 1）：12分の18 の途中にも見えるが、止まっていたら わくを消せることを教える
+          if (frac.num > frac.den && typed.join('') === String(Math.floor(frac.num / frac.den)) + denStr + '/' + (frac.num % frac.den)) return true;
           return !(isDen(d) && niceDen(d) && (slashNext || typed.indexOf('/') >= 0));
         },
 
@@ -1280,16 +1314,16 @@
     return wrap;
   }
 
-  // 文章 → トークン。「5/10+1/10」のような横書きの分数を、上下の分数にする（parts の無い考え方の1行のため）
+  // 文章 → トークン。「5/10+1/10」のような横書きの分数を、上下の分数にする（parts の無い考え方の1行のため）。「1と1/2」は帯分数
   function textParts(text) {
     var out = [];
-    var re = /(\d+)\/(\d+)|\d+(?:\.\d+)?|[+\-−×÷=＋＝]|[()（）]/g;
+    var re = /(?:(\d+)と)?(\d+)\/(\d+)|\d+(?:\.\d+)?|[+\-−×÷=＋＝]|[()（）]/g;
     var s = String(text == null ? '' : text);
     var at = 0;
     var m;
     while ((m = re.exec(s))) {
       if (m.index > at) out.push({ t: 'x', v: s.slice(at, m.index) });
-      if (m[2] != null) out.push({ t: 'f', n: m[1], d: m[2] });
+      if (m[3] != null) out.push(m[1] != null ? { t: 'f', w: m[1], n: m[2], d: m[3] } : { t: 'f', n: m[2], d: m[3] });
       else if (/^\d/.test(m[0])) out.push({ t: 'n', v: m[0] });
       else if (/^[()（）]$/.test(m[0])) out.push({ t: 'p', v: m[0] });
       else out.push({ t: 'op', v: m[0] });
@@ -1724,7 +1758,8 @@
       }
       // 答え方の指定（「小数で」「分数で」など）は、いつも式の右に出しておく
       // 約分は小5の問題だけなので、画面では漢字で（problem.note・key・text は、保存や一覧との互換のため ひらがなのまま）
-      if (p.note) frag.appendChild(el('span', 'kg-p-note', p.note === 'やくぶんして' ? '約分して' : String(p.note)));
+      // 「仮分数で」は、ふだんの判定（1字ずつ）だけの約束。「本番」では帯分数でもよいので「分数で」と出す
+      if (p.note) frag.appendChild(el('span', 'kg-p-note', p.note === 'やくぶんして' ? '約分して' : blindOn && p.note === '仮分数で' ? '分数で' : String(p.note)));
       // 考え方の1行。reveal() するまでは見えない
       if (p.hint && !helped && !blindOn) {
         hintEl = el('span', 'kg-problem-hint', String(p.hint));

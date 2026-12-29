@@ -34,6 +34,7 @@
 
     // ---- 自分（いまの着がえの主人公と、いっしょに とぶ子）と最高記録
     var pic = h('canvas', 'gr-me-pic'), z = G.gameRecord(p, 'zuba', now), b = G.gameRecord(p, 'nobori', now), hon = G.honban(p), md = { gold: 0, silver: 0, bronze: 0 }, medals = h('span', 'gr-me-md'), any = 0;
+    var tk = KG.LauncherToku && KG.LauncherToku.plan(p, m, now), rank = tk && tk.days ? tk.rank : null;      // 特訓の級（1日でも特訓した子）
     m.drills.forEach(function (d) { if (d.medal) { md[d.medal]++; any++; } });
     ['gold', 'silver', 'bronze'].forEach(function (k) { if (md[k]) add(medals, h('i', 'gr-medal gr-' + k), h('b', 'gr-num', String(md[k]))); });
     var ta = add(h('div', 'gr-me-r' + (any ? '' : ' gr-none')), h('span', '', tx('meTa')), any ? medals : h('b', 'gr-me-yet', tx('meNot')));
@@ -41,6 +42,7 @@
       rec(KG.LauncherText.t('gameA', 5).replace(/！.*$/, ''), z.best > 0 ? comma(z.best) : null, tx('ko'), z.best > 0),
       rec(KG.LauncherText.t('gameB', 5), b.best > 0 ? comma(b.best) : null, 'm', b.best > 0),
       b.jiku ? rec(KG.LauncherText.t('gameB', 5) + ' ' + tx('meJiku'), comma(b.jiku), 'm', true) : null,
+      rank ? rec(tx('meToku'), rank.name, '', true) : null,
       rec(tx('meHon'), hon ? hon.best + ' / ' + hon.of : null, '', !!hon), ta));
     jobs.push(function () {
       var q = V.prep(pic), c = q.c, w = q.w, hh = q.h, g = c.createLinearGradient(0, 0, 0, hh), A = Games.look('zuba', p), B = Games.look('nobori', p), i, u = hh / 190;
