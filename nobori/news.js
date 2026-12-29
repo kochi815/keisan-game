@@ -2,19 +2,20 @@
  * ほしのぼり — 1プレイの結果で「なにを言うか」を決める（DOM に依存しない。Node からも require できる）。
  * うそを言わない：どれも、起きた事実か、記録にある数字だけ。言うことが無ければ null（お世辞で埋めない）。
  *
- * 仕上げの版（docs/spec-final.md 8.5）：できた話が先。「あと 105m」を見出しにしない。小2の子は結果の画面を1〜2秒しか見ないので、
- * はなれて見ても分かる いちばん大きい1つ（head）を決めて、あとは小さく。計算の秒数は、結果には出さない（ノートと おうちの人ページへ）。
- *   head = 主役の1つ（いちばん大きく）。下の RANK の順に、起きたことのうち いちばん上のもの
- *   cmp  = 高さの下の小さい1行：これまでの さいこう と くらべた話（下がったら、下がったと小さく正直に。「あと ◯m」は NEAR_M 以内のときだけ）
- *   goal = つぎの回の めあて 1つ（collect.js の aimOf。まちがえた問題の「なおし」を出す回は、ui.js が出さない）
+ * 第8版（docs/spec-final2.md 4.6）：結果は「もう1回」のための画面。はなれて見ても分かる いちばん大きい1つ（head）は、着いた空（か 全問正解・新記録）。
+ * まちがえた式・計算の話を見出しにしない。計算の秒数は、結果には出さない（ノートと おうちの人ページへ）。
+ *   head = 主役の1つ（いちばん大きく）。HEAD の順に、起きたことのうち いちばん上のもの
+ *   mini = 計算について、本当にあったことを1つ（小さい1行。無ければ null）。MINI の順
+ *   cmp  = 高さの下の小さい1行：自己ベストの数字だけ（下がっても、マイナスは書かない）。1割以内なら「あと ◯m！」
+ *   goal = つぎの めあて 1つ（collect.js の cardGoal）
  *
- *   NB.News.close(save, learn, st, res, now, info)  → { head, cmp, goal, grew }   1プレイの結果を保存するとき（frame.js の endPlay。控えも更新する）
- *      st = その回の数字（game.js の newStats）、res = NB.Meta.finish の戻り値 ＋ { alt }、info = { perfect, over（延長で さいこうを出した数。でなければ 0）, run（何回目か）, toku（とっくんの組。ふつうの回は null）, way（つぎの道） }
- *   head = { kind, … }（RANK の順）：
- *     'perfect'（全問正解 n）'best'（新記録）'over'（延長の さいこう n）'usualUp'（いつもの高さが のびた from, to）'win'（きのうのベストを こえた m, far）
- *     'clear'（こくふく：text, n）'first'（はじめて解けた計算：name, p）'again'（前にまちがえた式が、今度は1回で：p, n）'moon'（たびの行き先に着いた id）
- *     'up'（★＝正確さ が上がった：name, stars。小5だけ）'grew'（計算が速くなった：name。秒は言わない）'met'（会えた なかま id。押すと図鑑へ）'toku'（とっくんの組 id）'solved'（正解した数 n）| null
- *   cmp = { kind:'was'（新記録の回の、これまでの さいこう m）|'near'（さいこうまで あと m）|'nearDay'（きのうのベストまで あと m）|'best'（さいこう m と、その差 d）, … } | null
+ *   NB.News.close(save, learn, st, res, now, info)  → { head, mini, cmp, goal, grew }   1プレイの結果を保存するとき（frame.js の endPlay。控えも更新する）
+ *      st = その回の数字（game.js の newStats）、res = NB.Meta.finish の戻り値 ＋ { alt }、
+ *      info = { perfect, over（延長で さいこうを出した数。でなければ 0）, run（何回目か）, toku（とっくんの組。ふつうの回は null）, jiku, way（つぎの道）, flown（とんだ道）, tier（着いた空の段 0〜9） }
+ *   head = { kind, … }：'perfect'（全問正解 n）'best'（新記録）'jiku'（じっくりの さいこう m）'toku'（とっくんの組 id）'arrive'（着いた空：way, z）
+ *   mini = { kind, … }：'learned'（とっくんで おぼえた式 p:[…]）'over'（延長の さいこう n）'first'（学年相当より上の計算が はじめて解けた：name, p）'clear'（こくふく：text, n）'again'（前にまちがえた まったく同じ式が、今度は1回で：p, n）
+ *          'kin'（同じ型が できた：p, of ＝ もとの式）'win'（きのうのベストを こえた m, far）'usualUp'（いつもの高さが のびた from, to）'up'（★が上がった：name, stars。小5だけ）'grew'（計算が速くなった：name。秒は言わない）
+ *   cmp = { kind:'was'（新記録の回の、これまでの さいこう m）|'near'（さいこうまで あと m）|'nearDay'（きのうのベストまで あと m）|'best'（さいこう m）, … } | null
  *   grew = { q（計算の名前）, a（はじめの ms）, b（いまの ms）} | null   遊んだ記録に残す のび（成長ノートの「まえ → いま」）
  *
  * 「いま のばしている計算」（save.focus）：伸びしろのある計算（tune.js の FOCUS_ORDER）から、目安より遅いものを1つ選び、FOCUS_DAYS 日つづけて、日ごとの点を控える。
@@ -99,37 +100,41 @@
   // いちばん重い1問を選ぶ
   function heaviest(list) { return list.slice().sort(function (a, b) { return b.w - a.w; })[0]; }
 
-  var RANK = ['perfect', 'best', 'over', 'usualUp', 'win', 'clear', 'first', 'again', 'moon', 'up', 'grew', 'met', 'toku', 'solved'];
+  // 見出し（第8版 4.6）：全問正解 → 新記録 → 着いた空。もらった・会えたは、その前の画面いっぱいの「もらった！」（present.js）が言う。
+  // 計算の話（はじめて解けた・こんどは正解・同じ型…）は、本当にあったときだけ 小さい1行（mini）。まちがえた式を見出しにしない
+  var HEAD = ['perfect', 'best', 'jiku', 'toku', 'arrive'], MINI = ['learned', 'over', 'first', 'clear', 'again', 'kin', 'win', 'usualUp', 'up', 'grew'];
+  function first(list, order) { return list.filter(function (o) { return order.indexOf(o.kind) >= 0; }).sort(function (p, q) { return order.indexOf(p.kind) - order.indexOf(q.kind); })[0] || null; }
   function headOf(save, st, res, list, info) {
-    var c = res.collect || {}, f = st.firsts || [], a = st.agains || [], x;
-    if (info.perfect) list.push({ kind: 'perfect', n: st.n });
-    if (res.newBest) list.push({ kind: 'best' });
+    var f = st.firsts || [], a = st.agains || [], kn = st.kins || [], x;
+    if (info.toku) list.push({ kind: 'toku', id: info.toku.id, n: st.ok });
+    else {
+      if (info.perfect) list.push({ kind: 'perfect', n: st.n });
+      if (res.newBest) list.push(res.jiku ? { kind: 'jiku', m: res.alt } : { kind: 'best' });
+      list.push({ kind: 'arrive', way: info.flown || 'machi', z: info.tier || 0 });
+    }
+    if (info.toku && (st.learnt || []).length) list.push({ kind: 'learned', p: st.learnt });
     if (info.over > 0) list.push({ kind: 'over', n: info.over });
     if (res.usualUp) list.push({ kind: 'usualUp', from: res.usualUp.from, to: res.usualUp.to });
     if (res.day && res.day.fresh && !info.toku) list.push({ kind: 'win', m: res.alt - res.day.alt, far: res.day.far });
-    if (f.length && info.run >= T().FIRST_FROM) { x = heaviest(f); list.push({ kind: 'first', skill: x.skill, name: x.name, p: x.p, n: f.length }); }
+    if (f.length) { x = heaviest(f); list.push({ kind: 'first', skill: x.skill, name: x.name, p: x.p, n: f.length }); }
     if (a.length) { x = heaviest(a); list.push({ kind: 'again', p: x.p, n: a.length }); }
-    if (c.moon) list.push({ kind: 'moon', id: NB.Collect.destOf(c.moon - 1).id });
-    if (c.zoo && c.zoo.length) list.push({ kind: 'met', id: c.zoo[c.zoo.length - 1], n: c.zoo.length });
-    if (info.toku) list.push({ kind: 'toku', id: info.toku.id, n: st.ok });
-    if (st.ok > 0) list.push({ kind: 'solved', n: st.ok });
-    list.sort(function (p, q) { return RANK.indexOf(p.kind) - RANK.indexOf(q.kind); });
-    return list[0] || null;
+    if (kn.length) { x = heaviest(kn); list.push({ kind: 'kin', p: x.p, of: x.of, n: kn.length }); }
+    return first(list, HEAD);
   }
 
   // 高さの下の1行：うそを言わない・大げさに言わない。小5は きのうのベストと自己ベストだけ
   function cmpOf(save, res, info) {
-    var best = res.best || 0, near = T().NEAR_M, d;
+    var best = res.best || 0, near = Math.max(T().NEAR_M, best * T().NEAR_RATE), d;       // ■ 自己ベストの数字だけ。1割以内に近いときだけ「あと 60m！」（マイナスは書かない）
     if (info.toku || res.first || !(best > 0)) return null;
     if (res.newBest) return { kind: 'was', m: best };
     if (best - res.alt <= near) return { kind: 'near', m: best - res.alt + 1 };
-    if (save.hi && res.day && !res.day.win && res.day.alt - res.alt <= near) return { kind: 'nearDay', m: res.day.alt - res.alt + 1, far: res.day.far };
+    if (save.hi && !res.jiku && res.day && !res.day.win && res.day.alt - res.alt <= near) return { kind: 'nearDay', m: res.day.alt - res.alt + 1, far: res.day.far };
     d = res.alt - best;
     return { kind: 'best', m: best, d: d };
   }
 
   function close(save, learn, st, res, now, info) {
-    var sum = null, out = { head: null, cmp: null, goal: null, grew: null }, day = NB.Meta.dayKey(now), f, list;
+    var sum = null, out = { head: null, mini: null, cmp: null, goal: null, grew: null }, day = NB.Meta.dayKey(now), f, list;
     info = info || {};
     try { sum = L().summary(learn, now); } catch (e) { return out; }
     if (NB.Toku) NB.Toku.note(save, learn.grade, st.asks || {});
@@ -137,8 +142,9 @@
     list = skillNews(save, sum, st, learn.grade);
     if (info.toku) list = list.filter(function (o) { return !/^(up|grew)$/.test(o.kind) || info.toku.skills.indexOf(o.skill) >= 0; });      // とっくんでは、選んでいない計算の話をしない
     out.head = headOf(save, st, res, list, info);
+    out.mini = first(list, info.toku ? ['learned', 'first', 'clear', 'again', 'kin', 'up'] : MINI);
     out.cmp = cmpOf(save, res, info);
-    out.goal = NB.Collect.aimOf(save, learn.grade, now, info.way);
+    out.goal = NB.Collect.cardGoal(save, learn.grade, now, { alt: res.alt, tier: info.tier || 0, way: info.flown, next: info.way, toku: !!info.toku, jiku: !!info.jiku, own: st.own });
     // 遊んだ記録に残す のび
     var g = list.filter(function (o) { return o.kind === 'grew'; })[0];
     if (g) out.grew = { q: g.name, a: g.before, b: g.after };
@@ -150,6 +156,6 @@
     return s ? s.short || s.name : NB.Text ? NB.Text.get(grade).focus69 : '6〜9のだん';
   }
 
-  NB.News = { close: close, sec: sec, RANK: RANK };
+  NB.News = { close: close, sec: sec, HEAD: HEAD, MINI: MINI };
   if (typeof module !== 'undefined' && module.exports) module.exports = NB.News;
 })();

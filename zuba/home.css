@@ -120,6 +120,8 @@
   white-space: nowrap;
 }
 
+.zb-lap-foe { margin: -4px -6px -2px 5px; }      /* 前の しゅう の地図に、まだ たおしていない強敵が いる */
+
 .zb[data-side="left"] .zb-map .zb-lapbtn {
   right: auto;
   left: 10px;
@@ -620,6 +622,74 @@
 }
 
 .zb-pick-best:empty { display: none; }
+
+/* 強敵に勝った国の 金の印（島の左上） */
+.zb-kuni.zb-smark::after {
+  content: '★';
+  position: absolute;
+  left: 6%;
+  top: 2%;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 17px;
+  line-height: 25px;
+  text-align: center;
+  color: #8a2f20;
+  background: radial-gradient(circle at 35% 30%, #fff3b8, #ffc93c 55%, #c4902c);
+  box-shadow: 0 0 0 3px #1b2050, 0 0 12px 4px rgba(255, 201, 60, 0.55);
+}
+
+/* 強敵が まっている国の しるし（島の右上。左上は 取った国の旗。勝つと 金の印に かわる） */
+.zb-sfoe {
+  position: absolute;
+  right: 5%;
+  top: 3%;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #a02038, #5c1030 75%);
+  box-shadow: 0 0 0 3px #ffd46a, 0 0 12px 4px rgba(255, 110, 70, 0.55);
+  pointer-events: none;
+  animation: zb-sfoe 2.4s ease-in-out infinite;
+}
+.zb-kuni.zb-swait .zb-sfoe { display: flex; }
+.zb-kuni.zb-sl .zb-sfoe { right: auto; left: 6%; }      /* 右上に「きのう とった！」の札が出ている国 */
+@keyframes zb-sfoe { 0%, 70%, 100% { transform: none; } 78% { transform: rotate(-9deg) scale(1.12); } 86% { transform: rotate(8deg) scale(1.12); } 93% { transform: rotate(-4deg); } }
+
+/* 本気度の炎（合戦の札の右かど）・強敵の札 */
+.zb-heat { display: inline-flex; gap: 0; }
+.zb-stage .zb-heat { position: absolute; right: 2px; top: -17px; }
+.zb-heat canvas { margin-left: -8px; }
+.zb-strong {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin: 3px 0 2px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  color: #ffffff;
+  background: linear-gradient(180deg, #a3263c, #7c1a30);
+  box-shadow: inset 0 0 0 2px #ff8a5c, 0 4px 0 #0c1034;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.zb-strong b { font-size: 1.12em; }
+.zb-strong span { overflow: hidden; }
+.zb-strong.zb-on { background: linear-gradient(180deg, #ffb52e, #e8553d); box-shadow: inset 0 0 0 3px #ffffff, 0 4px 0 #0c1034; }
+.zb-strong.zb-won { background: linear-gradient(180deg, #c4902c, #8a5a14); box-shadow: inset 0 0 0 2px #ffe45c, 0 4px 0 #0c1034; }
+.zb-strong.kg-pressed { transform: translateY(3px); }
+.zb-strong-pic.zb-kage { filter: brightness(0) opacity(0.55); }
+.zb-go.zb-dare { --kg-btn-hi: #ff8a5c; --kg-btn-bg: #e8553d; --kg-btn-lo: #c43a2e; --kg-btn-edge: #7c1a30; --kg-btn-ink: #ffffff; --kg-btn-glow: rgba(255, 110, 70, 0.5); }
 
 .zb-pick-best .zb-crown { width: 24px; height: 19px; }
 .zb-pick-best .zb-odai { width: 20px; height: 20px; }

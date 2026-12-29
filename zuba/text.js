@@ -12,7 +12,7 @@
     start: 'タップして スタート',
     sub: 'モクモクから ほしを とりかえせ！', whose: function (name) { return name + 'の ほしがえし'; },
     // ---- スタンプ：出題エンジンの word（docs/spec-final.md 3章）だけで決める。w_ok0〜3 は ふつうの正解の言いかえ
-    w_best: 'じぶんさいこう！', w_swift: 'しんそく！', w_fast: 'いつもより はやい！', w_again: 'こんどは せいかい！', w_fixed: 'じぶんで なおした！', w_hint: 'ヒントで とけた！', w_deep: 'よく かんがえた！',
+    w_best: 'じぶんさいこう！', w_swift: 'しんそく！', w_fast: 'いつもより はやい！', w_again: 'こんどは せいかい！', w_kin: 'にた もんだいが できた！', w_fixed: 'じぶんで なおした！', w_hint: 'ヒントで とけた！', w_deep: 'よく かんがえた！',
     w_ok0: 'ナイス！', w_ok1: 'せいかい！', w_ok2: 'よし！', w_ok3: 'そのちょうし！',
     run: function (n) { return n + 'れんぞく！'; },
     sec: function (s) { return s + 'びょう'; },
@@ -25,20 +25,31 @@
     // 今日はちがう
     odd_ran: 'とびいりだ！', oddSub_ran: 'どこかの 大王が とびこんでくる！', odd_kin: '金の モクモク！', oddSub_kin: 'からっぽに すると ほしが 2ばい！', odd_yoru: '夜の 見まわり', oddSub_yoru: 'しーっ！ ねている うちに',
     // はた・大技・必殺技
-    charge: 'くるぞ！', oowaza: '大わざが くるぞ！', oowazaSub: '赤い わが ちぢむ まえに こたえよう',
+    charge: 'くるぞ！', oowaza: '大わざが くるぞ！', oowaza2: '2れんぱつだ！', parryGo: 'はねかえせ！', foeStop: 'てき ストップ', waiting: 'まってるよ',
+    stepWarn: 'あと 1歩で はたが！', held: 'ふみとどまった！', firstHard: 'はじめて とけた！', kinOf: function () { return ''; },
+    // のこり1本・さいごの しょうぶ
+    pinch: 'あと 1本！', pinchSub: function (n) { return n + 'もん つづけて せいかいで ぎゃくてん！'; }, reverse: 'ぎゃくてん！', flagNone: 'はたが ぜんぶ たおれた！',
+    last: 'さいごの しょうぶ！', lastSub: function (n, need) { return n + 'もんで ' + need + 'つ ともせば ふっかつ！'; }, lastWin: 'ふっかつだ！', lastWinSub: 'はたが 1本 もどった！', lastLeft: function (n) { return 'あと ' + n + 'つ！'; },
+    closeCall: 'あぶなかった！', lostRun: 'おしろの 門が しまっちゃった！', lostNext: 'つぎこそ！', gateNeed: function (n) { return 'あと ' + n + 'もん せいかいで 門が ひらく！'; }, gateS: function (n) { return 'あと ' + n + 'もん'; }, gateShut: 'しまってる',
+    // 本気ど・強い てき
+    heatUp: 'てきが 本気を 出した！', heatSub: function (n) { return ['', 'まちがいが つづくと はたが たおれる！', 'はたを ねらって くるぞ！', 'はたは 2本だけだ！'][n] || ''; }, heatRes: 'つぎは てきが 本気を 出すぞ！',
+    strongIn: '強い てきが 来た！', strongSub: function (hp) { return '体力 ' + hp + '！ けずりきれ！'; }, strongWon: '強い てきに かった！', strongLeft: function (n) { return 'あと ' + n + '！ にげられた！'; }, strongAway: 'つぎこそ！', strongTip: 'れんぞく せいかいと ひっさつで 大きく けずれる！',
+    strongZero: '体力 0！', strongZeroSub: 'さいごは 大王に とどめだ！', strongZeroS: 'とどめだ！', strongName: '強い てき', strongGo: 'ちょうせん！', strongBtn: '強い てきへ', strongCome: 'もっと 強いのが 来た！', strongAgain: 'もう1回 いどむ！', strongOnly: '強い てきから もらえる',
+    rivalAgain: '前より 強くなって もどってきた！',
     flagDown: 'はたが たおれた！', ouch: 'おっとっと！', flagLeft: function (n) { return n > 0 ? 'のこり ' + n + '本' : 'まだ たたかえる！'; }, flagUp: 'はたが もどった！',
     flagAll: function (n, e) { return 'はた ' + n + '本 まもった！　+' + e; }, flagKeep: function (n, e) { return 'はた ' + n + '本 まもった！　+' + e; },
-    waza: 'ひっさつ', wazaGo: 'ひっさつ ほしあらし！',
+    waza: 'ひっさつ', wazaName: { girl: '花ふぶき！', boy: '大なみ！', fox: 'きつね火！', kage: 'かげ分しん！' }, wazaFull: 'パワー まんたん！', wazaPush: '「ひっさつ」を おしてみて', wazaNot: 'せいかいで たまるよ',
     clash: 'おしあいだ！', clashSub: 'じっくりで いいよ',
-    gate: 'おしろの 門が あと すこし！', hd_gate: ['おしろの 門が', 'あと すこし！'], hd_taken: ['なおして', 'おしろを とった！'],
+    gate: 'おしろの 門が あと すこし！', hd_gate: ['おしろの 門が', 'あと すこし！'], hd_lost: ['おしろの 門が', 'しまっちゃった！'], hd_soft: ['ゆっくり いこう', '5もん だけ なおそう'], hd_strong: ['強い てきに', 'かった！'],
+    near_strong: function (n) { return ['体力 のこり', 'あと ' + n + '！']; }, hd_strongRate: function (n) { return ['8わり せいかいで かち', 'あと ' + n + 'もん！']; }, hd_strongLost: ['強い てきに', 'にげられた！'], hd_taken: ['なおして', 'おしろを とった！'],
     bossIn: function (name) { return name; }, bossInSub: '1たい1の しょうぶ！',
     bossDown: 'たおしたー！',
     tame: 'ためて ドカーン！',                             // 考えている間に 力がたまった一撃
-    rushStart: 'りゅうせいタイム！', rushSub: 'どんどん うて！',
+    rushStart: 'りゅうせいタイム！', rushSub: 'つづけて せいかい！',
     rushEnd: function (n, s) { return s + 'びょうで ' + n + 'もん！'; },
     rushEndFew: 'りゅうせい おわり！',
     rushBest: 'さいこうきろく！', rushLast: 'ラスト1ぱつ！',
-    meleeNext: 'どっさり くるぞ！',
+    meleeNext: 'どっさり くるぞ！', meleeLeft: function (n) { return 'あと ' + n + 'つの むれ！'; }, midBoss: 'むれの ばんちょう', midSub: 'こいつが たいちょうだ！',
     pushBack: 'はねかえした！',                      // 来ていた突撃・大技を、一撃で はねかえした
     genSub: 'ボスが あらわれた！', fortSub: 'おしろを まもる ボスだ！',
     genSub_hayauchi: 'どんどん こたえて くずせ！', genSub_katai: 'よろいが かたいぞ！', genSub_futago: 'わざが かわるぞ！', genSub_moukou: '5れんぱつだ！',
@@ -48,8 +59,13 @@
     lord_machi: 'ちょうちん大王', lord_kumo: 'かみなり大王', lord_hoshi: 'モクモク大王',
     todome: 'とどめの いちげき！',
     dawn: 'よあけだ！',
-    // ---- 一騎打ちの武将（武器の色で5人）・にげモク（12人。まちがえた問題を持って にげる いたずらもの）。計算の名前は 小2の画面に出さない
-    duel: { duelR: 'ぶんぶん丸', duelB: 'つんつん丸', duelY: 'ちょきちょき丸', duelG: 'どっすん丸', duelP: 'ひらひら丸', duel: 'むきむき丸' },
+    // ---- 一騎打ちの8人（国ごとに1人。せりふ＝会った・2回目から・負けた）・にげモク（12人。まちがえた問題を持って にげる いたずらもの）。計算の名前は 小2の画面に出さない
+    rival: { r_kusa: 'かぶとの たてまる', r_take: 'ぽんぽこ ぽん太', r_yuki: 'こおりの おひな', r_umi: 'ちょきちょき丸', r_kazan: 'めらめら丸', r_machi: 'はやうち はな', r_kumo: 'ばさばさ てんぐ', r_hoshi: 'みかづき ひめ' },
+    rivalSay: {
+      first: { r_kusa: 'この たて、われるかな？', r_take: 'どれが 本ものかな？', r_yuki: 'こおらせちゃうわよ', r_umi: 'なみに のって ちょきちょき！', r_kazan: 'もえて きたー！', r_machi: 'はやうち しょうぶよ！', r_kumo: '空から いくぞー！', r_hoshi: 'お月さまは わたしのよ' },
+      again: { r_kusa: 'たてを みがいて きたぞ！', r_take: 'こんどは 見やぶれるかな？', r_yuki: 'もっと つめたいわよ', r_umi: 'はさみを といで きたぞ！', r_kazan: 'まえより あついぞ！', r_machi: 'とっくん してきたの！', r_kumo: 'もっと 高く とべるぞ！', r_hoshi: 'こんどは まけないもん' },
+      lose: { r_kusa: 'おきられないよー', r_take: 'ばれちゃった！', r_yuki: 'とけちゃう…', r_umi: 'あわわわ…', r_kazan: '火が きえちゃった', r_machi: 'たーまやー！', r_kumo: '目が 回るー', r_hoshi: 'お月さま かえすね' },
+    },
     foe: { moku: 'もくすけ', pyon: 'ぴょんきち', tsubo: 'つぼりん', teru: 'てるぼう', onigiri: 'おにぎりまる', donguri: 'どんぐりん', kasa: 'かさのすけ', neko: 'ねこかぶり', daruma: 'だるまっち', nemu: 'ねむりん', hanabi: 'はなびまる', koma: 'くるくるごま' },
     foeLine: { moku: 'ほしを ふろしきに つめこむよ', pyon: 'にげ足なら だれにも まけない', tsubo: 'こまると つぼに かくれる', teru: '雨の日が だいすき', onigiri: 'いつも おなかが すいている', donguri: 'あたまが カチカチ', kasa: '1本足で ぴょん ぴょん', neko: 'いい子の ふりが とくい', daruma: 'ころんでも すぐ おきる', nemu: 'にげながら ねているよ', hanabi: 'おこると パチパチ なる', koma: 'いつも 目が 回っている' },
     beh: 'べー！',
@@ -83,7 +99,9 @@
     lapCome: '…と 思ったら！', lapSub: '大王たちが つよくなって もどってきた！', lapGo: 'まけないぞ！',
     lapSee: function (n) { return n + 'しゅうめを 見る'; },
     // ---- 結果。いちばん大きいこと1つ（head）は「小さい字」と「大きい字」の2段：hd_◯◯ ＝ [小, 大]
-    resAcc: function (ok, n) { return 'せいかい ' + ok + ' / ' + n; },   // 小2は % を習っていない
+    // 正解の中身：1ぱつ 6・なおした 4（0 の ものは 言わない）。d = { first, hint, fixed, copy, n }
+    resAcc: function (d) { return d.first === d.n ? 'ぜんぶ 1ぱつ！' : ['1ぱつ ' + d.first].concat(d.hint ? ['ヒントで ' + d.hint] : [], d.fixed ? ['じぶんで なおした ' + d.fixed] : [], d.copy ? ['こたえを 見た ' + d.copy] : []).join('・'); },
+    starMay: function (k, m) { return m > 0 ? '★' + k + 'は まちがい ' + m + 'つ まで' : 'まちがい なしで ★' + k; }, recNote: 'なおすと きろくに なる！',
     resQ: function (n) { return n + 'もん'; },
     resPerfect: 'ぜんもん せいかい！',
     hd_all: ['ぜんぶの 国に', 'ほしが もどった！'], hd_took: function (kuni) { return [kuni + 'の 国を', 'とりかえした！']; },
@@ -100,7 +118,7 @@
     resFixed: function (name) { return name + '　こんどは せいかい！'; },
     resNakama: function (n) { return 'なかまが ' + n + '人 ふえた！'; },
     nearFriend: function (name, today) { return name + (today ? '　あした つかまえると なかま' : '　あと1回で なかま'); },      // today ＝ きょうの ぶんは もう つかまえた
-    retry: 'もう1回！', aim: 'もう1回 ねらう！', take: 'なおして とる！', next: 'つぎの おしろへ！', nextS: 'つぎへ', again: 'もう1回', toMap: 'ちずへ', toMapBig: 'ちずを 見る！',
+    retry: 'もう1回！', aim: 'もう1回 ねらう！', aimCrown: 'かんむりを ねらう！', aimSub: 'もう1回 ここで！', take: 'なおして とる！', takeSub: function (n) { return n + 'もん なおせば とれる！'; }, next: 'つぎの おしろへ！', nextS: 'つぎへ', again: 'もう1回', toMap: 'ちずへ', toMapBig: 'ちずを 見る！',
     nextTo: function (name) { return 'つぎは ' + name; },
     pause: 'ひとやすみ', resume: 'つづける', quit: 'ちずへ もどる',
     brought: function (n) { return 'ほし ' + n + 'こ もってかえった！'; },       // 合戦を途中でやめたとき
@@ -121,6 +139,7 @@
     daily: 'きょう', dailyDone: 'きょうのぶんは ばっちり！', dailyMore: 'ばっちり！',
     startCont: 'タップして つづきへ',
     // ---- ごほうび（きがえ。見た目と手ざわりだけ）
+    comingTitle: 'これから もらえる！', moreBelow: '下にも あるよ', strongFrom: '強い てきに かつと',
     unlockNext: 'つぎは', unlockLeft: function (n) { return 'あと ' + n + '回'; }, unlockSoon: 'つぎで もらえる！',
     unlockedSub: 'もらった！',
     wearKind: { w: 'ぶき', h: 'あたま', c: 'ふく', p: 'いっしょに いく子', s: 'マフラー', t: 'わざの ひかり' },
@@ -128,9 +147,9 @@
     wearHint_w_fude: 'パワーが はやく たまる', wearHint_w_yari: 'ボスに つよい', wearHint_w_uchiwa: '大ぐんに つよい',
     wear_s_base: 'いつもの 色', wear_s_akane: 'あかね色', wear_s_wakaba: 'わかば色', wear_s_sora: 'そら色', wear_s_momo: 'もも色', wear_s_fuji: 'ふじ色', wear_s_kohaku: 'こはく色',
     wear_h_none: 'なし', wear_h_ribbon: '大きな リボン', wear_h_neko: 'ねこみみ', wear_h_omen: 'きつねの おめん', wear_h_boushi: '星の ぼうし', wear_h_kabuto: 'きんの かぶと',
-    wear_h_mikazuki: 'みかづき', wear_h_hoshi: 'ほし', wear_h_tsuno: 'つの', wear_h_kanmuri: '王さまの かんむり', wear_h_sakura: 'さくら', wear_h_momiji: 'もみじ', wear_h_yuki: '雪の はな',
-    wear_c_none: 'なし', wear_c_sakura: 'さくらの はおり', wear_c_yoru: 'ほしぞらの はおり', wear_c_dress: 'ほしぞら ドレス', wear_c_mant: '赤い マント', wear_c_hane: '天の はね', wear_c_yoroi: '金の よろい',
-    wear_p_none: 'なし', wear_p_moku: 'ちびモク', wear_p_neko: 'こねこ', wear_p_tori: 'ことり', wear_p_ryu: 'ちびりゅう', wear_p_hinoko: 'ひのこ',
+    wear_h_mikazuki: 'みかづき', wear_h_hoshi: 'ほし', wear_h_tsuno: 'つの', wear_h_kanmuri: '王さまの かんむり', wear_h_sakura: 'さくら', wear_h_momiji: 'もみじ', wear_h_yuki: '雪の はな', wear_h_oni: 'おにの おめん', wear_h_shinju: 'しんじゅの かざり', wear_h_chouchin: 'ちょうちん ぼうし', wear_h_daiou: '大王の かんむり',
+    wear_c_none: 'なし', wear_c_sakura: 'さくらの はおり', wear_c_yoru: 'ほしぞらの はおり', wear_c_dress: 'ほしぞら ドレス', wear_c_mant: '赤い マント', wear_c_hane: '天の はね', wear_c_yoroi: '金の よろい', wear_c_yukihime: '雪ひめの ふく', wear_c_ryu: 'りゅうの よろい',
+    wear_p_none: 'なし', wear_p_moku: 'ちびモク', wear_p_neko: 'こねこ', wear_p_tori: 'ことり', wear_p_ryu: 'ちびりゅう', wear_p_hinoko: 'ひのこ', wear_p_panda: 'ちびパンダ', wear_p_raijin: 'かみなりの子',
     wear_t_base: 'いつもの 色', wear_t_kin: 'こがね色', wear_t_sakura: 'さくら色', wear_t_honoo: 'みず色', wear_t_gin: 'ぎん色', wear_t_yuuyake: '夕やけ色', wear_t_wakakusa: 'わかくさ色',
     wearLong: { s: function (n) { return n + 'の マフラー'; }, t: function (n) { return n + 'の ひかり'; } },
     dress: 'きがえ', dressTitle: 'きがえ', flags: 'モクモク ずかん', isNew: 'あたらしい',
@@ -141,8 +160,8 @@
     heroLine: { girl: 'げんき いっぱい', boy: 'まけない こころ', fox: 'すばやい きつね', kage: 'なぞの しのび' },
     // ---- 本陣・図鑑
     nakamaN: function (n) { return 'なかま ' + n + '人'; },
-    secFoe: 'にげモク', secLord: '大王',
-    zukanN: function (n, all) { return n + ' / ' + all; }, unknown: '？？？', zuNot: 'まだ あっていない', zuRun: 'いま にげている', zuWon: function (n) { return n + '回 つかまえた'; }, zuFriend: 'なかま', zuMeet: function (n) { return n > 1 ? 'ちがう日に ' + n + '回 つかまえると なかま' : 'あと1回 ちがう日に つかまえると なかま'; },
+    secFoe: 'にげモク', secRival: '1たい1の あいて', secLord: '大王',
+    zukanN: function (n, all) { return n + ' / ' + all; }, unknown: '？？？', zuNot: 'まだ あっていない', zuRun: 'いま にげている', zuWon: function (n) { return n + '回 つかまえた'; }, zuFriend: 'なかま', zuNext: function (n) { return '計算の ★が ' + n + 'つで へんしん！'; }, zuTop: 'さいごの すがただ！', mateUp: function (n) { return n + 'が そだった！'; }, zuMeet: function (n) { return n > 1 ? 'ちがう日に ' + n + '回 つかまえると なかま' : 'あと1回 ちがう日に つかまえると なかま'; },
     recRush: 'りゅうせいタイム さいこう', recBattles: 'バトル', recStars: 'かえした ほし', recCrown: 'かんむり', recOdai: 'チャレンジ せいこう',
     times: function (n) { return n + '回'; }, ko: function (n) { return n + 'こ'; },
   };
@@ -150,7 +169,7 @@
   var BIG = {
     start: 'タップして スタート',
     sub: 'モクモクから星を取り返せ！', whose: function (name) { return name + 'の ほしがえし'; },
-    w_best: '自己最速！', w_swift: '神速！', w_fast: 'いつもより速い！', w_again: '今度は正解！', w_fixed: '自分で直した！', w_hint: 'ヒントで解けた！', w_deep: 'よく考えた！',
+    w_best: '自己最速！', w_swift: '神速！', w_fast: 'いつもより速い！', w_again: '今度は正解！', w_kin: '同じ型が できた！', w_fixed: '自分で直した！', w_hint: 'ヒントで解けた！', w_deep: 'よく考えた！',
     w_ok0: 'ナイス！', w_ok1: '正解！', w_ok2: 'よし！', w_ok3: 'その調子！',
     run: function (n) { return n + '連続！'; },
     sec: function (s) { return s + '秒'; },
@@ -159,20 +178,29 @@
     rule_kusa: '切った所に 花が咲く', rule_take: '竹を切って 道を開け！', rule_yuki: '雪玉を転がせ！', rule_umi: '船を沈めろ！',
     rule_kazan: '切ったあとから 大噴火！', rule_machi: '大盾を割れ！', rule_kumo: '雲を切って 落とせ！', rule_hoshi: 'すべての国の力だ！',
     odd_ran: '乱入！', oddSub_ran: 'どこかの大王が 飛びこんでくる！', odd_kin: '金の大群！', oddSub_kin: '空っぽにすると 星が2倍！', odd_yoru: '夜の見回り', oddSub_yoru: 'ねているうちに 切りこめ',
-    charge: '来るぞ！', oowaza: '大技が来る！', oowazaSub: '赤い輪が ちぢむ前に答えろ',
+    charge: '来るぞ！', oowaza: '大技が来る！', oowaza2: '二連撃だ！', parryGo: 'はね返せ！', foeStop: '敵 ストップ', waiting: '待ってるよ',
+    stepWarn: 'あと1歩で 旗が危ない！', held: '踏みとどまった！', firstHard: '初めて解けた！', kinOf: function (of) { return of + ' と同じ型'; },
+    pinch: 'あと1本！', pinchSub: function (n) { return n + '問 続けて正解で 逆転！'; }, reverse: '逆転！', flagNone: '旗が すべて倒れた！',
+    last: '最後の勝負！', lastSub: function (n, need) { return n + '問で ' + need + 'つ ともせば 旗が立つ！'; }, lastWin: '復活！', lastWinSub: '旗が1本 戻った！', lastLeft: function (n) { return 'あと ' + n + 'つ！'; },
+    closeCall: '危なかった！', lostRun: 'とりでに 逃げこまれた！', lostNext: '次こそ！', gateNeed: function (n) { return 'あと ' + n + '問 正解で 門が開く！'; }, gateS: function (n) { return 'あと ' + n + '問'; }, gateShut: '閉まっている',
+    heatUp: '敵が 本気を出した！', heatSub: function (n) { return ['', '一騎打ちは ミス1回で 旗が倒れる！', 'ミス1回で 旗が1本 倒れるぞ！', '旗は2本だけ！ ミス1回で1本だ！'][n] || ''; }, heatRes: '次は 敵が本気を出すぞ！',
+    strongIn: '強敵 あらわる！', strongSub: function (hp) { return '体力 ' + hp + '。けずりきれ！'; }, strongWon: '強敵を 倒した！', strongLeft: function (n) { return 'あと ' + n + '！ 逃げられた！'; }, strongAway: '次こそ！', strongTip: '連続正解と 必殺で 大きく削れる！',
+    strongZero: '体力 0！', strongZeroSub: 'あとは 大王に とどめだ！', strongZeroS: 'とどめだ！', strongName: '強敵', strongGo: '挑む！', strongBtn: '強敵に挑む', strongCome: 'もっと強いのが 来た！', strongAgain: 'もう1回 挑む！', strongOnly: '強敵からしか もらえない',
+    rivalAgain: '前より強くなって 戻ってきた！',
     flagDown: '旗が倒れた！', ouch: 'くっ、まだだ！', flagLeft: function (n) { return n > 0 ? '残り ' + n + '本' : 'まだ戦える！'; }, flagUp: '旗が戻った！',
     flagAll: function (n, e) { return '旗 ' + n + '本 守りぬいた！　+' + e; }, flagKeep: function (n, e) { return '旗 ' + n + '本 守った！　+' + e; },
-    waza: '必殺', wazaGo: '必殺 星嵐！',
+    waza: '必殺', wazaName: { girl: '花吹雪！', boy: '大波！', fox: 'きつね火！', kage: '影分身！' }, wazaFull: '勢い 満タン！', wazaPush: '「必殺」を 押してみて', wazaNot: '正解でたまる',
     clash: 'つばぜり合い！', clashSub: 'じっくり押し返せ',
-    gate: 'とりでの門が あと少し！', hd_gate: ['とりでの門が', 'あと少し！'], hd_taken: ['直して', '取った！'],
+    gate: 'とりでの門が あと少し！', hd_gate: ['とりでの門が', 'あと少し！'], hd_lost: ['とりでに', '逃げこまれた！'], hd_soft: ['ゆっくり いこう', '5問だけ 直そう'], hd_strong: ['強敵を', '倒した！'],
+    near_strong: function (n) { return ['強敵の体力 残り', 'あと ' + n + '！']; }, hd_strongRate: function (n) { return ['正解8割で 勝ち', 'あと ' + n + '問！']; }, hd_strongLost: ['強敵に', '逃げられた！'], hd_taken: ['直して', '取った！'],
     bossIn: function (name) { return name; }, bossInSub: '一騎打ち！',
     bossDown: '討ち取ったり！',
     tame: '全力の一撃！',
-    rushStart: '流星タイム！', rushSub: '連打で なぎ払え',
+    rushStart: '流星タイム！', rushSub: '続けて正解して なぎ払え',
     rushEnd: function (n, s) { return s + '秒で ' + n + '問！'; },
     rushEndFew: '流星 おわり！',
     rushBest: '最高記録！', rushLast: 'ラスト1発！',
-    meleeNext: '大乱戦！ 押し返せ！',
+    meleeNext: '大乱戦！ 押し返せ！', meleeLeft: function (n) { return 'あと ' + n + 'つの群れ！'; }, midBoss: '群れの番長', midSub: 'こいつが 群れの頭だ！',
     pushBack: 'はね返した！',
     genSub: '総大将 見参！', fortSub: 'とりでの大将だ！',
     genSub_hayauchi: '早打ちで崩せ！', genSub_katai: 'よろいが固いぞ！', genSub_futago: '技が代わる代わる！', genSub_moukou: '5連撃だ！',
@@ -182,7 +210,12 @@
     lord_machi: 'ちょうちん大王', lord_kumo: 'かみなり大王', lord_hoshi: 'モクモク大王',
     todome: 'とどめの一撃！',
     dawn: '夜明け！',
-    duel: { duelR: '炎刀のゴウエン', duelB: '青槍のソウガ', duelY: '双刃のライカ', duelG: '豪槌のガンテツ', duelP: '幻扇のゲンブ', duel: '剛腕のダイゴ' },
+    rivalSay: {
+      first: { r_kusa: 'この盾、割れるか？', r_take: '本物は どれだ？', r_yuki: '氷づけに してあげる', r_umi: '波に のまれるなよ', r_kazan: '燃えてきた！', r_machi: '早撃ち、勝負よ！', r_kumo: '空から 行くぞ！', r_hoshi: '月は わたさない' },
+      again: { r_kusa: '盾を みがいてきた！', r_take: '今度は 見やぶれるか？', r_yuki: '前より 冷たいわよ', r_umi: 'はさみを といできた！', r_kazan: '前より 熱いぞ！', r_machi: '特訓してきたんだから', r_kumo: 'もっと高く 飛べるぞ！', r_hoshi: '今度は 負けない' },
+      lose: { r_kusa: 'お、起きられん…', r_take: '見やぶられた！', r_yuki: 'とけちゃう…', r_umi: 'あわわわ…', r_kazan: '火が 消えた…', r_machi: 'たーまやー！', r_kumo: '目が 回る…', r_hoshi: '月は 返すわ' },
+    },
+    rival: { r_kusa: '大盾のガンテツ', r_take: '分身のソウガ', r_yuki: '氷扇のシズク', r_umi: '大波のダイゴ', r_kazan: '炎刀のゴウエン', r_machi: '早撃ちのライカ', r_kumo: '天空のハヤテ', r_hoshi: '星影のツクヨ' },
     foe: { moku: 'もくすけ', pyon: 'ぴょん吉', tsubo: 'つぼりん', teru: 'てる坊', onigiri: 'おにぎり丸', donguri: 'どんぐりん', kasa: 'かさのすけ', neko: 'ねこかぶり', daruma: 'だるまっち', nemu: 'ねむりん', hanabi: '花火丸', koma: 'くるくるごま' },
     foeLine: { moku: '盗んだ星を ふろしきに詰めこむ', pyon: '逃げ足だけは 天下一品', tsubo: '困ると つぼに隠れる', teru: '雨の日が大好き', onigiri: 'いつも腹ペコ', donguri: '頭が固くて 負けずぎらい', kasa: '一本足で どこまでも', neko: 'いい子のふりが得意', daruma: '転んでも すぐ起きる', nemu: '寝ながら逃げる', hanabi: '怒ると 火花が散る', koma: 'いつも目が回っている' },
     beh: 'べー！',
@@ -213,7 +246,8 @@
     lapAll: 'すべての国を取り返した！', lapAllSub: function (stars, crowns) { return '★ ' + stars + '　　王冠 ' + crowns; },
     lapCome: '…と思ったら！', lapSub: '大王たちが強くなって戻ってきた！', lapGo: '受けて立つ！',
     lapSee: function (n) { return n + '周目を見る'; },
-    resAcc: function (ok, n) { return '正答率 ' + Math.round(ok / n * 100) + '%（' + ok + ' / ' + n + '問）'; },
+    resAcc: function (d) { return d.first === d.n ? d.n + '問 全部 一発！' : ['一発 ' + d.first].concat(d.hint ? ['ヒントで ' + d.hint] : [], d.fixed ? ['自分で直した ' + d.fixed] : [], d.copy ? ['答えを見た ' + d.copy] : []).join('・'); },
+    starMay: function (k, m) { return m > 0 ? '★' + k + 'は まちがい' + m + 'つまで' : 'まちがいなしで ★' + k; }, recNote: '直すと 記録になる！',
     resQ: function (n) { return n + '問'; },
     resPerfect: '全問正解！',
     hd_all: ['すべての国に', '星が戻った！'], hd_took: function (kuni) { return [kuni + 'の国を', '取った！']; },
@@ -229,7 +263,7 @@
     resFixed: function (name) { return name + '　今度は正解！'; },
     resNakama: function (n) { return '仲間が ' + n + '人 増えた！'; },
     nearFriend: function (name, today) { return name + (today ? '　明日 勝てば仲間' : '　あと1回で仲間'); },
-    retry: 'もう1回！', aim: 'もう1回 ねらう！', take: '直して取る！', next: '次へ！', nextS: '次へ', again: 'もう1回', toMap: '地図へ', toMapBig: '地図を見る！',
+    retry: 'もう1回！', aim: 'もう1回 ねらう！', aimCrown: '王冠を ねらう！', aimSub: 'もう1回 ここで！', take: '直して取る！', takeSub: function (n) { return n + '問 直せば 取れる！'; }, next: '次へ！', nextS: '次へ', again: 'もう1回', toMap: '地図へ', toMapBig: '地図を見る！',
     nextTo: function (name) { return '次は ' + name; },
     pause: '一時停止', resume: '続ける', quit: '地図へ戻る',
     brought: function (n) { return '星 ' + n + '個を 持ち帰った！'; },
@@ -248,6 +282,7 @@
     dueToday: function (n) { return '逃げ武将 ' + (n > 6 ? '6人以上' : n + '人') + ' 来る'; },
     daily: '今日', dailyDone: '今日の分は ばっちり！', dailyMore: 'ばっちり！',
     startCont: 'タップして 続きへ',
+    comingTitle: 'これから 手に入る', moreBelow: '下に 続きがある', strongFrom: '強敵に 勝つと',
     unlockNext: '次は', unlockLeft: function (n) { return 'あと ' + n + '合戦'; }, unlockSoon: '次で！',
     unlockedSub: '手に入れた！',
     wearKind: { w: '武器', h: 'かぶりもの', c: '衣装', p: '相棒', s: 'マフラー', t: '技の光' },
@@ -255,9 +290,9 @@
     wearHint_w_fude: '勢いが早くたまる', wearHint_w_yari: '大将に強い', wearHint_w_uchiwa: '大群に強い',
     wear_s_base: 'いつもの色', wear_s_akane: 'あかね色', wear_s_wakaba: '若葉色', wear_s_sora: '空色', wear_s_momo: '桃色', wear_s_fuji: 'ふじ色', wear_s_kohaku: 'こはく色',
     wear_h_none: 'なし', wear_h_ribbon: '大きなリボン', wear_h_neko: '猫耳', wear_h_omen: 'きつねの面', wear_h_boushi: '星読みの帽子', wear_h_kabuto: '金のかぶと',
-    wear_h_mikazuki: '三日月', wear_h_hoshi: '星', wear_h_tsuno: '角', wear_h_kanmuri: '王の冠', wear_h_sakura: '桜', wear_h_momiji: 'もみじ', wear_h_yuki: '雪の花',
-    wear_c_none: 'なし', wear_c_sakura: '桜の羽織', wear_c_yoru: '夜空の羽織', wear_c_dress: '星空ドレス', wear_c_mant: '赤いマント', wear_c_hane: '天の羽', wear_c_yoroi: '黄金のよろい',
-    wear_p_none: 'なし', wear_p_moku: 'ちびモク', wear_p_neko: '子猫', wear_p_tori: '小鳥', wear_p_ryu: 'ちび竜', wear_p_hinoko: '青い火の子',
+    wear_h_mikazuki: '三日月', wear_h_hoshi: '星', wear_h_tsuno: '角', wear_h_kanmuri: '王の冠', wear_h_sakura: '桜', wear_h_momiji: 'もみじ', wear_h_yuki: '雪の花', wear_h_oni: '鬼のお面', wear_h_shinju: '真珠のかざり', wear_h_chouchin: 'ちょうちん帽子', wear_h_daiou: '大王のかんむり',
+    wear_c_none: 'なし', wear_c_sakura: '桜の羽織', wear_c_yoru: '夜空の羽織', wear_c_dress: '星空ドレス', wear_c_mant: '赤いマント', wear_c_hane: '天の羽', wear_c_yoroi: '黄金のよろい', wear_c_yukihime: '雪姫の衣', wear_c_ryu: '竜のよろい',
+    wear_p_none: 'なし', wear_p_moku: 'ちびモク', wear_p_neko: '子猫', wear_p_tori: '小鳥', wear_p_ryu: 'ちび竜', wear_p_hinoko: '青い火の子', wear_p_panda: '子パンダ', wear_p_raijin: '雷の子',
     wear_t_base: 'いつもの色', wear_t_kin: '黄金色', wear_t_sakura: '桜色', wear_t_honoo: '水色', wear_t_gin: '銀色', wear_t_yuuyake: '夕焼け色', wear_t_wakakusa: '若草色',
     wearLong: { s: function (n) { return n + 'のマフラー'; }, t: function (n) { return n + 'の光'; } },
     dress: '着がえ', dressTitle: '着がえ', flags: '武将図鑑', isNew: '新しい',
@@ -265,8 +300,8 @@
     pickTitle: 'だれで戦う？', pickSub: 'あとで いつでも変えられる', heroKind: 'だれで戦う？', hero: { girl: 'すず', boy: 'ごう', fox: 'コン', kage: 'かげ' },
     heroLine: { girl: '元気いっぱいの剣士', boy: '負けない心', fox: 'すばやい きつね', kage: '素顔は だれも知らない' },
     nakamaN: function (n) { return '仲間 ' + n + '人'; },
-    secFoe: '逃げ武将', secLord: '大王',
-    zukanN: function (n, all) { return n + ' / ' + all; }, unknown: '？？？', zuNot: 'まだ会っていない', zuRun: '今 逃げている', zuWon: function (n) { return n + '回 撃破'; }, zuFriend: '仲間', zuMeet: function (n) { return n > 1 ? 'ちがう日に ' + n + '回 勝つと仲間' : 'あと1回 ちがう日に勝つと仲間'; },
+    secFoe: '逃げ武将', secRival: '一騎打ちの相手', secLord: '大王',
+    zukanN: function (n, all) { return n + ' / ' + all; }, unknown: '？？？', zuNot: 'まだ会っていない', zuRun: '今 逃げている', zuWon: function (n) { return n + '回 撃破'; }, zuFriend: '仲間', zuNext: function (n) { return '計算の★が ' + n + 'つで 次の姿に'; }, zuTop: '最後の姿！', mateUp: function (n) { return n + 'が 育った！'; }, zuMeet: function (n) { return n > 1 ? 'ちがう日に ' + n + '回 勝つと仲間' : 'あと1回 ちがう日に勝つと仲間'; },
     recRush: '流星タイム 最高', recBattles: '合戦', recStars: '返した星', recCrown: '王冠', recOdai: '達成したお題',
     times: function (n) { return n + '回'; }, ko: function (n) { return String(n); },
   };
@@ -279,8 +314,9 @@
       ZB.Text.kid = !(grade >= 4);
       dict = ZB.Text.kid ? KID : BIG;
     },
-    // 一騎打ちの武将の名前（見た目の名前 duelR … から）
-    duelName: function (look) { return dict.duel[look] || dict.duel.duel; },
+    // 一騎打ちの相手の名前（国ごとに1人。stages.js の Rivals）
+    rivalName: function (id) { return dict.rival[id] || dict.rival.r_kusa; },
+    rivalSay: function (when, id) { return (dict.rivalSay[when] && dict.rivalSay[when][id]) || ''; },      // when = first 会った・again 2回目から・lose 負けた
     // 名札の下の小さな札：計算の種類（小5だけ。小2には出さない）。mix = 一騎打ちが2つの計算にまたがるとき 'group'（同じ仲間）／'any'
     tag: function (skill, mix) { return ZB.Text.kid || !skill ? '' : (mix && dict.groups[mix === 'any' ? 'any' : skill.group]) || skill.short || skill.name || ''; },
     // にげモク：名前・せいかくの1行
@@ -294,6 +330,7 @@
       if (typeof st === 'string') st = ZB.Stages.get(st);
       return st ? dict.stageName(dict['kuni_' + st.kuni] || '', dict.stageKind[st.n - 1] || '') : '';
     },
+    strongStage: function (id) { var st = ZB.Stages.get(id); return st ? dict.stageName(dict['kuni_' + st.kuni] || '', dict.strongName) : ''; },
     // 国の決まりの1行（その国の はじめの2合戦だけ。n = これまでの合戦の数）。無ければ ''
     rule: function (st) { return st.lap === 1 && st.n <= 2 ? dict['rule_' + st.kuni] || '' : ''; },
     lordName: function (id) { return dict['lord_' + id] || ''; },

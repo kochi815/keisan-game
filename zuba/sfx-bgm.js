@@ -8,6 +8,7 @@
  * 幕ごとの形（どの曲でも同じ作り。調と音階は曲に合わせる）：
  *   先陣 intro（太鼓のロール1小節）→ main ／ 一騎打ち duel（太鼓の鼓動だけ：静かな緊張）／ 流星タイム rush（全部の楽器・速く・1音上げる）／
  *   大乱戦 melee（曲の後半を、こまかい太鼓で）／ 総大将 genIn（無音 → 大太鼓）→ gen（専用の曲。都節の暗い音階）／
+ *   さいごの しょうぶ last（8小節の くり返し。心臓の太鼓・低い琴・低音から始まり、灯が ともるたびに しめ太鼓と笛 → 鈴と三味線が 加わる）／
  *   気絶 calm（笙ふうの和音と、遠い笛・鈴だけ）／ とどめ todome（太鼓のロールと琴のトレモロ）→ machi（静かな鼓動で待つ）
  * iPad のスピーカーは 150Hz より下が出ない：太鼓は 150〜400Hz の胴鳴り、低音は譜面の1オクターブ上で倍音の多い音色、旋律は中音域に置く。
  * 高さのある効果音が曲と濁らないよう、いまの調を Sfx.tone に入れる（sfx.js が読む）。
@@ -181,9 +182,9 @@
     kazan: { song: 'B', tr: -2, bpm: 124 }, machi: { song: 'A', tr: 5, bpm: 132 }, kumo: { song: 'C', tr: 2, bpm: 122 }, hoshi: { song: 'A', tr: 2, bpm: 138 }
   };
   // 幕ごとの速さ（曲の速さ × これ）と、鳴らす層の下限（いきおいが低くても、その幕の譜面に書いた楽器は鳴らす）
-  var RATE = { battle: 1, duel: 0.84, rush: 1.2, melee: 1.1, gen: 1.12, calm: 0.75 };
+  var RATE = { battle: 1, last: 0.8, duel: 0.84, rush: 1.2, melee: 1.1, gen: 1.12, calm: 0.75 };
   var FLOOR = { battle: 0, melee: 2, gen: 3, rush: 4, duel: 4, calm: 4 };
-  var GAIN = { battle: 1, duel: 1.2, rush: 0.88, melee: 0.92, gen: 0.82, calm: 1.5 };   // 幕ごとの音量（実効値が 0.06〜0.1 に収まるように。静かな幕は少し下）
+  var GAIN = { battle: 1, last: 1.05, duel: 1.2, rush: 0.88, melee: 0.92, gen: 0.82, calm: 1.5 };   // 幕ごとの音量（実効値が 0.06〜0.1 に収まるように。静かな幕は少し下）
 
   // 曲 → シーケンサの定義
   function build(id) {
@@ -243,6 +244,19 @@
       hora: 'D3+A3! - . . Eb3+Bb3 - . . | . . . . . . . . | G3+D4! - . . Eb3+Bb3 - . . | . . . . . . . . | D3+A3! - . . Eb3+Bb3 - . . | . . . . . . . . | Eb3+Bb3! - - - . . . . | A3+D4! - - - . . . .',
       kira: J(rep('. . D7 . . . G6 .', 6).concat(['. . G6 . . . Bb6 .', '. . D7 . . . G6 .'])),
       shami: J([['D', 'Eb'], ['D', 'D'], ['G', 'Eb'], ['As', 'As'], ['D', 'Eb'], ['Bb', 'Bb'], ['Eb', 'Eb'], ['As', 'As']].map(function (c) { return '. ' + CH[c[0]] + ' . ' + CH[c[0]] + ' . ' + CH[c[1]] + ' . ' + CH[c[1]]; })) });
+    // さいごの しょうぶ：心臓の太鼓「ドッ・クン」と、琴の低い くり返し。急がない（考える時間は いくらでもある）けれど、しずまない：8小節を くり返す。
+    // 高さは レ・ソ・ラだけ（どの曲の音階にもあり、明るくも暗くもない）。灯が ともるたびに 楽器が増えて、笛が上へ のぼる（Sfx.lit）
+    pat('last', 8, 'last', {
+      don: J(['X..x....X..x....', 'X..x....X.....x.', 'X..x....X..x....', 'X..x..x.X.....xx', 'X..x....X..x..x.', 'X..x....X..x..x.', 'X..x..x.X..x..x.', 'X..x..x.X.x.x.xx']),
+      ten: J(rep('....o.......o...', 4).concat(['....x..o....x...', '....x..o....x.o.', '....x..o....x...', '....x.o.x.o.xxxx'])),
+      bass: J(['D2 . . . D2 . . . D2 . . . A1 . . .', 'D2 . . . D2 . . . G1 . . . A1 . . .', 'D2 . . . D2 . . . D2 . . . A1 . . .', 'G1 . . . G1 . . . A1 . . . A1 . . .', 'D2 . . D2 . . D2 . D2 . . D2 . . A1 .', 'G1 . . G1 . . G1 . A1 . . A1 . . A1 .', 'D2 . . D2 . . D2 . D2 . . D2 . . A1 .', 'G1 . . G1 . . A1 . A1 . . A1 . A1 A1 A1']),
+      koto: (function () {
+        var b = ['D3 . A3 . D4 . A3 .', 'D3 . A3 . G4 . A3 .', 'D3 . A3 . D4 . A3 .', 'G3 . D4 . A3 . A3 .', 'D3 A3 D4 A3 D4 A3 D4 G4', 'G3 D4 G4 D4 A3 D4 A4 D4', 'D3 A3 D4 A3 D4 A3 D4 G4', 'G3 D4 G4 D4 A3 D4 A4 A4'];
+        return T.koto.stride > 1 ? J(b) : J(b.map(function (x) { return x.split(' ').join(' . ') + ' .'; }));
+      })(),
+      fue: J(['. . . . . . . .', 'D5 - - - A5 - . .', '. . . . . . . .', 'G5 - - - A5 - . .', 'A5 - - - D6 - - -', 'G5 - - - A5 - - -', 'D6 - - - - - A5 -', 'D6 - - - - - . .']),
+      kira: J(rep('. . D7 . . . A6 .', 4).concat(rep('. . D7 . . A6 . A6', 4))),
+      shami: J(rep('. D4+A4 . . . D4+A4 . .', 4).concat(rep('. D4+A4 . D4+A4 . D4+A4 . .', 4))) });
     // とどめ：太鼓のロールと、琴のトレモロ（主音の上の5度で待つ）。ロールは1回だけ：そのあとは静かな鼓動で待つ（考えている子を急かさない）
     pat('machi', 2, 'machi', { don: 'X.......x.......|X.......x...x...', ten: '....o.......o...|....o.......o.o.',
       koto: T.koto.stride > 1 ? 'A4 . A4 . . . . . | A4 . A4 . D5 . . .' : 'A4 . . . A4 . . . . . . . . . . . | A4 . . . A4 . . . D5 . . . . . . .', sho: 'A4+D5 - - - | A4+D5 - - -' });
@@ -253,18 +267,21 @@
   }
 
   // ------------------------------------------------------------ 鳴らす・切りかえる
-  var seqs = {}, bgm = null, cfg = KUNI.kusa, mode = 'battle', ikioi = 0;
+  var seqs = {}, bgm = null, cfg = KUNI.kusa, mode = 'battle', ikioi = 0, lit = 0;
   function get(id) { return seqs[id] || (seqs[id] = A.seq(build(id))); }
   function stageNow() { var g = ZB.Game; return (g && g.X && g.X.stage) || null; }
   function cfgNow() { var st = stageNow(); return KUNI[st && (st.bgm || st.kuni)] || KUNI.kusa; }      // 2しゅうめ からは、国と曲の組み合わせが替わる（stages.js の bgm）
   function applyLevel(fade) {
-    if (bgm) bgm.setLevel(Math.max(FLOOR[mode] || 0, clamp(ikioi, 0, 4)), fade == null ? 0.4 : fade);
+    if (bgm) bgm.setLevel(mode === 'last' ? 2 + Math.min(2, lit) : Math.max(FLOOR[mode] || 0, clamp(ikioi, 0, 4)), fade == null ? 0.4 : fade);
   }
+  // さいごの しょうぶ で ともった灯の数：いきおいではなく、こちらで楽器が増える（合っているほど、曲が 味方になる）
+  Sfx.lit = function (n) { if (mode !== 'last' || n <= lit) return; lit = n; applyLevel(0.3); };
   function tone(scale, shift) { KY.root = 74 + cfg.tr; KY.scale = A.SCALES[scale] || A.SCALES.yo; KY.shift = shift || 0; }
 
   // タイトルのタップの直後に、譜面の読み取りを済ませておく（合戦の最初のフレームを長くしない）。1回作ったら使い回す
   Sfx.warm = function () { try { get(cfgNow().song); } catch (e) { /* 音楽なしで続行 */ } };
   function vol(m) { return sn('bgm', 0.36) * (GAIN[m] || 1) * (SONGS[cfg.song].vol || 1); }   // 曲ごと・幕ごとの音量
+  Sfx._bgm = function () { return bgm; };                       // 検査用
   Sfx.bgmFlush = function () { seqs = {}; bgm = null; };       // 検査用（オフライン描画のたびに作り直す）
 
   Sfx.bgmStart = function () {
@@ -284,21 +301,45 @@
     } catch (e) { bgm = null; }
   };
   Sfx.bgmLevel = function (n) { ikioi = n | 0; applyLevel(0.4); };
-  // m = 'battle' | 'duel' | 'rush' | 'melee' | 'gen' | 'calm'。気絶（calm）のあとの 'gen' は、とどめ
+  // m = 'battle' | 'duel' | 'rush' | 'melee' | 'gen' | 'calm' | 'last'。気絶（calm）のあとの 'gen' は、とどめ
   Sfx.bgmMode = function (m) {
     if (!bgm) return;
     var prev = mode, todome = m === 'gen' && prev === 'calm', dark = m === 'gen' || m === 'calm';
-    mode = m;
+    mode = m; lit = 0;
     try {
       bgm.setPattern(todome ? 'todome' : m === 'gen' ? 'genIn' : m === 'battle' ? 'main' : m, 'now');
       bgm.setBpm(Math.min(160, cfg.bpm * (todome ? 1.2 : RATE[m] || 1)), 0.25);
       bgm.setTranspose(cfg.tr + (m === 'rush' ? 2 : 0));         // 流星タイムは1音上げる（ぱっと明るくなる）
-      bgm.setVolume(vol(m), 0.25);
+      bgm.setVolume(vol(m) * (pulse ? 0.72 : 1), 0.25);
       tone(dark ? 'miyako' : SONGS[cfg.song].scale, m === 'rush' ? 2 : 0);
       if (todome) bgm.setLevel(4, 0.2); else applyLevel(0.25);
     } catch (e) { /* 続行 */ }
   };
+  // のこり1本の間の 鼓動「ドックン」：曲の 2拍ごとの頭に のせる（曲は止めない。音量を少し下げて、心臓の音を前に）。
+  // つづけて鳴るので、はじめの6つのあとは 小さくする。考えこんでいる間・考え方が出ている間は 鳴らさない（考えている子を 急かす音に しない。つぎの問題で また鳴る）
+  var pulse = false, pulseN = 0, beats = 0;
+  Sfx.pulse = function (on) {
+    on = !!on;
+    if (pulse === on) return;
+    pulse = on; pulseN++; beats = 0;
+    try { if (bgm) bgm.setVolume(vol(mode) * (on ? 0.72 : 1), 0.4); } catch (e) { /* 続行 */ }
+    if (on) pulseLoop(pulseN);
+  };
+  function thinking(g) { var c = g.X && g.X.cur, h = g.X && g.X.help; return !!c && !c.done && ((h && h.level > 0) || performance.now() - c.shownAt > Math.max(4000, (c.par && c.par.fair) || 0)); }
+  // 1拍ぶん。戻り値 ＝ つぎに見に来るまでの秒（拍の 0.12 秒前に来て、その拍に予約する）
+  Sfx._pulse = function () {
+    var g = ZB.Game, idle = !g || g.scene !== 'play' || (window.KG.Platform && window.KG.Platform.paused), d = 0, two = 1, k;
+    if (bgm) try { two = 120 / bgm.position().bpm; d = Math.max(0, bgm.nextTime(bgm.div * 2) - A.now()); } catch (e) { d = 0; }
+    if (d > 0.3) return d - 0.12;
+    if (!idle && !kit.busy() && !thinking(g)) { k = beats++ < 6 ? 1 : 0.7; kit.taiko(0.62, 0.66 * k, d, 0.3, 'pu1'); kit.taiko(0.5, 0.5 * k, d + two / 4, 0.26, 'pu2'); }
+    return d + two - 0.12;
+  };
+  function pulseLoop(id) {
+    if (!pulse || id !== pulseN) return;
+    setTimeout(function () { pulseLoop(id); }, 1000 * Sfx._pulse());
+  }
   Sfx.bgmStop = function (fade) {
+    pulse = false; pulseN++;
     if (KY.home) { KY.scale = KY.home; KY.shift = 0; }           // 結果のジングルは、曲のもとの調で
     if (!bgm) return;
     try { bgm.stop(fade == null ? 0.4 : fade); } catch (e) { /* 続行 */ }

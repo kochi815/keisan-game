@@ -2,9 +2,11 @@
  * 絵日記の絵とシール（すべてコードで描く）。主人公・キャラクター・ずかんの絵は、2本のゲームの本物の絵を借りる（launcher/games.js と同じ「読むだけ」）。
  *   KG.LauncherScenes.picture(canvas, part, profile)     その日の名場面の、うしろの絵。part ＝ { kind: 'z'（ズバッと）| 'b'（ほしのぼり）, … launcher/games.js の day() の z / b, ev }
  *   KG.LauncherScenes.actors(part, profile)              絵の中にいるもの → [{ x, y（足もと。絵の幅・高さの割合）, h（高さ ÷ 絵の高さ）, ax（絵の中の足もとの よこ位置 0〜1）, cv（Canvas）, sway }]。画面に置くのは diary.js（さわると はねる）
- *   KG.LauncherScenes.chara(id)                          ほしのぼりの子の絵（耳・マフラーつき）の Canvas
- *   KG.LauncherScenes.sticker(id, profile, px)           シール1まい（白いふちの切りぬき）の Canvas
- *       id ＝ 'k:国' 'c:なかま' 'z:ずかん' 's:星座' 'h:主人公' 'm:gold|silver|bronze' 'moku'（星にもどった モクモク）'nige'（なかまに なった てき） 'hana'（はなまる）'heart' 'star'
+ *   KG.LauncherScenes.chara(id, on)                      ほしのぼりの子の絵（耳・マフラー・つけている かざり on）の Canvas
+ *   KG.LauncherScenes.badge(kuni, 強敵に勝った)                    国のしるし（丸）の Canvas。成長ノートの「自分の図鑑」でも使う
+ *   KG.LauncherScenes.sticker(id, profile, px, on)       シール1まい（白いふちの切りぬき）の Canvas。on ＝ その日の { w 着がえ, h 主人公, d かざり }
+ *       id ＝ 'k:国' 't:国'（強敵に勝った）'c:なかま' 'd:かざり' 'y:道すじ:段'（着いた空の写真）'z:ずかん' 's:星座' 'h:主人公' 'm:gold|silver|bronze' 'moku'（星にもどった モクモク）'nige'（なかまに なった てき）
+ *             'hana'（はなまる）'nao'（よくできました ＝ なおしを ぜんぶ した）'heart' 'star'
  * ゲーム側の絵の名前や形が変わって描けないものは、そのぶんだけ抜けるか、星のシールになる（ノートは止まらない）。
  */
 (function () {
@@ -82,7 +84,7 @@
   var ZONES = ['town', 'cloud', 'sunset', 'stars', 'aurora', 'moon'];
   var SKY = { town: ['#2581e4', '#4fb0fa', '#9bdcff', '#dff5ff'], cloud: ['#6cc4f7', '#c4ebfb', '#fff4d6', '#ffe9b8'], sunset: ['#4458c8', '#a877d8', '#ff9bb0', '#ffd88a'], stars: ['#060a36', '#131d68', '#2f2c7c', '#56479a'], aurora: ['#03061e', '#081a48', '#0e3a5c', '#175f70'], moon: ['#01020e', '#050922', '#0e1238', '#1c1a4e'] };
   function noboriBack(c, w, h, part) {
-    var NB = window.NB, z = part.z | 0, id = ZONES[z], way = part.r && NB && NB.Ways ? safe(function () { return NB.Ways.get(part.r); }) : null, look = way && safe(function () { return way.looks[way.tiers[z]]; });
+    var NB = window.NB, z = part.z | 0, id = ZONES[z], way = part.r && NB && NB.Ways ? safe(function () { return NB.Ways.get(part.r); }) : null, look = way && safe(function () { return way.looks[z > 5 ? way.far[z - 6] : way.tiers[z]]; });
     var cols = (look && look.sky) || (NB && safe(function () { return NB.Art.SKY[id]; })) || SKY[id], p = NB && safe(function () { return NB.Art.spr; }), u = h / 380, R = rng(9 + z), i, dark = z >= 3;
     KG.LauncherGames.prepare();
     p = (NB && NB.Art.spr) || {};
@@ -95,8 +97,9 @@
     if (z === 0) { if (!dark) put(c, p.sunDay, w * 0.68, -h * 0.12, h * 0.6); if (ground) put(c, ground, -w * 0.02, h * 1.01 - w * 1.04 * hOf(ground) / wOf(ground), w * 1.04); if (!way) put(c, p.balloonA, w * 0.12, h * 0.18, 44 * u); }
     if (z === 1) { if (!dark) put(c, p.sunDay, w * 0.66, -h * 0.1, h * 0.55); if (!way || way.id === 'machi') rainbow(c, w * 0.42, h * 1.0, h * 0.8, 9 * u); }
     if (z === 2 && !dark) put(c, p.sunSet, w * 0.5 - h * 0.45, h * 0.3, h * 0.9);
-    // その道の空に浮かぶもの（ドーナツ・氷の結しょう など）
-    ((look && look.put) || []).slice(0, 2).forEach(function (q, i) { var pic = p[q[0]], big = 150 * u * Math.min(1.3, q[2]); if (pic) put(c, pic, w * (i ? 0.12 : 0.86) - big / 2, h * (i ? 0.2 : 0.3) - big * hOf(pic) / wOf(pic) / 2, big); });
+    // その道の空に浮かぶもの（ドーナツ・氷の結しょう など）。月の先は、その空の大きな1つ（土星の わ・ほうき星）を ゴールの星と同じ所に
+    if (z > 5) ((look && look.put) || []).slice(0, 1).forEach(function (q) { var pic = p[q[0]], big = h * 0.72; if (pic) put(c, pic, w * 0.74 - big / 2, h * 0.36 - big * hOf(pic) / wOf(pic) / 2, big); });
+    else ((look && look.put) || []).slice(0, 2).forEach(function (q, i) { var pic = p[q[0]], big = 150 * u * Math.min(1.3, q[2]); if (pic) put(c, pic, w * (i ? 0.12 : 0.86) - big / 2, h * (i ? 0.2 : 0.3) - big * hOf(pic) / wOf(pic) / 2, big); });
     if (way ? look && look.fx === 'aurora' : z === 4) { c.globalAlpha = 0.95; if (p.auroraA) c.drawImage(p.auroraA, 0, 0, p.auroraA.width / 2, p.auroraA.height, 0, h * 0.02, w, h * 0.62); c.globalAlpha = 0.6; if (p.auroraB) c.drawImage(p.auroraB, p.auroraB.width / 4, 0, p.auroraB.width / 2, p.auroraB.height, 0, h * 0.12, w, h * 0.55); c.globalAlpha = 1; if (!look || look.limb) put(c, p.earthLimb, 0, h - w * 0.2, w); }
     if (z === 5) { glow(c, w * 0.76, h * 0.34, h * 0.5, '255,250,220', 0.5); if (goal) put(c, goal, w * 0.76 - h * 0.28, h * 0.36 - h * 0.28 * hOf(goal) / wOf(goal), h * 0.56); if (!way || way.id === 'machi') put(c, p.earthBig, w * 0.04, h * 0.1, h * 0.26); }
     var set = p.cloud && ((look && look.cloud && p.cloud[look.cloud]) || (z === 2 ? p.cloud.dusk : dark ? p.cloud.night : p.cloud.day));
@@ -112,6 +115,7 @@
       q.edges.forEach(function (e) { var a = q.pts[e[0]], b = q.pts[e[1]]; c.moveTo(cx + a.x * s, cy + a.y * s); c.lineTo(cx + b.x * s, cy + b.y * s); }); c.stroke();
       q.pts.forEach(function (a) { glow(c, cx + a.x * s, cy + a.y * s, 12 * u, '255,240,170', 0.8); Art().star(c, cx + a.x * s, cy + a.y * s, 6 * u, '#fff0a8', 0); });
     }
+    if (part.plain) return;                                        // 着いた空の写真（シール）：景色だけ
     // 飛んできた光の尾（下のかどから、その子の足もとへ）。暗い空で にごらないように、光を足し合わせる
     var side = part.v === 1 ? 1 : 0, bx = side ? w * 0.98 : w * 0.02, ex = w * charaX(part), ey = h * 0.7, k;
     function qx(t) { return (1 - t) * (1 - t) * bx + 2 * (1 - t) * t * (bx + ex) * 0.5 + t * t * ex; }
@@ -138,6 +142,15 @@
     var L = KG.LauncherGames.look('zuba', profile, part);
     return L && mk(400, 300, function (c) { L.hero(c, 236, 288, 1.16, Math.PI + 0.86); });
   }
+  // その日に つけていた相棒
+  function petPic(part, profile) {
+    var L = KG.LauncherGames.look('zuba', profile, part);
+    return L && L.pet ? mk(140, 140, function (c) { L.pet(c, 70, 128, 1); }) : null;
+  }
+  function mobPic(part, profile) {
+    var L = KG.LauncherGames.look('zuba', profile, part);
+    return function (v) { return L ? mk(72, 68, function (c) { L.mob(c, 36, 36, 1, 0, v); }) : null; };
+  }
   // 星にもどって にこにこの モクモク
   function happyCloud(v) {
     var col = [['#ffffff', '#cfe0ff'], ['#ffe9f2', '#ffc6da'], ['#fff6d2', '#ffe08a']][v % 3];
@@ -149,34 +162,40 @@
       c.fillStyle = 'rgba(255,130,160,.6)'; c.beginPath(); c.ellipse(29, 41, 4.4, 2.6, 0, 0, TAU); c.ellipse(61, 41, 4.4, 2.6, 0, 0, TAU); c.fill();
     });
   }
-  function charaPic(id) {
+  function charaPic(id, on) {
     return safe(function () {
-      var A = window.NB.Art; if (!A.chara[id]) A.initChara('#ff5d6c');
-      var a = A.chara[id], up = a.poses.up || a.poses.float, sc = A.spr.scarf, pad = 26;
+      var A = window.NB.Art; if (!A.chara[id]) A.initChara('#7be08a');
+      var a = A.chara[id], up = a.poses.up || a.poses.float, sc = A.spr.scarf, pad = on ? 46 : 26;
       return mk(up.w + pad * 2, up.h + pad * 2, function (c) {
         c.translate(pad, pad);
+        KG.LauncherGames.deco(c, id, on, a.ax, a.ay, 'back');
         if (a.ear) a.earAt.forEach(function (e, i) { c.save(); c.translate(e[0], e[1]); c.rotate(i ? 0.17 : -0.17); c.drawImage(a.ear, -a.ear.w / 2, -a.ear.h * 0.9, a.ear.w, a.ear.h); c.restore(); });
         c.drawImage(up, 0, 0, up.w, up.h);
-        if (!a.noScarf && !a.tilt && sc) c.drawImage(sc, a.neck[0] - sc.w / 2, a.neck[1] - sc.h / 2, sc.w, sc.h);
+        if (!a.noScarf && !a.tilt && sc && !(on && on.neck)) c.drawImage(sc, a.neck[0] - sc.w / 2, a.neck[1] - sc.h / 2, sc.w, sc.h);
+        KG.LauncherGames.deco(c, id, on, a.ax, a.ay, 'front');
       });
     }, null);
   }
   function zooPic(id) { KG.LauncherGames.prepare(); return safe(function () { return window.NB.Art.zoo[id]; }, null); }
 
   S.chara = charaPic;
+  S.badge = function (id, strong) { return strong ? strongBadge(id) : badge(id); };
   S.actors = function (part, profile) {
     var out = [], ev = part.ev || [], zoo = ev.filter(function (e) { return e[0] === 'zoo' && !/^(aurora|rainbow|plane)$/.test(e[1]); }), kuni = ev.filter(function (e) { return e[0] === 'kuni'; })[0];
     function add(cv, x, y, h, sway, ax) { if (cv) out.push({ cv: cv, x: x, y: y, h: h, sway: sway || 0, ax: ax || 0.5 }); }
     if (part.kind === 'z') {
       var hx = part.v === 1 ? 0.7 : part.v === 2 ? 0.5 : 0.58;
       if (kuni) add(flagPic(kuni[1]), hx + 0.24, 0.95, 0.62, 1);
-      add(happyCloud(0), 0.13, 0.9, 0.19, 2); add(happyCloud(1), 0.27, 0.97, 0.22, 3); add(happyCloud(2), kuni ? 0.95 : hx > 0.6 ? 0.42 : 0.86, 0.96, 0.19, 2);
+      // 1回も取れなかった日（l）は、星に かえった にこにこの雲ではなく、まだ そこにいる モクモク（勝った絵を うそで描かない）
+      var cloud = part.l ? mobPic(part, profile) : happyCloud;
+      add(cloud(0), 0.13, 0.9, 0.19, 2); add(cloud(1), 0.27, 0.97, 0.22, 3); add(cloud(2), kuni ? 0.95 : hx > 0.6 ? 0.42 : 0.86, 0.96, 0.19, 2);
       add(heroPic(part, profile), hx, 0.97, 0.89, 0, 236 / 400);
+      add(petPic(part, profile), kuni ? hx - 0.17 : Math.min(0.93, hx + 0.25), 0.985, 0.27, 1);
     } else {
-      var born = ev.filter(function (e) { return e[0] === 'chara'; })[0], me = safe(function () { var s = KG.Store.game(profile, 'nobori', {}); return s.chara; }) || 'usagi';
+      var born = ev.filter(function (e) { return e[0] === 'chara'; })[0], me = KG.LauncherGames.flyer(profile);
       var cx = charaX(part);
-      if (born && me !== born[1]) add(charaPic(me), cx - 0.24, 0.88, 0.38, 2);
-      add(charaPic(part.c), cx, part.v === 2 ? 0.82 : 0.86, 0.54, 1);
+      if (born && me !== born[1]) add(charaPic(me, part.d), cx - 0.24, 0.88, 0.38, 2);
+      add(charaPic(part.c, born && me !== born[1] ? null : part.d), cx, part.v === 2 ? 0.82 : 0.86, 0.54, 1);
       zoo.slice(0, 2).forEach(function (e, i) { add(zooPic(e[1]), i ? 0.13 : part.v === 1 ? 0.14 : 0.86, i ? 0.97 : part.v === 1 ? 0.5 : 0.46, 0.27, 3); });
     }
     return out;
@@ -197,6 +216,16 @@
   function badge(id, r) {
     var q = BADGE[id] || BADGE.hoshi;
     return mk(64, 64, function (c) { disc(c, 32, 32, 31, q[0]); c.save(); c.beginPath(); c.arc(32, 32, 30, 0, TAU); c.clip(); q[1](c); c.restore(); c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 2.5; c.beginPath(); c.arc(32, 32, 28.5, 0, TAU); c.stroke(); });
+  }
+  // 強敵に勝った国：金のわくと、小さな つの
+  function strongBadge(id) {
+    var b = badge(id);
+    return mk(92, 92, function (c) {
+      c.fillStyle = '#ffb52e'; c.strokeStyle = '#8a4a08'; c.lineWidth = 3.4; c.lineJoin = 'round';
+      // つの：外がわへ ふくらんで、先が上を向く（右を描いて、左は鏡うつし）
+      [1, -1].forEach(function (s) { c.save(); c.translate(46, 0); c.scale(s, 1); c.beginPath(); c.moveTo(12, 20); c.quadraticCurveTo(26, 18, 27, 1); c.quadraticCurveTo(42, 16, 31, 34); c.closePath(); c.fill(); c.stroke(); c.restore(); });
+      disc(c, 46, 52, 38, '#8a4a08'); disc(c, 46, 52, 35.4, '#ffc93c'); c.drawImage(b, 17, 23, 58, 58);
+    });
   }
   // とった国の旗（名場面の絵に立てる）
   function flagPic(id) {
@@ -224,13 +253,34 @@
     hana: function () { return mk(88, 88, function (c) { c.strokeStyle = '#ff4f6a'; c.lineWidth = 6; c.lineCap = c.lineJoin = 'round'; c.beginPath(); var i, a, r; for (i = 0; i <= 90; i++) { a = i / 90 * TAU * 2.1 - 1.2; r = 3 + i / 90 * 19; c[i ? 'lineTo' : 'moveTo'](44 + Math.cos(a) * r, 44 + Math.sin(a) * r); } c.stroke(); c.beginPath(); for (i = 0; i < 6; i++) { a = i / 6 * TAU - 1.05; c.moveTo(44 + Math.cos(a) * 25, 44 + Math.sin(a) * 25); c.quadraticCurveTo(44 + Math.cos(a + 0.52) * 56, 44 + Math.sin(a + 0.52) * 56, 44 + Math.cos(a + 1.05) * 25, 44 + Math.sin(a + 1.05) * 25); } c.stroke(); }); },
     // できなかった問題が できるように なった日：ふたばに花が さいた はち
     heart: function () { return mk(80, 84, function (c) { c.strokeStyle = '#3fae5c'; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(40, 58); c.lineTo(40, 34); c.stroke(); c.fillStyle = '#52c46c'; c.beginPath(); c.ellipse(27, 46, 12, 6, 0.5, 0, TAU); c.ellipse(53, 46, 12, 6, -0.5, 0, TAU); c.fill(); for (var i = 0; i < 6; i++) disc(c, 40 + Math.cos(i * TAU / 6) * 11, 23 + Math.sin(i * TAU / 6) * 11, 8, i % 2 ? '#ff8fb8' : '#ffa9c8'); disc(c, 40, 23, 7, '#ffd84a'); c.fillStyle = '#e07a4a'; c.beginPath(); c.moveTo(20, 56); c.lineTo(60, 56); c.lineTo(54, 82); c.lineTo(26, 82); c.closePath(); c.fill(); c.fillStyle = '#f59a66'; c.fillRect(17, 54, 46, 8); }); },
+    // なおしを ぜんぶ した日：先生の さくらのはんこ「よくできました」
+    nao: function () {
+      return mk(100, 100, function (c) {
+        var i, a;
+        c.fillStyle = '#ff5f86'; c.beginPath();
+        for (i = 0; i < 5; i++) { a = i * TAU / 5 - TAU / 4; c.moveTo(50, 50); c.ellipse(50 + Math.cos(a) * 26, 50 + Math.sin(a) * 26, 22, 21, a, 0, TAU); }
+        c.fill(); disc(c, 50, 50, 26, '#ff5f86');
+        c.strokeStyle = '#ffffff'; c.lineWidth = 2.6; c.beginPath();
+        for (i = 0; i < 5; i++) { a = i * TAU / 5 - TAU / 4; c.moveTo(50 + Math.cos(a) * 42 + Math.cos(a + 1.57) * 7, 50 + Math.sin(a) * 42 + Math.sin(a + 1.57) * 7); c.lineTo(50 + Math.cos(a) * 36, 50 + Math.sin(a) * 36); c.lineTo(50 + Math.cos(a) * 42 - Math.cos(a + 1.57) * 7, 50 + Math.sin(a) * 42 - Math.sin(a + 1.57) * 7); }
+        c.stroke();
+        c.fillStyle = '#ffffff'; c.font = "19px 'KG Pop','KG Round',sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('よく', 50, 34); c.fillText('できま', 50, 52); c.fillText('した', 50, 70);
+      });
+    },
     nige: function () { return happyCloud(1); },
     moku: function () { return happyCloud(0); }
   };
   function source(id, profile, on) {
     var k = id.split(':')[0], v = id.split(':')[1];
     if (k === 'k') return badge(v);
-    if (k === 'c') return charaPic(v);
+    if (k === 't') return strongBadge(v);
+    if (k === 'c') return charaPic(v, on && on.d);
+    if (k === 'd') return KG.LauncherGames.decoPic(v);
+    // 着いた空：その道の、その段の景色を 丸い写真に
+    if (k === 'y') { var q = id.split(':'); return mk(96, 96, function (c) { c.save(); c.beginPath(); c.arc(48, 48, 47, 0, TAU); c.clip(); noboriBack(c, 96, 96, { z: q[2] | 0, r: q[1], v: 0, ev: [], plain: true });
+      // ここまで のぼった しるし：光の道と星
+      c.strokeStyle = 'rgba(255,244,190,.95)'; c.lineWidth = 4; c.lineCap = 'round'; c.setLineDash([1, 8]); c.beginPath(); c.moveTo(20, 86); c.quadraticCurveTo(28, 60, 46, 52); c.stroke(); c.setLineDash([]);
+      glow(c, 52, 44, 30, '255,240,170', 0.9); Art().star(c, 52, 44, 17, '#d98a08', 0.12); Art().star(c, 52, 44, 14.5, '#ffd84a', 0.12); c.restore(); }); }
     // ずかん：会った空の色の丸い写真（うすい絵＝オーロラなども、白いふちの中で はっきり見える）
     if (k === 'z') {
       var zp = zooPic(v), zn = safe(function () { var e = window.NB.Collect.ZOO.filter(function (q) { return q.id === v; })[0]; return e.zone || ZONES[e.tier]; }, 'town'), sky = SKY[zn] || SKY.town;

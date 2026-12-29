@@ -1,19 +1,19 @@
 /*
  * 成長ノートの画面（わく・タブ・共通の道具）。小5のノートと、おうちの人が見る くわしい記録に使う。小2までの子が見るのは えにっき（diary.js）。
- * 中身の集計は shared/growth.js（KG.Growth.model）、各ページは launcher/note-pages.js と note-speed.js、見た目は launcher/note.css、文言は launcher/text.js の note.* 。
+ * 中身の集計は shared/growth.js（KG.Growth.model）、各ページは launcher/note-me.js・note-pages.js・note-speed.js、見た目は launcher/note.css・me.css、文言は launcher/text.js の note.* 。
  *
- *   var note = KG.Growth.render(el, profile, { tab: 'skill', onBack: fn, now: Date.now(), sound: fn(kind) });
+ *   var note = KG.Growth.render(el, profile, { tab: 'me', onBack: fn, now: Date.now(), sound: fn(kind) });
  *       el は大きさの決まった要素（その中いっぱいに描く）。onBack を渡すと「もどる」ボタンが出る。
  *       events（launcher/day.js の events(profile)）を渡すと、今日の1枚が ゲームのできごと（国をとった など）も題材にする。
- *       onToku(id, el) / onDrill(el) … 弱点から とっくんへ・腕だめしから タイムアタックへ。渡さなければ、ボタンは出ない
- *       adult: true … おうちの人が見る形（どちらの子でも漢字まじり。ゲームへのボタンなし）
+ *       onToku(id, el) / onDrill(el) / onHonban(el) … 弱点から とっくんへ・腕だめしから タイムアタックと本番へ。渡さなければ、ボタンは出ない
+ *       adult: true … おうちの人が見る形（どちらの子でも漢字まじり。ゲームへのボタンなし。1ページ目は「できる計算」）
  *       → { el, tab(id), refresh(), model(), destroy() }
  *   KG.Growth.TABS   タブの id の一覧
  *   KG.GrowthView    ページを書くための道具（h / add / tx / prep / softStar …）と、ページの登録先 PAGES
  *
- * 押せるもの：data-kg-act = tab-skill（できた計算）/ tab-weak（弱点と直し）/ tab-speed / tab-table / tab-drill（記録があるときだけ）/ tab-log（記録と 今日の1枚）/
+ * 押せるもの：data-kg-act = tab-me（自分の図鑑）/ tab-skill（できる計算）/ tab-weak（弱点と直し）/ tab-speed / tab-table / tab-drill（記録があるときだけ）/ tab-log（記録と 今日の1枚）/
  *              back / table-<id> / card-today / card-<日付> / toku-<id> / drill-go
- * タブは7つから6つに（「今日の1枚」と「記録」をまとめた）。並びは、できた計算 → 弱点 → 速さ の順（正確さが先）。
+ * 1ページ目は「自分の図鑑」（取った国・仲間・もらった物・最高記録）。できる計算 → 弱点 → 速さ（正確さが先）は2ページ目から：弱点と正答率で始まるノートは、通知表に見えた。
  */
 (function () {
   'use strict';
@@ -24,7 +24,7 @@
 
   // ---------------------------------------------------------------- 文言・数字
   V.tx = function (k, kanji, vars) { return KG.LauncherText.t('note.' + k, kanji ? 5 : 2, vars); };
-  V.nm = function (name, kanji) { return KG.LauncherText.tidy(name, kanji ? 5 : 2); };      // 計算の名前（小5は わかち書きを取る）
+  V.nm = function (name, kanji) { return kanji ? KG.LauncherText.skill(name, V.track || 5) : KG.LauncherText.tidy(name, 2); };      // 計算の名前（どのタブでも同じ名前。わかち書きは取る）。V.track ＝ いま見ている子の系統
   V.sec1 = function (ms) { return (Math.round(ms / 100) / 10).toFixed(1); };
   V.comma = function (n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
   V.clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; };
@@ -146,6 +146,11 @@
 
   // ---------------------------------------------------------------- タブの小さな絵
   var ICONS = {
+    me: function (c, s) {
+      // 冠をかぶった星（自分）
+      softStar(c, s / 2, s * 0.6, s * 0.38, '#fff');
+      c.fillStyle = '#fff'; c.beginPath(); c.moveTo(s * 0.24, s * 0.3); c.lineTo(s * 0.2, s * 0.04); c.lineTo(s * 0.37, s * 0.15); c.lineTo(s * 0.5, s * 0.0); c.lineTo(s * 0.63, s * 0.15); c.lineTo(s * 0.8, s * 0.04); c.lineTo(s * 0.76, s * 0.3); c.closePath(); c.fill();
+    },
     log: function (c, s) {
       c.fillStyle = '#fff'; rr(c, s * 0.12, s * 0.18, s * 0.76, s * 0.7, s * 0.12); c.fill();
       c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(s * 0.12, s * 0.36, s * 0.76, s * 0.05);
@@ -191,6 +196,7 @@
   }
 
   var TABS = [
+    { id: 'me', t: 'tabMe', h: 'hMe', c: '#8a6cf0' },
     { id: 'skill', t: 'tabSkill', h: 'hSkill', c: '#f0a81e' },
     { id: 'weak', t: 'tabWeak', h: 'hWeak', c: '#2aa5bd' },
     { id: 'speed', t: 'tabSpeed', h: 'hSpeed', c: '#3f82ee' },
@@ -209,12 +215,13 @@
     var head = h('div', 'gr-head'), title = h('h2'), sub = h('p'), body = h('div', 'gr-body');
     var name = h('div', 'gr-name', tx(opts.adult ? 'titleAdult' : 'title', kanji));
     name.appendChild(h('small', '', KG.Away ? KG.Away.nameOf(profile) : profile.name || ''));
-    var offs = [], btns = {}, m = null, cur = null, redrawFn = null, ctx = { state: { table: '' }, cleanup: null, toku: opts.onToku || null, drill: opts.onDrill || null };
+    var offs = [], btns = {}, m = null, cur = null, redrawFn = null, ctx = { state: { table: '' }, cleanup: null, toku: opts.onToku || null, drill: opts.onDrill || null, honban: opts.onHonban || null, profile: profile };
+    V.track = (profile.grade || 2) >= 5 ? 5 : 2;
     var dead = false, ro = null;
     function fresh() { m = G.model(profile, opts.now, more); m.kanji = kanji; m.unit = tx('sec', kanji); }
     fresh();
     // うでだめしは、記録が1つも無いあいだはタブごと出さない（「まだ」だけの一覧を見せない）
-    var tabs = TABS.filter(function (t) { return t.id !== 'drill' || m.drillDone > 0; });
+    var tabs = TABS.filter(function (t) { return t.id === 'drill' ? m.drillDone > 0 || !!m.honban : t.id !== 'me' || !opts.adult; });
     function has(id) { return tabs.some(function (t) { return t.id === id; }); }
 
     ctx.sound = function (kind) {
@@ -249,7 +256,7 @@
     function paint() { if (!dead && redrawFn) { try { redrawFn(); } catch (e) { setTimeout(function () { throw e; }, 0); } } }
 
     function show(id, keep) {
-      if (!V.PAGES[id] || !has(id)) id = 'skill';
+      if (!V.PAGES[id] || !has(id)) id = tabs[0].id;
       if (!m) fresh();
       if (ctx.cleanup) { ctx.cleanup(); ctx.cleanup = null; }
       cur = id;
@@ -268,7 +275,7 @@
       if (typeof opts.onTab === 'function') opts.onTab(id);
     }
 
-    show(opts.tab || 'skill', true);
+    show(opts.tab || tabs[0].id, true);
     // フォントが入ってから・大きさが変わったら Canvas を描き直す
     if (KG.Platform && KG.Platform.loadFonts) KG.Platform.loadFonts(['KG Round', 'KG Pop']).then(paint);
     if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(function () { paint(); }); ro.observe(body); }

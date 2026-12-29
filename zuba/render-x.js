@@ -66,6 +66,16 @@
     ctx.lineJoin = 'round'; ctx.globalAlpha = 1;
   };
 
+  // 必殺技の見せ場（waza.js）
+  X.waza = function (ctx, o, k, e, a, u) { ZB.Waza.draw(ctx, o, u); };
+
+  // 花火の玉・星の玉：弓なりに飛んで、主人公の武器の所で はじける（rival.js の「早打ち」）
+  X.shot = function (ctx, o, k, e, a, u) {
+    var i, q, x, y, s = o.spr;
+    for (i = 3; i >= 0; i--) { q = Math.max(0, k - i * 0.09); x = o.x0 + (o.x1 - o.x0) * q; y = o.y0 + (o.y1 - o.y0) * q - Math.sin(q * Math.PI) * o.arc * u; ctx.globalAlpha = i ? 0.34 - i * 0.08 : 1; Art.put(ctx, s, x, y, o.size * u * (1 - i * 0.16)); }
+    ctx.globalAlpha = 1;
+  };
+
   // 流れ星：空を ななめに ひとすじ
   X.shoot = function (ctx, o, k, e, a, u) {
     var x = o.x0 + (o.x1 - o.x0) * k, y = o.y0 + (o.y1 - o.y0) * k, dx = o.x1 - o.x0, dy = o.y1 - o.y0, L = Math.min(k, 0.34);
@@ -137,10 +147,10 @@
   };
 
   // もらったものを身につけた姿：うしろを暗くして、主人公を画面いっぱいに。下に名前と「もらった！」
-  var big = null, bigKey = '';
+  var big = null, bigKey = '', TALL = { oni: 0.8, daiou: 0.8, chouchin: 0.82, kabuto: 0.84, shinju: 0.88, boushi: 0.86 };      // 上に のびる かぶりものは、少し小さく（つのの先まで 画面に入る）
   X.dressup = function (ctx, o, k, e, a, u) {
-    var t = o.t, W = ZB.Field.W, H = ZB.Field.H, inn = Math.min(1, t / 0.22), out = t > o.d - 0.3 ? Math.max(0, (o.d - t) / 0.3) : 1, q = inn * inn * (3 - 2 * inn), key = Art.heroId + JSON.stringify(Art.wear), s = Math.min(H * 0.62, W * 0.8) / 175, bob = Math.abs(Math.sin(t * 5.2)) * 12 * u, i, an, x = W * 0.5, y = H * 0.76;
-    if (bigKey !== key) { bigKey = key; big = Art.tools.sprite(340, 300, 160, 262, function (g) { Art.heroSample(g, Art.heroId, Art.color, Art.wear, 'joy', 160, 262, 1, -1.3); }, 3); }
+    var t = o.t, W = ZB.Field.W, H = ZB.Field.H, inn = Math.min(1, t / 0.22), out = t > o.d - 0.3 ? Math.max(0, (o.d - t) / 0.3) : 1, q = inn * inn * (3 - 2 * inn), key = Art.heroId + JSON.stringify(Art.wear) + (o.kind === 'w' ? 'w' : ''), s = Math.min(H * 0.62, W * 0.8) / 175 * (TALL[Art.wear.h] || 1), bob = Math.abs(Math.sin(t * 5.2)) * 12 * u, i, an, x = W * 0.5, y = H * 0.76;
+    if (bigKey !== key) { bigKey = key; big = Art.tools.sprite(340, 320, 160, 282, function (g) { Art.heroSample(g, Art.heroId, Art.color, Art.wear, 'joy', 160, 282, 1, o.kind === 'w' ? -1.3 : 'free'); }, 3); }
     ctx.save(); upright(ctx, x);
     ctx.globalAlpha = 0.72 * out * inn; ctx.fillStyle = '#141a4a'; ctx.fillRect(-30, -30, W + 60, H + 60);
     ctx.globalAlpha = 0.5 * out * inn; ctx.save(); ctx.translate(x, y - 80 * s); ctx.rotate(t * 0.3); ctx.fillStyle = '#ffe98a'; ctx.beginPath();
@@ -152,7 +162,7 @@
     Art.put(ctx, big, x, y - bob, s * (0.4 + 0.6 * q + 0.12 * Math.sin(q * 3.14)));
     if (Art.wear.p && Art.wear.p !== 'none') Art.petTo(ctx, Art.wear.p, true, x + 92 * s, y - bob * 0.7 - (Art.petFly[Art.wear.p] ? 40 * s : 0), s * 0.62 * q);
     i = Math.max(0, Math.min(1, (t - 0.16) / 0.12));
-    if (i > 0) { ctx.globalAlpha = out * i; Art.put(ctx, o.word, x, H * 0.115, u * (1.5 - 0.35 * i)); Art.put(ctx, o.name, x, y + 46 * u, u * Math.min(1, W * 0.86 / (o.name.w * u))); }
+    if (i > 0) { ctx.globalAlpha = out * i; Art.put(ctx, o.word, x, H * 0.09, u * (1.5 - 0.35 * i)); Art.put(ctx, o.name, x, y + 46 * u, u * Math.min(1, W * 0.86 / (o.name.w * u))); }
     ctx.restore();
     ctx.globalAlpha = 1;
   };

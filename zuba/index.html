@@ -16,10 +16,11 @@
 <!--
   ゲームA「ズバッと！ほしがえし」（仕様は docs/spec-zuba.md）。タイトル → ホーム（国とり地図と本陣）→ 合戦（5幕）→ 結果 →「つぎへ！／もう1回！」か「ちずへ」。
   はじめて遊ぶ子だけは、タイトルから直接 最初の合戦に入る（地図は そのあと）。
+  ランチャーから来たとき（?from=launcher）は、タイトルを出さずに すぐ 主人公えらびか 地図へ。
   URL の指定：?player=aoi|yuki|guest（遊ぶ人）／?seed=123（出題の乱数を固定）／?debug=1（FPS 表示）／?side=left（テンキーを左に）／
               ?stage=kusa1 … hoshi3（ステージを固定。国の id ＋ 1〜3。3 が城。2しゅうめ は kusa1_2 … 。一覧は stages.js）
   場面（window.__KG.state().scene）：title / pick（主人公えらび。まだ えらんでいない子だけ）/ home（地図）/ flags（図鑑）/ dress（きがえ）/ play / pause / result / naoshi（なおし。shared/naoshi.js）
-  ボタン（data-kg-act）：start（タイトル）/ hero-girl・hero-boy・hero-fox・hero-kage（主人公）/ battle（しゅっぱつ！）/ retry（つぎへ）/ again（同じ合戦。もう1回・もう1回ねらう）/ naoshi（なおす・なおして とる）/
+  ボタン（data-kg-act）：start（タイトル）/ hero-girl・hero-boy・hero-fox・hero-kage（主人公）/ battle（しゅっぱつ！）/ retry（つぎへ）/ again（同じ合戦。もう1回・もう1回ねらう）/ naoshi（なおす・なおして とる）/ strong（強敵に いどむ：結果のボタンと、地図の強敵の札）/
                         map（ちずへ）/ waza（必殺技）/ hint（ヒント。shared/help.js）/ pause / resume / quit（合戦をやめて地図へ。かえした星は持って帰る）/
                         back（図鑑・きがえ → 地図、地図・タイトル → ランチャー）/ lap（前の しゅう の地図を見る）/ next（つぎの しゅう が始まる場面のボタン）/
                         kuni（地図の国）/ stage（合戦えらび）/ flags / dress / wear（きがえの1つ）/ foe（図鑑の1まい）
@@ -31,7 +32,7 @@
   <div class="zb-field" id="field">
     <canvas id="cv"></canvas>
     <button class="zb-pause" type="button" data-kg-act="pause" aria-label="ひとやすみ"><i></i><i></i></button>
-    <!-- 必殺技：いきおいが満タンのときだけ出る（国を1つ取ってから。1合戦に2回まで） -->
+    <!-- 必殺技：いきおいが満タンのときだけ出る（1合戦目から。1合戦に2回まで。右上の いきおいの炎を押しても撃てる） -->
     <button class="zb-waza" type="button" data-kg-act="waza" id="waza"><i></i><b id="wazaL"></b></button>
     <!-- 結果の画面：まちがえた問題（きょうの なおし。shared/naoshi.js の一覧が入る） -->
     <div class="zb-nao" id="resNao"></div>
@@ -48,12 +49,16 @@
 
     <!-- 結果：場所と正解の数・かえした星と★・いちばん大きいこと1つ・小さい1行・つぎに もらえるもの・ボタン（ui.js。中身は result.js） -->
     <div class="zb-result" id="result">
-      <div class="zb-res-stage"><span id="resStage"></span><em id="resAcc"></em></div>
+      <div class="zb-res-stage"><span id="resStage"></span></div>
+      <!-- 正解の中身：一発 6・自分で直した 4 -->
+      <div class="zb-res-acc" id="resAcc"></div>
       <div class="zb-res-top">
         <div class="zb-res-stars"><span class="zb-star"></span><b id="resStars">0</b></div>
         <div class="zb-res-s3" id="resS3" data-n="0"><i></i><i></i><i></i><u class="zb-crown" id="resCrown"></u><u class="zb-odai" id="resOdai"></u></div>
       </div>
-      <div class="zb-res-head" id="resHead"><small id="resHeadS"></small><b id="resHeadB"></b></div>
+      <!-- つぎの★の条件（★3のときは空） -->
+      <div class="zb-res-may" id="resMay"></div>
+      <div class="zb-res-head" id="resHead"><canvas id="resGate"></canvas><small id="resHeadS"></small><b id="resHeadB"></b></div>
       <div class="zb-res-line" id="resLine"></div>
       <div class="zb-next" id="resNext"></div>
       <!-- 大きいボタン（id="retry"）は指のあるテンキーの位置。役（data-kg-act）は回によって変わる：retry つぎへ／again もう1回・もう1回ねらう／naoshi なおして とる／map 地図を見る -->
@@ -163,6 +168,7 @@
 <script src="text.js"></script>
 <script src="stages.js"></script>
 <script src="score.js"></script>
+<script src="strong.js"></script>
 <script src="meta.js"></script>
 <script src="sfx.js"></script>
 <script src="sfx-bgm.js"></script>
@@ -170,17 +176,20 @@
 <script src="art-chars.js"></script>
 <script src="art-boss.js"></script>
 <script src="art-foe.js"></script>
+<script src="art-rival.js"></script>
 <script src="art-bg.js"></script>
 <script src="art-map.js"></script>
 <script src="fx.js"></script>
 <script src="field.js"></script>
 <script src="lords.js"></script>
+<script src="rival.js"></script>
 <script src="rules.js"></script>
 <script src="render.js"></script>
 <script src="render-war.js"></script>
 <script src="render-hud.js"></script>
 <script src="render-x.js"></script>
 <script src="strike.js"></script>
+<script src="waza.js"></script>
 <script src="ui.js"></script>
 <script src="nao.js"></script>
 <script src="home.js"></script>
@@ -188,6 +197,7 @@
 <script src="lap.js"></script>
 <script src="plan.js"></script>
 <script src="war.js"></script>
+<script src="last.js"></script>
 <script src="game.js"></script>
 <script src="acts.js"></script>
 <script src="idle.js"></script>

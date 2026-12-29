@@ -49,9 +49,9 @@
   S.powOf = function (n) { return clamp((n - Tune.killMin) / (Tune.powFull - Tune.killMin), 0, 1); };
 
   // スタンプの言葉と絵。言葉は出題エンジンの word だけで決める（docs/spec-final.md 3章）。run = れんぞく正解の数・i = この合戦の何問目か（ふつうの正解の言いかえに使う）
-  //   best・again・fixed・hint・deep は、いつでも その言葉。ふつうの正解（ok・fast）と swift は、れんぞくの節目（5・10・15・20・25…）なら「10れんぞく！」
+  //   best・again・kin・fixed・hint・deep は、いつでも その言葉。ふつうの正解（ok・fast）と swift は、れんぞくの節目（5・10・15・20・25…）なら「10れんぞく！」
   // 戻り値 { key: text.js の鍵, n: 言葉に入れる数（無ければ 0）, style: 絵の種類, fancy: 節目か }
-  var W_STYLE = { best: 'stampS3', swift: 'stampS', fast: 'stampA', again: 'stampG', fixed: 'stampG', hint: 'stampG', deep: 'stampG' };
+  var W_STYLE = { best: 'stampS3', swift: 'stampS', fast: 'stampA', again: 'stampG', kin: 'stampG', fixed: 'stampG', hint: 'stampG', deep: 'stampG' };
   var OK_WORDS = 4;
   S.stamp = function (word, run, i) {
     var mile = run >= 5 && run % 5 === 0;
@@ -62,10 +62,11 @@
   };
 
   // 合戦の★3つ（正確さだけ。速さと量は おうかん）：★1 とりでを取った ／ ★2 はじめの1回で正解が 90% ／ ★3 95%（問題の少ない合戦は、まちがい1つまで）。
-  // d = { n: 解いた数, ok: はじめの1回で正解した数, won: とりでを取ったか }。needOk = つぎの★まで あと何問 正解が要ったか（★3なら 0）
+  // d = { n: 解いた数, ok: はじめの1回で正解した数, won: とりでを取ったか }。needOk = つぎの★まで あと何問 正解が要ったか（★3なら 0）。
+  // next / may = つぎの★の数と、この問題数なら まちがいが いくつまで だったか（結果の画面が「★2は まちがい 2つ まで」と言う）
   S.stars3 = function (d) {
     var n = Math.max(1, d.n | 0), ok = d.ok | 0, a2 = Math.ceil(Tune.star2Acc * n), a3 = n <= Tune.star3One ? n - 1 : Math.ceil(Tune.star3Acc * n), c = d.won === false ? 0 : ok >= a3 ? 3 : ok >= a2 ? 2 : 1;
-    return { count: c, gold: c === 3 && ok >= n, needOk: c === 3 ? 0 : c === 2 ? a3 - ok : Math.max(1, a2 - ok) };
+    return { count: c, gold: c === 3 && ok >= n, needOk: c === 3 ? 0 : c === 2 ? a3 - ok : Math.max(1, a2 - ok), next: c === 3 || c === 0 ? 0 : c + 1, may: c === 3 || c === 0 ? 0 : n - (c === 2 ? a3 : a2) };
   };
 
   // レベル（経験値＝かえした星の合計。開くのは見た目だけで、威力には影響しない）。

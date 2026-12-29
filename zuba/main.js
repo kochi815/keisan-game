@@ -1,5 +1,6 @@
 /*
  * ズバッと！ほしがえし — 起動（プレイヤー・フォント・絵の準備・ループ・テスト用のフック）
+ * ランチャーから来たとき（?from=launcher）は、タイトルを出さない：主人公えらびか 地図（はじめての子は 最初の合戦）から すぐ。音は 最初のタップで鳴りはじめる。
  * 画面の流れ：タイトル →（まだ主人公を えらんでいない子だけ：主人公えらび）→（はじめての子は そのまま最初の合戦／2回目からは 地図）→ 合戦 → 結果 →「つぎへ！・もう1回！」か「ちずへ」。
  * 重い準備は合戦のはじめの1フレームに集めない：
  *   - タイトルを出している間に、1フレームに1つずつ：合戦の大きさの背景（タイトルは全画面、合戦は左 61%）・武将の絵・よく出る文字
@@ -60,29 +61,35 @@
     R.prepare(s.w, s.h, stage.bg);
     R.later(function () { Art.label(ZB.T('battleGo'), 'banner'); Art.label(ZB.Text.stageName(stage), 'sub'); });
     R.later(function () { Art.warmBoss('gen', ZB.Stages.lookOf(stage)); ZB.Lords.warm(ZB.Stages.lookOf(stage)); });      // つぎのステージの総大将
+    warmRival(stage);
     if (warmed) { warmFoes(); return; }            // ここから下は1回だけ（ステージによらない絵）
     warmed = true;
     warmHero(); warmFoes();
-    // 一騎打ちの武将は、計算のしるしで色がちがう（acts.js の lookOf）。その学年で出る色を先に作る
-    (profile.grade >= 4 ? ['duelR', 'duelB', 'duelY', 'duelG', 'duelP'] : ['duelR', 'duelB', 'duelY']).forEach(function (k) { R.later(function () { Art.warmBoss('duel', k); ZB.Lords.warm(k); }); });
     R.later(ZB.Strike.warm);
     R.later(function () { Art.label(ZB.T('ikioi'), 'note'); Art.label(ZB.T('hudToBest'), 'note'); Art.label(ZB.T('pushBack'), 'timeGold'); Art.label(ZB.T('flagDown'), 'banner'); });
   }
 
   // 合戦をはじめる。音の準備（解錠・譜面の読み取り）を先に済ませ、合戦の開始は次のフレームに回す。
   // stageId を省くと、つぎに行く所（地図の道順。?stage= があれば そのステージ）
-  function begin(sound, stageId) {
+  // o = { strong: true } … 強敵の合戦
+  function begin(sound, stageId, o) {
     if (starting) return;
     starting = true;
     sound();
     Sfx.warm();
     // rAF 1回だと、タップと同じフレームの中で呼ばれる（入力の処理 → rAF の順）。2回で、確実に次のフレームへ
-    requestAnimationFrame(function () { requestAnimationFrame(function () { starting = false; G.startBattle(fixed ? null : stageId); }); });
+    requestAnimationFrame(function () { requestAnimationFrame(function () { starting = false; G.startBattle(fixed ? null : stageId, o); }); });
   }
   // 戦場が見えない場面（描かない）
   function onMap() { var sc = G.scene; return sc === 'home' || sc === 'flags' || sc === 'dress' || sc === 'pick' || !!KG.Naoshi.state(); }
   // 主人公の姿勢の絵を、1フレームに1枚ずつ先に作る（はじめて斬る・のけぞるフレームを長くしない）
-  function warmHero() { Art.POSES.forEach(function (p) { R.later(function () { Art.heroPose(p); }); }); if (Art.wear.p !== 'none') R.later(function () { Art.pet(Art.wear.p, false); Art.pet(Art.wear.p, true); }); }
+  function warmHero() { Art.POSES.forEach(function (p) { R.later(function () { Art.heroPose(p); }); }); ZB.Waza.warm().forEach(function (f) { R.later(f); }); if (Art.wear.p !== 'none') R.later(function () { Art.pet(Art.wear.p, false); Art.pet(Art.wear.p, true); }); }
+  // その国の 一騎打ちの相手と、大乱戦の ばんちょう
+  function warmRival(stage) {
+    var rv = ZB.Rivals.of(stage), look = rv.id + (G.X.save && (G.X.save.rival[rv.id] | 0) > 0 ? '+' : '');
+    R.later(function () { Art.warmBoss('duel', look); }); R.later(function () { ZB.Lords.warm(rv.id); });
+    if (stage.melee) R.later(function () { Art.warmBoss('duel', stage.n === 2 ? 'gen' : 'gen2'); });
+  }
   // 合戦に出てくる なかまと、もどってきそうな にげモクの絵も先に（出てきたフレームを長くしない）
   function warmFoes() {
     var ids = [];
@@ -118,12 +125,14 @@
       },
       next: function () { if (G.scene === 'result') begin(Sfx.retry, lastD ? lastD.target : null); },             // つぎへ
       again: function () { if (G.scene === 'result') begin(Sfx.retry, lastD ? lastD.stage : null); },              // 同じ合戦を もう1回
+      dare: function () { if (G.scene === 'result' && lastD) begin(Sfx.retry, ZB.Stages.get(lastD.stage).kuni + '3' + lapTail(lastD.stage), { strong: true }); },      // 強敵に いどむ（この国の）
       map: function () { if (G.scene === 'result' && !starting) { wearNow(); Sfx.page(); G.toHome(G.lastNews); G.lastNews = null; } },
       pause: G.pause,
       resume: G.resume,
       quit: function () { if (fixed) P.go('../index.html'); else G.quitBattle(); },                                // 合戦をやめて 地図へ
       leave: function () { if (G.scene === 'title' && !starting) P.go('../index.html'); },                         // タイトルから ランチャーへ（ちがう子のタイトルが開いていたとき）
     });
+    function lapTail(id) { var st = ZB.Stages.get(id); return st && st.lap > 1 ? '_' + st.lap : ''; }
     function enter() { if (G.X.save.battles > 0 && !fixed) { Sfx.enter(); G.toHome(null); } else begin(Sfx.start, null); }
     function picked(id) {
       if (G.scene !== 'pick') return;
@@ -136,6 +145,7 @@
     ZB.Touch.init(canvas);
     Home.init(profile, {
       go: function (stageId) { if (G.scene === 'home' && Meta.open(G.X.save, stageId)) begin(Sfx.go, stageId); },   // しゅつじん！
+      dare: function (kuni, lap) { if (G.scene === 'home' && ZB.Strong.open(G.X.save, kuni)) begin(Sfx.go, ZB.Stages.of(kuni, 3, lap).id, { strong: true }); },      // 強敵に いどむ
       back: function () { P.go('../index.html'); },                                                                // ランチャーへ
       picked: function (st) { prewarm(st); },                                                                      // えらんだ合戦の背景を先に作る
     });
@@ -150,24 +160,29 @@
       wearNow();
     };
     G.onHome = function (news, brought) { Home.show(news, brought); };
+    // もらったもの：空から落ちてきて、すぐ身につく（きがえの画面で もどせる）。おまけの色は、いっしょに身につく（別には言わない）
+    function giveGift(ups) {
+      var it = ups && ups[0];
+      if (!it) return;
+      wearLate = true;
+      ZB.Strike.prize({ k: it.k, id: it.id, name: ZB.Text.wearLong(it.k, it.id), spr: Art.prizeIcon(it.k, it.id, Art.color) }, function () {
+        wearNow();
+        if (it.k === 'w') ZB.Strike.fresh = ZB.Text.wearLong(it.k, it.id);             // つぎの合戦の最初の一撃で、武器の名前をもう1回 言う
+      });
+    }
+    G.onGift = function (d) { giveGift(d.news.unlocks); };       // 直して 取った：ごほうびも ここで
     G.onResult = function (d) {                                  // 結果の画面の間に、次のステージの絵を用意する
       lastD = d;
       var next = ZB.Stages.get(d.target), ups = (d.news && d.news.unlocks) || [];
       if (next && next !== G.X.stage) prewarm(next);
       // なかまになった相手が、名札つきで主人公のとなりに立つ。「きょうの なおし」の札が高いときは、札の上に見えるよう 奥に
-      var back = [0.5, 0.5, 0.4, 0.24][Math.min(3, d.nao ? d.nao.count() : 0)];
+      var back = [0.5, 0.5, 0.4, 0.24, 0.1, 0.02][Math.min(d.gate || d.main === 'take' || !ZB.Text.kid ? 5 : 3, d.nao ? d.nao.count() : 0)];
+      if (d.mateUp && !d.friends.length) F.runner('stand', 0.5, back, Art.label(d.mateUp.name, 'sign'), 0.1, d.mateUp.id);      // 育った なかまが、あたらしい姿で
       d.friends.slice(0, 2).forEach(function (f, i) { F.runner('stand', 0.56 - i * 0.26, back, Art.label(f.n, 'sign'), 0.1 + i * 0.12, f.c); });
-      // もらったもの：空から落ちてきて、すぐ身につく（きがえの画面で もどせる）。おまけの色は、いっしょに身につく（別には言わない）
-      if (ups.length) {
-        var it = ups[0];
-        wearLate = true;
-        ZB.Strike.prize({ k: it.k, id: it.id, name: ZB.Text.wearLong(it.k, it.id), spr: Art.prizeIcon(it.k, it.id, Art.color) }, function () {
-          wearNow();
-          if (it.k === 'w') ZB.Strike.fresh = ZB.Text.wearLong(it.k, it.id);             // つぎの合戦の最初の一撃で、武器の名前をもう1回 言う
-        });
-      }
+      giveGift(ups);
       if (d.perfect) ZB.Strike.perfect(ups.length ? 4 : 0.6, true);
     };
+    G.direct = P.query('from') !== 'launcher';
     G.init({ profile: profile, ui: UI, help: UI.help, rng: rng, stage: fixed });
     F.crowd(Tune.waveSize.van);
     Home.title();                                                // 2日目からは「きのうの つづき」と「きょうやること」
@@ -177,6 +192,8 @@
     P.onResume(function () { if (G.scene === 'title') Home.title(); else if (G.scene === 'home') Home.refresh(null); });
     window.addEventListener('pointerdown', G.touch, true);
     prewarm(stage0);
+    // ランチャーの大きいカードを押して来た：もう一度「タップして スタート」を押させない
+    if (!G.direct && !fixed) { P.tapGuard(300); R.later(function () { if (G.scene !== 'title') return; if (!G.X.save.hero) { G.setScene('pick'); ZB.Pick.show(picked); } else enter(); }); }
 
     var last = 0;
     P.loop(function (dt, now) {

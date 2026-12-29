@@ -1,0 +1,304 @@
+/*
+ * ほしのぼり — 画面いっぱいの「もらった！」（present.js）と、かざりを えらぶ画面（home.js の sheetDeco）。
+ */
+.nb-present {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 45;
+  display: none;
+  width: 100%;
+  height: 100%;
+  background: #1c2264;
+}
+
+.nb-present.nb-on {
+  display: block;
+}
+
+.nb-app[data-present="1"] .nb-side {
+  visibility: hidden;
+}
+
+.nb-present > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ボタンは、絵を見せてから（0.7秒） */
+.nb-pre-acts {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--kg-u) * 22 + var(--kg-safe-b));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 22);
+  width: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nb-present.nb-ready .nb-pre-acts {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.16s;
+}
+
+.nb-pre-acts .kg-btn {
+  min-width: calc(var(--kg-u) * 230);
+}
+
+.nb-present[data-kind="chara"] .nb-pre-acts {
+  bottom: calc(var(--kg-u) * 14 + var(--kg-safe-b));
+}
+
+.nb-pre-acts .kg-btn-small {
+  min-width: calc(var(--kg-u) * 120);
+  min-height: 64px;
+}
+
+/* つぎに もらえるもの（影と「つぎで！」） */
+.nb-pre-next,
+.nb-deco-next {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--kg-u) * 10);
+  box-sizing: border-box;
+  padding: calc(var(--kg-u) * 6) calc(var(--kg-u) * 18) calc(var(--kg-u) * 6) calc(var(--kg-u) * 8);
+  border-radius: calc(var(--kg-u) * 22);
+  white-space: nowrap;
+  color: #ffffff;
+  background: rgba(16, 22, 84, 0.72);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.28);
+}
+
+.nb-pre-next {
+  position: absolute;
+  right: calc(var(--kg-u) * 26 + var(--kg-safe-r));
+  bottom: calc(var(--kg-u) * 26 + var(--kg-safe-b));
+  visibility: hidden;
+}
+
+.nb-present.nb-ready .nb-pre-next.nb-on {
+  visibility: visible;
+}
+
+.nb-pre-next .nb-ico {
+  width: calc(var(--kg-u) * 70) !important;
+  height: calc(var(--kg-u) * 70) !important;
+  border-radius: calc(var(--kg-u) * 16);
+  background: rgba(190, 205, 255, 0.85);
+}
+
+.nb-pre-next small,
+.nb-pre-next b,
+.nb-deco-next small,
+.nb-deco-next b {
+  display: block;
+  font-weight: normal;
+  line-height: 1.25;
+}
+
+.nb-pre-next small {
+  font-size: calc(var(--kg-u) * 17);
+}
+
+.nb-pre-next b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 29);
+  color: #cfd8ff;
+}
+
+.nb-soon b {
+  color: #ffe066 !important;
+}
+
+.nb-pre-next.nb-soon,
+.nb-deco-next.nb-soon {
+  box-shadow: inset 0 0 0 4px #ffd84a;
+}
+
+/* ---------------------------------------------------------------- かざりを えらぶ画面 */
+.nb-app[data-scene="deco"] .nb-sheet,
+.nb-app[data-scene="deco"] .nb-tabs {
+  display: flex;
+}
+
+.nb-app[data-scene="deco"] .nb-side {
+  visibility: hidden;
+}
+
+.nb-app[data-scene="deco"] .nb-sheet-title {
+  display: none;
+}
+
+.nb-app[data-scene="deco"] #tabDeco {
+  color: var(--nb-ink);
+  background: #ffffff;
+  box-shadow: 0 4px 0 rgba(8, 11, 48, 0.5);
+}
+
+.nb-deco {
+  display: flex;
+  gap: calc(var(--kg-u) * 16);
+  height: 100%;
+}
+
+.nb-deco-me {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: calc(var(--kg-u) * 258);
+}
+
+.nb-deco-me canvas:first-child {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  max-height: calc(var(--kg-u) * 400);
+}
+
+.nb-deco-me > b {
+  font-size: calc(var(--kg-u) * 24);
+  font-weight: normal;
+}
+
+.nb-deco-next {
+  max-width: 100%;
+  margin-top: calc(var(--kg-u) * 8);
+}
+
+.nb-deco-next .nb-ico {
+  width: calc(var(--kg-u) * 56) !important;
+  height: calc(var(--kg-u) * 56) !important;
+  border-radius: calc(var(--kg-u) * 13);
+  background: rgba(190, 205, 255, 0.85);
+}
+
+.nb-deco-next small {
+  font-size: calc(var(--kg-u) * 14.5);
+}
+
+.nb-deco-next b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 23);
+  color: #cfd8ff;
+}
+
+.nb-deco-gem {
+  margin: calc(var(--kg-u) * 6) 0 0;
+  font-size: calc(var(--kg-u) * 13);
+  text-align: center;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.nb-deco-rows {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: calc(var(--kg-u) * 8);
+  min-width: 0;
+  max-height: calc(var(--kg-u) * 620);
+}
+
+.nb-deco-row {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nb-deco-row h3 {
+  margin: 0 0 calc(var(--kg-u) * 3);
+  font-size: calc(var(--kg-u) * 18);
+  font-weight: normal;
+  color: #ffe78f;
+}
+
+.nb-deco-grid {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: calc(var(--kg-u) * 7);
+}
+
+.nb-deco-row[data-n="9"] .nb-deco-grid {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+
+.nb-dcell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: calc(var(--kg-u) * 112);
+  padding: calc(var(--kg-u) * 7) 1px calc(var(--kg-u) * 4);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 15);
+  font-family: var(--kg-font);
+  color: var(--nb-ink);
+  background: linear-gradient(180deg, #ffffff 0%, #dbe6ff 100%);
+  box-shadow: 0 5px 0 rgba(8, 11, 48, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.9);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-dcell .nb-ico {
+  width: min(100%, calc(var(--kg-u) * 92)) !important;
+  margin: auto 0;
+  height: auto !important;
+}
+
+.nb-dcell span {
+  font-size: calc(var(--kg-u) * 13.5);
+  line-height: 1.16;
+  text-align: center;
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
+.nb-dcell .nb-long {
+  font-size: calc(var(--kg-u) * 10.5);
+}
+
+.nb-dcell.nb-cur {
+  background: linear-gradient(180deg, #fffbe0 0%, #ffe38a 100%);
+  box-shadow: 0 5px 0 rgba(8, 11, 48, 0.5), 0 0 0 4px #ffd23e, 0 0 calc(var(--kg-u) * 16) rgba(255, 220, 110, 0.8);
+}
+
+.nb-dcell.nb-lock {
+  color: #cfd8ff;
+  background: rgba(150, 168, 236, 0.5);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.2);
+}
+
+.nb-dcell.nb-soonest {
+  color: #ffe066;
+  box-shadow: inset 0 0 0 4px #ffd84a;
+}
+
+.nb-dcell.nb-soonest span {
+  font-size: calc(var(--kg-u) * 16);
+}
+
+.nb-dcell.kg-pressed {
+  transform: translateY(3px);
+}
+
+.nb-dnone {
+  width: calc(var(--kg-u) * 40);
+  height: calc(var(--kg-u) * 40);
+  margin: auto;
+  box-sizing: border-box;
+  border: calc(var(--kg-u) * 6) solid #a9b6e0;
+  border-radius: 50%;
+}
+

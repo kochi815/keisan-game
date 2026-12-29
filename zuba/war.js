@@ -1,15 +1,18 @@
 /*
- * ズバッと！ほしがえし — たたかいの張り（群れが へっていくこと・前線・はた3本・突撃と大技・つばぜり合い・必殺技）
+ * ズバッと！ほしがえし — たたかいの張り（群れが へっていくこと・敵の「1歩」・はた・来るぞ・つばぜり合い・必殺技）
  * 数の決まりだけ（絵は field.js / render-war.js / strike.js、音は sfx.js）。tools/sim-zuba.js も このファイルをそのまま回す。
+ * はたが1本になったとき・0本の「さいごの しょうぶ」は last.js、「強敵」の決まりは strong.js。
  *
- * 子どもが覚えるのは3つだけ：切ると 敵が ほんとうに へる ／ 敵は はたを たおしに来る ／ 来るぞ（赤い）の間に答えると はねかえす。
+ * 子どもが覚えるのは3つだけ：切ると 敵が ほんとうに へる ／ まちがえると 敵が1歩 来る ／ 来るぞ（赤い輪）の間に答えると はねかえす。
  *   群れ（wave）… 1つの かたまり。補充しない。正解1つで 1/hits ずつ へって、からっぽになると「そうくずれ」。
  *                  すこし地面だけの間があって、つぎの群れが走りこむ。hits は その子の1発の間隔から（1つの群れ＝約 15 秒）
- *   前線（B.front 0〜1）… その子の「ふだんの時間」（par.usual）で frontIn だけ進む。きれいな正解で push だけ押し返す
- *   来るぞ（B.threat）… 突撃（charge）・大技（boss）・前線が はたの手前まで来た（front）。仕組みは1つ：
- *                  ms のうちに答える → はねかえす（一撃が大きくなる）／間に合わない → はたが1本たおれる（のけぞり・いきおい1段ダウン）。3本ともたおれても合戦は続く
- *   重い問題（par.heavy）の間は、前線も「来るぞ」も止まる。かわりに つばぜり合い（c.clash）：待っている間も戦っていて、正しい1字ごとに押す
- *   同じ問題で2回目が来るのは againMs あと。ヒントを自分で押した問題では、答えるまで敵が待つ
+ *   1歩（B.step 0/1）… 時計では動かない緊張。まちがえた問題1つで 敵が はたの手前まで来る（1）。そこで もう1つ まちがえると はたが1本たおれる。
+ *                  つづけて tune.step.back 問 一発で解くか、群れ（相手）を たおすと、もとの所へ下がる（0）。考えている間は いつまでも待つ。
+ *                  小2と ゆっくりな子は、1合戦に何回か、まちがえても 自分で直せば「ふみとどまった！」（B.kept）。上手な子（本気度）と 武将の前では、1つの まちがいで はたが1本（B.edge）
+ *   来るぞ（B.threat）… 突撃（charge）・大技（boss）。急かしてよい問題（par.calm でも heavy でもない・復習でも弱点でもない・助けが出ていない・前の問題をまちがえていない）だけ。
+ *                  時間は 出題エンジンの par.fair（その子の実力が物差し。掛け直さない）。ms のうちに答える → はねかえす／間に合わない → はたが1本。
+ *                  同じ問題で まちがえた・ヒントを押した → 輪は青くなって「まってるよ」。そのあと自分で解ければ はねかえしたことになる
+ *   考える問題（heavy・calm）の間は つばぜり合い（c.clash）：待っている間も戦っていて、正しい1字ごとに押す
  */
 (function () {
   'use strict';
@@ -21,194 +24,263 @@
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function horde(ph) { return ph === 'saki' || ph === 'van' || ph === 'melee'; }
   W.horde = horde;
+  function word(key, style) { return ZB.Art.label(T(key), style); }
 
-  // ------------------------------------------------------------ 合戦のはじめ
+  // ------------------------------------------------------------ 合戦のはじめ（heat = 本気度 0〜3。出題エンジンの begin の返事）
   W.begin = function (B) {
-    var n = X.save.battles | 0, a;
-    B.flags = Tune.flags;
+    var n = X.save.battles | 0, a, R = Tune.ring, h = B.heat | 0;
     B.speed = B.slow ? 'slow' : B.kidPace > 0 && B.kidPace < Tune.paceFast ? 'fast' : 'mid';
-    a = n < 2 ? Tune.threats.first : n < Tune.laterFrom ? Tune.threats.early : Tune.threats.later;
+    B.maxFlags = B.strong ? Tune.strong.flags : n < 3 ? Tune.flags : Math.min(Tune.flags, Tune.heatFlags[h]);
+    B.flags = B.maxFlags;
+    // 1歩の きびしさ：edge 0 まちがい2つで はたが1本／1 武将・大将の前では まちがい1つで1本／2 いつでも1つで1本（本気の敵）。kept = 自分で直せば ふみとどまれる回数
+    a = Tune.step[G.gradeKey()];
+    B.edge = B.strong ? 2 : n < a.from ? 0 : h >= a.all ? 2 : h >= a.boss && B.speed !== 'slow' ? 1 : 0;      // はじめの日の3合戦は、いつも やさしいまま（「敵が 本気を出した！」と言ってから きびしくする）
+    B.kept = B.speed === 'slow' ? Tune.step.slowSave : a.save;
+    a = n < 1 ? R.first : n < 3 ? R.early : R.later;
     B.due = { van: a.van | 0, duel: a.duel | 0, melee: a.melee | 0, gen: a.gen | 0 };       // この幕で、まだ来る突撃・大技の数
-    if (B.speed === 'fast' && n >= 2) B.due.melee++;
-    if (n >= Tune.laterFrom && X.stage.n === 3) B.due.gen++;
+    if (n >= 3 && h >= R.heatMore) B.due.melee++;
+    if (n >= R.castleFrom && X.stage.n === 3) B.due.gen++;
+    if (B.strong) { B.due.melee++; B.due.duel = 1; B.due.gen = 2; }
     B.chargeAt = 1 + Math.floor(X.rng() * (B.speed === 'slow' ? 2 : 3));      // 群れに何発入れたら 突撃してくるか（毎回 同じ所で来ない）
     B.gap = 0;                   // つぎの「来るぞ」まで、軽い問題をあと何問はさむか
+    B.chain = 0;                 // 強敵の大技は2連続：のこり
+    B.after = false;             // 直前の問題を まちがえた・助けが出た（つぎの1問では「来るぞ」を出さない）
+    B.warned = false;
+    B.step = 0; B.good = 0;      // 敵の1歩・それからの つづけて一発
     B.threat = null; B.wave = null;
-    B.war = { n: 0, won: 0, lost: 0, up: 0 };      // 来た数・はねかえした数・はたを取られた数・もどした数
+    B.war = { n: 0, won: 0, lost: 0, up: 0, steps: 0, held: 0 };      // 来た数・はねかえした数・たおれた はた・もどった はた・敵の1歩・ふみとどまった数
     B.waza = { ready: false, shown: false, want: 0, n: 0, at: -99 };
     B.quiet = B.plan.odd === 'yoru';               // 夜の見回り：先陣の敵は ねている
     B.beats = [];                // 1発の間隔（つぎの合戦の群れの大きさを決める）
-    F.flags(B.flags);
+    F.flags(B.flags, false, B.maxFlags);
   };
 
   // ------------------------------------------------------------ 群れ
   // 群れ1つを何発で からっぽにするか
   function hitsOf() { var b = X.save.beat > 0 ? X.save.beat : Tune.beat0; return clamp(Math.round(Tune.waveSecs / b), Tune.waveHits[0], Tune.waveHits[1]); }
-  // つぎの群れ。wait = 走りこむまでの ms（からっぽの地面を見せる間）
-  W.wave = function (kind, wait) {
+  // つぎの群れ。wait = 走りこむまでの ms（からっぽの地面を見せる間）。hits を省くと、その子の1発の間隔から
+  W.wave = function (kind, wait, hits) {
     var B = X.B, now = performance.now();
-    B.wave = { kind: kind, left: 1, hits: kind === 'saki' ? Tune.sakiHits : hitsOf() + (kind === 'melee' ? 1 : 0), size: Tune.waveSize[kind], at: now + (wait || 0), on: false, n: 0 };
-    B.front = 0;
+    B.wave = { kind: kind, left: 1, hits: hits || (kind === 'saki' ? Tune.sakiHits : hitsOf()), size: Math.round(Tune.waveSize[kind] * Tune.heatSize[B.strong ? 3 : B.heat | 0]), at: now + (wait || 0), on: false, n: 0 };
+    B.front = 0; B.step = 0; B.good = 0;
     if (!(wait > 0)) arrive(B);
   };
   function arrive(B) {
     var w = B.wave;
     if (!w || w.on) return;
-    w.on = true;
+    w.on = true; w.onAt = performance.now();
     B.front = B.quiet ? 0 : Tune.front0;
     F.waveIn(w.size, { kind: w.kind, sleep: B.quiet });
     Sfx.waveIn(w.kind === 'saki' ? 0 : w.kind === 'melee' ? 2 : 1);
     G.log('wave', { kind: w.kind, hits: w.hits });
   }
   // 正解1つぶん へらす。戻り値 { cut: 絵で飛ばす数, goal: のこる数, clear: からっぽになったか }
-  W.cut = function (rank, copied, parry, all, k) {
+  W.cut = function (rank, copied, parry, all) {
     var B = X.B, w = B.wave, d, was, q;
     if (!w) return { cut: 0, goal: 0, clear: false };
     arrive(B);                   // まだ走りこむ前に つぎの正解が来た（速い子）：待たせずに入ってくる
     was = w.left;
     d = copied ? Tune.waveCut.copy : Tune.waveCut[rank || 'none'] * (parry ? Tune.waveCut.parry : 1);
-    w.left -= k || d / w.hits;
+    w.left -= d / w.hits;
     w.n++;
     if (all || w.left <= 0.35 / w.hits) w.left = 0;        // さいごの数ひきだけ のこさない
     q = Math.round(w.size * was) - Math.round(w.size * w.left);
     return { cut: Math.max(1, q), goal: Math.round(w.size * w.left), clear: w.left <= 0 };
   };
 
-  // この合戦の「来るぞ」は もう十分（大将の大技のぶんは とっておく）。自分で解けていない子（でたらめ・写してばかり）には、かかわらず来る
-  function full(B) { return B.war.n + (B.phase === 'gen' ? 0 : B.due.gen | 0) >= Tune.threatCap && B.own >= 0.5 * B.n; }
+  // ------------------------------------------------------------ 敵の1歩（時計では動かない）
+  // 歩が効く場面か：群れ・一騎打ち・総大将の連撃と おしあい。にげモク・流星タイム・とどめ・さいごの しょうぶ では動かない
+  function stepping(B, c) { return !c.nige && !c.lost && !B.quiet && !(B.firstEver && B.asked <= 5) && (c.phase === 'duel' || horde(c.phase) || (c.phase === 'gen' && c.step <= B.gen.combo)) && B.flags > 0; }
+  // 生まれてはじめての合戦の はじめの5問では 動かない。まちがえた（打ちすべりは入らない。game.js の missSettle）
+  W.trouble = function (c, now, soft) {
+    var B = X.B;
+    B.good = 0;
+    if (c.stepped || !stepping(B, c)) return;
+    c.stepped = true;
+    if (!B.step && !(B.edge > 1 || (B.edge > 0 && !horde(c.phase)))) { forward(B); return; }
+    if (soft) return;
+    if (B.kept > 0) { c.risk = true; B.kept--; F.risk(true); return; }      // はたが かたむく：自分で直せば ふみとどまる（1合戦に step.save 回まで）
+    land(c, now, 'step');
+  };
+  function forward(B) {
+    B.step = 1; B.war.steps++;
+    F.stepIn(1);
+    Sfx.stepIn();
+    // 知らせは1合戦に1回。輪が青くなって「まってるよ」と言っている間は出さない（待つと言ってすぐ 赤い字で おどかさない）：つぎの1歩で言う
+    if (!B.warned && !B.firstEver && B.flags > 1 && !B.threat) { B.warned = true; Fx.text('num', word('stepWarn', 'warn'), F.W * 0.5, F.H * (Fx.banner ? 0.38 : 0.26), { k: 0.8, d: 1.2 }); }
+    G.log('step', { n: B.war.steps, flags: B.flags });
+  }
+  function backward(B) { B.step = 0; B.good = 0; F.stepIn(0); }
+  // 解き終わった：写した・自分で直した・一発
+  function settle(c, right, copied, now) {
+    var B = X.B, on = stepping(B, c);
+    if (c.risk) {
+      F.risk(false);
+      if (copied) { land(null, now, 'step'); return ''; }
+      B.war.held++; B.good = 0;
+      G.log('held', { flags: B.flags });
+      return 'held';
+    }
+    if (!on) return '';
+    if (copied) { if (!c.stepped) { c.stepped = true; forward(B); } return ''; }
+    if (right && B.step && ++B.good >= Tune.step.back) backward(B);
+    return '';
+  }
+  // 相手が いなくなった（群れが からっぽ・武将が たおれた・幕が変わった）
+  W.clearStep = function () { var B = X.B; if (B.step) F.stepIn(0); B.step = 0; B.good = 0; };
 
-  // でたらめ打ち：答えを見せてもらった式を3回以上まちがえていて、この合戦の半分も自分で解けていない（まじめに苦戦している子は ここに来ない）
-  function mashing(c) { var B = X.B; return !c.nige && X.help.level >= 3 && c.judge.misses >= Tune.mashMiss && B.own < 0.5 * B.n; }
+  // ------------------------------------------------------------ 来るぞ
+  // この問題を 急かしてよいか（docs/spec-final2.md 2.4・3.3）
+  W.mayRush = function (c) { var p = c.p; return !c.par.calm && !c.par.heavy && !p.review && !p.weak && !p.kin && !c.nige && !c.mid; };
+  function full(B) { return B.war.n + (B.phase === 'gen' ? 0 : B.due.gen | 0) >= Tune.threatCap + (B.strong ? 2 : 0); }
 
-  // ------------------------------------------------------------ 問題が出た
   W.present = function (c, now) {
-    var B = X.B, light = !c.par.heavy && !c.p.review && !c.nige, h = horde(B.phase), due = B.phase === 'saki' ? 0 : B.due[B.phase] | 0, g = B.gen, combo = B.phase === 'gen' && c.step < g.combo;
+    var B = X.B, h = horde(B.phase), g = B.gen, combo = B.phase === 'gen' && c.step < g.combo, due = B.phase === 'saki' || B.phase === 'last' ? 0 : B.due[B.phase] | 0, light = W.mayRush(c);
     c.light = light;
-    c.pressed = light && h && !B.quiet && !(B.rally > 0) && !B.calmQ;
-    c.clash = !!c.par.heavy && !c.nige && (h || B.phase === 'duel' || (B.phase === 'gen' && c.step <= g.combo));
-    c.againAt = 0;
+    c.pressed = light && h && !B.quiet && !(B.rally > 0) && !B.calmQ && !B.after;      // 群れが 足ぶみして じりじり寄る（見た目だけ。はたまでは来ない）
+    c.clash = !c.nige && !c.mid && !!c.par.heavy && (h || B.phase === 'duel' || (B.phase === 'gen' && c.step <= g.combo));
     B.calmQ = false;
     F.clash(c.clash ? (h ? 'guard' : 'boss') : '');
-    if (due <= 0 && B.phase === 'gen' && combo && c.step >= 1 && B.flags > 0 && B.own < 0.5 * B.n) due = B.due.gen = 1;      // 写してばかりだと、大将が強気になる
-    if (B.gap > 0 && B.own >= 0.5 * B.n) { if (light) B.gap--; return; }
-    // 「来るぞ」：軽い問題だけ。先陣・大乱戦は 群れに1〜3発入れてから、一騎打ちは2問目、総大将は連撃の2発目から
-    if (!light || due <= 0 || B.asked <= 2 || (h && full(B))) return;
-    if (h ? c.pressed && B.wave && B.wave.n >= B.chargeAt : B.phase === 'duel' ? B.duel.made && B.duel.left < B.duel.total : combo && c.step >= 1) {
+    if (!light || B.after || B.rally > 0 || B.lastDue || B.flags <= 0) return;
+    if (B.chain > 0 && B.phase === 'gen' && combo) { B.chain--; start(c, 'boss', now); return; }      // 強敵：はねかえした すぐ次に もう1発
+    if (B.gap > 0) { B.gap--; return; }
+    if (due <= 0 || B.asked <= 2 || (h && full(B))) return;
+    if (h ? B.wave && B.wave.on && B.wave.n >= B.chargeAt && !B.quiet && now - B.wave.onAt > Tune.ring.calm : B.phase === 'duel' ? B.duel.made && B.duel.left < B.duel.total : combo && c.step >= 1) {
       B.due[B.phase]--;
-      B.gap = h ? (B.speed === 'slow' ? 2 : 3) : 1; B.chargeAt = 1 + Math.floor(X.rng() * (B.speed === 'slow' ? 2 : 3));      // ゆっくりな子は 1合戦の問数が少ない：間を1問つめる
+      B.gap = h ? (B.speed === 'slow' ? 2 : 3) : 1; B.chargeAt = 1 + Math.floor(X.rng() * (B.speed === 'slow' ? 2 : 3));
+      if (B.strong && B.phase === 'gen') { B.chain = Tune.strong.chain - 1; B.gap = 0; }
       start(c, h ? 'charge' : 'boss', now);
     }
   };
-  function start(c, kind, now, ms) {
-    var B = X.B, first = X.save.battles < 2, k = Tune.threatK[first ? 'first' : B.speed];
-    ms = ms || Math.min(Tune.threatMax, Math.max(Tune.threatMin[first ? 'slow' : B.speed], c.par.usual * k));
-    B.threat = { kind: kind, t0: now, ms: ms, f0: B.front, beatAt: now + 600, wait: false };
+  function start(c, kind, now) {
+    var B = X.B, first = !X.save.ringN, ms = c.par.fair * (first ? Tune.ring.firstK : 1);
+    X.save.ringN = (X.save.ringN | 0) + 1;                      // はじめての輪は見本：長めに
+    B.threat = { kind: kind, t0: now, ms: ms, f0: B.front, beatAt: now + 600, wait: false, two: B.chain > 0 && kind === 'boss' };
     B.war.n++;
     c.timed = true;
     X.ui.threat(ms);             // 式の上に「来るまでの時間」の線（ふだんは出ていない）
     F.threat(kind, ms / 1000);
     Sfx.threat(kind);
-    // はじめての大技は、やることを言葉で1回だけ
-    if (kind === 'boss' && !X.save.oowaza) { X.save.oowaza = 1; Fx.setBanner(ZB.Art.label(T('oowaza'), 'banner'), ZB.Art.label(T('oowazaSub'), 'sub'), 1.7); }
-    else if (kind !== 'front') Fx.text('num', ZB.Art.label(T(kind === 'boss' ? 'oowaza' : 'charge'), 'warn'), F.W * 0.5, F.H * (kind === 'boss' ? 0.3 : Fx.banner ? 0.38 : 0.2), { k: 1, d: 1.1 });      // 総大将の名札（上から 0.17 まで）に重ねない
-    G.log('danger', { n: B.war.n, kind: kind, ms: Math.round(ms), front: Math.round(B.front * 100) / 100 });
+    // やることを言葉で：はじめての輪と、強敵の 2れんぱつ。あとは小さく
+    if (first) Fx.setBanner(word(kind === 'boss' ? 'oowaza' : 'charge', 'banner'), word('parryGo', 'sub'), 1.7);
+    else Fx.text('num', word(B.threat.two ? 'oowaza2' : kind === 'boss' ? 'oowaza' : 'charge', 'warn'), F.W * 0.5, F.H * (kind === 'boss' ? 0.3 : Fx.banner ? 0.38 : 0.2), { k: 1, d: 1.1 });      // 総大将の名札（上から 0.17 まで）に重ねない
+    G.log('danger', { n: B.war.n, kind: kind, ms: Math.round(ms), key: c.p.key });
   }
   function clear() { var B = X.B; B.threat = null; F.threat('', 0); X.ui.threat(0); }
   W.calm = function () { if (X.B && X.B.threat) clear(); };
+  // 同じ問題で まちがえた・ヒントを押した・考え方が出た：輪は止まって青くなる（「まってるよ」）。答えが出たら 静かに消える
+  W.hold = function (lv) {
+    var th = X.B && X.B.threat;
+    if (!th) return;
+    if (lv >= 3) { clear(); return; }
+    if (th.wait) return;
+    th.wait = true; X.ui.threat(-1); F.threatWait(); Sfx.threatWait();
+    Fx.text('num', word('waiting', 'wait'), F.W * 0.5, F.H * (th.kind === 'boss' ? 0.3 : 0.22), { k: 1, d: 1.6 });
+    G.log('hold', { kind: th.kind });
+  };
 
-  // 間に合わなかった：はたが1本たおれる。主人公がのけぞって、いきおいが1段下がる。敵は 勝ちほこって いちど さがる
-  function land(c, now) {
-    var B = X.B, kind = B.threat.kind, had = B.flags > 0;
-    clear();
+  // 間に合わなかった・はたの手前で まちがえた：はたが1本たおれる。主人公がのけぞって、いきおいが1段下がる。敵は 勝ちほこって いちど さがる
+  function land(c, now, why) {
+    var B = X.B, kind = why || B.threat.kind;
+    if (B.threat) clear();
+    F.risk(false);
+    B.step = 0; B.good = 0; B.chain = 0; F.stepIn(0);
     if (B.flags > 0 && ZB.Acts.friendGuard()) {     // なかまが 受けとめてくれた：はたは たおれない（1合戦に1回）
-      B.front = Tune.front0; F.startle(1); if (c) { c.pressed = c.timed = false; c.againAt = now + Tune.againMs; c.lost = true; }
+      B.front = Tune.front0; F.startle(1); if (c) { c.pressed = c.timed = false; c.lost = true; }
       return;
     }
     B.war.lost++;
-    if (B.flags > 0) { B.flags--; F.flags(B.flags); }
+    if (B.flags > 0) { B.flags--; F.flags(B.flags, false, B.maxFlags); }
     B.front = Tune.front0;
     G.dropIkioi();
     F.struck(kind);
     Sfx.flagDown();
-    Fx.setBanner(ZB.Art.label(T(had ? 'flagDown' : 'ouch'), 'banner'), ZB.Art.label(T('flagLeft', B.flags), 'sub'), 1.1);
-    if (c) { c.pressed = c.timed = false; c.againAt = now + Tune.againMs; c.lost = true; }
+    if (c) { c.pressed = c.timed = false; c.lost = true; }
+    B.gap = Math.max(B.gap, 2);
     G.log('flag', { left: B.flags, kind: kind });
+    ZB.Last.flagDown(kind);
   }
 
   // ------------------------------------------------------------ 毎フレーム（打っている問題 c がある間）
   W.tick = function (dt, now, c) {
-    var B = X.B, th = B.threat, open = !!c && !c.done, wait, k, w = B.wave;
-    if (w && !w.on && now >= w.at) arrive(B);
+    var B = X.B, th = B.threat, open = !!c && !c.done, k, w = B.wave;
+    if (w && !w.on && now >= w.at && B.phase !== 'last') arrive(B);
     if (!open) return;
     // 武将・総大将が相手：すぐ答えが出ないときは、軽い問題でも つばぜり合いに（向かい合って立っているだけ、にしない）
-    if (!th && !c.clash && !c.nige && now - c.shownAt >= Tune.clashAfter && F.boss && ((B.phase === 'duel' && B.duel.made) || (B.phase === 'gen' && c.step <= B.gen.combo))) { c.clash = true; F.clash('boss'); }
-    if (c.nige && !c.clash && now - c.shownAt >= Tune.clashAfter * 1.4) { c.clash = true; F.nigeClash(); }
-    wait = c.hintAsked;                            // 自分でヒントを押した：敵も待つ
+    if (!th && !c.clash && !c.nige && !c.mid && now - c.shownAt >= Tune.clashAfter && F.boss && (B.phase === 'last' || (B.phase === 'duel' && B.duel.made) || (B.phase === 'gen' && c.step <= B.gen.combo))) { c.clash = true; F.clash('boss'); }
+    // 群れの幕の 急かさない問題：しばらく考えていたら、群れから がんこものが とび出してくる（すぐ解ける子には出ない。毎回 同じ絵にしない）
+    if (!th && !c.clash && !c.light && !c.nige && !c.mid && horde(B.phase) && w && w.on && w.left > 0 && now - c.shownAt >= Tune.clashHorde) { c.clash = true; F.clash('guard'); }
+    if ((c.nige || c.mid) && !c.clash && now - c.shownAt >= Tune.clashAfter * 1.4) { c.clash = true; if (c.nige) F.nigeClash(); else F.clash('boss'); }
     if (th) {
-      if (wait) { th.t0 += dt * 1000; if (!th.wait) { th.wait = true; X.ui.threat(-1); } } else {
-        k = clamp((now - th.t0) / th.ms, 0, 1);
-        F.threatK = k;
-        // 突撃：いきなり はたの手前まで走ってきて、そこから じりじり。前線：いまの所から そのまま
-        if (th.kind !== 'boss') B.front = th.kind === 'charge' ? Math.max(B.front, k < 0.12 ? th.f0 + (Tune.dangerAt - th.f0) * k / 0.12 : Tune.dangerAt + (1 - Tune.dangerAt) * (k - 0.12) / 0.88) : th.f0 + (1 - th.f0) * k;
-        if (now >= th.beatAt) { th.beatAt = now + Math.max(260, 620 - 380 * k); Sfx.threatBeat(k); }
-        if (k >= 1) land(c, now);
-      }
+      if (th.wait) return;
+      k = clamp((now - th.t0) / th.ms, 0, 1);
+      F.threatK = k;
+      // 突撃：いきなり はたの手前まで走ってきて、そこから じりじり
+      if (th.kind !== 'boss') B.front = Math.max(B.front, k < 0.12 ? th.f0 + (Tune.dangerAt - th.f0) * k / 0.12 : Tune.dangerAt + (1 - Tune.dangerAt) * (k - 0.12) / 0.88);
+      if (now >= th.beatAt) { th.beatAt = now + Math.max(260, 620 - 380 * k); Sfx.threatBeat(k); }
+      // 輪が しまりきっても、すこしだけ待つ（grace）：0.02 秒おくれの正解で はたを たおさない。打っている途中なら、その字のあと typing ms まで（graceMax まで）
+      if (k >= 1 && now - th.t0 - th.ms >= (c.judge.count > 0 ? clamp(c.idleFrom + Tune.ring.typing - th.t0 - th.ms, Tune.ring.grace, Tune.ring.graceMax) : Tune.ring.grace)) land(c, now);
       return;
     }
-    if (c.pressed && !wait && B.wave && B.wave.on) {
-      B.front += Tune.frontIn * dt * 1000 / Math.max(900, c.par.usual);
-      if (now - B.t0 < Tune.quietMs || ((B.asked <= 2 || full(B)) && now - c.shownAt < 2.5 * c.par.usual)) B.front = Math.min(B.front, Tune.dangerAt - 0.04);
-      if (B.front >= Tune.dangerAt) start(c, 'front', now, Math.max(Tune.threatMin[B.speed] * 0.8, (1 - Tune.dangerAt) / Tune.frontIn * c.par.usual * 0.8));
-    } else if (!c.lost && !wait && B.flags > 0 && mashing(c) && (horde(B.phase) ? B.wave && B.wave.on : B.phase === 'duel' ? B.duel.made : B.phase === 'gen' && c.step <= B.gen.combo)) {
-      start(c, horde(B.phase) ? 'charge' : 'boss', now, Tune.threatMin.slow);      // 答えが出ているのに でたらめに たたいている：重い問題でも 敵は待たない
-    } else if (c.againAt && now >= c.againAt && !wait) {   // ほうっておかれている：もう一度来る
-      c.againAt = 0;
-      start(c, horde(B.phase) ? 'charge' : 'boss', now);
-    }
+    if (!horde(B.phase)) return;
+    // 群れの先頭：1歩 来ていれば はたの手前。そうでなければ、急かしてよい問題の間だけ 足ぶみして 少し寄る
+    if (B.step) B.front += (Tune.step.at - B.front) * Math.min(1, dt * 7);
+    else if (c.pressed && w && w.on && B.front < Tune.front0 + Tune.creep) B.front += Tune.creep * dt * 1000 / Math.max(900, c.par.usual);
   };
 
-  W.miss = function (c) { var B = X.B; if (c.pressed && !B.threat && B.wave && B.wave.on) B.front = Math.min(Tune.dangerAt, B.front + Tune.missStep); };
-
-  // 正解した瞬間：来ていた突撃・大技を はねかえしたか。前線を押し返す。戻り値 true ＝ はねかえした
-  W.solve = function (c, rank, clean, copied, now) {
-    var B = X.B, th = B.threat, parry = false;
+  // 正解した瞬間：来ていた突撃・大技を はねかえしたか。敵を押し返す。戻り値 { parry: はねかえした, held: ふみとどまった }
+  W.solve = function (c, rank, clean, right, copied, now) {
+    var B = X.B, th = B.threat, parry = false, held;
     if (th) {
-      if (copied) land(null, now);                 // 答えを写している間に、来てしまった
-      else { parry = true; clear(); B.war.won++; G.log('pushback', { kind: th.kind, left: Math.round(th.ms - (now - th.t0)) }); }
+      if (copied) clear();
+      else { parry = true; clear(); B.war.won++; G.log('pushback', { kind: th.kind, left: th.wait ? 0 : Math.max(0, Math.round(th.ms - (now - th.t0))), wait: th.wait }); }
     }
-    if (parry) B.front = Math.min(B.front, 0.12);
-    else if (copied) { if (W.horde(c.phase) && c.light && !c.lost) B.front += Tune.copyStep; } else B.front -= c.pressed ? Tune.push[clean ? rank || 'A' : 'none'] : Tune.pushStep;
-    B.front = clamp(B.front, 0, 1);
-    return parry;
+    held = settle(c, right, copied, now) === 'held';
+    if (parry && right && B.step) backward(B);
+    if (parry && !right) B.chain = 0;
+    B.front = parry ? Math.min(B.front, 0.12) : copied ? B.front : clamp(B.front - (right ? Tune.push[rank || 'A'] : Tune.push.none), 0, 1);
+    B.after = !right;
+    return { parry: parry, held: held };
   };
-  // れんぞく正解で、はたが1本もどる
+  // れんぞく正解で、はたが1本もどる（1本のときの「ぎゃくてん」は last.js）
   W.streak = function (run) {
     var B = X.B;
-    if (run > 0 && run % Tune.flagRun === 0 && B.flags < Tune.flags) { B.flags++; B.war.up++; F.flags(B.flags, true); Sfx.flagUp(); G.log('flagup', { left: B.flags }); return true; }
+    if (run > 0 && run % Tune.flagRun === 0 && B.flags > 1 && B.flags < B.maxFlags) { W.flagUp(); return true; }
     return false;
   };
+  W.flagUp = function () { var B = X.B; B.flags = Math.min(B.maxFlags, B.flags + 1); B.war.up++; F.flags(B.flags, true, B.maxFlags); Sfx.flagUp(); G.log('flagup', { left: B.flags }); };
 
-  // ------------------------------------------------------------ 必殺技：いきおいが満タンのとき、すきな時に撃てる
+  // ------------------------------------------------------------ 必殺技：いきおいが満タンのとき、すきな時に撃てる（1合戦目から。1合戦に2回まで）
   W.charge = function () {       // 正解のたびに：ためられるか
-    var B = X.B, z = B.waza, on = !!(X.save.took && Object.keys(X.save.took).length) || X.save.lap >= 2;
-    if (!on || z.ready || z.n >= Tune.waza.max || B.ikioi < 4 || B.n - z.at < Tune.waza.run) return;
+    var B = X.B, z = B.waza, first;
+    if (z.ready || z.n >= Tune.waza.max || B.ikioi < 4 || B.n - z.at < Tune.waza.run) return;
     z.ready = z.shown = true; z.want = 0; X.ui.waza(true); Sfx.wazaReady();
-    G.log('waza', { state: 'ready' });
+    first = !X.save.wazaN;
+    if (first && B.phase !== 'fin') Fx.setBanner(word('wazaFull', 'bannerGold'), word('wazaPush', 'sub'), 1.6);      // はじめて満タンになったとき 1回だけ
+    G.log('waza', { state: 'ready', first: first });
   };
-  W.canWaza = function () { var B = X.B, c = X.cur; return !!B && B.waza.ready && G.scene === 'play' && !KG.Platform.paused && (horde(B.phase) || (B.phase === 'rush' && B.rush.on && !B.rush.last) || (B.phase === 'duel' && B.duel.made && !!c && !c.nige) || (B.phase === 'gen' && B.gen.startAt > 0 && !(c && c.step > B.gen.combo))); };
-  W.fire = function () {         // 押した。戻り値：からっぽになったか（呼んだ側が「そうくずれ」にする）
+  // loose = ボタンを見せてよい場面か。撃てるのは、群れが もう入ってきているとき（だれもいない地面に落とさない：押した分は waza.keep の間 おぼえておいて、入ってきたら落とす）
+  W.canWaza = function (loose) { var B = X.B, c = X.cur, w = B && B.wave; if (!loose && F.boss && F.boss.dying < 0 && F.boss.t < F.boss.inMs) return false; if (!loose && B && horde(B.phase) && !(c && c.mid) && !(w && w.on && performance.now() - w.onAt > 650)) return false; return !!B && B.waza.ready && G.scene === 'play' && !KG.Platform.paused && ((horde(B.phase) && !(c && c.nige)) || (B.phase === 'rush' && B.rush.on && !B.rush.last) || (B.phase === 'duel' && B.duel.made && !!c && !c.nige) || (B.phase === 'gen' && B.gen.startAt > 0 && !(c && c.step > B.gen.combo))); };
+  // 必殺技の点：この合戦の「ふつうの正解1つ」の まん中の waza.worth 倍か、「いまの正解1つ」（さいごの3問）の waza.now 倍の 大きいほう。
+  // 合戦の まん中だけだと、1問で 200 こ飛ぶ 総大将戦で +192 になり、「ふつうの1問より弱い必殺技」に もどってしまう
+  W.wazaStars = function () { var B = X.B, m = ZB.Score.median(B.kills) || Tune.waza.stars / Tune.waza.worth; return Math.round(Math.max(m * Tune.waza.worth, (ZB.Score.median(B.lastKills) || 0) * Tune.waza.now)); };
+  W.fire = function () {         // 押した。戻り値：群れの幕なら W.cut の戻り値（全滅）。相手が武将なら null
     var B = X.B, z = B.waza, h = horde(B.phase), r = null, c = X.cur;
     z.ready = false; z.n++; z.at = B.n;
+    X.save.wazaN = (X.save.wazaN | 0) + 1;
     X.ui.waza(false);
-    B.stars += Tune.waza.stars;
+    z.stars = W.wazaStars();
+    B.stars += z.stars;
     if (B.threat) { clear(); B.war.won++; if (c) c.saved = true; }       // 来ていた大技も ふきとばす
-    B.front = 0;
-    if (h) r = W.cut('S', false, false, false, Tune.waza.cut);
-    G.log('waza', { state: 'fire', phase: B.phase });
+    if (c && c.risk) { c.risk = false; F.risk(false); }
+    B.front = 0; W.clearStep();
+    if (h && !(c && c.mid)) r = W.cut('S', false, false, true);
+    G.log('waza', { state: 'fire', phase: B.phase, n: z.stars });
     return r;
   };
 
+  W.debugLand = function (c) { land(c, performance.now(), 'step'); };
   // 一時停止から戻った
-  W.shift = function (d) { var B = X.B, c = X.cur; if (B.threat) { B.threat.t0 += d; B.threat.beatAt += d; } if (B.wave) B.wave.at += d; if (c && c.againAt) c.againAt += d; };
+  W.shift = function (d) { var B = X.B; if (B.threat) { B.threat.t0 += d; B.threat.beatAt += d; } if (B.wave) B.wave.at += d; };
   W.link = function (game) { G = game; X = game.X; };
 })();

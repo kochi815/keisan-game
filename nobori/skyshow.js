@@ -1,11 +1,10 @@
 /*
- * ほしのぼり — 計算が空に描くもの（星座さがし・流星の組の しめ）。絵だけで、数字は変えない。
- * render.js の frame() から draw（キャラクターの手前）が呼ばれる。決まりは stars.js（星座）と flow.js（組）。どちらも 3回目のプレイから出る（tune.js の SHOW_FROM）。
+ * ほしのぼり — 計算が空に描くもの（星座さがし・大ジャンプの流れ星）。絵だけで、数字は変えない。
+ * render.js の frame() から draw（キャラクターの手前）が呼ばれる。星座の決まりは stars.js（3回目のプレイから出る。tune.js の SHOW_FROM）。
  *
  *   ・星座さがし：空の左下に、星座の点が うすく うかぶ。きれいに答えるたびに、キャラクターから光がとんで 星がともり、線がつながる。
  *     ぜんぶ ともると、まん中へ大きく出て 名前が出る（金＝まちがえずに つないだ・銀＝まちがえた）。
- *   ・流星ダッシュ：式バーのすぐ横に、流れ星の入れものが 問題の数だけならぶ（あと何問か見える）。答えるたびに1つともり、
- *     組が終わると いっせいに空を流れる（「りゅうせい 5れんぱつ！」）。
+ *   ・流れ星の いっせい（volley）：10れんぞくからの大ジャンプで、式バーの横から いくつもの流れ星が空を横切る。
  */
 (function () {
   'use strict';
@@ -17,8 +16,6 @@
   var grow = 0;                  // 次の星の ともりかけ（なめらかに追う）
   var pops = [];                 // ともった星の「ポン」 [t…]
   var meteors = [];              // いっせいに流れる流れ星 { x, y, t, len, d }
-  var slotIn = 0;                // 流れ星の入れものの出入り（0〜1）
-  var lastDash = null, dashPop = 0;
   var bubble = null, towers = {};
   var card = null, cardKey = '';  // 途中の星座を描いておく1まい
 
@@ -128,35 +125,11 @@
     }
   }
 
-  // ------------------------------------------------------------------ 流星ダッシュ
+  // ------------------------------------------------------------------ 流れ星の いっせい
 
-  // 入れもの：式バーのすぐ横（空の右上のはし）に、下から上へならぶ
   function slotXY(i) { var u = geo.u; return { x: geo.flip ? geo.left + 30 * u : geo.left + geo.vis - 30 * u, y: (112 + 36 * i) * u }; }
-  function drawDash(dt) {
-    var u = geo.u, d = S.dash, on = d && S.scene === 'play' && !S.over ? 1 : 0, i, p, s, m;
-    slotIn += (on - slotIn) * (1 - Math.exp(-dt * 10));
-    dashPop = Math.max(0, dashPop - dt * 4);
-    if (d) lastDash = d;
-    if (on && lastDash) {
-      for (i = 0; i < lastDash.n; i++) {
-        p = slotXY(i);
-        var lit = i < lastDash.lit, x = p.x + (geo.flip ? -1 : 1) * (1 - slotIn) * 60 * u;
-        ctx.globalAlpha = slotIn;
-        s = (lit ? 15 + (i === lastDash.lit - 1 ? 9 * dashPop : 0) : 10) * u;
-        if (lit) {
-          ctx.save(); ctx.translate(x, p.y); ctx.rotate(geo.flip ? -0.95 : 0.95);
-          ctx.globalAlpha = 0.85 * slotIn;
-          ctx.drawImage(Art.spr.meteor, -5 * u, -34 * u, 10 * u, 34 * u);
-          ctx.restore();
-          ctx.globalAlpha = slotIn;
-          ctx.drawImage(Art.spr.starSmall, x - s, p.y - s, s * 2, s * 2);
-        } else {
-          ctx.fillStyle = 'rgba(30,38,110,0.6)'; ctx.beginPath(); ctx.arc(x, p.y, s + 2 * u, 0, TAU); ctx.fill();
-          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6 * u; ctx.beginPath(); ctx.arc(x, p.y, s - 1.5 * u, 0, TAU); ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
+  function drawVolley(dt) {
+    var u = geo.u, i, m, s;
     // いっせいに流れる：式バーの横から、空をななめに横切る
     for (i = meteors.length - 1; i >= 0; i--) {
       m = meteors[i];
@@ -211,9 +184,9 @@
     tower: tower,
     draw: function (dt, t) {
       time = t;
-      if (S.stats !== lastStats) { lastStats = S.stats; show = null; pops.length = 0; meteors.length = 0; grow = 0; slotIn = 0; lastDash = null; }      // 新しい回
+      if (S.stats !== lastStats) { lastStats = S.stats; show = null; pops.length = 0; meteors.length = 0; grow = 0; }      // 新しい回
       drawCon(dt);
-      drawDash(dt);
+      drawVolley(dt);
     },
     // きれいに答えた：キャラクターから光がとんで、星がともる。r = NB.Stars.add の戻り値
     star: function (con, r, x, y) {
@@ -230,17 +203,10 @@
       Fx.ring(b.x, b.y, { r0: 30, r1: 230, life: 0.7, w: 9, color: con.miss === 0 ? '255,236,150' : '220,235,255', squash: 0.8, world: false });
       NB.Hud.banner(tx.starFound(tx.star(con.id)), 'star', { life: 1.7 });
     },
-    // 流星ダッシュ：答えた（入れものの星が はずむ）／組が終わった（big＝いっせいに流す。clean＝ノーミスで さいごまで）
-    dashHit: function () { dashPop = 1; },
-    dashEnd: function (hit, clean, big) {
-      var u = geo.u, i, p, n = hit + (clean ? 3 : 0);
-      if (!big) return;
-      for (i = 0; i < n; i++) {
-        p = slotXY(i % 6);
-        meteors.push({ x: p.x + (geo.flip ? -1 : 1) * (i >= hit ? 90 * u : 0), y: p.y - (i >= hit ? 60 : 0) * u, t: -0.055 * i, len: (150 + 40 * (i % 3)) * u, big: clean });
-      }
-      if (clean) Fx.wave('190,225,255');
-      NB.Hud.banner(tx.dashEnd(hit), 'dash', { life: 1.15, color: clean ? '#ffe066' : null });
+    // いくつもの流れ星が、いっせいに空を横切る（n ＝ 数）
+    volley: function (n) {
+      var u = geo.u, i, p;
+      for (i = 0; i < n; i++) { p = slotXY(i % 6); meteors.push({ x: p.x + (geo.flip ? -1 : 1) * (i >= 6 ? 90 * u : 0), y: p.y - (i >= 6 ? 60 : 0) * u, t: -0.055 * i, len: (150 + 40 * (i % 3)) * u, big: n >= 6 }); }
     },
     // 図鑑・結果の知らせに使う小さな絵（紺の夜空に、線でつないだ星座）。gold / 銀 / null＝まだ（影）
     icon: function (id, w, h, gold) {

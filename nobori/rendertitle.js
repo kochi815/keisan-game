@@ -128,7 +128,7 @@
     if (!c) return;
     c.style.width = s + 'px'; c.style.height = s + 'px';
     c.style.left = x - s / 2 + 'px'; c.style.top = feet - s * 0.9 + 'px';
-    if (!pup) pup = NB.Puppet.create(c, charaId, { foot: 0.86, k: k * 1.12 });
+    if (!pup) pup = NB.Puppet.create(c, charaId, { foot: 0.86, k: k * 1.12, wear: true });
     pup.o.k = k * 1.12; pup.id = charaId;
     box = { x: x + s * 0.3, y: feet - s * 0.5 };       // 吹き出しは、顔の右ななめ上（ロゴには かけない）
   }

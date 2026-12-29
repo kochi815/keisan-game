@@ -374,4 +374,24 @@
       return ZB.Meta ? ZB.Meta.next(save) : LIST[0];
     },
   };
+
+  // ---- 一騎打ちの相手：国ごとに1人（8人。どの合戦に だれが出るかは 下の of）。id = 見た目の名前（絵は art-rival.js）、waza = 技（登場・動き・負け方は rival.js）。名前と せりふは text.js の rival・rivalSay
+  var RIVALS = [
+    { id: 'r_kusa', kuni: 'kusa', waza: 'tate' },
+    { id: 'r_take', kuni: 'take', waza: 'bunshin' },
+    { id: 'r_yuki', kuni: 'yuki', waza: 'koori' },
+    { id: 'r_umi', kuni: 'umi', waza: 'nami' },
+    { id: 'r_kazan', kuni: 'kazan', waza: 'honoo' },
+    { id: 'r_machi', kuni: 'machi', waza: 'hayauchi' },
+    { id: 'r_kumo', kuni: 'kumo', waza: 'sora' },
+    { id: 'r_hoshi', kuni: 'hoshi', waza: 'zenbu' },
+  ];
+  // その合戦の相手：一のとりで と 城は その国の相手。二のとりでは、ひとつ前の国の相手が 追いかけてくる（1日に3合戦＝同じ国を3つ なので、国の相手だけだと 1日中 同じ顔になる）。
+  // はじめの国には 前の国が無いので、花火の女の子が とびいりする（あとで その子の国に行くと「前より 強くなって もどってきた！」になる）
+  ZB.Rivals = { list: RIVALS, of: function (st) {
+    var i, k = 0;
+    for (i = 0; i < RIVALS.length; i++) if (RIVALS[i].kuni === (st && st.kuni)) k = i;
+    if (st && st.n === 2) k = k > 0 ? k - 1 : (st.lap | 0) > 1 ? RIVALS.length - 1 : 5;
+    return RIVALS[k];
+  } };
 })();

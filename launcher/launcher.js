@@ -1,9 +1,9 @@
 /*
- * ランチャー「ほしぞら けいさん」の本体。仕様は docs/spec-final.md 9章（正）と docs/spec-launcher.md。
+ * ランチャー「ほしぞら けいさん」の本体。仕様は docs/spec-final2.md 5章（正）・docs/spec-final.md 9章・docs/spec-launcher.md。
  *   場面（__KG.state().scene）: who（だれが あそぶ？）/ band（ともだちの学年えらび）/ home / growth（小2まで＝絵にっき・小5＝成長ノート）/ parent（おうちの人へ）
  *   押せるもの（data-kg-act）: player-aoi / player-yuki / player-guest / hint-close / parent /
  *                              band-12 / band-34 / band-56 / band-keep / band（学年を かえる）/
- *                              game-zuba / game-nobori / toku-<id> / drill-go（小5の近道）/ growth / switch / back / confirm-yes / confirm-no
+ *                              game-zuba / game-nobori / toku-<id> / honban-go / drill-go（小5の特訓と力だめし）/ growth / switch / back / ask-yes / ask-no（人ちがいの確認）/ dan-go（九九の表の「この だんを やる！」）/ confirm-yes / confirm-no
  *
  * ここで決めたこと:
  * - 起動したら「だれが あそぶ？」。ゲームから帰ってきたとき（このタブから きょうゲームへ出かけた印が sessionStorage にある、
@@ -16,16 +16,18 @@
  * - 「だれが あそぶ？」のカードに数字は出さない（きょうだいを並べて比べさせない）。きょう遊んだ人に小さな星のしるしが付くだけ。
  * - ホームのいちばん上に、だれの画面か（しるしと名前）と「ひとを かえる」を ならべる（友だちが まちがえて姉妹の名前を押しても、すぐ気づいて もどれる）。
  * - ホームのカードは「きょうの手がら」と「つぎの めあて」を出す所。何を言うかは launcher/day.js（1枚に めあて1行と札1つ。ズバッとだけ復習の札）：
- *     2行目 … はじめての子には説明、遊んだことのある子には つぎの めあて（KG.LauncherGames.next）。
- *             ほしのぼりの なかまが遠い日は、たびの進みを細い棒で添える（右はしに、つぎの なかまの絵）。
+ *     2行目 … はじめての子には説明、遊んだことのある子には つぎの めあて（KG.LauncherGames.next）。棒は、その行と同じ めあての進みだけ。
  *     札   … きょう 自己ベストを こえた日は、金色の「しんきろく！」が1日残る。低い回の数は出さない（ホームを「負けを見せる所」にしない）。
  *   見出し絵には、ゲーム本体の主人公・キャラクターが、いまの着がえで出る（KG.LauncherGames.look）。うしろの空と見出し絵は、小2＝さくらの朝、小5＝天の川の夜。
- * - 小5のホームには、はじめの日から「特訓」5つと「タイムアタック」への近道（nobori/index.html?go=toku:<id>・?go=ta。受けるのは ほしのぼり）。
+ * - 小5のホームには、はじめの日から「じっくり特訓（時計なし・15問）」と「力だめし」（launcher/toku.js。nobori/index.html?go=toku:<id>・?go=honban・?go=ta。受けるのは ほしのぼり）。
+ * - ゲームへ入る所は launch() の1か所：その日はじめてなら 人ちがいの確認（launcher/ask.js）→ その日の控え（KG.Store.snapDay。おうちの人ページの「きょうの分を なかったことに する」で戻す所）→ 移動。
+ *   URL に from=launcher を付ける（ゲームは「タップして スタート」を はさまない）。
+ * - 九九の表の「この だんを やる！」は、いまの表の色を控えてから ?go=toku:kuku7&back=table へ。ゲームは ?open=table で もどしてくるので、表を開いて、光った ますを見せる（openTable）。
  * - 小2のホームには、秒・正答率・計算の名前を出さない（day.js）。
  * - 名前を1回おしただけでゲームまで進まない：ホームの絵を描き終えてから、もう一度 入力を止める（重い画面では、同じタップの click が
  *   1〜2秒おくれて届き、同じ場所に出たゲームのカードを押したことになっていた。P.tapGuard は「いまの時刻」から数えるので、描いている間に切れる）。
  * - ノートのボタンは、1回あそんでから出す（はじめの日に押すと、空のページばかりだった）。小2は「絵にっき」（まだ はっていないシールがあれば「あたらしい シール 3まい！」）、
- *   小5は「成長ノート」（できるようになった計算の数。きょう ふえた日は「今日 +2」）。
+ *   小5は「成長ノート」（できる計算の数。前は だめだった計算が きょう できるようになった日は「今日 +2」）。
  * - 開いたまま置いた iPad：さいごに さわってから20分以上たつか日付が変わったら「だれが あそぶ？」から（姉妹が代わっても、前の子のまま遊ばない）。
  *   決まりは launcher/away.js の1か所（2本のゲームでも同じ）。それより短ければ、ホームを今の数で描き直す。おうちの人のページは、そのまま（控えの貼り付けの途中で戻さない）。
  * - ゲームへ行く前に、そのページがあるかを確かめる（無いときは「じゅんびちゅう」と出して、行き止まりのページへ行かない）。
@@ -69,8 +71,9 @@
   var sky = null;
   var artJobs = [];                      // 大きさが変わったら描き直す絵
   var PREF_KEY = 'kg1:launcher', BACK_KEY = KG.Away.OUT_KEY;
-  var prefs = safe(function () { return JSON.parse(localStorage.getItem(PREF_KEY)); }) || {};
-  function savePrefs() { safe(function () { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); }); }
+  function readPrefs() { return safe(function () { return JSON.parse(localStorage.getItem(PREF_KEY)); }) || {}; }       // launcher/ask.js も同じ所に書くので、書くたびに読み直す
+  var prefs = readPrefs();
+  function savePref(k, v) { safe(function () { prefs = readPrefs(); prefs[k] = v; localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); }); }
 
   function log(type, extra) {
     var e = extra || {};
@@ -262,7 +265,7 @@
       var card = btn('lc-player', 'player-' + id), em = h('canvas', 'lc-emblem');
       card.setAttribute('data-p', id);
       art(em, function (c) { Art.emblem(c, id); });
-      add(card, em, h('div', 'lc-pname', KG.Away.nameOf(S.player(id))));
+      add(card, em, h('div', 'lc-pname', KG.Away.nameOf(S.player(id))), id === 'guest' ? h('div', 'lc-psub', TX.t('guestSub')) : null);
       // きょう遊んだ人に、小さな星のしるし（数字は出さない。数字は、えらんだあとのホームとノートにだけ）
       if (sm && sm.today.n > 0) {
         var mark = h('canvas', 'lc-today');
@@ -284,7 +287,7 @@
     else if (!P.isStandalone() && !prefs.hint) {
       var hint = h('div', 'lc-hint'), x = btn('lc-x', 'hint-close');
       x.appendChild(ico('close', '#fff'));
-      P.onTap(x, function () { prefs.hint = 1; savePrefs(); if (hint.parentNode) hint.parentNode.removeChild(hint); });
+      P.onTap(x, function () { savePref('hint', 1); if (hint.parentNode) hint.parentNode.removeChild(hint); });
       root.appendChild(add(hint, h('span', '', TX.t('a2hs')), x));
     }
   }
@@ -344,12 +347,13 @@
   // 長く はなれていた（launcher/away.js）：だれが遊ぶかを聞き直す。おうちの人のページと、もう出ている「だれが あそぶ？」は そのまま
   function longAway() {
     if (launching || scene === 'parent' || scene === 'who') return false;
+    if (asking) { asking.close(); asking = null; }
     closeNote(); switchPlayer();
     return true;
   }
   // 画面を隠して もどってきた：数と「きょう遊んだ」の星を、いまのものに描き直す
   function comeBack() {
-    if (launching) return;
+    if (launching || asking) return;
     if (scene === 'who') buildWho(); else if (scene === 'home') enterHome();
   }
 
@@ -377,15 +381,15 @@
       if (x.val) sp.appendChild(h('b', '', x.val));
       if (x.star) sp.insertBefore(ico('star', x.kind === 'new' ? '#d26a00' : '#ffcf3a'), sp.firstChild);
       if (x.kind === 'new') gold = sp;
-      fitLine(sp, x.star ? 18 : 20, x.kind === 'new' ? 21 : 19);
+      fitLine(sp, x.star ? 18 : 20, x.kind === 'new' ? 21 : grade() >= 5 ? 17.5 : 19);
       meta.appendChild(sp);
     });
     add(info, go, h('div', 'lc-game-title', t(q.title)), say.goal ? fitLine(h('div', 'lc-game-sub lc-goal', say.goal), 17.5, 23) : h('div', 'lc-game-sub', t(q.sub)));
     if (say.tabi) {
       var bar = h('div', 'lc-tabi'), fill = h('i'), pic = h('canvas');
       fill.style.width = (3 + 97 * say.tabi.frac) + '%';
-      art(pic, function (c) { var p = Art.prep(c); say.tabi.pic(p.c, p.w / 2, p.h / 2, p.w / 2); });
-      add(info, add(bar, add(h('span'), fill), pic, grade() >= 5 ? h('small', '', Math.floor(say.tabi.frac * 100) + '%') : null));
+      if (say.tabi.pic) art(pic, function (c) { var p = Art.prep(c); say.tabi.pic(p.c, p.w / 2, p.h / 2, p.w / 2); });
+      add(info, add(bar, add(h('span'), fill), say.tabi.pic ? pic : null, grade() >= 5 ? h('small', '', Math.floor(say.tabi.frac * 100) + '%') : null));
     }
     if (meta.firstChild) info.appendChild(meta);
     add(card, add(artBox, cv), info);
@@ -403,7 +407,10 @@
     if (safe(function () { return G.snapshot(profile, now, growthOpts()); })) S.saveSoon(profile);
     var kid = profile.grade < 5, played = false;
     if (kid && safe(function () { return KG.Diary.keep(profile, now); })) S.saveSoon(profile);
-    var m = G.model(profile, now, growthOpts()), say = Day.home(profile, m, now, d.base.v);
+    if (!kid && safe(function () { return KG.LauncherToku.keep(profile); })) S.saveSoon(profile);
+    // 「次の復習」：出した式は、つぎの回で かならず出る約束になる（控えは learn の中。だから保存する）
+    var up = kid ? null : safe(function () { var x = L.upNext(profile.learn, now); S.saveSoon(profile); return x; });
+    var m = G.model(profile, now, growthOpts()), say = Day.home(profile, m, now, d.base.v, up);
     played = m.totals.n > 0;
     root.textContent = '';
     root.setAttribute('data-p', profile.id);
@@ -431,26 +438,18 @@
       if (g.gold && d.cele[q.id] !== g.score) { d.cele[q.id] = g.score; party.push(g.gold); S.saveSoon(profile); }
     });
 
-    // 小5：はじめの日から、とっくんとタイムアタックへの近道
-    var quick = null;
-    if (!kid) {
-      var list = Games.toku(profile.grade);
-      if (list.length) {
-        quick = h('div', 'lc-quick');
-        quick.appendChild(h('span', 'lc-quick-t', t('quickT')));
-        list.forEach(function (g) { quick.appendChild(goBtn('toku-' + g.id, g.name, 'toku:' + g.id)); });
-        quick.appendChild(goBtn('drill-go', t('quickTa'), 'ta', 'lc-q-ta'));
-      }
-    }
+    // 小5：はじめの日から、じっくり特訓と力だめし（本番・タイムアタック）
+    var quick = kid ? null : safe(function () { return KG.LauncherToku.panel(profile, m, now, function (url, el) { launch(url, el, 'b'); }); });
 
     var foot = h('div', 'lc-hfoot');
     if (played) {
       var nb = btn('kg-btn lc-note', 'growth'), label = h('span', '', t('growth')), page = kid ? KG.Diary.pages(profile)[0] : null;
-      // 小2：いちばん新しい1まいの、はっていないシールの数。小5：できるようになった計算の数（きょう ふえていれば、それを）
-      var seals = page ? KG.Diary.fresh(page) : 0, q = m.mastered;
+      // 小2：いちばん新しい1まいの、はっていないシールの数。小5：きょう できるようになった計算（前は だめだったものだけ。はじめの日は「前」が まだ無いので言わない）→ できる計算の数
+      var seals = page ? KG.Diary.fresh(page) : 0;
       if (seals) label.appendChild(h('small', 'lc-fresh', t('growthSeal', { n: seals })));
-      else if (!kid && q.today) label.appendChild(h('small', 'lc-fresh', t('growthNew', { n: q.today })));
-      else if (!kid && q.n) label.appendChild(h('small', '', t('growthNum', { n: q.n })));
+      else if (!kid && m.got.today && m.totals.days > 1) label.appendChild(h('small', 'lc-fresh', t('growthNew', { n: m.got.today })));
+      else if (!kid && m.mastered.n) label.appendChild(h('small', '', t('growthNum', { n: m.mastered.n })));
+      else if (!kid && m.today.ok) label.appendChild(h('small', '', t('growthOne', { n: m.today.ok })));      // はじめの日：もう起きたこと
       else if (m.totals.days <= 1) label.appendChild(h('small', '', t('growthSub')));
       add(nb, ico('note', kid ? '#e8528c' : '#e2620a'), label);
       P.onTap(nb, function () { sfx.open(); openGrowth(); }, { sound: false });
@@ -465,13 +464,6 @@
     }, 450);
   }
 
-  // ほしのぼりへ そのまま入る近道（go ＝ 'toku:<id>' か 'ta'）
-  function goBtn(act, text, go, cls) {
-    var b = btn('lc-q' + (cls ? ' ' + cls : ''), act, text);
-    P.onTap(b, function () { launch('nobori/index.html?go=' + go, b, 'b'); }, { sound: false });
-    return b;
-  }
-
   function switchPlayer() {
     KG.Away.forget();
     S.flush();
@@ -480,9 +472,19 @@
     setScene('who');
   }
 
-  var launching = false;
+  var launching = false, asking = null;
   function launch(url, card, kind) {
-    if (launching) return;
+    if (launching || asking) return;
+    if (KG.LauncherAsk.need(profile, Date.now())) {
+      sfx.select();
+      log('ask', { player: profile.id });
+      asking = KG.LauncherAsk.open(app, profile, {
+        yes: function () { asking = null; log('ask-yes', { player: profile.id }); launch(url, card, kind); },
+        no: function () { asking = null; log('ask-no', { player: profile.id }); sfx.back(); closeNote(); switchPlayer(); }
+      });
+      return;
+    }
+    if (url.indexOf('from=') < 0) url += (url.indexOf('?') < 0 ? '?' : '&') + 'from=launcher';
     launching = true;
     sfx.go();
     burstAt(card, { n: 30, color: kind === 'a' ? 'gold' : 'blue', power: 1.4, y: 0.4 });
@@ -493,6 +495,7 @@
       if (!animDone || exists === null) return;
       if (exists) {
         safe(function () { sessionStorage.setItem(BACK_KEY, String(Date.now())); });
+        safe(function () { S.flush(); S.snapDay(profile); });        // きょう はじめて遊ぶ前の保存を1つ控える（その日の2回目からは何もしない）
         P.go(url);
         setTimeout(function () { launching = false; card.classList.remove('lc-launch'); }, 2000);
       } else {
@@ -514,7 +517,23 @@
 
   // ------------------------------------------------------------ 絵にっき（小2まで）・成長ノート（小5）
   function closeNote() { if (note) { note.destroy(); note = null; } }
-  function openGrowth(tab) {
+  // 九九の表の色（81ます。だん → かける数）
+  function tableNow() { return safe(function () { return G9().rows.map(function (r) { return r.map(function (c) { return c.level; }).join(''); }).join(''); }) || ''; }
+  function G9() { return KG.Growth.model(profile, Date.now(), {}).tables.filter(function (x) { return x.id === 'mul9'; })[0]; }
+  function goDan(dan, el) {
+    launcherData().tb = { t: Date.now(), dan: dan, lv: tableNow() };
+    S.save(profile);
+    launch('nobori/index.html?go=toku:kuku' + dan + '&back=table', el, 'b');
+  }
+  // ?open=table：その段の15問から もどった。行く前の色と くらべて、上がった ますを光らせる
+  function openTable() {
+    var d = launcherData(), b = d.tb, was = b && typeof b.lv === 'string' && b.lv.length === 81 && Date.now() - b.t < 6 * 3600000 ? b.lv : '', is = tableNow(), i, ups = [];
+    if (was && is.length === 81) for (i = 0; i < 81; i++) if (+is.charAt(i) > +was.charAt(i)) ups.push([(i / 9 | 0) + 1, i % 9 + 1, +was.charAt(i), +is.charAt(i)]);
+    if (b) { delete d.tb; S.saveSoon(profile); }
+    log('table', { dan: b ? b.dan : 0, ups: ups.length });
+    openGrowth('table', was && b.dan >= 1 ? { dan: b.dan, ups: ups } : null);
+  }
+  function openGrowth(tab, lit) {
     var root = $('growth'), box = h('div');
     closeNote();
     root.textContent = '';
@@ -523,16 +542,17 @@
     function sound(kind) { (sfx[kind] || sfx.tap)(); }
     function back() { closeNote(); enterHome(); }
     if (profile.grade < 5) {
-      note = KG.Diary.open(box, profile, { tab: tab, onBack: back, sound: sound, save: function () { S.saveSoon(profile); }, burst: function (x, y) { if (sky) sky.burst(x, y, { n: 10, color: 'gold', power: 0.7 }); } });
+      note = KG.Diary.open(box, profile, { tab: tab, lit: lit, onDan: goDan, onBack: back, sound: sound, save: function () { S.saveSoon(profile); }, burst: function (x, y) { if (sky) sky.burst(x, y, { n: 10, color: 'gold', power: 0.7 }); } });
       return;
     }
     note = KG.Growth.render(box, profile, {
-      tab: tab || 'skill',
+      tab: tab || 'me',
       events: growthOpts().events,
       onBack: back,
       sound: sound,
       onToku: function (id, el) { launch('nobori/index.html?go=toku:' + id, el, 'b'); },
       onDrill: function (el) { launch('nobori/index.html?go=ta', el, 'b'); },
+      onHonban: function (el) { launch('nobori/index.html?go=honban', el, 'b'); },
     });
   }
 
@@ -592,6 +612,11 @@
     if (want === 'growth') { enterHome(); openGrowth(P.query('tab')); }
     else if (want === 'parent') { enterHome(); openParent('home'); }
     else if (want === 'band' && cur === 'guest') openBand();
+    else if (P.query('open') === 'table') {                          // ほしのぼりの「この だんの 15問」から もどった
+      enterHome();
+      if (profile.grade < 5) openTable(); else openGrowth('table');
+      safe(function () { history.replaceState(null, '', location.href.replace(/[?#].*$/, '') + '#home'); });      // 読み直しで もう1度 光らせない
+    }
     else enterHome();
   })();
 

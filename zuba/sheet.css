@@ -103,6 +103,12 @@
   line-height: 1.4;
 }
 
+.zb-zu-info .zb-zu-next {
+  margin-top: calc(var(--kg-u) * 6);
+  font-family: var(--kg-font-pop);
+  color: #d8621c;
+}
+
 .zb-zu-st {
   display: flex;
   flex-wrap: wrap;
@@ -257,7 +263,7 @@
 
 .zb-dress-me {
   position: relative;
-  flex: 0 0 34%;
+  flex: 0 0 30%;
   border-radius: 20px;
   background: radial-gradient(circle at 50% 55%, #3d48b0 0%, #232a72 70%);
   box-shadow: inset 0 0 0 3px #4a54b8;
@@ -272,19 +278,68 @@
   height: 100%;
 }
 
-.zb-dress-list {
+.zb-dress-mid {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
 }
 
+.zb-dress-list {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 6px 10px 2px;
+}
+
+/* 下に続きがあるとき：下のふちを ぼかして、矢じるしの札 */
+.zb-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 58px;
+  padding-top: 27px;
+  text-align: center;
+  font-family: var(--kg-font-pop);
+  font-size: max(15px, calc(var(--kg-u) * 17));
+  line-height: 24px;
+  color: #ffe45c;
+  background: linear-gradient(180deg, rgba(23, 28, 84, 0) 0%, rgba(23, 28, 84, 0.96) 46%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.zb-more.zb-on { opacity: 1; }
+
+.zb-more::after {
+  content: "";
+  display: inline-block;
+  margin-left: 0.5em;
+  border: 8px solid transparent;
+  border-top: 10px solid #ffe45c;
+  border-bottom: 0;
+  animation: zb-more 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes zb-more { from { transform: translateY(-3px); } to { transform: translateY(3px); } }
+
 .zb-wear-sec {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+}
+
+.zb-dress .zb-wear-sec h3 {
+  margin-bottom: 3px;
+  font-size: max(15px, calc(var(--kg-u) * 18));
+  line-height: 1.2;
 }
 
 .zb-wear-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
 }
 
 .zb-wear-heroes canvas { display: block; }
@@ -296,15 +351,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-width: 104px;
-  min-height: 76px;
+  gap: 1px;
+  min-width: 84px;
+  min-height: 62px;
   margin: 0;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 13px;
   font: inherit;
-  font-size: max(15px, calc(var(--kg-u) * 17));
+  font-size: max(13px, calc(var(--kg-u) * 14.5));
   line-height: 1.2;
   white-space: nowrap;
   color: #ffffff;
@@ -313,6 +368,107 @@
   outline: none;
   -webkit-appearance: none;
   appearance: none;
+}
+
+/* 右の列：これから もらえるもの */
+.zb-coming {
+  flex: 0 0 25%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-radius: 20px;
+  background: rgba(12, 16, 60, 0.6);
+  box-shadow: inset 0 0 0 3px #4a54b8;
+  overflow: hidden;
+}
+
+.zb-coming h3 {
+  margin: 0;
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  font-size: max(17px, calc(var(--kg-u) * 21));
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  color: #ffe45c;
+}
+
+.zb-come {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  border-radius: 14px;
+  color: #ffffff;
+  background: linear-gradient(180deg, #5a68d0 0%, #434db0 100%);
+}
+
+.zb-come.zb-first {
+  flex: 1.4 1 0;
+  color: #1b2050;
+  background: linear-gradient(180deg, #fff6c4 0%, #ffd84a 100%);
+  box-shadow: 0 0 0 3px #ffffff;
+}
+
+.zb-come-pic {
+  flex: 0 0 40%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.zb-come-t { flex: 1 1 0; min-width: 0; }
+
+.zb-come-t b {
+  display: block;
+  font-weight: normal;
+  font-size: max(13px, calc(var(--kg-u) * 16));
+  line-height: 1.2;
+}
+
+.zb-come-t i {
+  display: block;
+  font-family: var(--kg-font-pop);
+  font-style: normal;
+  font-size: max(16px, calc(var(--kg-u) * 21));
+  line-height: 1.25;
+  color: #ffe45c;
+}
+
+.zb-come.zb-first .zb-come-t i { color: #c42a1c; }
+
+.zb-come-strong {
+  flex: 1.25 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 14px;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ff7a4a 0%, #c42a3a 100%);
+  box-shadow: 0 0 0 2px #ffb03a;
+}
+
+.zb-come-strong b {
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  font-size: max(15px, calc(var(--kg-u) * 18));
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.zb-come-row {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
 }
 
 .zb-wear.zb-on {

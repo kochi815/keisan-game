@@ -21,7 +21,7 @@
   // ------------------------------------------------------------ 武将（200×220、足もと 100,206。右向き＝主人公をにらむ）
   var BOSS_BODY = [[100, 132, 60], [52, 152, 37], [148, 152, 37], [70, 94, 39], [128, 90, 43]];
   // 見た目の設定：体・よろい・かぶとの色と、頭のかざり（orn）、マントの色（cape。総大将だけ）。体の形は どれも同じ（動き・武器・わざは lords.js）。
-  //   一騎打ち（duel…）＝計算のしるしで体の色が決まる（＋赤・−青・×黄・÷緑・小数と分数は紫。acts.js の lookOf）
+  //   一騎打ちの8人は art-rival.js。duel ＝ 名前が分からないときの控え
   //   総大将 ＝ 一のとりで gen（隊長）／二のとりで gen2（番長）／城 lord_◯◯（国ごとの大王。stages.js の look）
   function look(body, hi, lo, armor, armorLo, helm, helmLo, more) {
     var o = { body: body, hi: hi, lo: lo, armor: armor, armorLo: armorLo, helm: helm, helmLo: helmLo }, k;
@@ -30,11 +30,6 @@
   }
   var BOSS_LOOK = {
     duel: look('#5a60ac', '#7c83cf', '#40457f', '#e8553d', '#b93a2a', '#e8553d', '#b93a2a'),
-    duelR: look('#d8584c', '#f28a78', '#a83a36', '#2f3580', '#20245c', '#2f3580', '#20245c', { crest: 'hi' }),
-    duelB: look('#4a7fd6', '#82b0f4', '#325aa4', '#e8553d', '#b93a2a', '#e8553d', '#b93a2a', { crest: 'yari' }),
-    duelY: look('#e6ac3c', '#ffd47a', '#b67f22', '#a5302e', '#7a2022', '#a5302e', '#7a2022', { crest: 'kuwagata' }),
-    duelG: look('#4ca274', '#84cc9e', '#347553', '#d8742c', '#a4521c', '#d8742c', '#a4521c', { crest: 'ushi' }),
-    duelP: look('#8a62c8', '#b892ec', '#644296', '#2f9a8c', '#1f6e66', '#2f9a8c', '#1f6e66', { crest: 'hane' }),
     gen: look('#c4486a', '#e2708c', '#96304e', '#2f3580', '#20245c', '#2a2f72', '#191c4c', { cape: '#a3263c', capeLo: '#7c1a30', orn: 'tsuki' }),
     gen2: look('#3f8fb8', '#74bfe0', '#2a6588', '#e8553d', '#b93a2a', '#2a2f72', '#191c4c', { cape: '#f0ead6', capeLo: '#c4bca2', orn: 'regent' }),
     lord_kusa: look('#74a83e', '#a6d268', '#4f7a28', '#b8452c', '#8a2f20', '#c4572e', '#8f3a1e', { cape: '#e8a02c', capeLo: '#b4741a', orn: 'himawari' }),
@@ -117,15 +112,6 @@
         poly(g, [q[2], q[3], q[4], q[5], q[4], q[1], q[0], q[1]]); g.fillStyle = 'rgba(255,255,255,0.4)'; g.fill();
       });
     },
-  };
-
-  // 一騎打ちの5人の、かぶとの かざり（形で だれか分かる）：赤＝ほのお・青＝とがった1本・黄＝くわがた虫・緑＝牛のつの・紫＝羽
-  var CREST = {
-    hi: function (g) { g.beginPath(); g.moveTo(104, -14); g.bezierCurveTo(126, 10, 142, 20, 130, 50); g.lineTo(70, 50); g.bezierCurveTo(60, 24, 80, 22, 82, 2); g.bezierCurveTo(92, 8, 94, 16, 96, 22); g.bezierCurveTo(104, 12, 106, 0, 104, -14); g.closePath(); fillStroke(g, '#ff7a2c', INK, 6); g.fill(); g.beginPath(); g.moveTo(106, 14); g.bezierCurveTo(116, 28, 122, 34, 116, 50); g.lineTo(86, 50); g.bezierCurveTo(82, 36, 92, 34, 94, 28); g.bezierCurveTo(100, 34, 106, 26, 106, 14); g.closePath(); g.fillStyle = '#ffd84a'; g.fill(); },
-    yari: function (g) { poly(g, [100, -34, 116, 22, 108, 50, 92, 50, 84, 22]); fillStroke(g, '#eef2ff', INK, 6); g.fill(); poly(g, [100, -34, 116, 22, 108, 50, 100, 50]); g.fillStyle = '#b4c2e8'; g.fill(); rrect(g, 80, 40, 40, 12, 5); fillStroke(g, GOLD, INK, 5); g.fill(); },
-    kuwagata: function (g) { [-1, 1].forEach(function (s) { g.beginPath(); g.moveTo(100 + s * 10, 48); g.bezierCurveTo(100 + s * 54, 40, 100 + s * 56, 0, 100 + s * 22, -20); g.moveTo(100 + s * 45, 14); g.lineTo(100 + s * 26, 14); g.strokeStyle = INK; g.lineWidth = 19; g.stroke(); g.strokeStyle = '#5a3a20'; g.lineWidth = 11; g.stroke(); }); disc(g, 100, 46, 11, INK); disc(g, 100, 46, 7.6, GOLD); },
-    ushi: function (g) { [-1, 1].forEach(function (s) { g.beginPath(); g.moveTo(100 + s * 30, 58); g.bezierCurveTo(100 + s * 62, 60, 100 + s * 84, 40, 100 + s * 72, 6); g.bezierCurveTo(100 + s * 66, 26, 100 + s * 50, 34, 100 + s * 26, 36); g.closePath(); fillStroke(g, '#fff3d0', INK, 6); g.fill(); }); T.starPath(g, 100, 42, 15, 6.6); fillStroke(g, GOLD, INK, 5); g.fill(); },
-    hane: function (g) { [[-0.5, '#ff8fc0', 48], [0.5, '#ff8fc0', 48], [0, '#ffd84a', 66]].forEach(function (q) { g.save(); g.translate(100, 52); g.rotate(q[0]); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-22, -q[2] * 0.6, 0, -q[2] - 10); g.quadraticCurveTo(22, -q[2] * 0.6, 0, 0); g.closePath(); fillStroke(g, q[1], INK, 5.5); g.fill(); line(g, 0, -6, 0, -q[2] + 6, 'rgba(27,32,80,0.4)', 3); g.restore(); }); disc(g, 100, 50, 9, INK); disc(g, 100, 50, 6, '#ffffff'); },
   };
 
   // 大王ごとの、体のまわりの形（体より先に かく）
@@ -219,12 +205,11 @@
     },
     function (g, p, kind) {                                         // かぶと（総大将は、大きく ひらいた くわがた と、大王ごとの かざり）
       if (p.orn === 'regent') { ORN.regent(g); if (p.season) Art.drawHat(g, p.season, 150, 67, 1.6); return; }
-      if (kind !== 'gen' && CREST[p.crest]) CREST[p.crest](g);
       g.beginPath();
       if (kind === 'gen') {
         g.moveTo(100, 52); g.bezierCurveTo(60, 50, 40, 26, 44, -12);
         g.moveTo(100, 52); g.bezierCurveTo(140, 50, 160, 26, 156, -12);
-      } else if (!p.crest) {
+      } else {
         g.moveTo(100, 50); g.quadraticCurveTo(70, 40, 62, 6);
         g.moveTo(100, 50); g.quadraticCurveTo(130, 40, 138, 6);
       }
@@ -236,7 +221,7 @@
       fillStroke(g, p.helmLo, INK, 5); g.fill();
       if (p.season) [[62, 68], [138, 68]].forEach(function (q) { Art.drawHat(g, p.season, q[0], q[1], 1.9); });      // かぶとの両わきに、季節の かざり
       if (kind === 'gen') (ORN[p.orn] || ORN.tsuki)(g);
-      else if (!p.crest) {
+      else {
         disc(g, 100, 52, 9, INK); disc(g, 100, 52, 6, GOLD);
       }
     },
@@ -272,7 +257,7 @@
   // main.js が、タイトルや結果の画面の間に Art.warmBoss() で先に作っておく（つぎのステージの総大将・その学年の一騎打ちの色）
   var bodies = {}, bodyKeys = [], BODY_MAX = 9, banners = new Map();
   function bodyOf(kind, name) {
-    var key = BOSS_LOOK[String(name || '').split('@')[0]] ? name : kind, p = lookFor(key, kind), list = PLATES;
+    var nm = BOSS_LOOK[String(name || '').split('@')[0]] ? name : kind, key = kind + '|' + nm, p = lookFor(nm, kind), list = PLATES;      // 同じ見た目でも、総大将（マントつき）と 大乱戦の ばんちょうは べつの絵
     if (bodies[key]) return bodies[key];
     bodyKeys.push(key);
     while (bodyKeys.length > BODY_MAX) delete bodies[bodyKeys.shift()];      // 古い見た目から捨てる（1種類で 4MB ほど）
@@ -297,6 +282,8 @@
     return bn;
   };
   Art.makeBoss = function (kind, mark, flag, name) {
+    var rv = String(name || ''), old = /\+$/.test(rv);           // 一騎打ちの8人（'r_kusa'。前にも会った相手は 'r_kusa+'）は art-rival.js
+    if (Art.isRival && Art.isRival(old ? rv.slice(0, -1) : rv)) return Art.rivalBoss(old ? rv.slice(0, -1) : rv, mark, old);
     var b = bodyOf(kind, name);
     return { base: b.base, ko: b.ko, plates: b.plates, plateAt: b.plateAt, banner: Art.bannerOf(kind, mark, flag) };
   };
@@ -307,5 +294,5 @@
     var p = lookFor(name, kind), s = T.sprite(270, 260, 135, 240, function (q) { q.translate(35, 34); drawBossBase(q, p, kind); PLATES.forEach(function (fn) { fn(q, p, kind); }); if (shade) { q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = shade; q.fillRect(0, 0, 9999, 9999); } }, Math.max(1, Math.min(2, k * 2.4)));
     Art.put(g, s, x, y, k);
   };
-  Art.resetBoss = function () { bodies = {}; bodyKeys.length = 0; banners.clear(); };
+  Art.resetBoss = function () { bodies = {}; bodyKeys.length = 0; banners.clear(); if (Art.resetRival) Art.resetRival(); };
 })();

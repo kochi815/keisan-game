@@ -280,6 +280,17 @@
     });
   }
 
+  // 強敵に勝った国の数：金の丸に つの（左上。0 なら描かない）
+  function strongMark(c, x, y, r, n) {
+    if (!(n > 0)) return;
+    glow(c, x, y, r * 2.1, '255,226,120', 0.6);
+    c.fillStyle = '#ffb52e'; c.strokeStyle = '#7a4208'; c.lineWidth = r * 0.12; c.lineJoin = 'round';
+    [1, -1].forEach(function (s) { c.save(); c.translate(x, y); c.scale(s * r / 38, r / 38); c.beginPath(); c.moveTo(12, -32); c.quadraticCurveTo(26, -34, 27, -51); c.quadraticCurveTo(42, -36, 31, -18); c.closePath(); c.restore(); c.fill(); c.stroke(); });
+    c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = '#ffcf3a'; c.fill(); c.stroke();
+    c.beginPath(); c.arc(x, y, r * 0.74, 0, TAU); c.fillStyle = '#fff3c4'; c.fill();
+    if (n > 1) { c.fillStyle = '#7a3d00'; c.font = Math.round(r * 1.05) + "px 'KG Pop','KG Round',sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), x, y + r * 0.04); }
+    else star(c, x, y + r * 0.02, r * 0.52, '#f29a00', 0);
+  }
   Art.gameA = function (canvas, look, grade) {
     var p = prep(canvas), c = p.c, w = p.w, h = p.h, i, R = rng(7), u = h / 230, PI = Math.PI;
     if (grade >= 5) {
@@ -302,11 +313,12 @@
       flagsOn(c, w, h, u, look, A5, h * 0.78);
       c.fillStyle = A5.mid; hill(c, w, h, h * 0.88, h * 0.022, 1.9, 2.2); c.fill();
       c.fillStyle = A5.near; hill(c, w, h, h * 0.97, h * 0.02, 1.1, 4.2); c.fill();
-      var k5 = u * 1.46, x5 = w * 0.72, y5 = h * 1.1, BR5 = h * 0.72;
+      var k5 = u * 1.46, x5 = w * 0.72, y5 = h * 1.1, BR5 = h * 0.72, t5 = look ? look.tall() * k5 + 5 * u : 0;
+      if (t5 > y5) { y5 = Math.min(t5, h * 1.24); k5 = Math.min(k5, k5 * (y5 - 5 * u) / (t5 - 5 * u)); }      // かんむりの先まで 絵に入れる
       if (look) [[0.05, 0.94, 0.78], [0.2, 0.99, 0.92], [0.35, 0.96, 0.7]].forEach(function (m, j) { look.mob(c, w * m[0], h * m[1] - 28 * m[2] * u, m[2] * u, 0, j + 2); });
       slash(c, u, x5 - 4 * u, y5 - 78 * u, BR5, A5, look, [[0.24, 1.2, 0.92, -0.5], [0.62, 1.2, 1.02, 0.35], [0.42, 1.62, 0.6, -0.9]]);
       homeStars(c, w, h, u, [[0.08, 0.13, 11, 0.4], [0.24, 0.07, 14, -0.3], [0.4, 0.12, 9, 0.2], [0.94, 0.12, 15, -0.15]]);
-      if (look) look.hero(c, x5, y5, k5, PI + 0.62);
+      if (look) { strongMark(c, w * 0.085, h * 0.3, 17 * u, look.strong); if (look.pet) look.pet(c, w * 0.43, h * 0.985, 0.5 * u); look.hero(c, x5, y5, k5, PI + 0.62); }
       return;
     }
     // 小2：さくらの朝。明るい空・花びら・まるい木
@@ -330,7 +342,7 @@
     slash(c, u, hx - 4 * u, hy - 56 * u, BR, A2, look, [[-0.1, 1.22, 0.86, -0.7], [0.34, 1.3, 0.98, -0.25], [0.78, 1.28, 0.9, 0.5], [0.12, 1.72, 0.66, -1.0]]);
     homeStars(c, w, h, u, [[0.62, 0.1, 10, 0.4], [0.73, 0.17, 13, -0.3], [0.83, 0.08, 16, 0.2], [0.94, 0.17, 19, -0.15]]);
     for (i = 0; i < 26; i++) petal(c, R() * w, R() * h * 0.9, (2.6 + R() * 3) * u, R() * TAU, i % 3 ? '#ffd3e3' : '#ff9fc4');
-    if (look) look.hero(c, hx, hy, u * 1.06, PI + 0.62);
+    if (look) { strongMark(c, w * 0.085, h * 0.2, 17 * u, look.strong); if (look.pet) look.pet(c, w * 0.4, h * 0.985, 0.5 * u); look.hero(c, hx, hy, Math.min(u * 1.06, (hy - 4 * u) / look.tall()), PI + 0.62); }
   };
 
   // ================================================================ ゲームB：届いた空の色（キャラクターは、ゲーム本体の絵）
@@ -433,7 +445,7 @@
         c.fillStyle = q[0]; c.beginPath(); c.moveTo(w * 0.02, h * 0.62); c.quadraticCurveTo(w * 0.24, h * 0.52, tx, ty - q[1] * 0.55 * u); c.lineTo(tx, ty + q[1] * 0.45 * u); c.quadraticCurveTo(w * 0.26, h * 0.56, w * 0.02, h * 0.62); c.fill();
       });
       newsPic(c, look, w * 0.15, h * 0.24, 30 * u, u);
-      if (look) look.chara(c, tx + 14 * u, ty + 26 * u, 1.02 * u, 0.42);
+      if (look) look.chara(c, tx + 14 * u, ty + 26 * u, Math.min(1.02 * u, (ty + 20 * u) / (look.tall() * 0.96)), 0.42);
       sparkle(c, w * 0.62, h * 0.2, 9 * u, '#fff8c0'); sparkle(c, w * 0.33, h * 0.36, 5 * u, '#fff'); sparkle(c, w * 0.7, h * 0.34, 5 * u, '#dff1ff'); sparkle(c, w * 0.95, h * 0.46, 5 * u, '#fff');
       return;
     }
@@ -466,7 +478,7 @@
     });
     for (i = 0; i < 9; i++) cloud(c, w * (i / 8), h * 1.04 + (i % 2) * 5 * u, 30 * u, 'rgba(255,255,255,.95)', 'rgba(170,205,245,.5)');
     newsPic(c, look, w * 0.17, h * 0.24, 33 * u, u);
-    if (look) look.chara(c, w * 0.49, h * 0.485, 0.94 * u, -0.16);
+    if (look) look.chara(c, w * 0.49, h * 0.5, Math.min(0.94 * u, (h * 0.5 - 7 * u) / look.tall()), -0.16);      // ぼうしの先まで 絵に入れる
     sparkle(c, w * 0.4, h * 0.44, 8 * u, '#ffffff'); sparkle(c, w * 0.34, h * 0.5, 5 * u, '#fff'); sparkle(c, w * 0.6, h * 0.14, 6 * u, '#fff8c0');
   };
 

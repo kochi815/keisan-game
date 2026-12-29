@@ -363,6 +363,8 @@ function simulate(id, opts) {
     marks.forEach((q) => { q[1] *= fit[game]; });
     // ほしのぼり：打ち上げ（はじめの6問に、だれでも同じだけ足す高さ。nobori/tune.js の LIFT）
     if (game === 'nobori') { marks.forEach((q, i) => { q[1] += SCORE.noboriLift[Math.min(5, i)]; }); score += marks.length ? SCORE.noboriLift[Math.min(5, marks.length - 1)] : 0; }
+    // 第8版：高さの式が変わった（つづけるほど1歩が大きい）。同じ力の子の高さに、ゲームの引きつぎと同じ点（nobori/meta.js の conv4）で直す
+    if (game === 'nobori' && NBMeta && NBMeta.conv4 && score > 0) { const to = NBMeta.conv4(score), f = to / score; marks.forEach((q) => { q[1] *= f; }); score = to; }
     best[game] = Math.max(best[game], score);
     total[game] += score;
     count[game]++;

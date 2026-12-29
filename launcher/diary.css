@@ -86,3 +86,14 @@
 /* 九九のページ（中身は note.css の表） */
 .nk-wide.gr{position:relative;display:block;height:100%;padding:calc(var(--u)*14) calc(var(--u)*18);border-radius:calc(var(--u)*20);background:#fffaf0}
 .nk-wide>.gr-fill{height:100%}
+
+/* 九九の表から、その だんの15問へ（くらい ます・だんの数字を押すと出る）。もどったら、上がった ますが 1つずつ光る */
+.nk-wide>.gr-fill{left:calc(var(--u)*12);right:calc(var(--u)*14);top:calc(var(--u)*12);bottom:calc(var(--u)*12);height:auto}
+.nk-wide .gr-hd[data-kg-act]{cursor:pointer;border-radius:50%}
+.nk-wide .gr-hd-on{box-shadow:0 0 0 calc(var(--u)*3) #ffffff}
+.nk-wide .gr-dan{--kg-btn-size:calc(var(--u)*23);flex:none;min-width:0;max-width:98%;min-height:72px;margin:calc(var(--u)*8) 0 calc(var(--kg-btn-depth,5px) + 4px);padding:.2em .7em .26em;white-space:nowrap}
+.nk-wide .gr-ask{margin-top:calc(var(--u)*8);color:#2c4aa8 !important}
+.nk-wide .gr-lit{font-size:calc(var(--u)*38) !important;color:#e2620a}
+.nk-wide .gr-full{color:#b06a00 !important}
+.nk-wide .gr-born{z-index:2;animation:gr-born .7s cubic-bezier(.2,.9,.3,1.4) both}
+@keyframes gr-born{0%{transform:scale(.7);filter:brightness(1)}35%{transform:scale(1.45);filter:brightness(1.5)}100%{transform:none;filter:none}}

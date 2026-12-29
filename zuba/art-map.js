@@ -292,7 +292,7 @@
 
   // きがえの画面：主人公を大きく（身につけているものが見える）
   M.portrait = function (cv, w, h, dpr, pose) {
-    var g = fit(cv, w, h, dpr), k = Math.min(h * 0.62 / 150, w * 0.64 / 150), i, s;
+    var g = fit(cv, w, h, dpr), k = Math.min(h * 0.62 / 150, w * 0.56 / 150), i, s;
     g.clearRect(0, 0, w, h);
     T.ell(g, w * 0.46, h * 0.9, w * 0.4, h * 0.06, 'rgba(10,12,50,0.45)');
     // 斬撃の ひとふり（尾の色が分かるように、うしろに うすく）

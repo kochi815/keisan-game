@@ -33,7 +33,8 @@
     pad = KG.Pad.mount($('pad'), { layout: set.padLayout === 'calc' ? 'calc' : 'phone', symbols: KG.Pad.symbolsFor(profile) });
     view = KG.ProblemView.mount(eq);
     pad.onKey(h.key);
-    help = KG.Help.create({ view: view, pad: pad, grade: profile.grade, side: side === 'left' ? 'left' : 'right', onChange: h.help, onErase: h.erase });
+    help = KG.Help.create({ view: view, pad: pad, grade: profile.grade, side: side === 'left' ? 'left' : 'right', onChange: h.help, onErase: h.erase,
+      stop: { text: T('foeStop'), profile: profile, key: 'zuba' } });      // ヒントを押すと 敵が止まる（はじめの3回だけ ボタンに添える）
     UI.pad = pad; UI.view = view; UI.help = help;
     $('wazaL').textContent = T('waza');
 
@@ -73,7 +74,7 @@
   // 「来るぞ」の間だけ、式の上に出る赤い線（ms かけて短くなり、なくなったら 本当に来る）。0 = 消す、-1 = 止める（ヒントを押した：敵も待っている）。
   // ふだんは出さない：いつも出ていた黄色い線は、意味が分からないうえに、考えている子を急かすだけだった
   UI.threat = function (ms) {
-    if (ms < 0) { if (barAnim) try { barAnim.pause(); } catch (e) { /* 終わっている */ } panel.classList.add('zb-hold'); return; }
+    if (ms < 0) { if (barAnim) try { barAnim.pause(); } catch (e) { /* 終わっている */ } panel.classList.remove('zb-threat'); panel.classList.add('zb-hold'); return; }      // 赤いふちを消して、線は青く
     barAnim = cancel(barAnim);
     panel.classList.toggle('zb-threat', ms > 0); panel.classList.remove('zb-hold');
     if (ms > 0) barAnim = anim(bar, [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
@@ -122,27 +123,31 @@
     if (t > w && w > 0) node.style.fontSize = Math.floor(parseFloat(getComputedStyle(node).fontSize) * w / t * 98) / 100 + 'px';
   };
   // ボタンの役 → data-kg-act・字
-  var ACT = { next: 'retry', again: 'again', aim: 'again', map: 'map', take: 'naoshi' }, WORD = { next: 'next', again: 'retry', aim: 'aim', map: 'toMapBig', take: 'take' }, SMALL = { next: 'nextS', again: 'again', map: 'toMap' };
+  var ACT = { next: 'retry', again: 'again', aim: 'again', map: 'map', take: 'naoshi', dare: 'strong' }, WORD = { next: 'next', again: 'retry', aim: 'aim', map: 'toMapBig', take: 'take', dare: 'strongAgain' }, SMALL = { next: 'nextS', again: 'again', map: 'toMap', dare: 'strongBtn' };
   function resultButtons(d) {
-    var m = d.main, name = ZB.Text.stageName(d.target || d.stage), word = T(WORD[m]), small = m === 'map' ? ['next'] : m === 'next' ? ['map', 'again'] : m === 'aim' && d.advance ? ['map', 'next'] : m === 'take' ? ['map', 'again'] : ['map'];
+    var m = d.main, name = ZB.Text.stageName(d.target || d.stage), word = T(m === 'aim' && d.near && d.near.kind === 'crown' ? 'aimCrown' : WORD[m]), small = m === 'map' ? ['next'] : m === 'next' ? ['map', 'again'] : m === 'aim' && d.advance ? ['next', 'map'] : m === 'take' ? ['map', d.strong ? 'dare' : 'again'] : ['map'];
+    // 強敵：はじめて ★3で勝った回は、小さいボタンの1つが「強敵に挑む！」に替わる（もう1回 のかわり。光る）
+    if (d.dare && m !== 'take' && !d.strong) small = [small[0] || 'map', 'dare'];
     if (d.news.lap) small = [];                                // つぎの しゅう が始まる：地図の場面を とばさせない
     role.retry = m;
     $('retry').setAttribute('data-kg-act', ACT[m]); $('retryMain').textContent = word;
     $('retry').style.setProperty('--kg-btn-size', 'calc(var(--kg-u) * ' + Math.min(54, Math.round(366 / Math.max(4, word.length))) + ')');
-    $('retrySub').textContent = m === 'next' ? T('nextTo', name) : m === 'aim' || (m === 'again' && !d.gate) ? ZB.Text.stageName(d.stage) : '';
+    $('retrySub').textContent = m === 'next' ? T('nextTo', name) : m === 'aim' ? T('aimSub') : m === 'take' && d.gate && d.nao ? T('takeSub', Math.min(5, d.nao.left().length)) : (m === 'again' && !d.gate) ? ZB.Text.stageName(d.stage) : '';
     ['toMap', 'again'].forEach(function (id, i) {
       var r = small[i], b = $(id);
+      b.classList.toggle('zb-dare', r === 'dare');
       b.style.display = r ? '' : 'none';
       if (!r) return;
       role[id] = r; b.setAttribute('data-kg-act', ACT[r]); b.textContent = T(SMALL[r]);
     });
   }
+  function gatePic(ajar) { var c = $('resGate'), dp = Math.min(2, window.devicePixelRatio || 1), g; c.width = c.height = 84 * dp; g = c.getContext('2d'); g.scale(dp, dp); ZB.Render.gateIcon(g, 42, 44, 1.72, ajar); }
   // 左の戦場の下：きょうの なおし（最大3つ）。取れなかった合戦では、大きいボタンが「なおして とる！」なので、一覧には ボタンを付けない
   function naoList(d) {
     var box = $('resNao'), list = null;
     while (box.firstChild) box.removeChild(box.firstChild);
     box.className = 'zb-nao';
-    if (d.nao && d.nao.count()) list = KG.Naoshi.list(d.nao.items, { max: 3, grade: ZB.Game.X.profile.grade, onStart: d.gate ? null : openNaoshi });
+    if (d.nao && d.nao.count()) list = KG.Naoshi.list(d.nao.items, { max: d.gate || d.main === 'take' ? 5 : 0, grade: ZB.Game.X.profile.grade, onStart: d.main === 'take' ? null : openNaoshi });
     if (list) box.appendChild(list);
     return !!list;
   }
@@ -168,7 +173,7 @@
   }
   // back = なおしから もどってきた（result.js の R.solved の戻り値 { add, crown, took }）：数字は飛んでこない。足したぶんだけ はずむ
   UI.showResult = function (d, back) {
-    var Sfx = ZB.Sfx, news = d.news, h = d.head, hd = $('resHead'), s3 = $('resS3'), ln = $('resLine'), words = T.apply(null, [(h.k.indexOf('near_') === 0 ? '' : 'hd_') + h.k].concat(h.args)), i, quiet = back && !back.add && !back.took, late = !back && news.unlocks.length ? 3500 : back ? 0 : 900;
+    var Sfx = ZB.Sfx, news = d.news, h = d.head, hd = $('resHead'), s3 = $('resS3'), ln = $('resLine'), words = T.apply(null, [(h.k.indexOf('near_') === 0 ? '' : 'hd_') + h.k].concat(h.args)), i, quiet = back && !back.add && !back.took, late = !back && news.unlocks.length ? 3750 : back ? (back.gift ? 3750 : 0) : 900;
     function at(ms, fn) { resTimers.push(setTimeout(fn, ms)); }
     resTimers.forEach(clearTimeout); resTimers.length = 0;
     shown = d;
@@ -177,18 +182,25 @@
     s3.className = 'zb-res-s3'; s3.setAttribute('data-n', String(d.star3 ? d.star3.count : 0)); s3.setAttribute('data-gold', d.star3 && d.star3.gold ? '1' : '');      // 全問正解は 金の★3
     $('resCrown').style.display = d.crownLine > 0 ? '' : 'none'; $('resCrown').classList.toggle('zb-got', !!d.crown);
     $('resOdai').style.display = d.odai ? '' : 'none'; $('resOdai').classList.toggle('zb-got', !!(d.odai && d.odai.done));
-    $('resStage').textContent = ZB.Text.stageName(d.stage);
-    $('resAcc').textContent = d.n ? T('resAcc', d.ok, d.n) : '';
+    $('resStage').parentNode.style.display = ZB.Text.kid && !d.strong ? 'none' : '';      // 小2は 文字を へらす（場所は 大きいボタンの下にも書いてある）
+    $('resStage').textContent = d.strong ? ZB.Text.strongStage(d.stage) : ZB.Text.stageName(d.stage);
+    $('resAcc').textContent = d.n ? T('resAcc', d.run) : '';
+    UI.fit($('resAcc'));
+    // つぎの★の条件（★3なら出さない）
+    $('resMay').textContent = d.star3 && d.star3.next ? T('starMay', d.star3.next, d.star3.may) : '';
     $('resStars').textContent = String(d.stars);
     fitStars(s3);
     resultButtons(d);
     // いちばん大きいこと1つ
-    hd.className = 'zb-res-head zb-tone-' + h.tone + (words[0] ? '' : ' zb-one');
+    hd.className = 'zb-res-head zb-tone-' + h.tone + (words[0] ? '' : ' zb-one') + (d.gate ? ' zb-gated' : '');
+    if (d.gate) gatePic(d.gate === 'near');           // 取れなかった回：門の絵（あと少しなら すきまから光）
     $('resHeadS').textContent = words[0]; $('resHeadB').textContent = words[1];
     UI.fit($('resHeadS')); UI.fit($('resHeadB'));
     ln.className = 'zb-res-line' + (d.sub ? ' zb-res-' + d.sub.tone : ''); ln.textContent = d.sub ? d.sub.text : '';
     UI.fit(ln);
     if (ZB.Home) ZB.Home.nextBar($('resNext'), ZB.Game.X.save, true);
+    // 本気度が上がった・もっと強いのが来た：下の1行のかわりに（だまって難しくしない）
+    if (d.dare === 'new' || (d.heatUp && !d.sub)) { ln.className = 'zb-res-line zb-res-heat'; ln.textContent = T(d.dare === 'new' ? 'strongCome' : 'heatRes'); UI.fit(ln); }
     // なおしの一覧は、もらったものの見せ場が終わってから すべりこむ
     if (naoList(d)) at(late, function () { $('resNao').classList.add('zb-on'); });
     // 数字が飛んできて（0.26秒）収まる → 見出し → ★ → 小さい1行

@@ -180,6 +180,17 @@
   text-shadow: 0 calc(var(--u) * 4) 0 rgba(10, 20, 80, 0.35);
 }
 
+.lc-psub {
+  margin-top: calc(var(--u) * 2);
+  padding: 0.12em 0.9em 0.2em;
+  border-radius: 999px;
+  font-size: calc(var(--u) * 18);
+  font-size: max(15px, calc(var(--u) * 18));
+  white-space: nowrap;
+  color: #0b4a3c;
+  background: rgba(255, 255, 255, 0.82);
+}
+
 /* きょう遊んだ人の、小さな星のしるし（数字は出さない） */
 .lc-today {
   position: absolute;
@@ -326,6 +337,90 @@
   width: 24px;
   height: 24px;
   opacity: 0.8;
+}
+
+/* 人ちがいの確認（launcher/ask.js）：その日 はじめてゲームに入る前に1回。大きな しるしと名前 */
+.lc-ask-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 48, 0.72);
+}
+
+.lc-ask-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: calc(var(--u) * 640);
+  padding: calc(var(--u) * 20) calc(var(--u) * 34) calc(var(--u) * 36);
+  border-radius: calc(var(--u) * 48);
+  color: #fff;
+  background: linear-gradient(180deg, var(--pc-hi) 0%, var(--pc) 38%, var(--pc-lo) 100%);
+  box-shadow: 0 calc(var(--u) * 14) 0 var(--pc-edge), 0 calc(var(--u) * 30) calc(var(--u) * 50) rgba(5, 6, 30, 0.6), inset 0 calc(var(--u) * 4) 0 rgba(255, 255, 255, 0.55);
+  animation: lc-ask-in 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+}
+
+@keyframes lc-ask-in {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+
+.lc-ask-em {
+  width: calc(var(--u) * 260);
+  height: calc(var(--u) * 260);
+  animation: lc-float 2.4s ease-in-out infinite alternate;
+}
+
+.lc-ask-card > b {
+  font-family: var(--kg-font-pop);
+  font-weight: normal;
+  font-size: calc(var(--u) * 58);
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: 0 calc(var(--u) * 4) 0 rgba(10, 20, 80, 0.35);
+}
+
+.lc-ask-card > p {
+  margin: calc(var(--u) * 2) 0 calc(var(--u) * 22);
+  font-size: calc(var(--u) * 22);
+  white-space: nowrap;
+}
+
+.lc-ask-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 26);
+}
+
+.lc-ask-row .kg-btn {
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.lc-ask-row .kg-btn canvas {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.lc-ask-yes {
+  --kg-btn-size: calc(var(--u) * 42);
+  min-width: calc(var(--u) * 270);
+  min-height: calc(var(--u) * 92);
+  padding: 0.2em 0.7em 0.26em;
+}
+
+.lc-ask-no {
+  --kg-btn-size: calc(var(--u) * 30);
+  min-width: calc(var(--u) * 180);
+  min-height: calc(var(--u) * 76);
+  padding: 0.2em 0.7em 0.26em;
 }
 
 /* おうちの人へ（すみの小さな文字。1.5 秒の長押し） */

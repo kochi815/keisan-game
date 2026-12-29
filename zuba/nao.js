@@ -46,31 +46,33 @@
   };
 
   // ------------------------------------------------------------ なおし
+  var TALL = 40 / 66;             // canvas の高さ（style.css の 66%）のうち、主人公の大きさを決めるぶん。のこりは 上へ出る 武器・つばさ・とびはねる ための空き
   var N = (ZB.Nao = {}), cv = null, pose = 'stand', until = 0, raf = 0, hopAt = -9;
   function frame() {
     if (!cv || !cv.parentNode) { raf = 0; return; }
     raf = requestAnimationFrame(frame);
     var t = performance.now() / 1000, w = cv.clientWidth, h = cv.clientHeight, g, k, hop, p = t < until ? pose : 'think';
     if (!w || !h) return;
-    g = sheet(cv, w, h); k = Math.min(h / 230, w / 250); hop = Math.max(0, Math.sin((t - hopAt) * 7.5)) * (t - hopAt < 1.26 ? 34 * k : 0);
+    g = sheet(cv, w, h); k = Math.min(h * TALL / 230, w / 250); hop = Math.max(0, Math.sin((t - hopAt) * 7.5)) * (t - hopAt < 1.26 ? 34 * k : 0);
     ZB.MapArt.heroTo(g, w * 0.5, h * 0.95 - hop + Math.sin(t * 2.4) * 0.6, k, p, p === 'joy' ? -1.3 : -1.2 + Math.sin(t * 1.7) * 0.03);
     ZB.MapArt.pet(g, w * 0.86, h * 0.95 - (p === 'joy' ? Math.abs(Math.sin(t * 9)) * 18 * k : 0), k * 0.62, p === 'joy');
   }
   function act(p, sec, hop) { pose = p; until = performance.now() / 1000 + sec; if (hop) hopAt = performance.now() / 1000; }
   N.open = function (d, done) {
-    var X = ZB.Game.X, prof = X.profile, set = prof.settings || {}, S = ZB.Sfx, take = !!d.gate, ctl;
+    var X = ZB.Game.X, prof = X.profile, set = prof.settings || {}, S = ZB.Sfx, take = d.main === 'take', ctl;
     ctl = KG.Naoshi.open({
-      host: $('app'), learn: X.learn, items: d.nao.left(), max: take ? 5 : 3, grade: prof.grade,
+      host: $('app'), learn: X.learn, items: d.nao.left(), max: take ? 5 : 0, grade: prof.grade,
       padSide: (KG.Platform.query('side') || set.padSide) === 'left' ? 'left' : 'right', padLayout: set.padLayout === 'calc' ? 'calc' : 'phone', symbols: KG.Pad.symbolsFor(prof),
       sfx: {
         key: function (i) { S.key(i); act('tame', 0.7); }, ok: function (n, all) { S.naoOk(n, all); act('joy', 1.3, true); }, miss: function () { S.miss(); act('ouch', 0.6); },
         hint: function () { S.assist(); }, copy: function () { S.assist(); }, soft: function () { S.hint(); },
         done: function (r) { if (r.solved) { S.naoDone(r.all); act('joy', 3, true); } },
+        stamp: function () { S.lamp(5); act('joy', 3, true); },      // 花まる・金の星が出る瞬間
       },
       onDone: function (r) { cv = null; done(ZB.Result.solved(r)); },
     });
     cv = el('canvas', 'zb-nao-hero');
-    ctl.stage.appendChild(cv);
+    ctl.stage.insertBefore(cv, ctl.stage.firstChild);      // 札の うしろに立つ（大うちわが 式の札に かぶらない）
     act('stand', 0.6);
     if (!raf) raf = requestAnimationFrame(frame);
   };

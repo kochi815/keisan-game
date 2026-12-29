@@ -728,3 +728,47 @@
   color: var(--nb-ink);
   background: #ffe066;
 }
+
+/* 「本番 10問」のカード（タイムアタックの一覧の いちばん上。小5） */
+.nb-hbcard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  margin: 0 0 calc(var(--kg-u) * 14);
+  padding: calc(var(--kg-u) * 10) calc(var(--kg-u) * 24);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 22);
+  font-family: var(--kg-font);
+  text-align: left;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ef5a7c 0%, #c8325c 100%);
+  box-shadow: 0 6px 0 #7a1838, inset 0 3px 0 rgba(255, 255, 255, 0.3);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-hbcard b {
+  display: block;
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 32);
+  font-weight: normal;
+  line-height: 1.25;
+}
+
+.nb-hbcard small {
+  font-size: calc(var(--kg-u) * 18);
+}
+
+.nb-hbcard em {
+  font-size: calc(var(--kg-u) * 23);
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.nb-hbcard.kg-pressed {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 #7a1838;
+}

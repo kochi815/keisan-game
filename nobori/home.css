@@ -49,6 +49,17 @@
   min-width: 0;
 }
 
+/* 本気度の炎（1〜3） */
+.nb-heat {
+  display: inline-flex;
+}
+
+.nb-heat .nb-ico {
+  width: calc(var(--kg-u) * 21);
+  height: calc(var(--kg-u) * 21);
+  margin-left: calc(var(--kg-u) * -2);
+}
+
 .nb-todo-medals {
   display: inline-flex;
   margin-left: calc(var(--kg-u) * 4);
@@ -183,6 +194,8 @@
 
 /* 「おわる」だけは ほかの入口と見分けやすくして、少しはなす（となりとまちがえてゲームから出てしまわないように） */
 .nb-dockbtn[data-kg-act="quit"] {
+  white-space: pre-line;
+  line-height: 1.2;
   margin-right: var(--nb-dock-gap);
   color: #ffffff;
   background: rgba(39, 51, 110, 0.72);

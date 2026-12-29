@@ -16,7 +16,16 @@
     var s = F.sc(p.z) * u, x = p.x * W, y = F.gy(p.z), h = 176 * s, a, k, i, seg = 6, fw = 62 * s, fh = 78 * s, top = -h, wv, c = Art.color, shake = 0;
     if (p.up) { k = Math.min(1, p.t / 0.45); a = p.t < 0.45 ? 1.4 * (1 - ease(k)) - 0.2 * Math.sin(k * 3.14) : 0; }
     else { k = Math.min(1, p.t / 0.42); a = 1.42 * k * k + (p.t > 0.42 && p.t < 0.7 ? -0.12 * Math.sin((p.t - 0.42) / 0.28 * 3.14) : 0); }
-    if (p.up && F.threatA > 0.1 && F.th && F.th.kind !== 'boss') shake = Math.sin(t * 40 + p.z * 9) * 0.02 * F.threatA;      // 敵が せまると ふるえる
+    var last = p.up && F.pinchA > 0.02 && p === F.lastPole(), lit = last ? F.pinchA : 0;
+    if (p.up && F.threatA > 0.1 && F.th && F.th.kind !== 'boss' && !F.th.wait) shake = Math.sin(t * 40 + p.z * 9) * 0.02 * F.threatA;      // 敵が せまると ふるえる
+    if (p.up && F.stepA > 0.05) shake += Math.sin(t * 27 + p.z * 7) * 0.022 * F.stepA;                                      // 敵が あと1歩の所：かたかた ふるえる
+    if (p.up && F.riskA > 0.05 && p === F.nextPole()) a += 0.62 * F.riskA + Math.sin(t * 21) * 0.03 * F.riskA;              // かたむいた：自分で直せば もどる
+    if (lit) { h *= 1 + 0.22 * lit; top = -h; fw *= 1 + 0.26 * lit; fh *= 1 + 0.26 * lit; shake *= 0.6; }                    // さいごの1本は 大きく・金色
+    if (lit) {
+      k = 0.5 + 0.5 * Math.sin(t * 4.6);
+      ctx.globalAlpha = lit * (0.75 + 0.2 * k); Art.put(ctx, Art.glow, x + 16 * s, y - h * 0.72, s * (4.6 + 0.6 * k));
+      ctx.globalAlpha = 1;
+    }
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = 'rgba(22,24,72,0.28)'; ctx.beginPath(); ctx.ellipse(0, 0, 13 * s, 3.4 * s, 0, 0, 6.283); ctx.fill();
@@ -31,10 +40,43 @@
     ctx.closePath();
     ctx.strokeStyle = INK; ctx.lineWidth = 6.4 * s; ctx.stroke();
     ctx.fillStyle = p.up ? c.main : '#8a90b4'; ctx.fill();
+    if (lit) { ctx.globalAlpha = lit; ctx.fillStyle = '#ffb52e'; ctx.fill(); ctx.globalAlpha = p.up ? 1 : 0.78; }
     ctx.fillStyle = p.up ? '#ffffff' : '#c2c6da'; ctx.fillRect(3 * s, top + 13 * s, fw * 0.8, 6 * s);
     Art.put(ctx, Art.star, 2 * s + fw * 0.46, top + fh * 0.6, 34 * s / 48);
     ctx.fillStyle = '#ffc93c'; ctx.strokeStyle = INK; ctx.lineWidth = 4 * s; ctx.beginPath(); ctx.arc(0, top - 2 * s, 6 * s, 0, 6.283); ctx.stroke(); ctx.fill();
     ctx.restore();
+  }
+  // 灯（とうろう）：ともると 金色。n 個ならべる
+  R.lamp = function (ctx, x, y, r, on, pop) {
+    var k = 1 + 0.55 * pop;
+    if (on) { ctx.globalAlpha *= 1; Art.put(ctx, Art.glow, x, y, r / 9 * (0.9 + pop)); }
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y, r * 1.28 * k, 0, 6.283); ctx.fill();
+    ctx.fillStyle = on ? '#ffcf3a' : '#565c9a'; ctx.beginPath(); ctx.arc(x, y, r * k, 0, 6.283); ctx.fill();
+    if (on) Art.put(ctx, Art.star, x, y, r * 1.55 * k / 48); else { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.35, r * 0.34, 0, 6.283); ctx.fill(); }
+  };
+
+  // ------------------------------------------------------------ のこり1本・さいごの しょうぶ：空が 深い藍に沈んで、星が大きく またたく。はたの所だけ 金の光の柱（赤は使わない：赤は「来るぞ」だけ）
+  var veil = null;
+  R.warPinch = function (ctx, t, u, W, H) {
+    var a = F.pinchA, p, x, k, i;
+    if (a < 0.02) return;
+    if (!veil) veil = Art.tools.sprite(8, 128, 0, 0, function (g) { var q = g.createLinearGradient(0, 0, 0, 128); q.addColorStop(0, 'rgba(10,12,58,0.94)'); q.addColorStop(0.5, 'rgba(30,26,104,0.86)'); q.addColorStop(0.86, 'rgba(92,52,140,0.62)'); q.addColorStop(1, 'rgba(255,176,86,0.34)'); g.fillStyle = q; g.fillRect(0, 0, 8, 128); }, 1);
+    ctx.globalAlpha = a; ctx.drawImage(veil.c, -20, -20, W + 40, F.hz + 24);
+    for (i = 0; i < 12; i++) { k = 0.5 + 0.5 * Math.sin(t * (1.6 + 0.2 * (i % 4)) + i * 1.9); ctx.globalAlpha = a * (0.35 + 0.65 * k); Art.put(ctx, Art.spark, W * ((i * 0.381) % 1), F.hz * (0.06 + 0.62 * ((i * 0.617) % 1)), u * (0.5 + 0.7 * k)); }
+    p = F.lastPole();
+    if (p) {                                       // はたから 空へ のぼる光
+      x = p.x * W + 14 * u;
+      for (i = 0; i < 3; i++) { k = [92, 54, 22][i] * u * (1 + 0.06 * Math.sin(t * 3 + i)); ctx.globalAlpha = a * [0.13, 0.17, 0.26][i]; ctx.fillStyle = '#ffe28a'; ctx.beginPath(); ctx.moveTo(x - k * 0.4, F.gy(p.z)); ctx.lineTo(x - k * 1.3, -20); ctx.lineTo(x + k * 1.3, -20); ctx.lineTo(x + k * 0.4, F.gy(p.z)); ctx.closePath(); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
+  };
+  // 地面にも うすく藍をかける（主人公と はたの まわりは 明るいまま）
+  var floor = null;
+  function warFloor(ctx, u, W, H) {
+    var a = F.pinchA;
+    if (a < 0.02) return;
+    if (!floor) floor = Art.tools.sprite(256, 128, 0, 0, function (g) { var q = g.createRadialGradient(208, 56, 18, 208, 56, 210); q.addColorStop(0, 'rgba(255,214,120,0.16)'); q.addColorStop(0.3, 'rgba(30,26,104,0)'); q.addColorStop(1, 'rgba(16,16,76,0.6)'); g.fillStyle = q; g.fillRect(0, 0, 256, 128); }, 1);
+    ctx.globalAlpha = a; ctx.drawImage(floor.c, -20, F.hz, W + 40, H - F.hz + 20); ctx.globalAlpha = 1;
   }
 
   // ------------------------------------------------------------ 空：25 れんぞくから 光の輪、50 れんぞくで 流れ星のあらし
@@ -59,9 +101,23 @@
     ctx.globalAlpha = 1;
   };
 
+  // 夜でも、主人公の まわりだけは 明るい（着ている服の色が見える）：足もとの明かりと、体のうしろの やわらかい光
+  var lamp = null;
+  function heroLight(ctx, t, u, W) {
+    var h = F.hero, a = Math.max(F.night, F.pinchA, F.awayOn ? 0.8 : 0) * (1 - F.dawn), k = Tune.heroH * u / 150, x, y;
+    if (a < 0.04) return;
+    if (!lamp) lamp = Art.tools.sprite(256, 256, 128, 128, function (g) { var q = g.createRadialGradient(128, 128, 0, 128, 128, 128); q.addColorStop(0, 'rgba(255,246,214,0.92)'); q.addColorStop(0.42, 'rgba(255,240,196,0.52)'); q.addColorStop(1, 'rgba(255,236,180,0)'); g.fillStyle = q; g.fillRect(0, 0, 256, 256); }, 1);
+    x = h.x * W + h.lunge * 0.5; y = F.gy(h.z);
+    ctx.globalAlpha = 0.62 * a; Art.putX(ctx, lamp, x + 8 * k, y - 4 * k, 1.2 * k, 0.34 * k);
+    ctx.globalAlpha = 0.6 * a; Art.putX(ctx, lamp, x + 14 * k, y - 74 * k, 1.12 * k, 1.02 * k);
+    ctx.globalAlpha = 1;
+  }
+
   // ------------------------------------------------------------ 群れより先に
   R.warBack = function (ctx, t, u, W) {
     var i, h = F.hero, x, y, k, a = F.comboA, n, ph;
+    warFloor(ctx, u, W, F.H);
+    heroLight(ctx, t, u, W);
     for (i = 0; i < F.poles.length; i++) if (F.poles[i].z < h.z) pole(ctx, F.poles[i], t, u, W);
     // 10 れんぞくから：主人公が 金のほのおを まとう
     if (F.comboT > 0 && a > 0.03) {
@@ -104,14 +160,16 @@
     e = F.threatA;
     if (e > 0.03) {
       k = F.threatK; a = 0.5 + 0.5 * Math.sin(t * (9 + 12 * k));
+      var w = F.waitA, soft = ZB.Text.kid ? 0.62 : 1;      // まっている（ヒント・まちがえたあと）：赤いふちを消して、輪は青く。小2は ふちの赤を うすく
       ctx.fillStyle = '#ff2e22';
-      for (i = 0; i < 4; i++) { ctx.globalAlpha = (0.06 + 0.07 * a + 0.1 * k) * e; ctx.fillRect(W - (10 + 14 * i) * u, -20 * u, (40 + 14 * i) * u, H + 40 * u); ctx.fillRect(-20 * u, -20 * u, (26 + 16 * i) * u, H + 40 * u); }
+      if (w < 0.98) for (i = 0; i < 4; i++) { ctx.globalAlpha = (0.06 + 0.07 * a + 0.1 * k) * e * soft * (1 - w); ctx.fillRect(W - (10 + 14 * i) * u, -20 * u, (40 + 14 * i) * u, H + 40 * u); ctx.fillRect(-20 * u, -20 * u, (26 + 16 * i) * u, H + 40 * u); }
       if (F.th && F.th.kind === 'boss' && b) { x = b.x * W; y = F.gy(b.z) - b.size * u * 0.46 - b.hop; } else { x = (F.frontX() - 0.06) * W; y = F.gy(0.5) - 18 * u; }
       r = (92 + 190 * (1 - k)) * u;
+      if (w > 0) r += Math.sin(t * 2.4) * 5 * u * w;
       ctx.globalAlpha = 0.95 * e; ctx.strokeStyle = INK; ctx.lineWidth = 17 * u; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke();
-      ctx.strokeStyle = RED; ctx.lineWidth = 10 * u; ctx.stroke(); ctx.strokeStyle = '#ffd0a0'; ctx.lineWidth = 3 * u; ctx.stroke();
-      if (F.th && F.th.kind === 'boss') { ctx.globalAlpha = 0.8 * e; ctx.setLineDash([14 * u, 10 * u]); ctx.strokeStyle = '#ffe45c'; ctx.lineWidth = 5 * u; ctx.beginPath(); ctx.arc(x, y, 88 * u, t * 1.4, t * 1.4 + 6.2); ctx.stroke(); ctx.setLineDash([]); }
-      if (F.th && F.th.kind === 'boss') { r = (16 + 46 * k + 5 * a) * u; ctx.globalAlpha = e; Art.put(ctx, Art.glowR, x + 74 * u, y - 60 * u, r / 14); ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x + 74 * u, y - 60 * u, r * 0.62, 0, 6.283); ctx.fill(); ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(x + 74 * u, y - 60 * u, r * 0.34, 0, 6.283); ctx.fill(); }
+      ctx.strokeStyle = w > 0.5 ? '#4aa8ff' : RED; ctx.lineWidth = 10 * u; ctx.stroke(); ctx.strokeStyle = w > 0.5 ? '#d8f0ff' : '#ffd0a0'; ctx.lineWidth = 3 * u; ctx.stroke();
+      if (F.th && F.th.kind === 'boss' && w < 0.5) { ctx.globalAlpha = 0.8 * e; ctx.setLineDash([14 * u, 10 * u]); ctx.strokeStyle = '#ffe45c'; ctx.lineWidth = 5 * u; ctx.beginPath(); ctx.arc(x, y, 88 * u, t * 1.4, t * 1.4 + 6.2); ctx.stroke(); ctx.setLineDash([]); }
+      if (F.th && F.th.kind === 'boss' && w < 0.5) { r = (16 + 46 * k + 5 * a) * u; ctx.globalAlpha = e; Art.put(ctx, Art.glowR, x + 74 * u, y - 60 * u, r / 14); ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x + 74 * u, y - 60 * u, r * 0.62, 0, 6.283); ctx.fill(); ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(x + 74 * u, y - 60 * u, r * 0.34, 0, 6.283); ctx.fill(); }
       ctx.globalAlpha = 1;
     }
   };

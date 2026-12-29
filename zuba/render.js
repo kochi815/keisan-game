@@ -241,6 +241,10 @@
     if (m.sleep) { Art.putX(ctx, mobPic(m), x, y, s * 1.12, s * (0.8 + 0.03 * Math.sin(tNow * 2 + m.ph))); return; }      // ねている：ぺたんと つぶれて、すうすう
     var step = Math.abs(Math.sin(m.ph)), hop = step * 6.5 * u * m.amp * F.sc(m.z) + (m.jump > 0 ? Math.sin(m.jump * Math.PI) * 16 * u : 0);
     var ky = 1 + (step - 0.5) * 0.09;              // 着地でつぶれ、とぶと伸びる
+    if (m.tripT > 0) {                             // ころんだ：前のめりに ぺたん → 起き上がる
+      var tk = m.tripT > 0.7 ? (0.9 - m.tripT) / 0.2 : m.tripT > 0.25 ? 1 : m.tripT / 0.25;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(1.35 * tk); Art.putX(ctx, mobPic(m), 0, 6 * s * tk, s, s); ctx.restore(); return;
+    }
     Art.putX(ctx, mobPic(m), x, y - hop, s * (2 - ky), s * ky);
   }
 
@@ -279,6 +283,7 @@
   function drawBoss(t, b) {
     if (!b) return;
     if (b.fly && b.dying >= 0) { drawFlyAway(t, b); return; }
+    if (b.rival && b.dying >= 0) { ZB.RivalAct.drawLose(ctx, b, t); return; }
     var k = b.size * u / 220, x = b.x * W - b.flinch * 16 * u, y = F.gy(b.z) - b.hop;
     // 力をためている間は、体が少しふくらんで ふるえる
     var puff = 1 + b.charge * 0.07 + b.pulse * 0.05, kx = k * puff * (1 + 0.16 * b.flinch), ky = k * puff * (1 - 0.18 * b.flinch), i, n = b.art.plates.length;
@@ -294,12 +299,17 @@
     if (b.dying >= 0) { kx = k * (1 + b.dying * 2.2); ky = k * (1 - b.dying * 2.6); }
     ZB.Lords.pose(b, t, pose);                     // 大王・武将ごとの立ち方（lords.js）
     x += pose.x; y += pose.y; kx *= pose.sx; ky *= pose.sy;
-    var lean = pose.rot + (F.clashOn === 'boss' && !b.stun ? 0.1 * F.clashA : 0) + (b.stun ? -0.13 + Math.sin(t * 2.3) * 0.05 : 0), out = b.dying >= 0 || b.stun;      // 気絶：体を うしろへ かたむけて ふらふら
+    if (b.rival) { kx *= b.es; ky *= b.es; }
+    var lean = pose.rot + (b.er || 0) + (F.clashOn === 'boss' && !b.stun ? 0.1 * F.clashA : 0) + (b.stun ? -0.13 + Math.sin(t * 2.3) * 0.05 : 0), out = b.dying >= 0 || b.stun;      // 気絶：体を うしろへ かたむけて ふらふら
+    if (b.aura && b.dying < 0 && !b.stun) for (i = 0; i < 9; i++) {      // 強敵：体のうしろで いつも もえている
+      var ap = (t * (0.7 + 0.11 * (i % 3)) + i * 0.29) % 1, ax = (i / 8 - 0.5) * 214 * k;
+      ctx.globalAlpha = Math.sin(ap * Math.PI) * 0.9; Art.putX(ctx, Art.flameV, x + ax + Math.sin(t * 6 + i) * 5 * k, y - (10 + 60 * (1 - Math.abs(i / 4 - 1))) * k - ap * 120 * k, (i % 2 ? -1 : 1) * k * (2.1 - 0.7 * ap), k * (2.6 - 0.8 * ap)); ctx.globalAlpha = 1;
+    }
     ZB.Lords.behind(ctx, b, x, y, k, t);
     var by0 = F.gy(b.z), ch = b.charge;
     if (ch > 0.02 && b.dying < 0) {
       // ための絵：足もとの輪（たまるほど大きい）と ひろがっていく輪・朱い光・体のまわりから立ちのぼる ほのお（たまるほど多く、高く）
-      var nf = Math.round(Math.min(Tune.tameFlames, 3 + Math.round(ch * 5)) * (Fx.low ? 0.5 : 1)), fl = b.kind === 'nige' ? Art.flameB : Art.flameR, ph, fa, fs, w2 = (t * 0.75) % 1;
+      var nf = Math.round(Math.min(Tune.tameFlames, 3 + Math.round(ch * 5)) * (Fx.low ? 0.5 : 1)), fl = b.kind === 'nige' || b.way === 'r_yuki' || b.way === 'r_hoshi' ? Art.flameB : Art.flameR, ph, fa, fs, w2 = (t * 0.75) % 1;
       ctx.globalAlpha = 0.3 + 0.45 * ch;
       Art.putX(ctx, Art.ringRed, x, by0 - 4 * k, k * (0.9 + 0.5 * ch + (1 - b.pulse) * 0.5), k * (0.3 + 0.16 * ch + (1 - b.pulse) * 0.16));
       ctx.globalAlpha = (1 - w2) * (0.25 + 0.45 * ch);
@@ -316,12 +326,13 @@
       }
       ctx.globalAlpha = 1;
     }
-    Art.put(ctx, b.art.banner, x - 66 * k, y - 26 * k + Math.sin(t * (3 + 6 * b.pulse)) * (2 + 4 * b.pulse) * u, k);
+    if (!b.rival) Art.put(ctx, b.art.banner, x - 66 * k, y - 26 * k + Math.sin(t * (3 + 6 * b.pulse)) * (2 + 4 * b.pulse) * u, k);
     if (lean) { ctx.save(); ctx.translate(x, y); ctx.rotate(lean); ctx.translate(-x, -y); }
-    Art.putX(ctx, b.art.foe ? Art.foe(b.art.foe, b.flee >= 0 ? 'beh' : b.dying >= 0 || b.flinch > 0.35 ? 'ko' : b.pal ? 'joy' : 'iji') : b.art.base, x, y, kx, ky);
+    Art.putX(ctx, b.art.foe ? Art.foe(b.art.foe, b.flee >= 0 ? 'beh' : b.dying >= 0 || b.flinch > 0.35 ? 'ko' : b.pal ? 'joy' : 'iji') : b.rival && (b.flinch > 0.3 || b.stun) ? b.art.hurt : b.art.base, x, y, kx, ky);
     if (out && b.art.ko) Art.putX(ctx, b.art.ko, x, y, kx, ky);        // 目を回した顔（気絶・たおれるとき。どの武将も同じ）
-    for (i = b.broken; i < n; i++) Art.putX(ctx, b.art.plates[i], x, y, kx, ky);
-    if (b.dying < 0) ZB.Lords.cracks(ctx, b.crack, x, y, kx, ky);
+    // 一騎打ちの8人：1字 打つたびに、つぎに はずれる部品が ぐらぐらする（ほかの武将は よろいに ひび）
+    for (i = b.broken; i < n; i++) if (b.rival && i === b.broken && b.crack) Art.putX(ctx, b.art.plates[i], x + Math.sin(t * 41) * 1.5 * b.crack * k, y - (1.6 * b.crack + Math.abs(Math.sin(t * 29)) * 2) * k, kx, ky); else Art.putX(ctx, b.art.plates[i], x, y, kx, ky);
+    if (b.dying < 0 && !b.rival) ZB.Lords.cracks(ctx, b.crack, x, y, kx, ky);
     if (lean) ctx.restore();
     ZB.Lords.front(ctx, b, x, y, k, t);
     if (ch > 0.3 && b.dying < 0 && !b.stun && b.kind !== 'nige') {       // いかりの しるし（ぴくぴく）
@@ -403,7 +414,7 @@
   R.drawHelp = function (g, t) {
     var q = F.help, s, x, y, k;
     if (!q) return;
-    s = F.sc(q.z) * u; k = 158 * s / 220; x = q.x * W + (q.hit && q.out < 0 ? Math.sin(t * 34) * 1.6 * u + (q.guard ? 0 : F.tug() * 0.6) : 0); y = F.gy(q.z) - (q.out >= 0 ? Math.abs(Math.sin(q.out * 11)) * 30 * u : q.hit ? 0 : Math.abs(Math.sin(q.t * 15)) * 20 * u);
+    s = F.sc(q.z) * u; k = 158 * s / 220 * (1 + 0.1 * (q.mini ? 0 : q.stage | 0)); x = q.x * W + (q.hit && q.out < 0 ? Math.sin(t * 34) * 1.6 * u + (q.guard ? 0 : F.tug() * 0.6) : 0); y = F.gy(q.z) - (q.out >= 0 ? Math.abs(Math.sin(q.out * 11)) * 30 * u : q.hit ? 0 : Math.abs(Math.sin(q.t * 15)) * 20 * u);
     g.globalAlpha = 0.6; Art.put(g, Art.glow, x, y - 60 * s, 5 * s); g.globalAlpha = 1;
     g.save(); g.translate(x, y); g.rotate(q.hit && q.out < 0 ? -0.12 : 0); Art.putX(g, Art.foe(q.id, 'joy'), 0, 0, -k, k); g.restore();
     drawSign(Art.label(ZB.Text.foe(q.id), 'sign'), x, F.gy(q.z) + 20 * s, s * 1.15);
@@ -582,7 +593,7 @@
     var list = Fx.slashes, i, o, k, e, a, x, y, s;
     for (i = 0; i < list.length; i++) {
       o = list[i];
-      if (o.t < 0 || !!o.ground !== ground) continue;
+      if (o.t < 0 || !!o.ground !== ground || o.k === 'waza') continue;
       k = Math.min(1, o.t / o.d);
       e = ease(k);
       a = k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5;
@@ -662,9 +673,11 @@
 
   // ------------------------------------------------------------ 文字（ゆらさない）
   function drawTexts() {
-    var list = Fx.texts, i, t, k, s, a, y;
+    var list = Fx.texts, i, t, k, s, a, y, cut = false;
+    for (i = 0; i < Fx.slashes.length; i++) if (Fx.slashes[i].k === 'waza' && Fx.slashes[i].t < 0.56) cut = true;      // 必殺技の 割りこみの間：技の名前の上に、一撃の字と数を重ねない
     for (i = 0; i < list.length; i++) {
       t = list[i];
+      if (cut && (t.kind === 'stamp' || t.kind === 'plus')) continue;
       k = t.t / t.d;
       var tx = R.mirror ? W - t.x : t.x;
       a = t.t > t.d - 0.22 ? Math.max(0, (t.d - t.t) / 0.22) : 1;
@@ -772,6 +785,7 @@
     tNow = t;
     drawSky(t);
     R.warSky(ctx, t, u, W, H);
+    R.warPinch(ctx, t, u, W, H);                   // のこり1本・さいごの しょうぶ：空が 深い藍に、はたから 光の柱
     drawStage(t);
     ZB.Rules.back(ctx, t);                         // 国の決まり：花・雲の穴・船・竹
     if (fight) R.warBack(ctx, t, u, W);            // はた・主人公のうしろの光
@@ -793,6 +807,7 @@
     drawParts();
     drawStars();
     drawSlashes(false);
+    for (i = 0; i < Fx.slashes.length; i++) if (Fx.slashes[i].k === 'waza' && Fx.slashes[i].t >= 0) R.slashX(ctx, Fx.slashes[i], 0, 0, 1, u);      // 必殺技の見せ場は、いちばん手前
     if (Fx.linesA > 0.01) drawLines(Math.min(0.5, Fx.linesA));     // 集中線（しんそく）
     var fl = Fx.eatFlash();
     if (fl > 0.01) {                               // 白フラッシュ（20% 以下）

@@ -1,17 +1,22 @@
 /*
- * 「おうちの人へ」のページ（大人向け）。仕様は docs/spec-final.md 9章と docs/spec-launcher.md の 1-4。
+ * 「おうちの人へ」のページ（大人向け）。仕様は docs/spec-final2.md 5章・docs/spec-final.md 9章・docs/spec-launcher.md の 1-4。
  *   KG.LauncherParent.open(root, { profile, toast, confirm, sfx, close(dirty) })
- * 中身：保存できないときの注意／この7日間のまとめ（子どもごと：結論の1〜2文 → おうちでできること（紙で5問・声のかけ方）→ 数字4つ → 弱点 → まちがえた式 → のびた計算・
- *       解いた計算 →「くわしい記録」。さいごに、このゲームで鍛えられるものの範囲）／
- *       設定（音量・テンキー・小2の先取り）／バックアップ（書き出し・読み込み・消去）／iPad での はじめかた／こまったとき。
+ * 中身：保存できないときの注意／この7日間のまとめ（子どもごと：答えを写している子なら その知らせ → 結論の1〜2文 → おうちでできること（紙で5問・声のかけ方）→ 数字4つ → 解き方（自分で／考え方を見て／写した）→ 弱点 → まちがえた式 →
+ *       できるようになった計算・のびた計算・解いた計算 →「くわしい記録」。さいごに、このゲームで鍛えられるものの範囲）／
+ *       設定（音量・テンキー・小2の先取り）／まちがえて ほかの人が遊んだとき（きょうの分を なかったことに する）／バックアップ（書き出し・読み込み・消去）／iPad での はじめかた／こまったとき。
  * 数字は KG.Growth.week()（今の実測をそのまま。子どもの画面のように「これまでの最高」にはしない）。
- * 押せるもの（data-kg-act）: back / detail-<id> / set-who-<id> / set-<項目>-<値> / export-copy / export-file / import-run / reset-<id> / audio-reset
+ * 押せるもの（data-kg-act）: back / detail-<id> / set-who-<id> / set-<項目>-<値> / undo-<id> / undo-back / export-copy / export-file / import-run / reset-<id> / audio-reset
  *
  * ここで決めたこと:
  * - 弱点は、子どものノートと同じ summary().weakSkills だけを使う（問題数つき）。「90%を切っている計算はありません」と言い切るのは、それが空で、
  *   8問以上といた計算が WELL 種類以上あるときだけ。足りないあいだは「まだ分かりません」。前は別の数え方で「つまずいている計算はありません」と言い、同じ子のノートに 75% の計算があった。
  * - 「おうちでできること」は、いちばんの弱点（無ければ、時間のかかっている計算）を、紙で5問。まちがえた式を先に入れ、のこりは同じ型の数字ちがい（KG.Learn.sample）。その日のうちは同じ5問。
  * - 小2の子の 秒・正答率・まちがえた式は、ここと「くわしい記録」（成長ノートを大人向けに開いたもの）にだけ出す。子どもの 絵にっきには出さない。
+ * - 解いた数を「自分で解けた／考え方を見て解けた／答えを見て写した」に分ける（たすと解いた数に合う。前の版の日の、分けられない数は そのまま別に書く）。
+ *   写したのが3割をこえたら、弱点の話より先に、それを言う：でたらめに押して答えを写した54問を「弱点は くり上がり（8問中0問）」と書くと、「うちの子は くり上がりが全然できない」と読みちがえる。
+ *   割合は、この7日間か きょう（15問以上の日）の、高いほうで見る。
+ * - きょうの分を なかったことに する：何が消えるかを数字で見せて、確かめてから。消した直後は、このページを閉じるまで「やっぱり、きょうの分を残す」で もどせる。土台は KG.Store.snapDay（ランチャーがゲームへ行く前に控える）・undoDay。
+ * - 先取りの説明の「65」は KG.Learn.KUKU_KNOW、いまの数は 子どもの九九の表の「おぼえた」と同じ数。
  * - 1文目：速くなった計算より遅くなった計算のほうが多い週は「横ばい」と書く（はかりのゆれで上に来た1つを「いちばんのびた」と言わない）。
  * - 記録を読み込んだ・消したあとは close(true) で閉じ、ランチャーに古い内容を捨てさせる。ともだちの学年は、ランチャーの「ともだち」を押したあとの画面で えらぶ。
  * 文言は launcher/text.js の parent.* 。
@@ -27,6 +32,7 @@
     if (text != null) e.textContent = text;
     return e;
   }
+  var COPY = { share: 0.3, week: 10, today: 15 };                   // 「答えを待って写しています」：写した割合・数える最低の問題数（7日間／きょう）
   var WELL = 5;                                                     // 「弱点は ありません」と言い切ってよい、8問以上といた計算の種類の数
   // 式と答え（分数は上下に）。1つのかたまりにして、途中で行を折らない
   function eqEl(text, ans, cls) {
@@ -47,7 +53,8 @@
   function sec1(ms) { return (Math.round(ms / 100) / 10).toFixed(1); }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function comma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-  function nm(name) { return KG.LauncherText.tidy(name, 5); }      // 計算の名前は子ども向けの わかち書きなので、空白を取る
+  function nmOf(grade) { return function (name) { return KG.LauncherText.skill(name, grade); }; }      // 計算の名前（わかち書きの空白を取る。ノートと同じ名前）
+  var nm = nmOf(5);
 
   KG.LauncherParent = {
     open: function (root, api) {
@@ -80,7 +87,7 @@
 
       // ---------------------------------------------------------- この7日間
       function kidBox(id) {
-        var now = Date.now(), p = S.load(id), w = (KG.LauncherGames.renew(p), KG.Growth.week(p, now)), box = h('div', 'pr-kid'), stats = h('div', 'pr-stats'), key = KG.Growth.util.dayKey(now);
+        var now = Date.now(), p = S.load(id), nm = nmOf(p.grade), w = (KG.LauncherGames.renew(p), KG.Growth.week(p, now)), box = h('div', 'pr-kid'), stats = h('div', 'pr-stats'), key = KG.Growth.util.dayKey(now);
         box.setAttribute('data-p', id);
         box.appendChild(h('b', '', p.name + '（小' + p.grade + '）'));
         function stat(label, val, unit) {
@@ -100,13 +107,18 @@
           return d;
         }
         if (!w.totals.n) { add(box, h('p', '', T('wNone')), doBox([], '', T('doSay').start)); return box; }
+        // 答えを待って写しているなら、何よりも先に
+        var pt = w.parts, td = w.today, share = function (x, min) { var n = x.n - x.old; return n >= min ? x.copy / n : 0; }, sw = share(pt, COPY.week), sd = share(td, COPY.today), copying = Math.max(sw, sd) >= COPY.share, src = sd > sw ? td : pt;
+        if (copying) box.appendChild(h('p', 'pr-alert', fill(T('sCopy'), { span: T(src === td ? 'spanToday' : 'spanWeek'), n: src.n - src.old, c: src.copy })));
         // 結論の1〜2文：のびた所 → 弱点
         // のびた計算は、7日前の控えとくらべたもの → 無ければ はじめて安定して解けたときとくらべたもの（g.base）。ぜんたいでは速くなっていない週は「横ばい」と書く
         var gains = w.gains, g0 = w.pace.flat ? null : gains[0], sure = w.weak.filter(function (x) { return !x.few; }), few = w.weak.filter(function (x) { return x.few; }), bad = sure[0], bit = few.filter(function (x) { return x.miss >= 2; })[0];
         // 目安を1割もこえていない計算は「時間がかかっている」と言わない（「5.1秒。目安は 4.9秒」は、親が心配する差ではない）
         var late = w.slow.filter(function (x) { return (!g0 || x.name !== g0.name) && x.sec >= x.targetSec * 1.1; })[0], young = w.placing || w.totals.n < 60;
         var well = KG.Learn.summary(p.learn, now).skills.filter(function (x) { return x.recent && x.recent.n >= 8; }).length;      // 弱点かどうかを言えるだけ といた計算の種類
-        box.appendChild(h('p', 'pr-sum', (young ? T('sFew')
+        // 写している間の正答率は、その計算が できないのか、考えずに押したのかを分けられない。「弱点は ◯◯（正答率0%）」と言い切らない
+        if (copying) box.appendChild(h('p', 'pr-sum', T('sCopySum')));
+        else box.appendChild(h('p', 'pr-sum', (young ? T('sFew')
           : w.pace.flat ? fill(T(w.pace.since ? 'sFlatBase' : 'sFlat'), { a: w.pace.up, b: w.pace.down })
             : g0 ? fill(T(g0.base ? 'sGainBase' : 'sGain'), { a: nm(g0.name), x: sec1(g0.before), y: sec1(g0.now) }) : T('sGainNone')) +
           (bad ? fill(T('sWeak'), { a: nm(bad.name), p: KG.Growth.util.rate(bad) }) : bit ? fill(T('sFewWeak'), { a: nm(bit.name), n: bit.n, m: bit.miss })
@@ -115,7 +127,7 @@
         // おうちでできること
         var aim = bad || bit || few[0] || late || null, sk = aim ? KG.Learn.skill(aim.id) : null, say = T('doSay');
         var list = sk ? paper(aim.id, w.wrongs, id + key + aim.id) : [], fast = aim && aim.acc != null && KG.Learn.summary(p.learn, now).skills.some(function (x) { return x.id === aim.id && x.ms > 0 && x.ms <= x.targetMs * 0.8; });
-        box.appendChild(doBox(list, aim ? nm(aim.name) : '', (!bad && !bit && !few.length && late ? T('doGood') : '') + (!aim ? (young || well < WELL ? say.start : say.good) : aim.acc == null ? say.think : fast ? say.hasty : sk && sk.recall ? say.recall : say.think)));
+        box.appendChild(doBox(list, aim ? nm(aim.name) : '', (!copying && !bad && !bit && !few.length && late ? T('doGood') : '') + (copying ? say.copy : !aim ? (young || well < WELL ? say.start : say.good) : aim.acc == null ? say.think : fast ? say.hasty : sk && sk.recall ? say.recall : say.think)));
 
         stat(T('wSolved'), w.n, T('wQ'));
         stat(T('wAcc'), w.acc, T('wPct'));
@@ -123,19 +135,22 @@
         stat(w.exact ? T('wMin') : T('wMinEst'), w.minutes >= 0.5 ? Math.round(w.minutes) : w.n ? '1未満' : null, T('wMinUnit'));
         box.appendChild(stats);
         if (w.placing) box.appendChild(h('p', 'pr-small', T('wPlacing')));
+        if (pt.n) partsOf(box, pt);
 
         // 弱点（計算の種類。悪い順に5つまで、あとは名前だけ）
         box.appendChild(h('h3', '', T('wWeakT')));
+        if (copying && w.weak.length) box.appendChild(h('p', 'pr-small', T('wWeakCopy')));
         if (sure.length) {
           var ul = h('ul', 'pr-list');
           sure.slice(0, 5).forEach(function (x) { ul.appendChild(add(h('li'), h('span', '', nm(x.name)), h('small', '', fill(T('wWeakRow'), { n: x.n, ok: x.ok })), h('b', 'pr-low', KG.Growth.util.rate(x) + T('wPct')))); });
           box.appendChild(ul);
-          if (sure.length > 5) box.appendChild(h('p', 'pr-small', T('wWeakMore') + sure.slice(5).map(function (x) { return nm(x.short) + ' ' + KG.Growth.util.rate(x) + T('wPct'); }).join('、')));
+          if (sure.length > 5) box.appendChild(h('p', 'pr-small', T('wWeakMore') + sure.slice(5).map(function (x) { return nm(x.name) + ' ' + KG.Growth.util.rate(x) + T('wPct'); }).join('、')));
         }
         if (few.length) box.appendChild(h('p', '', T('wWeakFew') + few.slice(0, 5).map(function (x) { return nm(x.name) + fill(T('wWeakFewN'), { n: x.n, m: x.miss }); }).join('、')));
         if (!w.weak.length) {
           box.appendChild(h('p', '', well >= WELL ? fill(T('wWeakNone'), { n: well }) : T('wWeakYet')));
         }
+        if (w.low.length) box.appendChild(h('p', '', T('wLow') + w.low.slice(0, 4).map(function (x) { return nm(x.name) + fill(T('wWeakFewN'), { n: x.n, m: x.miss }); }).join('、')));
         // 学年より上の計算は弱点と分ける（まだ習っていない計算の正答率なので、低くてふつう）
         if (w.ahead.length) box.appendChild(h('p', '', fill(T('wAhead'), { g: p.grade + 1 }) + '：' + w.ahead.map(function (x) { return nm(x.name) + fill(T('wAheadRow'), { n: x.n, ok: x.ok }); }).join('、')));
 
@@ -147,6 +162,15 @@
           w.wrongs.slice(0, 8).forEach(function (x) { var e = eqEl(x.text, x.answer); if (x.fixed) e.appendChild(h('small', 'pr-fixed', T('wWrongFixed'))); wr.appendChild(e); });
           box.appendChild(wr);
         }
+        // できるようになった計算：前は90%を切っていた・遅かったのに、この7日間で基準をこえたもの（ノートと同じ）
+        var got = w.got.list.filter(function (g) { return KG.Growth.util.keyNum(key) - KG.Growth.util.keyNum(g.day) < 7; });
+        if (got.length) {
+          box.appendChild(h('h3', '', T('wGot')));
+          var gu = h('ul', 'pr-list');
+          got.slice(0, 4).forEach(function (g) { gu.appendChild(add(h('li'), h('span', '', nm(g.name)), h('b', '', g.by === 'speed' && g.wasMs && g.nowMs ? sec1(g.wasMs) + ' → ' + sec1(g.nowMs) + T('wSec') : g.was + ' → ' + g.now + T('wPct')))); });
+          box.appendChild(gu);
+          if (got.length > 4) box.appendChild(h('p', 'pr-small', T('wWeakMore') + got.slice(4).map(function (g) { return nm(g.name); }).join('、')));
+        }
         // のびた計算：7日前の控えと いまを、同じ計算どうしでくらべる。控えに無い計算・まだ差の出ていない計算は「はじめ → いま」（行に「はじめ」と書く）
         box.appendChild(h('h3', '', T('wGains') + (w.gainDays > 0 ? '（' + fill(T('wGainsFrom'), { n: w.gainDays }) + '）' : '')));
         if (!gains.length) box.appendChild(h('p', '', T('wGainsNone')));
@@ -156,8 +180,8 @@
           box.appendChild(gl);
         }
         // 何をどれだけ解いたか（この7日間）。小5は、そのうち受験の計算がどれだけかを1文で
-        var kinds = w.kinds.filter(function (x) { return x.n > 0; }), line = h('p', ''), ex = 0, all = w.kindsAll ? w.totals.n : w.n, rest = all;
-        kinds.forEach(function (x) { rest -= x.n; if (/^(frac|pi|pct|inv|ratio)$/.test(x.id)) ex += x.n; });
+        var kinds = w.kinds.filter(function (x) { return x.n > 0; }), line = h('p', ''), ex = w.exam, all = w.kindsAll ? w.totals.n : w.n, rest = all;
+        kinds.forEach(function (x) { rest -= x.n; });
         if (kinds.length && rest > 0) kinds.push({ id: 'rest', n: rest });       // 連鎖のつなぎの軽い計算など。たすと「解いた数」に合うように
         kinds.forEach(function (x, i) {
           if (i) line.appendChild(doc.createTextNode('、'));
@@ -165,12 +189,27 @@
         });
         if (kinds.length) {
           if (!w.kindsAll && w.totals.n > w.n) line.appendChild(h('span', 'pr-nb', fill(T('wKindsTail'), { n: comma(w.totals.n) })));
-          add(box, h('h3', '', T(w.kindsAll ? 'wKindsAll' : 'wKinds')), line, p.grade >= 5 && ex > 0 ? h('p', '', fill(T('wExam'), { n: comma(ex), p: Math.round(ex / all * 100) })) : null);
+          add(box, h('h3', '', T(w.kindsAll ? 'wKindsAll' : 'wKinds')), line, p.grade >= 5 && ex > 0 && all > 0 ? h('p', '', fill(T('wExam'), { n: comma(ex), p: Math.round(ex / all * 100) })) : null);
         }
         var more = btn('kg-btn kg-btn-sub kg-btn-small pr-detail', 'detail-' + id, fill(T('detail'), { n: p.name }));
         tap(more, function () { detail(id); });
         box.appendChild(more);
         return box;
+      }
+
+      // 解き方：3つに分けた棒と数（たすと「解いた数」）
+      function partsOf(box, x) {
+        var bar = h('div', 'pr-parts'), ul = h('ul', 'pr-list pr-legend'), self = x.first + x.fixed;
+        box.appendChild(h('h3', '', T('wPartsT')));
+        [['self', self, 'wSelf', x.fixed ? fill(T('wSelfNote'), { n: comma(x.fixed) }) : ''], ['hint', x.hint, 'wHint', ''], ['copy', x.copy, 'wCopy', '']].forEach(function (q) {
+          var i = h('i', 'pr-c-' + q[0]);
+          if (!q[1] && x.old) return;                                   // 分けられない数があるうちは「写した 0問」と言い切らない
+          i.style.flexGrow = q[1];
+          if (q[1]) bar.appendChild(i);
+          ul.appendChild(add(h('li'), h('i', 'pr-c-' + q[0]), add(h('span', '', T(q[2])), q[3] ? h('small', '', q[3]) : null), h('b', '', comma(q[1]) + T('wQ'))));
+        });
+        add(box, bar, ul, h('p', 'pr-small', T('wAccNote')));
+        if (x.old) box.appendChild(h('p', 'pr-small', fill(T('wOld'), { n: comma(x.old) })));
       }
 
       // くわしい記録：成長ノート（できた計算・弱点と直し・速さ・表・腕だめし・記録）を大人向けの言葉で
@@ -213,13 +252,85 @@
           var sm = p.grade < 5 && p.learn && p.learn.band !== '34' ? KG.Learn.summary(p.learn, Date.now()) : null;
           if (sm && sm.ahead) {
             var av = T('aheadV');
-            add(body, row(T('ahead'), seg('ahead', ['off', 'auto', 'on'].map(function (v, i) { return { id: v, v: v, label: av[i] }; }), sm.ahead.mode, function (v) { KG.Learn.setAhead(p.learn, v); S.save(p); })), h('p', 'pr-small', T('aheadNote')));
+            add(body, row(T('ahead'), seg('ahead', ['off', 'auto', 'on'].map(function (v, i) { return { id: v, v: v, label: av[i] }; }), sm.ahead.mode, function (v) { KG.Learn.setAhead(p.learn, v); S.save(p); tell(v); })), h('p', 'pr-small', fill(T('aheadNote'), { need: KG.Learn.KUKU_KNOW })));
+            var tb = KG.Growth.model(p, Date.now(), {}).tables.filter(function (x) { return x.id === 'mul9'; })[0], live = h('p', 'pr-small'), tell = function (mode) { live.textContent = fill(T('aheadNow'), { n: tb ? tb.known : sm.ahead.known, s: T(mode === 'off' ? 'aheadOff' : mode === 'on' ? 'aheadOn' : sm.ahead.ready ? 'aheadOpen' : 'aheadYet') }); };
+            tell(sm.ahead.mode);
+            body.appendChild(live);
           }
           if (who === 'guest') body.appendChild(h('p', 'pr-small', T('guestNote')));
         }
         var players = S.PLAYERS.map(function (pl) { return { id: pl.id, v: pl.id, label: KG.Away.nameOf(pl) }; });
         add(s, row(T('who'), seg('who', players, who, function (v) { who = v; draw(); })), body, h('p', '', T('settingsNote')));
         draw();
+        return s;
+      }
+
+      // ---------------------------------------------------------- まちがえて ほかの人が遊んだとき（きょうの分を なかったことに する）
+      var dayBack = null, dayMsg = '';                              // 直前に なかったことにした1人ぶんの控え { id, name, text }（このページを閉じるまで）
+      // きょう何があったか → { t, runs, n, list } か null（きょうは遊んでいない・もどせない）
+      function todayOf(id) {
+        var u = S.canUndo(id), p, U = KG.Growth.util, key = U.dayKey(Date.now()), sm, runs, n, ev, t, L0 = T('undoL'), list, d;
+        if (!u) return null;
+        p = S.load(id); sm = KG.Learn.summary(p.learn, Date.now());
+        // 控えより前に きょう遊んだ回（この しくみが入った日など）は、もどしても残る：控えのあとの回だけを数える
+        ev = (p.sessions || []).filter(function (s) { return s && s.t > 0 && U.dayKey(s.t) === key; });
+        runs = ev.filter(function (s) { return s.t >= u.at; });
+        n = runs.length === ev.length ? sm.today.n : runs.reduce(function (a, s) { return a + (s.n | 0); }, 0);
+        runs = runs.length;
+        if (!n && !runs) return null;
+        d = new Date(u.at); t = d.getHours() + ':' + p2(d.getMinutes());
+        ev = (KG.LauncherGames.day(p, key) || { ev: [] }).ev;
+        function cnt(k) { return ev.filter(function (x) { return x[0] === k; }).length; }
+        list = [fill(L0.q, { n: comma(n), r: fill(T('undoRuns'), { n: runs }) })];
+        if (cnt('kuni')) list.push(fill(L0.kuni, { n: cnt('kuni') }));
+        if (cnt('chara') + cnt('nige')) list.push(fill(L0.mate, { n: cnt('chara') + cnt('nige') }));
+        if (cnt('deco')) list.push(fill(L0.item, { n: cnt('deco') }));
+        if (['zuba', 'nobori'].some(function (g) { return KG.Growth.gameRecord(p, g, Date.now()).isNew; })) list.push(L0.best);
+        if (p.grade < 5 && KG.Diary.pages(p).some(function (e) { return e.d === key; })) list.push(L0.page);
+        return { t: t, runs: runs, n: n, list: list };
+      }
+      function undoBox() {
+        var s = section(T('undoT')), any = false;
+        s.appendChild(h('p', '', T('undoNote')));
+        ['aoi', 'yuki'].forEach(function (id) {
+          var x = null, name = KG.Away.nameOf(S.player(id)), b;
+          try { x = todayOf(id); } catch (e) { x = null; }
+          if (!x) return;
+          any = true;
+          b = btn('kg-btn kg-btn-sub kg-btn-small pr-erase', 'undo-' + id, T('undoBtn'));
+          tap(b, function () {
+            api.confirm({ title: fill(T('undoAsk'), { name: name }), body: fill(T('undoAskBody'), { list: x.list.join('、'), t: x.t }), yes: T('undoDo'), no: T('cancel'), danger: true }).then(function (ok) {
+              if (!ok) return;
+              var keep = null, done = null;
+              try { keep = JSON.parse(S.exportAll()).profiles[id] || null; } catch (e) { keep = null; }
+              try { done = S.undoDay(id); } catch (e) { done = null; }
+              if (!done) { dayMsg = T('undoFail'); api.sfx.ng(); render(); return; }
+              dayBack = keep ? { id: id, name: name, text: JSON.stringify({ app: 'keisan-game', kind: 'backup', v: 1, profiles: (function () { var o = {}; o[id] = keep; return o; })() }) } : null;
+              dayMsg = fill(T('undoDone'), { name: name });
+              if (KG.LauncherAsk) KG.LauncherAsk.forget(id);           // つぎにゲームへ入るとき、もう一度 名前を確かめる
+              dirty = true;
+              api.sfx.ok();
+              render();
+            });
+          });
+          s.appendChild(add(h('div', 'pr-row pr-undo'), h('span', '', fill(T('undoRow'), { name: name, t: x.t, r: fill(T('undoRuns'), { n: x.runs }), n: comma(x.n) })), b));
+        });
+        if (!any && !dayMsg) s.appendChild(h('p', 'pr-small', T('undoNone')));
+        if (dayMsg) {
+          var row1 = add(h('div', 'pr-row'), h('div', 'pr-msg', dayMsg));
+          if (dayBack) {
+            var back = btn('kg-btn kg-btn-small', 'undo-back', T('undoBack'));
+            tap(back, function () {
+              var u = dayBack, r = S.importAll(u.text);
+              if (!r.imported.length) { api.sfx.ng(); return; }
+              dayBack = null; dayMsg = fill(T('undoBacked'), { name: u.name }); dirty = true;
+              api.sfx.ok();
+              render();
+            });
+            row1.appendChild(back);
+          }
+          s.appendChild(row1);
+        }
         return s;
       }
 
@@ -397,7 +508,7 @@
         add(week, add(cols, kidBox('aoi'), kidBox('yuki')), h('p', '', T('wWhat') + T('weekNote')));
         week.lastChild.style.margin = '10px 0 0';
         var backup = backupBox();
-        add(body, week, startBox(), settingsBox(), backup, helpBox(), h('div', 'pr-foot', T('version')));
+        add(body, week, startBox(), settingsBox(), undoBox(), backup, helpBox(), h('div', 'pr-foot', T('version')));
         add(root, add(page, head, body));
         if (message) backup._say(message);
         body.scrollTop = scrollTop;

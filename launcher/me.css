@@ -1,0 +1,65 @@
+/*
+ * 成長ノート（小5）の1ページ目「自分の図鑑」（launcher/note-me.js）と、「できる計算」の上の段の見た目。note.css のあとに読む。大きさは --kg-u（1024×768 での 1px）で決める。
+ */
+.gr-me{display:flex;flex-direction:column;gap:calc(var(--u)*12)}
+.gr-me-top{flex:none;display:flex;align-items:stretch;gap:calc(var(--u)*10)}
+.gr-me-when{flex:none;display:flex;align-items:center;padding:0 calc(var(--u)*6) 0 calc(var(--u)*2);font-family:var(--kg-font-pop,inherit);font-size:calc(var(--u)*22);color:#e2620a;white-space:nowrap}
+.gr-me-t{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(var(--u)*6) calc(var(--u)*8) calc(var(--u)*9);border-radius:calc(var(--u)*18);background:linear-gradient(180deg,#fff,#fff0c4);box-shadow:inset 0 0 0 calc(var(--u)*2.5) #f5c04a;white-space:nowrap}
+.gr-me-t b{font-weight:inherit;font-size:calc(var(--u)*52);line-height:1.1;color:#e2620a}
+.gr-me-t b .gr-unit{font-size:calc(var(--u)*22);color:var(--gr-ink)}
+.gr-me-tl{font-size:calc(var(--u)*19)}
+.gr-me-tl{display:flex;align-items:center;gap:calc(var(--u)*8)}
+.gr-me-t em{padding:.04em .7em .1em;border-radius:999px;font-style:normal;font-size:calc(var(--u)*15);font-size:max(14px,calc(var(--u)*15));color:#fff;background:#e2620a}
+.gr-me-low{flex:1 1 0;min-height:0;display:flex;gap:calc(var(--u)*12)}
+.gr-me-side{flex:0 0 31%;min-width:0;display:flex;flex-direction:column;border-radius:calc(var(--u)*18);background:#fff;box-shadow:inset 0 0 0 calc(var(--u)*2) var(--gr-line);overflow:hidden}
+.gr-me-pic{display:block;flex:1 1 0;min-height:0;width:100%}
+.gr-me-recs{flex:none;padding:calc(var(--u)*8) calc(var(--u)*14) calc(var(--u)*8)}
+.gr-me-h{display:flex;align-items:baseline;gap:calc(var(--u)*8);font-size:calc(var(--u)*19);white-space:nowrap}
+.gr-me-h b{font-weight:inherit;font-size:1.15em;color:#e2620a}
+.gr-me-h em{font-style:normal;padding:.02em .7em .08em;border-radius:999px;font-size:.8em;font-size:max(14px,.8em);color:#6a2a00;background:#ffd84a}
+.gr-me-h small{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:.88em;font-size:max(15px,.88em);color:#2f6fe4}
+.gr-me-r{display:flex;align-items:baseline;justify-content:space-between;gap:calc(var(--u)*8);padding:calc(var(--u)*4) 0 calc(var(--u)*5);border-top:calc(var(--u)*1.5) solid var(--gr-line);white-space:nowrap}
+.gr-me-r>span:first-child{font-size:calc(var(--u)*17);font-size:max(15px,calc(var(--u)*17));color:var(--gr-ink)}
+.gr-me-r b{font-weight:inherit;font-size:calc(var(--u)*27);line-height:1.15}
+.gr-me-h .gr-me-yet{font-size:.88em;font-size:max(15px,.88em);color:var(--gr-soft)}
+.gr-me-r b.gr-me-yet{font-size:calc(var(--u)*17);font-size:max(15px,calc(var(--u)*17));color:var(--gr-soft)}
+.gr-me-md{display:inline-flex;align-items:center;gap:calc(var(--u)*4)}
+.gr-me-md .gr-medal{width:calc(var(--u)*24);height:calc(var(--u)*24);box-shadow:inset 0 0 0 calc(var(--u)*2.5) var(--m2)}
+.gr-me-md b{margin-right:calc(var(--u)*5);font-size:calc(var(--u)*21)}
+.gr-me-rows{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;gap:calc(var(--u)*9)}
+.gr-me-row{flex:none;padding:calc(var(--u)*7) calc(var(--u)*13) calc(var(--u)*10);border-radius:calc(var(--u)*18);background:#fff;box-shadow:inset 0 0 0 calc(var(--u)*2) var(--gr-line)}
+.gr-me-cells{display:grid;grid-template-columns:repeat(10,1fr);gap:calc(var(--u)*5);margin-top:calc(var(--u)*5)}
+.gr-me-cells.gr-me-kuni{grid-template-columns:repeat(8,1fr)}
+.gr-me-cells.gr-me-item,.gr-me-cells.gr-me-mate{grid-template-columns:repeat(8,1fr)}
+.gr-me-c{position:relative;height:calc(var(--u)*46);cursor:pointer}
+.gr-me-kuni .gr-me-c{height:calc(var(--u)*52)}
+.gr-me-item .gr-me-c,.gr-me-mate .gr-me-c{height:calc(var(--u)*60)}
+.gr-me-c canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.gr-me-c.gr-off{opacity:.55}
+.gr-me-c.gr-hop{animation:gr-hop .4s ease-out}
+@keyframes gr-hop{0%{transform:none}35%{transform:translateY(-14%) scale(1.14)}100%{transform:none}}
+.gr-me-more{align-self:center;text-align:center;font-size:calc(var(--u)*15);font-size:max(14px,calc(var(--u)*15));color:var(--gr-soft);white-space:nowrap}
+
+/* ---- 「できる計算」の上の右：できるようになった計算（まえ → いま） */
+.gr-master-got{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*3);padding:calc(var(--u)*8) calc(var(--u)*18) calc(var(--u)*10);border-radius:calc(var(--u)*20);background:#fff;box-shadow:inset 0 0 0 calc(var(--u)*2) var(--gr-line);white-space:nowrap}
+.gr-got-h{display:flex;align-items:baseline;gap:calc(var(--u)*5);font-size:calc(var(--u)*20)}
+.gr-got-h b{margin-left:calc(var(--u)*6);font-weight:inherit;font-size:1.7em;line-height:1.05;color:#e2620a}
+.gr-got-h .gr-unit{font-size:.85em}
+.gr-got-h em{margin-left:auto;padding:.08em .7em .12em;border-radius:999px;font-style:normal;font-size:.85em;font-size:max(15px,.85em);color:#fff;background:#e2620a}
+.gr-got-r,.gr-got-k{display:flex;align-items:baseline;justify-content:space-between;gap:calc(var(--u)*10);padding-top:calc(var(--u)*3);border-top:calc(var(--u)*1.5) solid var(--gr-line);font-size:calc(var(--u)*17);font-size:max(15px,calc(var(--u)*17))}
+.gr-got-r>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gr-got-v{flex:none;display:inline-flex;align-items:baseline;font-size:1.15em}
+.gr-got-v .gr-was{color:var(--gr-soft);font-size:.86em}
+.gr-got-v .gr-arrow{align-self:center;font-size:.62em;color:#f2a007}
+.gr-got-v .gr-is{color:#b06a00}
+.gr-got-k{color:var(--gr-soft)}
+.gr-master-got>small{white-space:normal;font-size:calc(var(--u)*16);font-size:max(15px,calc(var(--u)*16));line-height:1.4;color:var(--gr-soft)}
+
+/* ---- 腕だめしの いちばん上：本番 10問の記録（一発で合った数。右は さいきんの結果） */
+.gr-hon{display:flex;align-items:center;gap:calc(var(--u)*18);margin-bottom:calc(var(--u)*12);padding:calc(var(--u)*8) calc(var(--u)*14) calc(var(--u)*8) calc(var(--u)*20);border-radius:calc(var(--u)*18);background:linear-gradient(180deg,#fff,#fff3cf);box-shadow:inset 0 0 0 calc(var(--u)*2) #f5c04a;white-space:nowrap}
+.gr-hon>b{font-weight:inherit;font-size:calc(var(--u)*23)}
+.gr-hon-b strong{margin-left:.3em;font-weight:inherit;font-size:calc(var(--u)*34);color:#e2620a}
+.gr-hon-b small{font-size:calc(var(--u)*16);font-size:max(15px,calc(var(--u)*16));color:var(--gr-soft)}
+.gr-hon-l{flex:1 1 0;display:flex;justify-content:flex-end;gap:calc(var(--u)*5)}
+.gr-hon-l i{display:flex;align-items:center;justify-content:center;width:calc(var(--u)*32);height:calc(var(--u)*32);border-radius:50%;font-style:normal;font-size:calc(var(--u)*17);color:var(--gr-ink);background:#fff;box-shadow:inset 0 0 0 calc(var(--u)*2) var(--gr-line)}
+.gr-hon-l i.gr-on{background:#ffd84a;box-shadow:none}

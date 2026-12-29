@@ -385,6 +385,193 @@
     var s = Art.spr, k;
     plats(s);
     if (NB.Ways) NB.Ways.LIST.forEach(function (w) { for (k in w.looks) if (w.looks[k].sky && !Art.sky[k]) Art.sky[k] = H.skyStrip(w.looks[k].sky); });
-    Object.keys(ZOO).forEach(function (id) { Art.zoo[id] = Art.zooPic(ZOO[id]); });
+    if (NB.Ways && NB.Ways.OVER) NB.Ways.OVER.forEach(function (o) { if (!Art.sky[o.id]) Art.sky[o.id] = H.skyStrip(o.look.sky); });
+    Object.keys(ZOO).forEach(function (id) { Art.zooDraw[id] = ZOO[id]; Art.zoo[id] = Art.zooPic(ZOO[id]); });
+  };
+  Art.big = BIG;                             // 下の つづきが、月の先の大きな絵を足す
+  Art.wayZoo = ZOO;                          //   〃  、月の先・延長で会える なかまを足す
+})();
+
+/*
+ * 月の先の絵（上の続き。ランチャーのホーム・絵にっきも この1ファイルを読むので、図鑑の絵は分けない）。
+ *   大きな絵（Art.big に足す。はじめて使うときに1回だけ描く）：ringbig 土星の わ・cometbig すい星・nebula 星のゆりかご・hole ブラックホール・goldgalaxy 光のうずまき・minigal 遠くの ぎんが
+ *   図鑑の なかま（Art.wayZoo に足す）：
+ *     月の先 … wakka わっか星・hoshitori 星の鳥・akahoshi 赤ちゃん星・kuroana ブラックホールくん・hikari 光の王様
+ *     延長で5問ごとに通りすぎる … ressha 星の列車・shiro 空飛ぶ城・kinryu 金の竜・daiya ダイヤの星・kanran 星の観覧車
+ * 背景の大きな絵は ふちどりなし、なかまは紺のふちどり（ほかの絵と同じ決まり）。
+ */
+(function () {
+  'use strict';
+  var NB = (globalThis.NB = globalThis.NB || {});
+  var Art = NB.Art, H = Art._, ell = H.ell, rrect = H.rrect, starPath = H.starPath, lin = H.lin, rad = H.rad, outlined = H.outlined;
+  var TAU = Math.PI * 2, PI = Math.PI, INK = Art.INK, B = Art.big, Z = Art.wayZoo;
+
+  function rng(seed) { var a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function poly(g, pts) { g.beginPath(); for (var i = 0; i < pts.length; i++) if (i) g.lineTo(pts[i][0], pts[i][1]); else g.moveTo(pts[i][0], pts[i][1]); g.closePath(); }
+  function dot(g, x, y, r, c) { g.fillStyle = c; ell(g, x, y, r, r); g.fill(); }
+  function el(g, x, y, rx, ry, c, rot) { g.fillStyle = c; ell(g, x, y, rx, ry, rot); g.fill(); }
+  function box(g, x, y, w, h, r, c) { g.fillStyle = c; rrect(g, x, y, w, h, r); g.fill(); }
+  function P(fill, path) { return { fill: fill, path: path }; }
+  function E(x, y, rx, ry, rot) { return function (g) { ell(g, x, y, rx, ry, rot); }; }
+  function Q(pts) { return function (g) { poly(g, pts); }; }
+  function R(x, y, w, h, r) { return function (g) { rrect(g, x, y, w, h, r); }; }
+
+  // ---------------------------------------------------------------- 大きな絵
+  // 土星：すぐ近くを通る。輪は画面のはばより広い
+  B.ringbig = [720, 460, function (g) {
+    var cx = 360, cy = 236, i;
+    function rings(front) {
+      g.save(); g.translate(cx, cy); g.rotate(-0.3);
+      [[338, 26, '#ffe9bd'], [306, 22, '#d9a871'], [280, 14, '#fff4d8'], [256, 20, '#e8bd86'], [228, 10, '#b98755'], [212, 8, '#ffe2b0']].forEach(function (q) {
+        g.beginPath(); g.ellipse(0, 0, q[0], q[0] * 0.24, 0, front ? -0.03 : PI - 0.03, front ? PI + 0.03 : TAU + 0.03); g.lineWidth = q[1]; g.strokeStyle = q[2]; g.lineCap = 'butt'; g.stroke();
+      });
+      if (front) { g.globalAlpha = 0.5; g.beginPath(); g.ellipse(0, 0, 318, 318 * 0.24, 0, 0.3, 1.6); g.lineWidth = 5; g.strokeStyle = '#ffffff'; g.stroke(); g.globalAlpha = 1; }
+      g.restore();
+    }
+    rings(false);
+    g.save(); ell(g, cx, cy, 158, 148); g.fillStyle = rad(g, cx - 56, cy - 62, 262, [0, '#fff6d8', 0.42, '#f6cf8c', 0.8, '#c98a4c', 1, '#8a5632']); g.fill(); g.clip();
+    g.translate(cx, cy); g.rotate(-0.3);
+    [[-92, 14, 'rgba(255,250,226,0.6)'], [-58, 18, 'rgba(208,140,78,0.55)'], [-22, 10, 'rgba(255,246,214,0.55)'], [14, 20, 'rgba(202,128,66,0.5)'], [52, 12, 'rgba(255,236,190,0.4)'], [88, 24, 'rgba(150,86,50,0.45)']].forEach(function (q) { el(g, 0, q[0], 190, q[1], q[2]); });
+    el(g, 56, 26, 26, 11, 'rgba(255,248,222,0.8)'); el(g, 56, 26, 15, 6, 'rgba(214,120,66,0.8)');
+    // 輪の かげ
+    g.beginPath(); g.ellipse(0, -6, 236, 58, 0, 0.1, PI - 0.1); g.lineWidth = 16; g.strokeStyle = 'rgba(96,52,40,0.35)'; g.stroke();
+    g.restore();
+    rings(true);
+    var r = rng(8); for (i = 0; i < 26; i++) { var a = r() * TAU, q = 214 + r() * 128, x = Math.cos(a) * q, y = Math.sin(a) * q * 0.24, c = Math.cos(-0.3), s = Math.sin(-0.3); g.fillStyle = 'rgba(255,255,255,' + (0.5 + 0.5 * r()).toFixed(2) + ')'; ell(g, cx + x * c - y * s, cy + x * s + y * c, 1.4 + r() * 2.6, 1.2 + r() * 1.8); g.fill(); }
+  }];
+  // すい星：青白い頭と、2本の尾（まっすぐな青い尾・まがった白い尾）
+  B.cometbig = [560, 420, function (g) {
+    function tail(c0, c1, w, bend) { g.fillStyle = lin(g, 430, 100, 20, 380, [0, c0, 1, c1]); g.beginPath(); g.moveTo(446, 66 - w * 0.1); g.quadraticCurveTo(250 + bend, 120 + bend, 8, 330 - w); g.lineTo(60, 410 - w * 0.2); g.quadraticCurveTo(300 + bend, 250 + bend * 0.6, 470, 122); g.closePath(); g.fill(); }
+    tail('rgba(120,235,255,0.85)', 'rgba(70,150,255,0)', 40, -56); tail('rgba(255,255,255,0.9)', 'rgba(190,240,255,0)', -10, 26);
+    g.fillStyle = lin(g, 440, 96, 90, 330, [0, 'rgba(255,255,255,1)', 1, 'rgba(255,255,255,0)']); g.beginPath(); g.moveTo(436, 78); g.quadraticCurveTo(270, 170, 70, 350); g.quadraticCurveTo(300, 210, 458, 112); g.closePath(); g.fill();
+    g.fillStyle = rad(g, 452, 92, 104, [0, 'rgba(255,255,255,1)', 0.3, 'rgba(176,246,255,0.75)', 1, 'rgba(120,220,255,0)']); g.fillRect(340, -10, 220, 210);
+    dot(g, 452, 92, 34, '#d8fbff'); dot(g, 446, 86, 24, '#ffffff'); el(g, 462, 104, 10, 7, 'rgba(110,190,230,0.55)', 0.4); el(g, 438, 104, 6, 4, 'rgba(110,190,230,0.5)');
+    var r = rng(21), i, t; for (i = 0; i < 34; i++) { t = r(); g.fillStyle = 'rgba(255,255,255,' + (0.9 - 0.7 * t).toFixed(2) + ')'; starPath(g, 430 - 390 * t + (r() - 0.5) * 60 * t, 104 + 262 * t + (r() - 0.5) * 120 * t, 3 + 5 * r(), 1.3, 4); g.fill(); }
+  }];
+  // 星のゆりかご：色とりどりの もくもく（星雲）の中で、赤ちゃん星が ねむっている
+  B.nebula = [600, 430, function (g) {
+    var r = rng(12);
+    function layer(list, c0, c1, c2, y0) {                  // 同じ ぬりで重ねて ひとつながりに。そのあと、こぶごとに 左上の光
+      var gr = lin(g, 0, y0, 0, 430, [0, c0, 0.45, c1, 1, c2]);
+      g.fillStyle = gr; list.forEach(function (q) { ell(g, q[0], q[1], q[2], q[2] * 0.86); g.fill(); });
+      list.forEach(function (q) { g.fillStyle = rad(g, q[0] - q[2] * 0.3, q[1] - q[2] * 0.36, q[2] * 0.72, [0, 'rgba(255,255,255,0.34)', 1, 'rgba(255,255,255,0)']); ell(g, q[0], q[1], q[2], q[2] * 0.86); g.fill(); });
+    }
+    function baby(x, y, s) {
+      g.fillStyle = rad(g, x, y, s * 2.8, [0, 'rgba(255,255,230,0.95)', 0.4, 'rgba(255,240,170,0.45)', 1, 'rgba(255,240,170,0)']); g.fillRect(x - s * 2.8, y - s * 2.8, s * 5.6, s * 5.6);
+      starPath(g, x, y, s, s * 0.56, 5); g.lineJoin = 'round'; g.lineWidth = s * 0.5; g.strokeStyle = '#fff3b0'; g.stroke(); g.fillStyle = '#fffbe0'; g.fill();
+      g.strokeStyle = '#b06a3a'; g.lineWidth = s * 0.1; g.lineCap = 'round'; [-1, 1].forEach(function (d) { g.beginPath(); g.arc(x + d * s * 0.3, y, s * 0.15, 0.2, PI - 0.2); g.stroke(); }); el(g, x - s * 0.48, y + s * 0.24, s * 0.13, s * 0.08, 'rgba(255,130,130,0.7)'); el(g, x + s * 0.48, y + s * 0.24, s * 0.13, s * 0.08, 'rgba(255,130,130,0.7)');
+    }
+    layer([[120, 190, 72], [214, 130, 84], [318, 104, 88], [420, 146, 80], [500, 214, 68], [300, 200, 130]], '#9a5ae0', '#7a3fc0', '#3a1f80', 20);
+    baby(318, 58, 27);
+    layer([[74, 262, 62], [156, 220, 72], [254, 210, 74], [360, 222, 78], [456, 240, 70], [534, 282, 56], [300, 290, 120]], '#ff8fc0', '#e0508e', '#7a2a86', 140);
+    baby(168, 176, 23); baby(446, 190, 21);
+    layer([[104, 322, 58], [190, 300, 66], [286, 290, 72], [388, 300, 70], [480, 326, 58], [290, 350, 100]], '#ffd48a', '#ff9a6a', '#c0508a', 220);
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = lin(g, 0, 300, 0, 430, [0, 'rgba(0,0,0,0)', 1, 'rgba(0,0,0,1)']); g.fillRect(0, 296, 600, 140); g.globalCompositeOperation = 'source-over';
+    for (var i = 0; i < 40; i++) dot(g, 60 + r() * 480, 60 + r() * 290, 1 + r() * 2.4, 'rgba(255,255,255,' + (0.5 + 0.5 * r()).toFixed(2) + ')');
+  }];
+  // ブラックホール：まっ黒な玉と、もえる輪（後ろの輪は、重力で上へ もち上がって見える）
+  B.hole = [560, 480, function (g) {
+    var cx = 280, cy = 232;
+    g.fillStyle = rad(g, cx, cy, 236, [0, 'rgba(255,170,80,0.55)', 0.5, 'rgba(255,110,60,0.28)', 1, 'rgba(255,90,60,0)']); g.fillRect(30, 0, 500, 470);
+    function disk(front) {
+      g.save(); g.translate(cx, cy + 8); g.rotate(-0.1);
+      [[232, 40, '#d83a2e'], [214, 34, '#ff7a34'], [194, 28, '#ffb84a'], [174, 18, '#ffe9a8'], [160, 8, '#ffffff']].forEach(function (q) { g.beginPath(); g.ellipse(0, 0, q[0], q[0] * 0.2, 0, front ? -0.03 : PI - 0.03, front ? PI + 0.03 : TAU + 0.03); g.lineWidth = q[1] * 0.62; g.strokeStyle = q[2]; g.lineCap = 'butt'; g.stroke(); });
+      g.restore();
+    }
+    disk(false);
+    [[136, 26, '#ff6a34'], [130, 18, '#ffb84a'], [124, 9, '#fff2c4']].forEach(function (q) { g.beginPath(); g.arc(cx, cy, q[0], 0, TAU); g.lineWidth = q[1]; g.strokeStyle = q[2]; g.stroke(); });
+    dot(g, cx, cy, 116, '#05030c'); el(g, cx - 42, cy - 56, 26, 11, 'rgba(255,255,255,0.1)', -0.6);
+    disk(true);
+    var r = rng(5), i, a, q; for (i = 0; i < 30; i++) { a = r() * PI; q = 200 + r() * 56; dot(g, cx + Math.cos(a) * q, cy + 16 + Math.sin(a) * q * 0.2, 1 + r() * 2.6, 'rgba(255,248,214,0.9)'); }
+  }];
+  // 光のうずまき（いちばん先の空。まぶしい金色）
+  B.goldgalaxy = [560, 400, function (g) {
+    var r = rng(33), i, a, q, x, y; g.translate(280, 200); g.scale(1, 0.62); g.rotate(-0.25);
+    g.fillStyle = rad(g, 0, 0, 270, [0, 'rgba(255,255,255,1)', 0.16, 'rgba(255,250,214,0.95)', 0.42, 'rgba(255,214,140,0.5)', 1, 'rgba(255,190,220,0)']); g.fillRect(-280, -320, 560, 640);
+    [0, PI].forEach(function (o) { for (i = 70; i >= 0; i--) { a = i * 0.078; q = 18 + a * 43; x = Math.cos(a + o) * q; y = Math.sin(a + o) * q; var w = 52 - 0.42 * i; g.fillStyle = rad(g, x, y, w, [0, i % 5 ? 'rgba(255,255,255,0.34)' : 'rgba(255,190,220,0.4)', 0.5, 'rgba(255,238,176,0.3)', 1, 'rgba(255,226,150,0)']); ell(g, x, y, w, w); g.fill(); } });
+    for (i = 0; i < 420; i++) { a = r() * 5.5; q = 14 + a * 43 + (r() - 0.5) * (60 - a * 6); a += (i % 2) * PI; var z = r(), z2 = 1.2 + z * z * 4.2; g.fillStyle = ['#ffffff', '#ff9fcf', '#7fd8ff', '#ffc928', '#ffffff'][i % 5]; if (z > 0.86) { starPath(g, Math.cos(a) * q, Math.sin(a) * q, z2 * 1.9, z2 * 0.8, 5, i); g.fill(); } else { ell(g, Math.cos(a) * q, Math.sin(a) * q, z2, z2); g.fill(); } }
+    g.fillStyle = rad(g, 0, 0, 74, [0, '#ffffff', 0.5, 'rgba(255,255,255,0.9)', 1, 'rgba(255,255,255,0)']); g.fillRect(-80, -80, 160, 160);
+  }];
+  B.minigal = [200, 150, function (g) { var r = rng(3), i, a, q; g.translate(100, 75); g.scale(1, 0.5); g.rotate(0.5); g.fillStyle = rad(g, 0, 0, 96, [0, 'rgba(255,255,255,1)', 0.2, 'rgba(210,200,255,0.8)', 1, 'rgba(120,140,255,0)']); g.fillRect(-100, -150, 200, 300); for (i = 0; i < 150; i++) { a = r() * 6; q = 6 + a * 14 + (r() - 0.5) * 12; a += (i % 2) * PI; g.fillStyle = i % 2 ? 'rgba(255,255,255,0.95)' : 'rgba(190,210,255,0.95)'; ell(g, Math.cos(a) * q, Math.sin(a) * q, 0.8 + r() * 1.4, 0.8 + r() * 1.4); g.fill(); } }];
+
+  // ---------------------------------------------------------------- 図鑑の なかま（96×96）
+  function eyes(g, x, y, d, r) { r = r || 3.4; dot(g, x, y, r, INK); dot(g, x + d, y, r, INK); dot(g, x - 1, y - 1.2, r * 0.36, '#ffffff'); dot(g, x + d - 1, y - 1.2, r * 0.36, '#ffffff'); }
+  function cheeks(g, x, y, d) { el(g, x, y, 4.6, 2.8, 'rgba(255,120,150,0.55)'); el(g, x + d, y, 4.6, 2.8, 'rgba(255,120,150,0.55)'); }
+  function smile(g, x, y, r) { g.strokeStyle = INK; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.arc(x, y, r || 4, 0.3, 2.84); g.stroke(); }
+  function aura(g, c, r) { g.fillStyle = rad(g, 48, 48, r || 47, [0, 'rgba(' + c + ',0.9)', 1, 'rgba(' + c + ',0)']); g.fillRect(0, 0, 96, 96); }
+  function st(g, x, y, r, c) { starPath(g, x, y, r, r * 0.48, 5); g.lineJoin = 'round'; g.lineWidth = r * 0.55; g.strokeStyle = INK; g.stroke(); g.fillStyle = c; g.fill(); }
+
+  Z.wakka = function (g) {        // わっか星（ちいさな 土星の子）
+    aura(g, '255,224,160');
+    function ring(front) { g.save(); g.translate(48, 52); g.rotate(-0.28); [[8.6, INK, 40], [4.6, '#ff9fc4', 40]].forEach(function (q) { g.beginPath(); g.ellipse(0, 0, q[2], 11, 0, front ? 0.06 : PI - 0.06, front ? PI - 0.06 : TAU + 0.06); g.lineWidth = q[0]; g.lineCap = 'butt'; g.strokeStyle = q[1]; g.stroke(); }); g.restore(); }
+    ring(false); outlined(g, [P('#ffd98a', E(48, 48, 27, 26))], 2.6); g.save(); ell(g, 48, 48, 27, 26); g.clip(); el(g, 48, 31, 30, 5, 'rgba(255,255,255,0.45)', -0.2); el(g, 50, 66, 30, 6, 'rgba(232,150,84,0.5)', -0.2); g.restore(); ring(true);
+    el(g, 37, 33, 6, 3, 'rgba(255,255,255,0.8)', -0.5); eyes(g, 39, 45, 18, 3.8); cheeks(g, 33, 52, 30); smile(g, 48, 48, 3.6); st(g, 74, 18, 7, '#ffe066');
+  };
+  Z.hoshitori = function (g) {    // 星の鳥：すい星の尾をもつ 青い鳥
+    aura(g, '150,240,255');
+    outlined(g, [P('#ffe066', function (g) { g.beginPath(); g.moveTo(34, 58); g.quadraticCurveTo(16, 66, 2, 90); g.quadraticCurveTo(24, 82, 44, 70); g.closePath(); }), P('#7fe8ff', function (g) { g.beginPath(); g.moveTo(32, 50); g.quadraticCurveTo(12, 52, 1, 68); g.quadraticCurveTo(22, 68, 40, 64); g.closePath(); }), P('#ff9fd0', function (g) { g.beginPath(); g.moveTo(40, 62); g.quadraticCurveTo(28, 76, 26, 94); g.quadraticCurveTo(42, 84, 52, 68); g.closePath(); }),
+      P('#4fa8ff', function (g) { g.beginPath(); g.moveTo(42, 46); g.quadraticCurveTo(26, 28, 20, 4); g.quadraticCurveTo(44, 10, 60, 34); g.closePath(); }), P('#5fc0ff', E(54, 52, 22, 18, -0.35)), P('#5fc0ff', E(68, 34, 16, 15)), P('#ffc13d', Q([[81, 30], [95, 36], [82, 41]]))], 2.6);
+    el(g, 54, 60, 13, 8, '#e6fbff', -0.35); g.strokeStyle = '#ffffff'; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(30, 16); g.quadraticCurveTo(40, 24, 48, 36); g.moveTo(27, 25); g.quadraticCurveTo(34, 32, 42, 42); g.stroke();
+    dot(g, 72, 31, 4, INK); dot(g, 70.8, 29.6, 1.5, '#ffffff'); el(g, 67, 40, 4.4, 2.6, 'rgba(255,120,150,0.6)'); outlined(g, [P('#ffe066', Q([[62, 20], [60, 6], [67, 15], [72, 4], [74, 18]]))], 2);
+  };
+  Z.akahoshi = function (g) {     // 赤ちゃん星：三日月の ゆりかごで ねている
+    aura(g, '255,210,230');
+    outlined(g, [P('#ffe9a0', function (g) { g.beginPath(); g.arc(48, 46, 41, 0.12, PI - 0.12); g.quadraticCurveTo(28, 66, 48, 67); g.quadraticCurveTo(68, 66, 88.6, 51); g.closePath(); })], 2.6); el(g, 26, 72, 10, 3.6, 'rgba(255,255,255,0.7)', 0.7);
+    starPath(g, 48, 42, 27, 16, 5); g.lineJoin = 'round'; g.lineWidth = 11; g.strokeStyle = INK; g.stroke(); g.lineWidth = 6; g.strokeStyle = '#ffc8dc'; g.stroke(); g.fillStyle = lin(g, 0, 14, 0, 70, [0, '#fff0f6', 1, '#ffb3d0']); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 2.4; g.lineCap = 'round'; [39, 57].forEach(function (x) { g.beginPath(); g.arc(x, 39, 4, 0.2, PI - 0.2); g.stroke(); }); cheeks(g, 33, 47, 30); dot(g, 48, 48, 2.4, INK);
+    outlined(g, [P('#8fd8ff', function (g) { g.beginPath(); g.moveTo(24, 57); g.quadraticCurveTo(48, 48, 72, 57); g.quadraticCurveTo(66, 70, 48, 70); g.quadraticCurveTo(30, 70, 24, 57); g.closePath(); })], 2.4); [[38, 61], [48, 59], [58, 61]].forEach(function (p) { dot(g, p[0], p[1], 2, '#ffffff'); });
+    st(g, 80, 16, 6, '#ffe066'); st(g, 15, 24, 5, '#ffffff');
+  };
+  Z.kuroana = function (g) {      // ブラックホールくん
+    aura(g, '255,150,80');
+    function ring(front) { g.save(); g.translate(48, 54); g.rotate(-0.16); [[13, INK], [8.4, '#ff8a3a'], [3, '#fff0b0']].forEach(function (q) { g.beginPath(); g.ellipse(0, 0, 39, 12, 0, front ? 0 : PI, front ? PI : TAU); g.lineWidth = q[0]; g.lineCap = 'butt'; g.strokeStyle = q[1]; g.stroke(); }); g.restore(); }
+    g.strokeStyle = '#ffb84a'; g.lineWidth = 7; g.beginPath(); g.arc(48, 46, 33, PI, TAU); g.stroke(); g.strokeStyle = '#fff0b0'; g.lineWidth = 2; g.beginPath(); g.arc(48, 46, 33, PI, TAU); g.stroke();
+    ring(false); outlined(g, [P('#2a1f52', E(48, 47, 28, 27))], 2.6); el(g, 38, 30, 8, 4, 'rgba(255,255,255,0.28)', -0.5); ring(true);
+    [[37, 40], [59, 40]].forEach(function (p) { el(g, p[0], p[1], 6.6, 7.8, '#ffffff'); dot(g, p[0] + 1, p[1] + 1, 3.6, INK); dot(g, p[0], p[1] - 1, 1.3, '#ffffff'); }); g.fillStyle = '#ff7d94'; g.beginPath(); g.arc(48, 50, 4.6, 0, PI); g.closePath(); g.fill();
+    st(g, 14, 20, 5, '#ffe066'); st(g, 84, 24, 6, '#ffffff');
+  };
+  Z.hikari = function (g) {       // 光の王様（太陽の顔・かんむり）
+    aura(g, '255,244,190');
+    g.save(); g.translate(48, 54); var i; for (i = 0; i < 12; i++) { g.save(); g.rotate(i * TAU / 12); outlined(g, [P(i % 2 ? '#ffb01f' : '#ffd23e', Q([[-7, -26], [0, -42], [7, -26]]))], 2.2); g.restore(); } g.restore();
+    outlined(g, [P('#ffe680', E(48, 54, 27, 26))], 2.6); el(g, 37, 40, 8, 4, 'rgba(255,255,255,0.8)', -0.5); eyes(g, 39, 52, 18, 3.8); cheeks(g, 32, 60, 32);
+    outlined(g, [P('#ffffff', function (g) { g.beginPath(); g.moveTo(48, 60); g.quadraticCurveTo(34, 57, 30, 66); g.quadraticCurveTo(40, 70, 48, 65); g.quadraticCurveTo(56, 70, 66, 66); g.quadraticCurveTo(62, 57, 48, 60); g.closePath(); })], 2);
+    outlined(g, [P('#ff6b9a', Q([[31, 30], [28, 8], [39, 18], [48, 3], [57, 18], [68, 8], [65, 30]]))], 2.6); dot(g, 48, 22, 3.6, '#ffffff'); dot(g, 37, 24, 2.4, '#8fe8ff'); dot(g, 59, 24, 2.4, '#8fe8ff');
+  };
+  Z.ressha = function (g) {       // 星の列車
+    g.fillStyle = lin(g, 0, 78, 96, 78, [0, 'rgba(255,240,170,0)', 1, 'rgba(255,240,170,0.95)']); g.fillRect(0, 80, 96, 6);
+    outlined(g, [P('#4f7fe8', R(2, 42, 34, 34, 6)), P('#ff5d6c', R(40, 38, 22, 38, 5)), P('#ff5d6c', R(56, 48, 34, 28, 12)), P('#ffd23e', R(37, 32, 28, 8, 4)), P('#5a3f8a', R(74, 32, 11, 18, 3)), P('#ffd23e', R(71, 28, 17, 7, 3.4))], 2.6);
+    [[7, 49], [21, 49]].forEach(function (p) { box(g, p[0], p[1], 10, 11, 3, '#fff1a8'); }); box(g, 45, 44, 13, 12, 3, '#bdf0ff'); g.fillStyle = '#ffffff'; g.fillRect(2, 65, 34, 3);
+    eyes(g, 70, 58, 12, 3); cheeks(g, 65, 65, 21); smile(g, 76, 61, 3); dot(g, 91, 58, 4, INK); dot(g, 91, 58, 2.4, '#fff3a0');
+    [[12, 80, 7], [27, 80, 7], [48, 79, 8.5], [66, 80, 7], [81, 80, 7]].forEach(function (p) { dot(g, p[0], p[1], p[2], INK); dot(g, p[0], p[1], p[2] - 2.6, '#ffd23e'); dot(g, p[0], p[1], 1.6, INK); });
+    st(g, 68, 16, 8, '#ffe066'); st(g, 50, 10, 6.4, '#ff9fcf'); st(g, 34, 17, 5, '#8fe8ff');
+  };
+  Z.shiro = function (g) {        // 空飛ぶ城
+    aura(g, '200,220,255', 46);
+    outlined(g, [P('#a98ad8', Q([[14, 66], [82, 66], [66, 84], [52, 94], [36, 84]])), P('#7fd68c', E(48, 66, 36, 7))], 2.6);
+    outlined(g, [P('#f4f0ff', R(16, 38, 14, 28, 2)), P('#f4f0ff', R(66, 38, 14, 28, 2)), P('#ffffff', R(30, 44, 36, 22, 2)), P('#f4f0ff', R(38, 26, 20, 40, 2)), P('#ff7fa8', Q([[12, 39], [23, 18], [34, 39]])), P('#ff7fa8', Q([[62, 39], [73, 18], [84, 39]])), P('#5f8ff0', Q([[34, 27], [48, 3], [62, 27]]))], 2.5);
+    g.fillStyle = '#8a5a34'; g.beginPath(); g.moveTo(41, 66); g.lineTo(41, 57); g.arc(48, 57, 7, PI, TAU); g.lineTo(55, 66); g.closePath(); g.fill(); [[48, 36], [23, 47], [73, 47]].forEach(function (p) { box(g, p[0] - 3.4, p[1] - 4, 6.8, 9, 3.2, '#ffe28a'); });
+    g.strokeStyle = 'rgba(39,51,110,0.35)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(31, 50); g.lineTo(37, 50); g.moveTo(59, 50); g.lineTo(65, 50); g.stroke(); st(g, 48, 5, 6, '#ffe066');
+    [[10, 74, 9], [22, 82, 8], [76, 82, 9], [88, 74, 8]].forEach(function (p) { dot(g, p[0], p[1], p[2], 'rgba(255,255,255,0.92)'); });
+  };
+  Z.kinryu = function (g) {       // 金の竜
+    aura(g, '255,226,130');
+    g.lineCap = 'round'; g.lineJoin = 'round'; function body() { g.beginPath(); g.moveTo(58, 40); g.bezierCurveTo(40, 66, 78, 70, 64, 82); g.bezierCurveTo(50, 94, 34, 74, 22, 82); g.bezierCurveTo(12, 88, 6, 76, 14, 66); g.stroke(); }
+    g.strokeStyle = INK; g.lineWidth = 21; body(); g.strokeStyle = '#ffc928'; g.lineWidth = 15.6; body(); g.strokeStyle = '#fff0b0'; g.lineWidth = 5; g.setLineDash([1, 7]); body(); g.setLineDash([]);
+    outlined(g, [P('#ff6b6b', Q([[14, 66], [4, 52], [18, 56], [22, 44], [26, 64]])), P('#ff6b6b', Q([[40, 34], [18, 26], [30, 42], [20, 48], [42, 50]])), P('#ff8f5c', Q([[42, 20], [36, 2], [52, 14]])), P('#ff8f5c', Q([[62, 14], [72, 0], [72, 18]])), P('#ffd84a', E(56, 32, 23, 19)), P('#ffe680', E(74, 40, 14, 10))], 2.6);
+    dot(g, 80, 37, 1.8, INK); dot(g, 72, 36, 1.8, INK); eyes(g, 52, 27, 15, 4); el(g, 48, 37, 5, 3, 'rgba(255,110,90,0.55)'); g.strokeStyle = INK; g.lineWidth = 2.2; g.beginPath(); g.moveTo(64, 45); g.quadraticCurveTo(74, 50, 84, 44); g.stroke(); g.strokeStyle = '#ff6b6b'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(86, 38); g.quadraticCurveTo(95, 34, 93, 24); g.stroke(); st(g, 86, 74, 7, '#8fe8ff');
+  };
+  Z.daiya = function (g) {        // ダイヤの星
+    aura(g, '180,250,255');
+    outlined(g, [P('#bff4ff', Q([[26, 18], [70, 18], [90, 42], [48, 90], [6, 42]]))], 2.8);
+    [['#ffffff', [[26, 18], [38, 42], [6, 42]]], ['#8fe4ff', [[26, 18], [48, 18], [38, 42]]], ['#e4fbff', [[48, 18], [58, 42], [38, 42]]], ['#7fd4ff', [[70, 18], [58, 42], [48, 18]]], ['#d3f8ff', [[70, 18], [90, 42], [58, 42]]], ['#a5ecff', [[6, 42], [38, 42], [48, 90]]], ['#ffffff', [[38, 42], [58, 42], [48, 90]]], ['#6cc4f4', [[58, 42], [90, 42], [48, 90]]]].forEach(function (q) { g.fillStyle = q[0]; poly(g, q[1]); g.fill(); });
+    eyes(g, 41, 51, 14, 3); cheeks(g, 36, 57, 24); smile(g, 48, 54, 3); [[14, 18, 7], [86, 22, 9], [80, 76, 7]].forEach(function (p) { starPath(g, p[0], p[1], p[2], p[2] * 0.26, 4); g.fillStyle = '#ffffff'; g.fill(); });
+  };
+  Z.kanran = function (g) {       // 星の観覧車
+    var i, a, x, y, c = ['#ff7d94', '#ffd23e', '#7fdc92', '#6cc8ff', '#c9a2ff', '#ff9a5c', '#ff9fd0', '#8fe8ff'];
+    outlined(g, [P('#5f6fd0', Q([[44, 46], [52, 46], [74, 92], [64, 92], [48, 58], [32, 92], [22, 92]]))], 2.4);
+    g.strokeStyle = INK; g.lineWidth = 8; ell(g, 48, 42, 32, 32); g.stroke(); g.strokeStyle = '#ffffff'; g.lineWidth = 3.4; g.stroke();
+    g.lineWidth = 2.4; g.strokeStyle = '#dfe6ff'; for (i = 0; i < 8; i++) { a = i * TAU / 8 + 0.2; g.beginPath(); g.moveTo(48, 42); g.lineTo(48 + Math.cos(a) * 31, 42 + Math.sin(a) * 31); g.stroke(); }
+    for (i = 0; i < 8; i++) { a = i * TAU / 8 + 0.2; x = 48 + Math.cos(a) * 32; y = 42 + Math.sin(a) * 32; outlined(g, [P(c[i], E(x, y + 2, 7.6, 7))], 2.2); el(g, x - 1, y, 4, 2.4, 'rgba(255,255,255,0.75)'); }
+    st(g, 48, 42, 13, '#ffe066'); dot(g, 44, 42, 1.8, INK); dot(g, 52, 42, 1.8, INK); smile(g, 48, 43.4, 2.2);
   };
 })();

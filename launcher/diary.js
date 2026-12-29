@@ -6,18 +6,22 @@
  *   KG.Diary.fresh(page)             まだ はっていないシールの数
  *   KG.Diary.lines(page, grade, chara)   にっきの文（3行まで）
  *   KG.Diary.news(page, grade)       その日の いちばん うれしかったこと1つ（国・なかま・ぜんぶ せいかい・ずかん・星座。無ければ ''）。ホームの朝の1行
- *   KG.Diary.open(el, profile, { now, tab, onBack, sound(kind), save })   画面。→ { el, tab(id), destroy() }
+ *   KG.Diary.open(el, profile, { now, tab, onBack, sound(kind), save, onDan(段, el), lit })   画面。→ { el, tab(id), destroy() }
+ *       onDan ＝「この だんを やる！」。lit ＝ その段の15問から もどったとき { dan, ups: [[a, b, まえの色の段]…] }（光った ますを見せる）
  *
  * 保存（profile.games.growth.nikki。新しい日が先・KEEP まい）：
- *   { d: 日, z?: { s ステージ, k 国, h 主人公, w 着がえ }, b?: { z 空 0〜5, c とんだ子, r? 道すじ }, ev: [[種類, id]…], st: がんばりの星 1〜3, q: その日の遊んだ記録の数, p: [[シール, x, y, 向き]…]（はった場所。ページの幅・高さの 0〜1000） }
+ *   { d: 日, z?: { s ステージ, k 国, h 主人公, w 着がえ }, b?: { z 空 0〜9（6 からは 月の先）, c とんだ子, r? 道すじ, d? かざり }, ev: [[種類, id]…], st: がんばりの星 1〜3, q: その日の遊んだ記録の数, p: [[シール, x, y, 向き]…]（はった場所。ページの幅・高さの 0〜1000） }
  *
  * ここで決めたこと:
  * - 秒・正答率・まちがえた式・もんだいの数は、どこにも書かない（「せいせきひょう みたいで いや」「おねえちゃんに 見られたら やだ」）。大人に要る数字は おうちの人ページにある。
  * - 1まいは その日のうちだけ書きかわる。前の日のぶんは、絵も文も あとから変わらない（はったシールの場所だけは いつでも動かせる。ホームに もどらずに終わった回があれば、次に開いたとき書き足す）。
  *   前の日の1まいが抜けていたら（ゲームの中で iPad を閉じた・この しくみの前から遊んでいた）、日付のある記録から作る。
- * - 絵に出すのは、いちばん うれしかったほうのゲーム（国をとった・なかまが ふえた ＞ ずかん・星座 ＞ 日がわり）。もう1本は、右のページに小さな写真で。
+ * - 絵に出すのは、いちばん うれしかったほうのゲーム（国をとった・なかまが ふえた ＞ 強敵に勝った ＞ ずかん・星座 ＞ 日がわり）。もう1本は、右のページに小さな写真で。
+ * - うそを書かない：全問正解は 回の話として書く（「1回、ぜんぶ せいかいの ときが あったよ！」）。その日の回が ぜんぶ 全問正解だったときだけ「2回とも ぜんぶ せいかい」。
+ *   1回あっただけの日に「もんだいは ぜんぶ せいかい！」と書いていて、まちがえたことを おぼえている子に「うそじゃん」と言われた。その日の回の数を控えていない前の版のページは「ぜんぶ せいかいの 回も あったよ！」。
  * - シールは、その日に本当にあったことからだけ作る（1日 3〜9まい）。はらなくても へらない。ページの外へ出すと、シールの台紙にもどる。
  * - 絵の中の子・はったシールは、さわると はねる。
+ * - 九九の表は「見る所」でなく「うめる所」：くらい ます（まだ・といた）か だんの数字を押すと「この だんを やる！」が出て、ほしのぼりの その段の15問へ。もどったら、光った ますが1つずつ ひらく（launcher.js の openTable）。
  * - 遊んでいない日のページは無い（休んだ日を見せない）。1まいも無いときは、ホームにノートのボタンを出さない（launcher.js）。
  */
 (function () {
@@ -45,7 +49,7 @@
   function make(profile, key, sm) {
     var x = KG.LauncherGames.day(profile, key), n = 0, medal = '';
     if (!x || (!x.z && !x.b)) return null;
-    sm.days.forEach(function (d) { if (d.date === key) n = d.n; });
+    sm.days.forEach(function (d) { if (d.date === key) n = d.n - (d.copy | 0); });      // がんばりの星は、写した問題を数えない
     if (sm.cleared.some(function (c) { return c.date === key; })) x.ev.push(['clear']);
     sm.drills.forEach(function (d) { if (d.medal && d.history.some(function (h) { return h.date === key && h.ms <= d.best; }) && (!medal || d.medal === 'gold')) medal = d.medal; });
     if (medal) x.ev.push(['medal', medal]);
@@ -75,7 +79,7 @@
       old = have[i];
       if (old) {                                                     // きょうのぶんは書き足す：はったシール・もう出たできごとは残す
         e.p = old.p; e.st = Math.max(e.st, old.st);
-        old.ev.forEach(function (x) { if (!e.ev.some(function (y) { return y[0] === x[0] && y[1] === x[1]; })) e.ev.push(x); });
+        old.ev.forEach(function (x) { if (!e.ev.some(function (y) { return y[0] === x[0] && (y[1] === x[1] || x[0] === 'perfect'); })) e.ev.push(x); });      // 全問正解は、数えなおしたほうだけ
         list[list.indexOf(old)] = e;
       } else list.push(e);
     }
@@ -89,18 +93,25 @@
     var out = [], i;
     function add(id) { if (id && out.indexOf(id) < 0 && out.length < MAX_STICKERS) out.push(id); }
     function each(k, f) { e.ev.forEach(function (x) { if (x[0] === k) add(f(x[1])); }); }
-    each('kuni', function (v) { return 'k:' + v; }); each('chara', function (v) { return 'c:' + v; }); each('nige', function () { return 'nige'; });
+    each('kuni', function (v) { return 'k:' + v; }); each('tsuyo', function (v) { return 't:' + v; }); each('chara', function (v) { return 'c:' + v; }); each('nao', function () { return 'nao'; });
+    each('deco', function (v) { return 'd:' + v; }); each('nige', function () { return 'nige'; });
     each('perfect', function () { return 'hana'; }); each('medal', function (v) { return 'm:' + v; }); each('clear', function () { return 'heart'; });
-    each('zoo', function (v) { return 'z:' + v; }); each('con', function (v) { return 's:' + v; });
-    if (e.b) add('c:' + e.b.c);
-    if (e.z) { add('h:' + e.z.h); add('moku'); }
+    // その日に とんだ子・着いた空・主人公は、できごとが多い日も かならず入れる
+    var base = [];
+    if (e.b) base.push('c:' + e.b.c, 'y:' + (e.b.r || '') + ':' + (e.b.z | 0));
+    if (e.z) base.push('h:' + e.z.h);
+    base = base.filter(function (id) { return out.indexOf(id) < 0; });
+    out = out.slice(0, MAX_STICKERS - base.length);
+    each('zoo', function (v) { return out.length < MAX_STICKERS - base.length ? 'z:' + v : ''; }); each('con', function (v) { return out.length < MAX_STICKERS - base.length ? 's:' + v : ''; });
+    base.forEach(add);
+    if (e.z) add('moku');
     for (i = 0; i < e.st; i++) if (out.length < MAX_STICKERS) out.push('star' + (i ? ':' + i : ''));
     return out;
   };
   D.fresh = function (e) { var put = {}; e.p.forEach(function (x) { put[x[0]] = 1; }); return D.stickers(e).filter(function (id) { return !put[id]; }).length; };
 
   // 絵にするほう：{ main: part, sub: part | null }。part.v ＝ 立つ所・構図（日がわり）
-  var JOY = { kuni: 5, chara: 5, nige: 3, zoo: 2, con: 2, perfect: 0, clear: 0, medal: 0 }, SIDE = { kuni: 'z', nige: 'z', chara: 'b', zoo: 'b', con: 'b' };
+  var JOY = { kuni: 5, chara: 5, tsuyo: 4, nige: 3, zoo: 2, con: 2, deco: 2, perfect: 0, clear: 0, medal: 0, nao: 0 }, SIDE = { kuni: 'z', tsuyo: 'z', nige: 'z', chara: 'b', zoo: 'b', con: 'b', deco: 'b' };
   D.parts = function (e) {
     var pt = { z: 0, b: 0 }, main;
     e.ev.forEach(function (x) { if (SIDE[x[0]]) pt[SIDE[x[0]]] = Math.max(pt[SIDE[x[0]]], JOY[x[0]]); });
@@ -118,9 +129,10 @@
       var x, s;
       if (part.kind === 'z') {
         if ((x = ev('kuni')) && (s = L('kuni', x[1], grade))) { say('kuni', { s: s }); return; }
+        if ((x = ev('tsuyo')) && (s = L('tsuyo', x[1], grade))) { say('tsuyo', { s: s }); return; }
         s = L('kuni', part.k, grade);
         if (ev('nige')) { say('nige'); return; }
-        say(s ? 'zuba' + v : 'zuba0', { s: s });
+        say(!s ? 'zuba0' : part.l ? 'zubaL' : 'zuba' + v, { s: s });      // 取れなかった日に「国に 朝が きたよ」と書かない
       } else {
         if ((x = ev('chara')) && (s = L('chara', x[1], grade))) { say('chara', { s: s }); return; }
         s = part.r ? L('place', [part.r, part.z | 0], grade) : '';
@@ -128,21 +140,28 @@
       }
     }
     game(P.main);
-    var x = ev('zoo'), s = x && L('zoo', x[1], grade);
-    if (ev('perfect')) say('perfect');
+    var x = ev('zoo'), s = x && L('zoo', x[1], grade), q = ev('perfect'), dc = ev('deco'), dn = dc && L('deco', dc[1], grade);
+    if (q) say(perfectKey(q), { k: q[1] });
+    else if (ev('nao')) say('nao');
+    if (dn) say('deco', { s: dn });
     if (s) say('zoo', { s: s });
     else if ((x = ev('con')) && (s = L('con', x[1], grade))) say('con', { s: s });
     if (P.sub && out.length < 3) game(P.sub);
+    if (q && ev('nao')) say('nao');
     if (ev('clear')) say('clear');
     if (ev('medal')) say('medal');
     say('end' + v);
     return out;
   };
 
+  // 全問正解の言い方：その日の ぜんぶの回が 全問正解のときだけ「ぜんぶ」
+  function perfectKey(x) { return !(x[1] > 0) || !(x[2] > 0) ? 'perfect0' : x[1] < x[2] ? 'perfect' : x[2] > 1 ? 'perfectAll' : 'perfectOne'; }
+
   D.news = function (e, grade) {
-    var L = KG.LauncherGames.label, KEYS = [['kuni', 'kuni'], ['chara', 'chara'], ['nige', 'nige'], ['perfect', 'perfect'], ['zoo', 'zoo'], ['con', 'con']], i, x, s;
+    var L = KG.LauncherGames.label, KEYS = [['kuni', 'kuni'], ['tsuyo', 'tsuyo'], ['chara', 'chara'], ['nige', 'nige'], ['nao', 'nao'], ['deco', 'deco'], ['perfect', 'perfect'], ['zoo', 'zoo'], ['con', 'con']], i, x, s;
     for (i = 0; e && i < KEYS.length; i++) {
       x = e.ev.filter(function (y) { return y[0] === KEYS[i][0]; })[0];
+      if (x && x[0] === 'perfect') return T(perfectKey(x), grade, { k: x[1] });
       s = x && x[1] ? L(x[0], x[1], grade) : '';
       if (x && (s || !x[1])) return T(KEYS[i][1], grade, { s: s });
     }
@@ -153,7 +172,7 @@
   D.open = function (host, profile, o) {
     o = o || {};
     var V = KG.GrowthView, Sc = KG.LauncherScenes, P = KG.Platform, doc = document, h = V.h, add = V.add, grade = profile.grade, now = o.now || Date.now();
-    var pages = book(profile), at = 0, cur = null, tab = '', dead = false, offs = [], pageOffs = [], paint = null, held = null;
+    var pages = book(profile), at = 0, cur = null, tab = '', dead = false, lit = o.lit || null, offs = [], pageOffs = [], paint = null, held = null;
     function sound(k) { if (typeof o.sound === 'function') o.sound(k); }
     function save() { if (typeof o.save === 'function') o.save(); }
     function btn(cls, act, text) { var b = h('button', cls, text); b.type = 'button'; b.setAttribute('data-kg-act', act); return b; }
@@ -174,8 +193,9 @@
 
     // ---- 九九の ほしぞら（色だけ）
     function table() {
-      var m = KG.Growth.model(profile, now, {}), body = h('div', 'nk-wide gr'), ctx = { state: { table: 'mul9' }, sound: sound, redraw: function () {}, cleanup: null };
+      var m = KG.Growth.model(profile, now, {}), body = h('div', 'nk-wide gr'), ctx = { state: { table: 'mul9', lit: lit }, sound: sound, redraw: function () {}, cleanup: null, dan: o.onDan || null, burst: o.burst };
       m.kid = true; m.unit = '';
+      lit = null;                                                    // 光るのは、もどってきた1回だけ
       bookEl.appendChild(body);
       paint = V.PAGES.table(body, m, ctx);
       pageOffs.push(function () { if (ctx.cleanup) ctx.cleanup(); });
@@ -221,7 +241,7 @@
       function tellHint() { var n = D.fresh(e); hint.textContent = T(n === ids.length ? 'hint0' : n ? 'hint1' : 'hint2', grade); hint.className = 'nk-hint' + (n ? ' nk-go' : ''); }
       tellHint();
       function sticker(id) {
-        var el = h('div', 'nk-stick'), cv = Sc.sticker(id, profile, 128, e.z);
+        var el = h('div', 'nk-stick'), cv = Sc.sticker(id, profile, 128, { w: e.z && e.z.w, h: e.z && e.z.h, d: e.b && e.b.d });
         el.setAttribute('data-kg-act', 'stick-' + id.replace(/:/g, '-'));
         el.appendChild(cv); slots[id].appendChild(el);
         put[id] = el;

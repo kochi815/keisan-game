@@ -10,10 +10,10 @@
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
   var $ = function (id) { return document.getElementById(id); };
-  var tx, Art, profile, taps = [], toastSeq = 0;
+  var tx, Art, profile, taps = [], stand = null;
   var DOCK = ['quit', 'toku', 'drills', 'zukan'];
   var DOCK_ID = { quit: 'btnQuit', toku: 'btnToku', drills: 'btnDrills', zukan: 'btnZukan' };
-  var TAB_ID = { zukan: 'tabZukan', chara: 'tabChara' };
+  var TAB_ID = { zukan: 'tabZukan', chara: 'tabChara', deco: 'tabDeco' };
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -40,15 +40,18 @@
     return i;
   }
   // キャラクターの絵（耳・首まきつき）。locked なら影にする
-  function charaIcon(id, px, locked) {
+  //   on ＝ つけている かざり（省ける）
+  function charaIcon(id, px, locked, on) {
     var A = Art.chara[id], c = el('canvas', 'nb-ico'), g, k = px * 2 / Math.max(132, A.w);
     c.width = c.height = px * 2;
     c.style.width = c.style.height = px + 'px';
     g = c.getContext('2d');
-    Art.putChara(g, id, px + (A.ax - A.w / 2) * k * 0.6, px + Math.min(A.top + 6, A.ay) * k / 2 + 4 * k, k, 'stand');
+    Art.putChara(g, id, px + (A.ax - A.w / 2) * k * 0.6, px + Math.min(A.top + 6, A.ay) * k / 2 + 4 * k, k, 'stand', on);
     if (locked) { g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgba(16,22,78,0.8)'; g.fillRect(0, 0, c.width, c.height); }
     return c;
   }
+  // まだ もらっていないものの影（うすい白のふちで、形が分かる）
+  function shadow(spr, px) { var c = icon(spr, px, 'nb-shadow'), g = c.getContext('2d'); g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgba(14,20,76,0.88)'; g.fillRect(0, 0, c.width, c.height); return c; }
   // 全問正解の金の輪（結果の見出しの絵）：輪のまわりに星
   function ring() {
     var c = el('canvas', 'nb-ico nb-ring'), g, i, a, spr = Art.spr.starSmall;
@@ -57,6 +60,20 @@
     [['#8a5a06', 21], ['#ffd23e', 15], ['#fff3b0', 5]].forEach(function (q) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.beginPath(); g.arc(0, 0, 50, 0, 7); g.stroke(); });
     for (i = 0; i < 8; i++) { a = i * Math.PI / 4 - Math.PI / 2; g.drawImage(spr, Math.cos(a) * 54 - 15, Math.sin(a) * 54 - 15, 30, 30); }
     return c;
+  }
+  // 炎1〜3：いまの本気度（ズバッとの地図と同じ印）。上手になって 問題が手ごわくなったことを、だまっていない
+  function flames(n) {
+    var f = el('span', 'nb-heat'), i, c, g;
+    for (i = 0; i < n; i++) {
+      c = el('canvas', 'nb-ico'); c.width = c.height = 48; g = c.getContext('2d'); g.lineJoin = 'round';
+      [['#27336e', 24, 1, 8], ['#ff7a2e', 24, 1, 0], ['#ffd84a', 32, 0.56, 0]].forEach(function (q) {
+        var y = q[1], k = q[2];
+        g.beginPath(); g.moveTo(25, y - 20 * k); g.bezierCurveTo(27, y - 8 * k, 24 + 17 * k, y - 4 * k, 24 + 15 * k, y + 9 * k); g.bezierCurveTo(24 + 13 * k, y + 22 * k, 24 - 13 * k, y + 22 * k, 24 - 15 * k, y + 9 * k); g.bezierCurveTo(24 - 16 * k, y + 1 * k, 24 - 7 * k, y - 1 * k, 24 - 7 * k, y - 9 * k); g.bezierCurveTo(23, y - 8 * k, 25, y - 14 * k, 25, y - 20 * k); g.closePath();
+        if (q[3]) { g.lineWidth = q[3]; g.strokeStyle = q[0]; g.stroke(); } else { g.fillStyle = q[0]; g.fill(); }
+      });
+      f.appendChild(c);
+    }
+    return f;
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
   // 作りなおすたびに、前の画面のタップの受け口を外す
@@ -77,11 +94,12 @@
     clear(box);
     var rows = [], row, head, o = info.goal, A = Art;
     if (mode === 'ready' && info.ghost) rows.push([icon(A.spr.ghost, 26), tx.todoGhost(tx.ghostName(info.ghost.kind, info.ghost.far, info.ghost.old), info.ghost.alt)]);
-    if (o && !info.tokuNow) rows.push([o.kind === 'chara' ? charaIcon(o.id, 30, false) : o.kind === 'zoo' ? icon(A.shade(A.zoo[o.id], '#cfd8ff'), 28) : o.kind === 'ring' ? ring() : icon(A.spr.star, 26), tx.goal(o, tx)]);
+    if (o && !info.tokuNow) rows.push([o.kind === 'chara' ? charaIcon(o.id, 30, false) : o.kind === 'deco' ? icon(NB.Deco.icon(o.id), 30) : o.kind === 'zoo' ? icon(A.shade(A.zoo[o.id], '#cfd8ff'), 28) : o.kind === 'ring' ? ring() : icon(A.spr.star, 26), tx.goal(o, tx)]);
     box.classList.toggle('nb-on', info.flights > 0 && rows.length > 0);
     if (!(info.flights > 0) || !rows.length) return;
     head = el('div', 'nb-todo-head');
     head.appendChild(el('span', '', mode === 'title' && info.cont ? tx.cont[info.cont] : tx.todo));
+    if (mode === 'ready' && NB.Game.S.heat > 0 && !info.tokuNow) head.appendChild(flames(NB.Game.S.heat));
     box.appendChild(head);
     rows.forEach(function (r) {
       row = el('div', 'nb-todo-row');
@@ -120,8 +138,18 @@
     body.appendChild(grid);
   }
 
-  function sheetDrills(list) {
+  function sheetDrills(list, honban) {
     var body = sheet(tx.drTitle, tx.drSub), grid = el('div', 'nb-drgrid' + (list.length > 9 ? ' nb-many' : ''));
+    if (honban) {
+      // 本番 10問：横に長い1まい（ほかの種目と、打ち方も記録もちがう）
+      var hb = el('button', 'nb-hbcard'), hx = el('span', '');
+      hb.setAttribute('data-kg-act', 'drill-honban');
+      hx.appendChild(el('b', '', tx.honban)); hx.appendChild(el('small', '', tx.hbSub));
+      hb.appendChild(hx);
+      hb.appendChild(el('em', '', honban.best ? tx.hbBest(honban.best.ok, honban.best.ms) : tx.hbNone));
+      tap(hb, function () { NB.Hub.startDrill('honban'); });
+      body.appendChild(hb);
+    }
     list.forEach(function (d) {
       if (d.locked) {
         // まだ開いていない種目：影のカードで見せる（こんな種目が待っている、と分かるように）
@@ -184,7 +212,13 @@
     return wrap;
   }
 
+  // 月の先・延長の段の、見出しの絵
+  function farPic(cv, id) {
+    var g = cv.getContext('2d'), W = cv.width, H2 = cv.height, p = Art.need(id === 'saki' ? 'ringbig' : 'cometbig'), k = W * 1.05 / p.w;
+    g.drawImage(id === 'saki' ? Art.sky.fr_ring : Art.sky.over1, 0, 0, 4, 256, 0, 0, W, H2); g.drawImage(p, (W - p.w * k) / 2, (H2 - p.h * k) / 2, p.w * k, p.h * k);
+  }
   function skyCss(z) {
+    if (z.way === 'saki' || z.way === 'encho') { var q = z.way === 'saki' ? NB.Ways.FAR[z.sky].sky : NB.Ways.OVER[Math.max(0, z.need / 5 - 1) % NB.Ways.OVER.length].look.sky; return 'linear-gradient(180deg,' + q[0] + ' 0%,' + q[1] + ' 55%,' + q[2] + ' 100%)'; }
     var w = NB.Ways.get(z.way), id = w.tiers[z.tier], c = w.looks[id].sky || Art._.SKY[id];
     return 'linear-gradient(180deg,' + c[0] + ' 0%,' + c[1] + ' 55%,' + c[2] + ' 100%)';
   }
@@ -219,21 +253,21 @@
     var body = sheet(tx.zkTitle, '');
     var open = list.filter(function (z) { return z.open; }).length;
     body.appendChild(el('h3', 'nb-zk-h nb-zk-top', tx.zkNakama + '  ' + open + ' / ' + list.length));
-    NB.Ways.LIST.forEach(function (w) {
+    NB.Ways.LIST.concat([{ id: 'saki' }, { id: 'encho' }]).forEach(function (w) {
       var mine = list.filter(function (z) { return z.way === w.id; }), been = mine[0] && (mine[0].been || mine.some(function (z) { return z.open; })), row = el('div', 'nb-zkway' + (been ? '' : ' nb-yet'));
       if (!mine.length) return;
       var head = el('div', 'nb-zkway-head'), cv = el('canvas', '');
       cv.width = 168; cv.height = 120;
-      NB.Render.wayPic(cv, w.id);
+      if (w.looks) NB.Render.wayPic(cv, w.id); else farPic(cv, w.id);
       head.appendChild(cv);
-      head.appendChild(el('b', '', tx.ways[w.id]));
+      head.appendChild(el('b', '', tx.ways[w.id] || tx.zkRow[w.id]));
       if (!been) head.appendChild(el('small', '', tx.zkYet));
       row.appendChild(head);
       var grid = el('div', 'nb-zoogrid');
       mine.forEach(function (z) {
         var card = el('div', 'nb-zoocard' + (z.open ? ' nb-open' : '') + (news && news.zoo.indexOf(z.id) >= 0 ? ' nb-new' : '')), pic = el('div', 'nb-zoo-pic');
         pic.style.background = skyCss(z);
-        pic.appendChild(icon(z.open ? Art.zoo[z.id] : Art.shade(Art.zoo[z.id], w.looks[w.tiers[z.tier]].dark ? 'rgba(150,165,235,0.5)' : 'rgba(16,22,78,0.5)'), 84));
+        pic.appendChild(icon(z.open ? Art.zoo[z.id] : Art.shade(Art.zoo[z.id], !w.looks || w.looks[w.tiers[z.tier]].dark ? 'rgba(150,165,235,0.5)' : 'rgba(16,22,78,0.5)'), 84));
         card.appendChild(pic);
         card.appendChild(el('b', '', z.open ? tx.zoo[z.id] : tx.zkLock));
         // まだ会っていない なかまは、影と「どうすれば会えるか」が見えている
@@ -271,7 +305,7 @@
       var b = el('button', 'nb-chcard' + (c.open ? '' : ' nb-lock') + (c.id === cur ? ' nb-cur' : '') + (fresh && fresh.indexOf(c.id) >= 0 ? ' nb-new' : ''));
       b.setAttribute('data-kg-act', 'chara-' + c.id);
       if (!c.open) b.setAttribute('aria-disabled', 'true');
-      b.appendChild(charaIcon(c.id, 110, !c.open));
+      b.appendChild(charaIcon(c.id, 110, !c.open, c.id === cur ? NB.RenderChara.worn() : null));
       b.appendChild(el('b', '', c.open ? tx.charas[c.id] : tx.zkLock));
       b.appendChild(el('span', '', !c.open ? tx.chLock(c.left) : fresh && fresh.indexOf(c.id) >= 0 ? tx.chNew : tx.traits[c.id]));
       if (c.open) tap(b, function () { NB.Hub.pickChara(c.id); });
@@ -279,6 +313,40 @@
     });
     body.appendChild(grid);
     body.appendChild(tabiBar(tabi, cur));
+  }
+
+  // ますの中の名前：長いものは、ことばの切れ目で2行に
+  function cellName(s) { return s.indexOf(' ') > 0 ? s.replace(' ', '\n') : s.length > 4 ? s.replace(/^(.{2,}?)(ぼうし|マフラー|マント|ゴーグル|首かざり|かざり|カチューシャ|リボン|足あと|あしあと|メダル|ふぶき|かんむり|流れ星|ホン)$/, '$1\n$2') : s; }
+  // かざり：左に、いま いっしょに とぶ子が 身につけて立つ。右に、付ける所ごとの3段（もらった物・まだの物は影）。1画面に ぜんぶ入る
+  function sheetDeco(save, grade) {
+    var body = sheet('', ''), D = NB.Deco, d = D.repair(save), nx = D.next(save, grade), all = D.LIST.length, n = D.count(save), wrap = el('div', 'nb-deco'), left = el('div', 'nb-deco-me'), right = el('div', 'nb-deco-rows'), cv = el('canvas', ''), p, line;
+    $('sheetSub').textContent = tx.tabs.deco + ' ' + n + ' / ' + all;
+    if (stand) { stand.off(); stand = null; }
+    left.appendChild(cv); left.appendChild(el('b', '', tx.charas[NB.Render.charaId()]));
+    line = el('div', 'nb-deco-next' + (nx && nx.left <= 1 ? ' nb-soon' : ''));
+    if (nx) { line.appendChild(shadow(D.icon(nx.id), 58)); p = el('span', ''); p.appendChild(el('small', '', tx.gotNext + ' ' + nx.name)); p.appendChild(el('b', '', nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left))); line.appendChild(p); } else line.appendChild(el('span', '', tx.decoAll));
+    left.appendChild(line);
+    if (nx && n >= 3) left.appendChild(el('p', 'nb-deco-gem', tx.decoGem));
+    D.SLOTS.forEach(function (slot) {
+      var row = el('div', 'nb-deco-row'), grid = el('div', 'nb-deco-grid'), items = D.order(grade).filter(function (id) { return D.get(id).slot === slot; });
+      row.appendChild(el('h3', '', tx.slots[slot]));
+      row.setAttribute('data-n', String(items.length));
+      function cell(id, own) {
+        var on = id ? d.on[slot] === id : !d.on[slot], b = el(own ? 'button' : 'div', 'nb-dcell' + (on && own ? ' nb-cur' : '') + (own ? '' : ' nb-lock') + (nx && id === nx.id ? ' nb-soonest' : ''));
+        if (own) { b.setAttribute('data-kg-act', id ? 'deco-' + id : 'deco-none-' + slot); tap(b, function () { NB.Hub.wearDeco(id, slot); }); }
+        if (id) b.appendChild(own ? icon(D.icon(id), 74) : shadow(D.icon(id), 74)); else b.appendChild(el('i', 'nb-dnone'));
+        b.appendChild(el('span', '', !id ? tx.decoNone : own ? cellName(D.name(id, grade)) : nx && id === nx.id ? (nx.left <= 1 ? tx.decoNext : tx.decoLeft(nx.left)) : ''));
+        if (id && own && b.lastChild.textContent.split('\n').some(function (x) { return x.length > 5; })) b.lastChild.className = 'nb-long';
+        grid.appendChild(b);
+      }
+      cell('', true);
+      items.forEach(function (id) { cell(id, !!d.own[id]); });
+      row.appendChild(grid); right.appendChild(row);
+    });
+    wrap.appendChild(left); wrap.appendChild(right); body.appendChild(wrap);
+    stand = NB.Puppet.create(cv, NB.Render.charaId(), { plat: true, foot: 0.8, k: Math.min(cv.clientHeight / 205, cv.clientWidth / 175) || 1.2, wear: true, trail: true });
+    KG.Platform.onTap(cv, function () { NB.Sfx.poke(NB.Render.charaId(), stand.poke()); }, { sound: false });
+    return stand;
   }
 
   // ------------------------------------------------------------------ タイムアタックの結果
@@ -313,6 +381,38 @@
       g.beginPath(); g.arc(xx(i), yy(h[i].ms), last ? 6.5 : 4.2, 0, Math.PI * 2); g.fill();
     }
     return c;
+  }
+
+  // 「本番 10問」の結果：主役は「一発で合った数」。まちがえた問題は、本人の答え → 正しい答え。直すのは「直す」を押してから（答えの見える一覧と、なおしの一覧を 同時に並べない）
+  function honbanEnd(r) {
+    var box = $('honbanEnd'), list = $('hbList'), row, wrong, act = $('hbActs'), b;
+    if (!r) { box.classList.remove('nb-on'); return; }
+    wrong = r.sheet.filter(function (x) { return !x.ok; });
+    $('hbScore').textContent = r.ok;
+    $('hbOf').textContent = tx.hbOf(r.n);
+    $('hbLine').textContent = [r.ok >= r.n ? tx.hbAll : r.first ? '' : r.best ? tx.hbNewBest : tx.hbBestIs(r.prev.ok, r.prev.ms), r.saved > 0 ? tx.hbSaved(r.saved) : ''].filter(Boolean).join('　');
+    $('hbTime').textContent = tx.hbTime(r.ms);
+    $('hbDay').textContent = r.day ? tx.hbDay(r.day) : '';
+    clear(list);
+    wrong.forEach(function (x) {
+      row = el('div', 'nb-hbrow');
+      row.appendChild(KG.ProblemView.equation(x.p, { typed: x.typed }));
+      row.appendChild(el('i', '', x.reason === 'unreduced' ? tx.hbReduce : '→'));
+      b = el('span', 'nb-hbans'); b.appendChild(KG.ProblemView.answer(x.p)); row.appendChild(b);
+      list.appendChild(row);
+    });
+    list.classList.toggle('nb-many', wrong.length > 5);
+    dropTaps(); clear(act);
+    if (r.nao && r.nao.left().length) {
+      b = el('button', 'kg-btn'); b.setAttribute('data-kg-act', 'naoshi'); b.textContent = tx.hbFix(Math.min(5, r.nao.left().length));      // なおしは1組 5問まで（shared/naoshi.js）
+      tap(b, function () { NB.UI.openNaoshi({ nao: r.nao, done: function (x) { KG.Store.save(profile); r.fixed = (r.fixed || 0) + x.solved; honbanEnd(r); } }); });
+      act.appendChild(b);
+    } else if (r.fixed) act.appendChild(el('span', 'nb-hbdone', tx.hbFixed(r.fixed)));
+    b = el('button', 'kg-btn' + (r.nao && r.nao.left().length ? ' kg-btn-sub' : '')); b.setAttribute('data-kg-act', 'honban-again'); b.textContent = tx.hbAgain;
+    tap(b, function () { NB.Drill.again(); });
+    act.appendChild(b);
+    if (!box.classList.contains('nb-on')) anim(box, [{ transform: 'translateY(24px) scale(0.94)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
+    box.classList.add('nb-on');
   }
 
   function drillEnd(r) {
@@ -375,9 +475,10 @@
       $('btnBack').textContent = tx.back;
       $('btnDrillBack').setAttribute('aria-label', tx.back);
     },
-    icon: icon, charaIcon: charaIcon, medal: medal, ring: ring,
+    icon: icon, charaIcon: charaIcon, medal: medal, ring: ring, shadow: shadow,
 
     // きょうの やること（待機の、左の札。結果の画面には出さない：言うことは カードの3つまで）
+    flames: flames,
     todo: function (info) { todoRows($('readyTodo'), info, 'ready'); },
     titleTodo: function (info) { todoRows($('titleTodo'), info, 'title'); },
 
@@ -399,30 +500,6 @@
     // 図鑑・キャラクターの見出し（どれを見ているか・新しいものの印）
     tabs: function (fresh) { Object.keys(TAB_ID).forEach(function (k) { $(TAB_ID[k]).classList.toggle('nb-fresh', !!fresh[k]); }); },
     showNew: showNew,
-
-    // 結果：カードの下の札（1つだけ）と、鳴らす音の種類（無ければ null）。なかまになった子 ＞ 図鑑に ふえたもの（主役が言っていなければ）＞ 見つけた星座（なおしの一覧がある回は出さない。図鑑の赤い丸が知らせる）。押すと その場所へ
-    // delay（秒）＝お祝いのカードが消えてから出す
-    toast: function (res, delay) {
-      var box = $('resTag'), c = (res && res.collect) || { charas: [], zoo: [] }, st = res && res.star && (res.star.first || res.star.up) ? res.star : null, met = !!res && !!res.head && res.head.kind === 'met', zoo = c.zoo, seq = ++toastSeq;
-      var pics = el('span', 'nb-tag-pics'), text = '', kind = c.charas.length ? 'chara' : c.moon ? 'moon' : c.medalStar ? 'medal' : zoo.length ? 'zoo' : null;
-      clear(box);
-      box.classList.remove('nb-on');
-      box.setAttribute('data-kg-act', c.charas.length ? 'new-chara' : 'new-zukan');
-      box.classList.toggle('nb-friend', c.charas.length > 0);
-      if (c.charas.length) { pics.appendChild(charaIcon(c.charas[0], 60, false)); text = tx.friend(tx.charas[c.charas[0]]); }
-      else if (zoo.length && !met) { zoo.slice(-3).forEach(function (id) { pics.appendChild(icon(Art.zoo[id], 48)); }); text = zoo.length > 1 ? tx.zooNewN(zoo.length) : tx.zooNew(tx.zoo[zoo[0]]); }
-      else if (c.medalStar) { pics.appendChild(icon(Art.spr.starSmall, 46)); text = tx.medalStar(c.medalStar); }
-      else if (st && !(res.nao && res.nao.items.length)) { pics.appendChild(NB.SkyShow.icon(st.id, 76, 58, st.gold)); text = tx.starRes(st, tx.star(st.id), st.count, NB.Stars.LIST.length); }
-      if (text) {
-        box.appendChild(pics);
-        box.appendChild(el('span', '', text));
-        box.appendChild(el('i', 'nb-tag-go'));
-        if (delay > 0) setTimeout(function () { if (seq === toastSeq && $('result').classList.contains('nb-on')) box.classList.add('nb-on'); }, delay * 1000);
-        else box.classList.add('nb-on');
-        anim(box, [{ transform: 'translateX(-30px)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 260, delay: 720, fill: 'backwards', easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.3)' });
-      }
-      return kind;
-    },
 
     // はじめの「だれと とぶ？」：4人が ならんで うごいている。1人を押すと、その子で すぐ始まる（onPick(id)）
     pick: function (ids, onPick) {
@@ -455,7 +532,7 @@
       setTimeout(function () { box.classList.remove('nb-on'); }, 2800);
     },
 
-    sheetToku: sheetToku, sheetDrills: sheetDrills, sheetZukan: sheetZukan, sheetChara: sheetChara,
-    drillEnd: drillEnd,
+    sheetToku: sheetToku, sheetDrills: sheetDrills, sheetZukan: sheetZukan, sheetChara: sheetChara, sheetDeco: sheetDeco,
+    drillEnd: drillEnd, honbanEnd: honbanEnd,
   };
 })();

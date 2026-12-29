@@ -1,9 +1,9 @@
 /*
  * ホームに出す「その日のことば」を決める所（DOM を使わない。早回しの検査からも、そのまま呼べる）。画面に置くのは launcher.js、文言は text.js。
- *   KG.LauncherDay.home(profile, m, now, base) → { head, cards: { zuba: C, nobori: C } }   ホームの言葉のぜんぶ
- *       C ＝ { goal（めあての1行。まだ遊んでいなければ ''）, tabi（たびの棒。KG.LauncherGames.next の tabi）, chips: [ { kind, text, val, star } … 多くても2つ ], isNew, best }
+ *   KG.LauncherDay.home(profile, m, now, base, up) → { head, cards: { zuba: C, nobori: C } }   ホームの言葉のぜんぶ
+ *       C ＝ { goal（めあての1行。まだ遊んでいなければ ''）, tabi（めあての進みの棒。KG.LauncherGames.next の tabi）, chips: [ { kind, text, val, star } … 多くても2つ ], isNew, best }
  *       kind … 'new' 新記録・はじめての記録／'near' あと ◯で しんきろく／'fact' きょうのできごと／'best' 自己ベスト／'none' はじめての ちょうせん／'due' 復習／'won' たおした・ぜんぶ終わった
- *       m ＝ KG.Growth.model()、base ＝ 朝の KG.LauncherGames.base()
+ *       m ＝ KG.Growth.model()、base ＝ 朝の KG.LauncherGames.base()、up ＝ KG.Learn.upNext()（小5の「次の復習」。出したら、つぎの回の はじめの10問で かならず出る約束）
  *   KG.LauncherDay.events(profile) → function (now)   みてみてカードの題材になる、ゲームのできごと（KG.Growth.snapshot / model の opts.events にわたす）
  *   KG.LauncherDay.cardLine(card, kanji) → みてみてカードを1行で（良い知らせのカードだけ。それ以外は ''）
  *   KG.LauncherDay.widthOf(text)   全角いくつぶんの幅か
@@ -14,37 +14,42 @@
  * - 1枚のカードは「めあて1行 ＋ 札1つ」。ズバッとだけ、復習の札が もう1つ付く。前は9〜10この札と文（約113字）で、小2が ぜんぶ読むと30秒かかり、
  *   いちばん言いたい1つ（しんきろく・つぎの めあて）が うもれていた。札は 新記録 ＞ あと◯で しんきろく ＞ きょうのできごと ＞ 自己ベスト の順に1つだけ。
  *   「きのう ◯m」の札は無い（めあての「きのうの じぶん 262m」のすぐ下に「きのう 651m」と ちがう数が並ぶ朝が 10〜15% あった）。
- *   めあてが「じこベスト ◯mを こえよう」の日は、自己ベストの札を出さない（同じ数を2回 書かない）。
+ *   めあての行は、高さの話をしない（games.js）。高さの話は、この札だけがする。
  * - できごとを出すのは、きょう遊んで、新記録も「あと ◯で しんきろく」も出ないカードだけ。言えることが無ければ出さない。
  *   ゲームごとのできごと（国・おうかん・なかま・相手に勝った・ずかん・ぜんぶ せいかい・メダル）を先に、無ければ学習の記録（KG.Growth.facts）から。
  *   学習の記録と、ほとんど毎回あるもの（見つけた星座）は、解いた数で始まりを回す（毎日「ほしが ついた」だけにならないように）。もう1枚のカードと同じ話は しない（かわりに自己ベスト）。
  * - 復習の札は、ズバッとのカードだけに出す（ズバッとを遊んだことが無い子だけ、ほしのぼりに）。復習は2本のゲームで共通で、両方に同じ数が出ていた。
- *   朝は もどってくる式の名前、遊んだあとは「きょう 3人 たおした！」（ズバッとの結果の人数の合計）。のこりの人数は、どこにも書かない：
- *   2〜3週目は朝の半分が「6人 いじょう」で、毎日やっても宿題が へらないように見えた。はじめて遊んだ日は出さない（だれが もどってくるのか、まだ知らない）。
+ *   小5は「次の復習 3/4−1/5」＝ KG.Learn.upNext の式を いつも そのまま（出した式は、つぎの回で かならず出る。前は 一覧の先頭を書いていて、2日223問で1度も出なかった）。
+ *   小2には式を書かない：朝は「にげた てきが もどってくる！」、遊んだあとは「きょう 3人 たおした！」（ズバッとの結果の人数の合計）。のこりの人数は、どこにも書かない：
+ *   2〜3週目は朝の半分が「6人 いじょう」で、毎日やっても宿題が へらないように見えた。はじめて遊んだ日は、小2には出さない（だれが もどってくるのか、まだ知らない）。
  */
 (function () {
   'use strict';
   var KG = (globalThis.KG = globalThis.KG || {});
   var D = (KG.LauncherDay = {});
-  var NEAR_BEST = 0.8;                   // 「あと ◯で しんきろく」を出すのは、きょうの いちばんが自己ベストのこの割合以上のとき
+  var NEAR_BEST = 0.9;                   // 「あと ◯で しんきろく」を出すのは、きょうの いちばんが自己ベストまで1割以内のとき
   var MEDAL = { bronze: 1, silver: 2, gold: 3 };
   var IDS = ['zuba', 'nobori'];
 
   function comma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function T(key, grade, vars) { return KG.LauncherText.t(key, grade, vars); }
-  function nm(name, grade) { return KG.LauncherText.tidy(name, grade); }
+  function nm(name, grade) { return grade >= 5 ? KG.LauncherText.skill(name, grade) : KG.LauncherText.tidy(name, grade); }
   function math(text) { return KG.LauncherText.math(text).replace(/\s+/g, ''); }
   D.widthOf = function (text) { var n = 0, i; for (i = 0; i < text.length; i++) n += text.charCodeAt(i) > 0x2e7f ? 1 : 0.6; return n; };
   function isNear(rec) { return rec.today >= rec.best * NEAR_BEST && rec.today < rec.best; }
 
-  // 復習の札。won ＝ きょう ズバッとで たおした人数、played ＝ きょう そのゲームを遊んだ
-  function due(X, m, played, won) {
+  // 復習の札。won ＝ きょう ズバッとで たおした人数、played ＝ きょう そのゲームを遊んだ、up ＝ KG.Learn.upNext
+  function due(X, m, played, won, up) {
     var rv = m.review, g = m.grade, q;
+    if (m.kanji) {
+      q = up ? math(up.text) : '';
+      if (q && D.widthOf(q) <= 13) return { kind: 'due', text: T('dueNext' + X, g, { q: q }) };
+      if (q) return { kind: 'due', text: T('due' + X, g) };
+    }
     if (m.totals.days <= 1) return null;
     if (won > 0) return { kind: 'won', text: T(rv.back > 0 || won < 2 ? 'dueWonA' : 'dueAllA', g, { n: won }) };
+    if (m.kanji) return null;
     if (!(rv.back > 0)) return rv.n > 0 ? { kind: 'won', text: T('dueDone' + X, g) } : null;
-    q = rv.who && m.kanji ? math(rv.who.text) : '';                 // 小2には式を書かない
-    if (q && D.widthOf(q) <= (m.kanji ? 9 : 6)) return { kind: 'due', text: T((played ? 'dueNext' : 'dueWho') + X, g, { q: q }) };
     return played ? null : { kind: 'due', text: T('due' + X, g) };
   }
 
@@ -55,10 +60,11 @@
     KG.LauncherGames.facts(id, profile, now, base).forEach(function (f) {
       (f.often ? turnBy : out).push({ id: f.k, text: T('fact.' + (f.k === 'beat' ? f.m + (f.far ? 'Far' : '') : f.k), grade, { s: f.s }) });
     });
-    if (rec.perfect) out.push({ id: 'perfect', text: T('fact.perfect', grade, { n: rec.perfect }) });
+    if (rec.perfect) out.push({ id: 'perfect', text: T('fact.perfect', grade, { n: rec.perfects }) });
     if (id === 'nobori' && m.news.medal) out.push({ id: 'medal', text: T('fact.medal', grade, { s: nm(m.news.medal.name, grade), m: T('note.medal', grade)[MEDAL[m.news.medal.medal]] }) });
     KG.Growth.facts(m).forEach(function (f) {
       if (!m.kanji && f.k !== 'lit') return;
+      if (f.s && m.kanji && D.widthOf(nm(f.s, grade)) > 13) return;      // 長い名前の計算は、札に入りきらない（ノートで見られる）
       turnBy.push({ id: f.k, text: T('fact.' + (f.k === 'won' ? 'won' + X : f.k === 'star' && f.n < 2 ? 'star1' : f.k), grade, { s: f.s && nm(f.s, grade), q: f.q && math(f.q), n: f.n }) });
     });
     var turn = turnBy.length ? m.totals.n % turnBy.length : 0;
@@ -79,22 +85,23 @@
     return out;
   }
 
-  D.home = function (profile, m, now, base) {
+  D.home = function (profile, m, now, base, up) {
     var recs = {}, g = m.grade, Games = KG.LauncherGames, cards = {}, won = Games.won(profile, base), said;
     IDS.forEach(function (id) {
       recs[id] = KG.Growth.gameRecord(profile, id, now);
     });
     said = facts(profile, recs, m, now, base, won);
-    function known(id) { return recs[id].plays > 0 || recs[id].best > 0; }
+    function known(id) { return recs[id].any || recs[id].best > 0; }
     IDS.forEach(function (id) {
       var X = id === 'zuba' ? 'A' : 'B', r = recs[id], next = Games.next(id, profile, now), chips = [], d;
       function amount(n) { return T('best' + X, g, { n: comma(n) }); }
       if (r.isNew || r.first) chips.push({ kind: 'new', text: T(r.isNew ? 'bestNew' : 'bestFirst', g), val: amount(r.best), star: true });
       else if (r.best > 0 && isNear(r)) chips.push({ kind: 'near', text: T('near' + X, g, { n: comma(r.best - r.today + 1) }) });
       else if (said[id]) chips.push({ kind: 'fact', text: said[id], star: true });
-      else if (r.best > 0) { if (!next.best) chips.push({ kind: 'best', text: T('best', g), val: amount(r.best) }); }
-      else if (m.totals.n > 0) chips.push({ kind: 'none', text: T('noBest', g) });          // もう1本を遊んだ子にだけ（まっさらの画面には足さない）
-      if (known(id) && (X === 'A' || !known('zuba')) && (d = due(X, m, r.at > 0, X === 'A' ? won : 0))) chips.push(d);
+      else if (r.best > 0) chips.push({ kind: 'best', text: T('best', g), val: amount(r.best) });
+      else if (r.jiku > 0) chips.push({ kind: 'best', text: T('bestJiku', g), val: amount(r.jiku) });
+      else if (m.totals.n > 0 && !r.any) chips.push({ kind: 'none', text: T('noBest', g) });          // もう1本を遊んだ子にだけ（まっさらの画面には足さない）
+      if (known(id) && (X === 'A' || !known('zuba')) && (d = due(X, m, r.at > 0, X === 'A' ? won : 0, up))) chips.push(d);
       cards[id] = { goal: next.text, tabi: next.tabi, chips: chips, isNew: r.isNew, best: r.best };
     });
     return { head: head(m, (profile.games.growth || {}).cards || [], now, profile), cards: cards };
@@ -109,7 +116,7 @@
         KG.LauncherGames.facts(id, profile, now, null).forEach(function (f) { list.push(f); });
       });
       list.forEach(function (f) {
-        if (f.k === 'kuni' || f.k === 'chara') out.push({ ev: f.k, s: f.s, big: true });
+        if (f.k === 'tsuyo' || f.k === 'kuni' || f.k === 'chara') out.push({ ev: f.k, s: f.s, big: true });
         else if (f.k === 'beat') { if (recs.nobori.today > 0) out.push({ ev: f.m + (f.far ? 'Far' : ''), s: comma(recs.nobori.today) }); }
         else if (f.s) out.push({ ev: f.k, s: f.s });                 // ずかん・星座
       });

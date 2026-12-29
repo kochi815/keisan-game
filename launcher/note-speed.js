@@ -8,7 +8,7 @@
  *   みてみてカードが「はやく なった！」の日は、同じ計算を「いつも → きょう」で出す（2つのページで同じ話をする。きょうの話が先）。1枚も無い日は、上の段ごと出さない。
  *   見出しの「◯こ」は、札より多くあるときだけ書く（札の数と合わない数を書かない）。カードに のびポイントの「+◯」は書かない（足し算しても合わない）。
  * - 下の箱は1つだけ。何を出すかは、その子に「うごいているもの」で決める：
- *     小5 … 受験の計算（3.14・割合・逆算・分数・比）の、といた数と いまの速さ。はっきり速くなった計算だけ「はじめ → 今」と ▲。遅くなった行に下向きの印は付けない（数字はそのまま）。
+ *     小5 … 受験の計算（通分・約分・逆算・小数のわり算・割合・比・3.14・くふう だけ。□の九九や 25×2 は数えない）の、といた数と いまの速さ。はっきり速くなった計算だけ「はじめ → 今」と ▲。遅くなった行に下向きの印は付けない（数字はそのまま）。
  *           のびポイントは、遅い子では2週目から45日目まで同じ数・同じ絵だった。といた数は、遅い子でも1週間で倍になる。
  *     小2 … のびポイントが さいごの7日に ふえた子は、その線（下）。はじめの5日で まだ 0 なら「スタートの はやさ」＝これから くらべる元の秒数。
  *           どちらでもない子（速さの変わらない子）は「ふえて いるよ」：おぼえた 九九・できるように なった もんだい・ほしが ついた けいさん（どれも毎日ふえる本当の数）。
@@ -161,21 +161,19 @@
       });
     return add(box, h('span', 'gr-start-h', tx(alone ? 'stayT' : 'growT', k)), row);
   }
-  // 小5：受験の計算を1か所に
+  // 小5：受験の計算を1か所に（8つ。2列）
   function examBox(m) {
-    var k = m.kanji, x = m.exam, q = tx('q', k), box = h('div', 'gr-exam'), head = h('div', 'gr-exam-h');
-    add(head, h('span', '', tx('exT', k)), withUnit(comma(x.n), q, 'gr-is'), h('small', '', tx('exKinds', k, { n: x.kinds })));
-    box.appendChild(head);
+    var k = m.kanji, x = m.exam, q = tx('q', k), box = h('div', 'gr-exam'), head = h('div', 'gr-exam-h'), grid = h('div', 'gr-exam-g');
+    add(head, h('span', '', tx('exT', k)), withUnit(comma(x.n), q, 'gr-is'), h('small', '', tx('exNote', k)));
     x.rows.forEach(function (r) {
-      var fam = tx('exam.' + r.id, k), row = h('div', 'gr-exam-r' + (r.n ? '' : ' gr-none')), name = nm(r.name, k), t = h('span', 'gr-exam-t');
+      var row = h('div', 'gr-exam-r' + (r.n ? '' : ' gr-none')), t = h('span', 'gr-exam-t');
       if (r.now) {
         if (r.before) add(t, h('span', 'gr-num gr-was', sec1(r.before)), arrow(), withUnit(sec1(r.now), m.unit, 'gr-is'), h('i', 'gr-up'));
         else add(t, h('small', '', tx('exNow', k)), withUnit(sec1(r.now), m.unit));
       }
-      add(row, h('b', '', fam), r.n ? withUnit(comma(r.n), q, 'gr-exam-n') : h('span', 'gr-exam-n', tx('exNone', k)), h('span', 'gr-exam-s', name && name !== fam ? name : ''), t);
-      box.appendChild(row);
+      grid.appendChild(add(row, h('b', '', tx('exam.' + r.id, k)), r.n ? withUnit(comma(r.n), q, 'gr-exam-n') : h('span', 'gr-exam-n', tx('exNone', k)), t));
     });
-    return box;
+    return add(box, head, grid);
   }
 
   PAGES.speed = function (body, m) {
@@ -192,7 +190,7 @@
       cards[w && !w.today ? 'unshift' : 'push'](gainCard({ name: nm(c.skill, k), before: parseFloat(c.before) * 1000, now: parseFloat(c.after) * 1000 }, m, [tx('usual', k), tx('today', k)], tx('gainToday', k), true));
       list = list.filter(function (g) { return g.id !== c.id; });
     }
-    list.forEach(function (g) { if (cards.length < 3) cards.push(gainCard({ name: nm(g.name, k), before: g.before, now: g.now }, m, base)); });
+    list.forEach(function (g) { if (cards.length < 3) cards.push(gainCard({ name: nm(g.full || g.name, k), before: g.before, now: g.now }, m, base)); });
     if (cards.length) {
       head.appendChild(h('span', '', tx('gainT', k)));
       if (m.gainCount > cards.length) add(head, h('b', 'gr-num', String(m.gainCount)), h('span', '', tx('ko', k)));
@@ -259,16 +257,25 @@
     var k = m.kanji, list = h('div', 'gr-list kg-scroll'), grid = h('div', 'gr-dgrid'), rest = h('div', 'gr-dgrid'), draws = [];   // 記録のある種目と、まだの種目は高さがちがうので分ける
     var note = h('div', 'gr-drill-go');
     list.appendChild(add(note, h('p', 'gr-note', tx('drNote', k) + '　' + tx('drLine', k))));
+    // 本番 10問（最後まで打ってから判定）の記録：速さでなく、一発で合った数
+    var hon = m.honban, offH = null;
+    if (hon) {
+      var hc = add(h('div', 'gr-hon'), h('b', '', tx('meHon', k)), add(h('span', 'gr-hon-b'), h('small', '', tx('honBest', k)), h('strong', 'gr-num', hon.best + ' / ' + hon.of)), h('span', 'gr-hon-l')), hl = hc.lastChild, hg;
+      hon.list.slice(-6).forEach(function (n) { hl.appendChild(h('i', 'gr-num' + (n >= hon.of * 0.9 ? ' gr-on' : ''), String(n))); });
+      if (ctx.honban) { hg = h('button', 'kg-btn kg-btn-small gr-go', tx('toHonban', k)); hg.type = 'button'; hg.setAttribute('data-kg-act', 'honban-go'); offH = V.onTap(hg, function () { ctx.honban(hg); }); hc.appendChild(hg); }
+      list.insertBefore(hc, note);
+      ctx.cleanup = offH;
+    }
     if (ctx.drill) {                                                  // 小5の自分のノートだけ：そのまま計りに行ける
       var go = h('button', 'kg-btn kg-btn-small gr-go', tx('toDrill', k)); go.type = 'button'; go.setAttribute('data-kg-act', 'drill-go');
       var off = V.onTap(go, function () { ctx.drill(go); });
-      ctx.cleanup = function () { off(); };
+      ctx.cleanup = function () { off(); if (offH) offH(); };
       note.appendChild(go);
     }
     var order = m.drills.slice().sort(function (a, b) { return (b.best ? 1 : 0) - (a.best ? 1 : 0); });
     order.forEach(function (d) {
       var card = h('div', 'gr-dr' + (d.best ? '' : ' gr-none')), a = h('div', 'gr-dr-a'), b = h('div', 'gr-dr-b');
-      add(a, h('i', 'gr-medal ' + (d.medal ? 'gr-' + d.medal : 'gr-no')), h('b', '', nm(d.name, k)));
+      add(a, h('i', 'gr-medal ' + (d.medal ? 'gr-' + d.medal : 'gr-no')), h('b', '', KG.LauncherText.tidy(d.name, 5)));
       if (d.best) {
         a.appendChild(h('span', 'gr-dr-n', d.history.length + tx('times', k)));
         // 同じ種目どうしの比較なので、ちぢんだ秒数をそのまま言ってよい

@@ -39,10 +39,12 @@
 
   Sfx.setVolume(settings);
   NB.Art.init(color);
-  // ランチャーから直接入る入口：?go=toku:pi（とっくんが そのまま始まる）・?go=ta（タイムアタックの種目の一覧）
-  var go = String(P.query('go') || ''), goToku = /^toku:([a-z]+)$/.exec(go), goId = goToku ? ({ rev: 'inv', gyaku: 'inv', kufu: 'trick' }[goToku[1]] || goToku[1]) : '';
+  // ランチャーから直接入る入口：?go=toku:pi・toku:kuku7（とっくんが そのまま始まる）・?go=ta（タイムアタックの種目の一覧）・?go=honban（本番 10問。小5）。
+  //   &back=table ＝「おわる」でランチャーの九九の表へ もどる。&from=launcher ＝ ランチャーから来た（「タップして スタート」をはさまない。きょうの控えは ランチャーが もう取っている）
+  var go = String(P.query('go') || ''), honban = go === 'honban' && profile.grade >= 4, fromHome = P.query('from') === 'launcher', goToku = /^toku:([a-z]+[2-9]?)$/.exec(go), goId = goToku ? ({ rev: 'inv', gyaku: 'inv', kufu: 'trick' }[goToku[1]] || goToku[1]) : '';
   if (goId && !NB.Toku.find(profile.grade, goId)) goId = '';
-  G.init({ profile: profile, rng: rng, way: P.query('way'), keepToku: false });      // ?way=umi は確認用（その道から始める）
+  if (P.query('back') === 'table') { NB.backTo = '../index.html?open=table'; tx.quit = tx.backTable; tx.dock.quit = tx.backTableDock; app.setAttribute('data-back', 'table'); }
+  G.init({ profile: profile, rng: rng, way: P.query('way'), keepToku: false, direct: !fromHome && !go });      // ?way=umi は確認用（その道から始める）
   var save = G.S.save;
   if (goId) NB.Toku.pick(save, goId, Date.now());
   // キャラクター：?chara= は確認用（まだ なかまでないキャラクターも出せる）。保存にあるものは、なかまになっているときだけ
@@ -52,6 +54,7 @@
   R.init($('sky'), { tx: tx, color: color, chara: chara });
   Home.init({ tx: tx, profile: profile });
   NB.ZoneFx.init();
+  NB.Present.init({ tx: tx, profile: profile });
   NB.DrillView.init({ tx: tx });
   Drill.init();
   Hub.init();
@@ -90,26 +93,24 @@
   P.onTap($('btnTitleBack'), function () { G.quit(); }, { on: 'up' });
   // 待機・結果の画面の下の入口 → 入口の先の画面 → もどる。図鑑の中の見出し（ずかん・キャラ）も同じ
   ['toku', 'drills', 'zukan'].forEach(function (name) {
-    P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
+    P.onTap(document.querySelector('.nb-dock [data-kg-act="' + name + '"]'), function () { Hub.open(name === 'zukan' ? Hub.album() : name); }, { on: 'up', sound: false });
   });
-  ['zukan', 'chara'].forEach(function (name) {
+  ['zukan', 'chara', 'deco'].forEach(function (name) {
     P.onTap(document.querySelector('.nb-tabs [data-kg-act="' + name + '"]'), function () { Hub.open(name); }, { on: 'up', sound: false });
   });
-  // 結果の知らせ：なかまになった子・図鑑に ふえたものは、押すと その場所へ行く
-  P.onTap($('resHead'), function () { if ($('resHead').classList.contains('nb-press')) Hub.open('zukan', { fresh: true }); }, { on: 'up', sound: false });
-  P.onTap($('resTag'), function () { Hub.open($('resTag').getAttribute('data-kg-act') === 'new-chara' ? 'chara' : 'zukan', { fresh: true }); }, { on: 'up', sound: false });
   // タイトルの絵を押した子に、どこを押すのかを見せる（ボタンが1回はずむ）
   P.onTap($('title'), function (e) { if (e.target !== $('titleChara') && (!e.target.closest || !e.target.closest('button'))) UI.pokeStart(); }, { sound: false });
   P.onTap($('btnBack'), function () { Hub.back(); }, { on: 'up' });
   P.onTap($('btnDrillBack'), function () { Hub.back(); }, { on: 'up' });
 
-  // 直接入る入口：タイトルをとばして、すぐ始められる所へ。音は、最初に画面をさわって 指を離したときに解除される
+  // 直接入る入口・ランチャーから来たとき：タイトルをとばして、すぐ始められる所へ（まだ だれと とぶか えらんでいない子は、えらぶ画面から）。音は、最初に画面をさわって 指を離したときに解除される
   function goStart() {
-    if (!goToku && go !== 'ta') return;                     // その学年に無い特訓なら、ふつうの回の待機の画面を出す
+    if (!goToku && go !== 'ta' && !honban && (!fromHome || pickFirst)) return;      // その学年に無い特訓なら、ふつうの回の待機の画面を出す
     var off = function () { Sfx.unlock(); };
     window.addEventListener('pointerup', off, { once: true });
     G.start();
-    if (go === 'ta') Hub.open('drills', { force: true });
+    if (go === 'ta' || honban) Hub.open('drills', { force: true });
+    if (honban) Hub.startDrill('honban');
   }
 
   window.__KG = {
@@ -143,6 +144,7 @@
       if (G.S.scene === 'title') { NB.RenderTitle.frame(dt); return; }        // タイトルの間は、かくれている空を描かない
       G.update(dt, now);
       UI.tick(dt);
+      if (NB.Present.active()) { NB.Present.frame(dt); return; }              // 「もらった！」の間は、うしろの空を描かない
       R.frame(dt);
     });
   });

@@ -173,7 +173,7 @@
       var tw = ctx.measureText(str).width;
       Hud.text(tx.drUnit, cx - 14 * u + tw / 2 + 8 * u, 76 * u, 22 * u, '#ffffff', 6 * u, null, 'left');
       // 何問目か
-      if (running) { Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx - (D.target ? 70 * u : 0), 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u); race(ctx, cx, 152 * u, ms, n); }
+      if (running) { Hud.text(Math.min(D.i + 1, n) + ' / ' + n, cx - (D.target ? 70 * u : 0), 118 * u, 24 * u, 'rgba(255,255,255,0.9)', 6 * u); if (!D.blind) race(ctx, cx, 152 * u, ms, n); }
       else Hud.text(n + ' / ' + n, cx, 118 * u, 28 * u, '#ffe066', 6.5 * u);          // ゴール：ぜんぶ やりきった
     }
     // つぎのメダルのタイム（目標。メダルの色の丸と秒数）
@@ -213,7 +213,7 @@
       v.goalT += dt;
       if (!v.card) {
         Hud.text(tx.drGoal, cx, h * 0.34, 78 * u * (v.goalT < 0.12 ? 0.6 + 3.3 * v.goalT : 1), '#ffe066', 11 * u, pop);
-        if (v.goalT * 1000 >= T.DRILL_CARD_MS && D.result) { v.card = true; NB.Home.drillEnd(D.result); }
+        if (v.goalT * 1000 >= T.DRILL_CARD_MS && D.result) { v.card = true; if (D.blind) { NB.Home.honbanEnd(D.result); document.getElementById('app').setAttribute('data-drill', 'end'); } else NB.Home.drillEnd(D.result); }
       }
     }
     geo.charX = c.x;
@@ -250,7 +250,7 @@
       v.pos = v.from = v.to = 0; v.hopT = 1; v.cam = 0; v.sy = 1; v.sv = 0; v.crouch = 0; v.gpos = 0; v.goalT = -1; v.goT = -1; v.diff = null; v.diffT = 9; v.note = null; v.runT = 0; v.card = false;
       Fx.clear();
       document.getElementById('app').setAttribute('data-drill', 'ready');
-      document.getElementById('balloon').textContent = tx.drStart;
+      document.getElementById('balloon').textContent = D.blind ? tx.hbTip : tx.drStart;
     },
     go: function () {
       v.goT = 0;

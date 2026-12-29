@@ -8,7 +8,7 @@
  * 1人ぶん（Art.chara[id]。はじめて使うときに描く）：
  *   { ax, ay（足もとの中心）, w, h（絵の紙の大きさ）, top（頭の高さ。しぐさの言葉を出す所）, mid（回すときの中心の高さ）, neck:[x,y]（尾の付け根）,
  *     poses.<名前>（動く部品も入った1まい絵。図鑑・えらぶ画面・ランチャー用）, bare.<名前>（動く部品をぬいた絵。飛んでいる間は これに部品を足して描く）,
- *     back(g, q) / front(g, q)（動く部品：しっぽ・つばさ・火・うで。q ＝ { tail, wing, arm, legs, flame, sweep, leaf, t }）,
+ *     back(g, q) / front(g, q)（動く部品：しっぽ・つばさ・火・うで。q ＝ { tail, wing, arm, legs, flame, sweep, leaf, t, hat（頭に かざりを付けている。きつねの葉っぱを描かない） }）,
  *     trail（尾の描き方。renderchara.js）, hard（つぶれない＝のりもの）, ear / earAt（うさぎの耳。ばねでゆれる）, noScarf, tilt, glowTail, body（＝ poses.stand） }
  * ポーズ：stand / blink / up（ふみきって上がる）/ fall（おりる）/ float（星にのって考える）/ think（立って考える）/ joy（よろこぶ）。
  * 飛び方・着地・しぐさの動きは moves.js、描くのは renderchara.js。
@@ -321,7 +321,7 @@
       },
       front: function (g, q) {
         if (q.pose === 'up' || q.pose === 'fall') return;
-        leaf(g, 60, (q.pose === 'float' ? 64 : 58) - 25 - 9 * q.leaf, 1, -0.2 + 0.5 * q.leaf + q.tail * 0.1);
+        if (!q.hat) leaf(g, 60, (q.pose === 'float' ? 64 : 58) - 25 - 9 * q.leaf, 1, -0.2 + 0.5 * q.leaf + q.tail * 0.1);
         if (q.pose === 'think') limb(g, [78, 98, 86, 88, 74 - 2 * q.arm, 80 - 2 * q.arm], 9, SOCK);     // あごに手
       },
     }, function (g, name) {
@@ -537,12 +537,15 @@
   Art.darker = darker;
   Art.lighter = lighter;
   // 1まい絵（耳・首まきも足して）を、g の (x, y ＝ 足もと) に 倍率 k で描く（図鑑・たびの線など、動かない所）
-  Art.putChara = function (g, id, x, y, k, pose) {
+  //   on ＝ つけている かざり（artdeco.js。省ける）
+  Art.putChara = function (g, id, x, y, k, pose, on) {
     var a = Art.chara[id], i, sc = Art.spr.scarf, b = a.poses[pose || 'stand'];
     g.save(); g.translate(x, y); g.scale(k, k);
+    if (on && NB.Deco) NB.Deco.draw(g, id, on, { layer: 'back', pose: pose || 'stand', still: false, live: true });
     if (a.earAt) for (i = 0; i < 2; i++) { g.save(); g.translate(a.earAt[i][0] - a.ax, a.earAt[i][1] - a.ay); g.rotate(i ? 0.17 : -0.17); g.drawImage(a.ear, -a.ear.w / 2, -a.ear.h * 0.9, a.ear.w, a.ear.h); g.restore(); }
     g.drawImage(b, -a.ax, -a.ay, b.w, b.h);
-    if (!a.noScarf) g.drawImage(sc, a.neck[0] - a.ax - sc.w / 2, a.neck[1] - a.ay - sc.h / 2, sc.w, sc.h);
+    if (!a.noScarf && !(on && on.neck)) g.drawImage(sc, a.neck[0] - a.ax - sc.w / 2, a.neck[1] - a.ay - sc.h / 2, sc.w, sc.h);
+    if (on && NB.Deco) NB.Deco.draw(g, id, on, { layer: 'front', pose: pose || 'stand', live: true });
     g.restore();
   };
   // art.js の init から呼ばれる

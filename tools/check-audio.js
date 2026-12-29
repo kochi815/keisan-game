@@ -35,7 +35,9 @@
  *   [11] 仕上げで足した音（はた・来るぞ・大技・必殺技・群れ・つばぜり合い・国の決まり・つついた声・なおし・ヒント／ずり落ちる・よける・連続・残り5秒・ラストジャンプ・メダル）：
  *       割れない・聞こえる大きさ・長すぎない／3.1kHz より上の高さのある音が無い・曲の音階の中（8つの国 × 流星・総大将、7つの道 × 6つの空）／
  *       低くて大きい音が続かない・にごらない（小2がこわがらない）／正解の一撃が、仕上げの前の版（77df9a0）と同じ大きさ・同じ速さ／
- *       足した音が 正解の一撃をかくさない・つぎの幕の合図は一撃の余韻のあと／実走で見つかった重なり（からっぽ＋そうくずれ → 流星 など）で声の上限に当たらない
+ *       足した音が 正解の一撃をかくさない・つぎの幕の合図は一撃の余韻のあと／実走で見つかった重なり（からっぽ＋そうくずれ → 流星 など）で声の上限に当たらない／
+ *       必殺技が ふだんの一撃より はっきり大きい・直前が しずか／「さいごの しょうぶ」の曲と のこり1本の鼓動が こわくない・しずまない・拍にのる／倍率の合図と大ジャンプが つづくほど高く上がる
+ *       （[11] だけで 約 2 分）
  *
  * 耳では確かめていない（ヘッドレスなので）。「気持ちいいか」はここでは分からない。分かるのは形と大きさだけ。
  * iPad の Safari（WebKit）でも動かしていない。[2] の iOS 向けの動きは、Chromium の上で状態を差し替えたまねで確かめている。
@@ -2159,7 +2161,8 @@ async function main() {
           out.one.push({ name, peak: m.peak, pad: G.pad(b), nan: m.nan });
         };
         await one('launch', () => L(7, { gear: 3 }));
-        const adds = { star: () => S.star(false), starGold: () => S.star(true), dashEnd2: () => S.dashEnd(2, false), dashEnd6: () => S.dashEnd(6, true), finalAsk: () => S.finalAsk(), galaxy: () => S.galaxy(), twilight: () => S.twilight(), drillFloor1: () => S.drillFloor(1), drillFloor6: () => S.drillFloor(6) };
+        const adds = { star: () => S.star(false), starGold: () => S.star(true), dashEnd2: () => S.dashEnd(2, false), dashEnd6: () => S.dashEnd(6, true), finalAsk: () => S.finalAsk(), galaxy: () => S.galaxy(), twilight: () => S.twilight(), drillFloor1: () => S.drillFloor(1), drillFloor6: () => S.drillFloor(6),
+          clockStop: () => S.clockStop(), fork: () => S.fork(), forkGoEasy: () => S.forkGo(false), forkGoHard: () => S.forkGo(true), treasure: () => S.treasure(false), treasureX3: () => S.treasure(true), naoAll: () => S.naoAll(), present: () => S.present('deco'), presentUp: () => S.present('chara') };      // 第8版：考え中・分かれ道・星のかけら・なおしを ぜんぶ
         for (const k in adds) await one(k, adds[k], 2.2);
         // BGM を回しながら、どの小節でも、足した音が その小節の和音の音階の中にあるか（調はゾーンごと）
         const song = S._song();
@@ -2168,10 +2171,11 @@ async function main() {
             const B = S._bgm(), p = B && B.position(); if (!p || t < 0.5) return;
             const info = song.info[p.pattern]; if (!info) return;
             const pcs = PENTA[song.chords[info.ch[p.bar % info.ch.length]][2]], bad = [];
-            for (const k of ['star', 'starGold', 'dashEnd6', 'galaxy', 'twilight', 'drillFloor1', 'drillFloor6']) {
+            for (const k of ['star', 'starGold', 'dashEnd6', 'galaxy', 'twilight', 'drillFloor1', 'drillFloor6', 'clockStop', 'fork', 'forkGoEasy', 'forkGoHard', 'treasure', 'treasureX3']) {
               const st = S._state(), keep = [st.skyAt, st.starAt]; st.skyAt = st.starAt = -9;
+              const hushed = st.hush; st.hush = false;
               G.notes(adds[k]).forEach((e) => { if (e[1] == null) return; out.count++; if (pcs.indexOf((((e[1] - info.key - B.transpose) % 12) + 12) % 12) < 0) bad.push(k); });
-              st.skyAt = keep[0]; st.starAt = keep[1];
+              st.skyAt = keep[0]; st.starAt = keep[1]; st.hush = hushed;
             }
             if (bad.length) out.scale.push('z' + zone + ' ' + (p.bar + 1) + '小節 ' + bad.join(','));
           } }, () => { NB.Tune.SFX.BGM_VOL = vol; begin(4); if (zone) { S._bgm().setPattern('z' + zone, 'now'); const st = S._state(); st.pat = st.heard = 'z' + zone; st.key = NB.Tune.SFX.ZONE_KEY[zone]; } });
@@ -2181,6 +2185,7 @@ async function main() {
         out.sc = {
           'さいごの1問：星座（金）＋ダッシュ＋ラストジャンプ': await fin(() => { S.star(true); S.dashEnd(6, true); }),
           'さいごの1問：みがいた星座＋星座＋ダッシュ＋ラストジャンプ': await fin(() => { S.polish(true); S.star(true); S.dashEnd(6, true); }),
+          '分かれ道の むずかしいほうを ×4 で決めた（大ジャンプ＋かけら）→ つぎの分かれ道': await G.play(4.4, () => begin(5), [[1, () => { L(9, { w: 2.6 }); S.treasure(true); S.gauge(0.05); }], [2.6, () => { L(10); S.fork(); }], [3.4, () => S.forkGo(true)]]),
           'ばね雲＋ギア5＋ダッシュ': await G.play(3.4, () => begin(4), [[1, () => { S.gearUp(5); L(8); S.spring(); S.dashEnd(6, true); S.gauge(0.05); }], [1.45, () => S.land({ note: 9 })]]),
         };
         return out;
@@ -2190,7 +2195,7 @@ async function main() {
       check('10.11 ほしのぼり：割れない・無音でない・iPad のスピーカーでも聞こえる大きさ（−24〜−12dB。正解の音より大きくしない＋4dB まで）', n.one.every((r) => r.peak < 0.95 && !r.nan && r.pad > -24 && r.pad < -12 && r.pad < no('launch').pad + 4), n.one.filter((r) => !(r.pad > -24 && r.pad < -12 && r.pad < no('launch').pad + 4)).map((r) => r.name + ' ' + db(r.pad)).join(', '));
       check('10.12 ほしのぼり：足した音が、いま鳴っている小節の和音の音階の中（5 つの空・' + n.count + ' 音）', n.scale.length === 0 && n.count > 500, n.scale.slice(0, 4).join(' / '));
       for (const k in n.sc) console.log('  重なり：' + k + '  peak ' + f3(n.sc[k].peak) + '  声 ' + n.sc[k].maxSfx + '/28  止めた ' + n.sc[k].stolen + '  あきらめた ' + n.sc[k].dropped);
-      check('10.13 本物の重なり（3 場面）で、割れない・声の上限で音が切られない', Object.keys(n.sc).every((k) => { const r = n.sc[k]; return r.peak < 0.95 && !r.nan && r.stolen === 0 && r.dropped === 0; }), '');
+      check('10.13 本物の重なり（4 場面）で、割れない・声の上限で音が切られない', Object.keys(n.sc).every((k) => { const r = n.sc[k]; return r.peak < 0.95 && !r.nan && r.stolen === 0 && r.dropped === 0; }), '');
       await pn.context().close();
     }
 
@@ -2206,6 +2211,7 @@ async function main() {
           for (let i = 0; i < d.length; i++) { const x = d[i], y = k * x + m * k * x1 + k * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; o[i] = y; }
           return o;
         };
+        G.lo = (d) => biquad(biquad(d, 400, 0.707), 150, 0.707, true);                     // 太鼓の胴（150〜400Hz）
         G.mono = (b) => { const L = b.getChannelData(0), R = b.getChannelData(1), d = new Float32Array(L.length); for (let i = 0; i < d.length; i++) d[i] = (L[i] + R[i]) / 2; return d; };
         G.hp = (d) => biquad(biquad(d, 300, 0.541, true), 300, 1.307, true);             // iPad の内蔵スピーカーのつもり
         G.rms = (d, a, b) => { let s = 0; const i0 = Math.max(0, Math.floor(a * SR)), i1 = Math.min(d.length, Math.floor(b * SR)); for (let i = i0; i < i1; i++) s += d[i] * d[i]; return 10 * Math.log10(s / Math.max(1, i1 - i0) + 1e-12); };
@@ -2263,12 +2269,13 @@ async function main() {
           waveIn0: () => S.waveIn(0), waveIn1: () => S.waveIn(1), waveIn2: () => S.waveIn(2), threatCharge: () => S.threat('charge'), threatBoss: () => S.threat('boss'), 'threatBeat0.1': () => S.threatBeat(0.1), threatBeat1: () => S.threatBeat(1),
           flagDown: () => S.flagDown(), flagUp: () => S.flagUp(), waza: () => S.waza(), wazaReady: () => S.wazaReady(), chip: () => S.chip(1), clash1: () => S.chip(1, true), clash4: () => S.chip(4, true), wake: () => S.wake(), hero: () => S.hero(),
           take: () => S.rule('take'), yuki: () => S.rule('yuki'), umi: () => S.rule('umi'), kazan: () => S.rule('kazan'), machi: () => S.rule('machi'), guard: () => S.friend(true), push: () => S.friend(false),
+          stepIn: () => S.stepIn(), held: () => S.held(), threatWait: () => S.threatWait(), pinch: () => S.pinch(true), lamp0: () => S.lamp(0), lamp1: () => S.lamp(1), lamp5: () => S.lamp(5), reverse: () => S.reverse(), lastIn: () => S.lastIn(), lastWin: () => S.lastWin(), lost: () => S.lost(), strongIn: () => S.strongIn(), heatUp1: () => S.heatUp(1), heatUp3: () => S.heatUp(3),
           naoOk1: () => S.naoOk(1, 3), naoOk3: () => S.naoOk(3, 3), naoOk5: () => S.naoOk(5, 5), naoDone: () => S.naoDone(true), naoPart: () => S.naoDone(false), assist: () => S.assist(), reveal: () => S.reveal(), hint: () => S.hint(),
           'poke:hero': () => S.poke('hero'), 'poke:pet': () => S.poke('pet'), 'poke:mob': () => S.poke('mob'), 'poke:boss': () => S.poke('boss'), 'poke:foe': () => S.poke('foe'), 'poke:friend': () => S.poke('friend'),
         };
         for (const k in adds) out.one.push(await G.one(k, () => { S._reset(); adds[k](); }, 2.6));
         // 高さ：8つの国 × ふつう・流星・総大将の曲
-        const pitched = ['flagDown', 'flagUp', 'waza', 'wazaReady', 'wake', 'hero', 'guard', 'push', 'naoOk1', 'naoOk3', 'naoOk5', 'naoDone', 'naoPart', 'assist', 'reveal', 'hint'], voices = ['clash1', 'clash4', 'poke:hero', 'poke:pet', 'poke:mob', 'poke:boss', 'poke:foe', 'poke:friend'];
+        const pitched = ['held', 'threatWait', 'pinch', 'lamp1', 'lamp5', 'reverse', 'lastIn', 'lastWin', 'lost', 'strongIn', 'heatUp1', 'heatUp3', 'flagDown', 'flagUp', 'waza', 'wazaReady', 'wake', 'hero', 'guard', 'push', 'naoOk1', 'naoOk3', 'naoOk5', 'naoDone', 'naoPart', 'assist', 'reveal', 'hint'], voices = ['clash1', 'clash4', 'poke:hero', 'poke:pet', 'poke:mob', 'poke:boss', 'poke:foe', 'poke:friend'];
         out.count = 0;
         for (const k of ZB.Stages.KUNI) for (const m of ['', 'rush', 'gen']) {
           stage(k.id + '1'); S.bgmFlush(); S.bgmStart(); if (m) S.bgmMode(m);
@@ -2292,7 +2299,7 @@ async function main() {
         // 一撃の 0.0875 秒あとに頼まれる「つぎの場面の合図」（実走で いつもこの間）
         for (const [n, f] of [['来るぞ（突撃）', () => S.threat('charge')], ['来るぞ（大技）', () => S.threat('boss')], ['武将の登場', () => S.bossIn()], ['流星タイム', () => S.rushStart()], ['にげ武将', () => S.nigeIn()], ['つばぜり合い', () => S.chip(2, true)]]) await mask(n, 0.0875, f);
         // 一撃と同じ瞬間・すぐ前に鳴る音
-        for (const [n, dt, f] of [['来るまでの太鼓', -0.05, () => S.threatBeat(1)], ['はねかえした', 0, () => S.pushBack()], ['必殺技が たまった', 0, () => S.wazaReady()], ['はたが もどる', 0, () => S.flagUp()], ['字の一撃', -0.12, () => S.chip(1)], ['群れが来る（大）', -0.3, () => S.waveIn(2)],
+        for (const [n, dt, f] of [['来るまでの太鼓', -0.05, () => S.threatBeat(1)], ['はねかえした', 0, () => S.pushBack()], ['必殺技が たまった', 0, () => S.wazaReady()], ['はたが もどる', 0, () => S.flagUp()], ['敵が1歩', 0, () => S.stepIn()], ['ふみとどまる', 0, () => S.held()], ['ぎゃくてん', 0, () => S.reverse()], ['灯が ともる', 0, () => S.lamp(3)], ['字の一撃', -0.12, () => S.chip(1)], ['群れが来る（大）', -0.3, () => S.waveIn(2)],
           ['竹', 0, () => S.rule('take')], ['雪玉', 0, () => S.rule('yuki')], ['船', 0, () => S.rule('umi')], ['火柱', 0, () => S.rule('kazan')], ['大だて', 0, () => S.rule('machi')]]) await mask(n, dt, f);
         // 来るまでの太鼓が、曲の 16 分音符にのっている
         out.off = 0;
@@ -2302,6 +2309,41 @@ async function main() {
         const scene = async (st, lv, mode, dur, list) => { S._reset(); stage(st); return G.play(dur, () => { S.bgmFlush(); S.bgmStart(); if (mode) S.bgmMode(mode); S.bgmLevel(lv); }, list.concat(stars)); };
         out.sc['つばぜり合いに勝って からっぽ ＋そうくずれ → 流星'] = await scene('kusa3', 3, 'melee', 4.6, [[T2, () => S.armor()], [T2, () => S.unleash(3)], big({ clear: true, shape: 'sweep' }), [T2, () => S.step()], [T2, () => S.kuzure()], [T2 + 0.0875, () => { S.bgmMode('rush'); S.rushStart(); }]]);
         out.sc['いきおい ＋からっぽ ＋そうくずれ → 武将'] = await scene('yuki2', 3, '', 4.6, [[T2, () => { S.bgmLevel(4); S.ikioi(4); }], [T2, () => S.rule('yuki')], big({ clear: true }), [T2, () => S.step()], [T2, () => S.kuzure()], [T2, () => S.bgmMode('duel')], [T2 + 0.0875, () => S.bossIn()]]);
+        // （own = はたが もどる・のこり1本 の合図が、もっと大きいお祝いに ゆずって 自分で止まる声の数）
+        out.sc['ぎゃくてん（はたが もどる ＋いきおい）'] = Object.assign(await scene('umi2', 3, '', 3.4, [[T2, () => { S.bgmLevel(3); S.ikioi(3); }], [T2, () => { S.flagUp(); S.pinch(false); S.reverse(); }], big({ fancy: true }), [T2, () => S.step()]]), { own: 4 });
+        out.sc['さいごの しょうぶに 勝つ'] = Object.assign(await scene('umi2', 3, 'last', 3.6, [big({ heavy: true }), [T2, () => { S.armor(); S.lamp(4); S.flagUp(); S.pinch(true); S.lastWin(); S.bgmMode('battle'); }]]), { own: 9 });
+        // 必殺技の見せ場の中で、つぎの式に答える（速い子は 0.4〜1.1 秒）：技も一撃も切られない
+        for (const dt of [0.41, 0.82, 0.95, 1.1]) out.sc['必殺技の ' + dt + ' 秒後に正解'] = await scene('kusa1', 4, '', 3.8, [[T2, () => S.waza('girl')], [T2 + dt, () => { S.strike({ rank: 'S', tier: 3, combo: 11, n: 110, shape: 'triple' }); S.step(); }]]);
+        out.sc['必殺技の 0.9 秒後に 総大将への一撃'] = await scene('kusa3', 4, 'gen', 3.8, [[T2, () => S.waza('boy')], [T2 + 0.9, () => { S.strike({ rank: 'S', tier: 3, combo: 11, n: 110, shape: 'sweep', heavy: true }); S.armor(); }]]);
+        // 必殺技は、ふだんの いちばん大きい一撃よりも 大きく・低く・長く、直前が しずか
+        const hitOf = async (f, at) => { S._reset(); const m = G.mono(await A.render({ dur: 3 }, f)), h = G.hp(m), l = G.lo(m), top = (d, w) => { let b = -99; for (let t = at; t < at + 0.6; t += 0.02) b = Math.max(b, G.rms(d, t, t + w)); return b; }; let len = 0; for (let t = at; t < 2.9; t += 0.02) if (G.rms(h, t, t + 0.02) > -32) len += 0.02; return { all: top(h, 0.4), low: top(l, 0.2), head: G.rms(h, at, at + 0.06), before: at ? G.rms(h, at - 0.06, at - 0.005) : -99, len }; };
+        out.wz = { top: await hitOf(() => hit(3), 0), full: await hitOf(() => { S.unleash(4); hit(3, { clear: true }); S.kuzure(); }, 0) };
+        for (const id of ['girl', 'boy', 'fox', 'kage']) out.wz[id] = await hitOf(() => S.waza(id), 0.9);
+        // のこり1本・さいごの しょうぶ
+        out.last = [];
+        for (const k of ZB.Stages.KUNI) for (const l of [0, 4]) {
+          S._reset(); stage(k.id + '1');
+          const lenBar = 240 / 100, b = await A.render({ dur: 41, step: 0.05, onStep: () => {} }, () => { S.bgmFlush(); S.bgmStart(); S.bgmLevel(0); S.bgmMode('last'); S.lit(l); }), m = A.measure(b), d = G.mono(b);
+          out.last.push({ name: k.id + (l ? '（灯4つ）' : ''), rms: m.rms, peak: m.peak, low: G.low(d), rough: l ? 0 : G.rough(d.subarray(0, 44100 * 12)), a: G.rms(d, 1, 9), b: G.rms(d, 24, 40), hz: lenBar });
+        }
+        const LASTN = {}; { const sq = A.seq; let def = null; A.seq = (x) => { def = x; return sq(x); }; for (const id of ['kusa1', 'take1', 'yuki1']) { stage(id); S.bgmFlush(); S.warm(); const P = def.patterns.last; LASTN[id] = ['bass', 'koto', 'fue', 'kira', 'shami'].map((t) => String(P[t] || '')).join(' ').split(/[\s|+]+/).filter((t) => /^[A-G]/.test(t)).map((t) => t.replace(/[-0-9!?]+$/, '')); } A.seq = sq; S.bgmFlush(); }
+        out.lastNotes = Object.keys(LASTN).map((k) => LASTN[k].filter((t) => ['D', 'G', 'A'].indexOf(t) < 0).length + '/' + LASTN[k].length);
+        // 鼓動：2拍ごとの頭にのる・7つ目から小さい・考えこんでいる間は鳴らない
+        out.pulse = { off: 0, n: 0, vols: [], quiet: 0 };
+        for (const id of ['kusa1', 'take1', 'hoshi1']) {
+          S._reset(); stage(id); S.pulse(true); S.pulse(false); window.ZB.Game.scene = 'play'; let nx = 2, dl = [];
+          await A.render({ dur: 14, step: 0.0125, onStep: (t) => {
+            if (t < nx) return;
+            const tk = A.tone, got = []; A.tone = (o) => { got.push(o); return { stop: () => {} }; }; const w = S._pulse(); A.tone = tk; nx = t + w;
+            const hd = got.filter((o) => o.tag === 'tkpu1')[0]; if (hd) { const pos = S._bgm(), at = A.now() + hd.delay, nxt = pos.nextTime(8); out.pulse.off = Math.max(out.pulse.off, Math.abs(at - nxt)); out.pulse.n++; dl.push(hd.vol); }
+          } }, () => { S.bgmFlush(); S.bgmStart(); S.bgmLevel(2); });
+          out.pulse.vols.push(dl[dl.length - 1] / dl[0]);
+          window.ZB.Game.X.cur = { done: false, shownAt: performance.now() - 20000, par: { fair: 4000 } };
+          out.pulse.quiet += G.notes(() => S._pulse()).length; { const tk = A.tone; A.tone = () => { out.pulse.quiet++; return { stop: () => {} }; }; S._pulse(); A.tone = tk; }
+          window.ZB.Game.X.cur = null; S.bgmStop(0);
+        }
+        // お祝いが、小さい合図の うしろに回されない（一撃から 0.2 秒以内に鳴りはじめる）
+        out.win = [() => { S.flagUp(); S.pinch(false); S.reverse(); }, () => { S.lamp(4); S.flagUp(); S.pinch(true); S.lastWin(); }].map((f) => { S._reset(); const n = G.notes(f), big = n.filter((e) => e[0] === 'phrase')[0], up = n.filter((e) => e[0] === 'arp' && e[3] === 'koto').map((e) => e[2]); S._reset(); return Math.min(big[2], ...up.slice(4)); });
         out.sc['いきおい ＋はねかえす ＋必殺技が たまる → つばぜり合い'] = await scene('umi2', 3, '', 4, [[T2, () => { S.bgmLevel(4); S.ikioi(4); }], [T2, () => S.pushBack()], big({ fancy: true }), [T2, () => S.step()], [T2, () => S.wazaReady()], [T2 + 0.0875, () => S.chip(2, true)]]);
         out.sc['はねかえす ＋はたが もどる ＋火柱 → 突撃'] = await scene('kazan2', 4, '', 4, [[T2, () => S.pushBack()], [T2, () => S.flagUp()], [T2, () => S.rule('kazan')], big({}), [T2, () => S.step()], [T2 + 0.0875, () => S.threat('charge')], [T2 + 0.7, () => S.threatBeat(0.1)]]);
         out.sc['武将への一撃 ＋大きい玉 → 大技'] = await scene('hoshi3', 4, 'duel', 4, [[T2, () => S.unleash(4)], big({ heavy: true }), [T2, () => S.armor()], [T2 + 0.0875, () => S.threat('boss')], [T2 + 0.7, () => S.threatBeat(0.1)]]);
@@ -2320,11 +2362,11 @@ async function main() {
       check('11.1b ズバッと：ほかの音と いっしょに鳴る一撃（' + z.combo.length + ' とおり）も、前の版より軽くない（頭 60ms・0.06〜0.25 秒とも −1dB まで）', z.combo.every((r, i) => r.a > REFC[i][0] - 1 && r.b > REFC[i][1] - 1), z.combo.map((r, i) => r.name + ' ' + (r.a - REFC[i][0]).toFixed(1) + '/' + (r.b - REFC[i][1]).toFixed(1)).join('  ') + ' dB');
       check('11.2 ズバッと：足した音が 割れない・無音でない・NaN なし（' + z.one.length + ' 音）', z.one.every((r) => r.peak < 0.95 && r.peak > 0.05 && !r.nan), '最大 ' + f3(Math.max(...z.one.map((r) => r.peak))));
       const zq = { 'threatBeat0.1': -34 };      // 来るまでの太鼓の はじめの1打だけは小さい（すぐ前に大きい合図が鳴っていて、ここから だんだん大きくなる）
-      const zb = (r) => !(r.pad > (zq[r.name] || -28.5) && r.pad < -14.5);
+      const zb = (r) => !(r.pad > (zq[r.name] || -28.5) && r.pad < (r.name === 'waza' ? -13.5 : -14.5));      // 必殺技（1合戦に2回まで）だけは、いちばん大きくてよい
       check('11.3 ズバッと：足した音が、iPad の内蔵スピーカーでも聞こえて、大きすぎない（−28〜−15dB）', !z.one.some(zb), bad(z.one, zb, (r) => db(r.pad)));
-      const LONG = { chip: 0.2, clash1: 0.3, clash4: 0.3, 'threatBeat0.1': 0.6, threatBeat1: 0.7, waveIn0: 0.8, waveIn1: 0.95, waveIn2: 1.1, take: 0.6, yuki: 0.6, umi: 0.6, kazan: 0.6, machi: 0.6 };
+      const LONG = { waza: 2.2, chip: 0.2, clash1: 0.3, clash4: 0.3, 'threatBeat0.1': 0.6, threatBeat1: 0.7, waveIn0: 0.8, waveIn1: 0.95, waveIn2: 1.1, take: 0.6, yuki: 0.6, umi: 0.6, kazan: 0.6, machi: 0.6 };
       const lg = (r) => r.len > (LONG[r.name] || (/^poke/.test(r.name) ? 0.3 : 2));
-      check('11.4 ズバッと：くり返し鳴る音は短い（字の一撃 0.2 秒・つばぜり合い／つついた声 0.3 秒・来るまでの太鼓 0.7 秒・国の決まり 0.6 秒まで。ほかも 2 秒まで）', !z.one.some(lg), bad(z.one, lg, (r) => r.len.toFixed(2) + 's'));
+      check('11.4 ズバッと：くり返し鳴る音は短い（字の一撃 0.2 秒・つばぜり合い／つついた声 0.3 秒・来るまでの太鼓 0.7 秒・国の決まり 0.6 秒まで。必殺技 2.2 秒・ほかも 2 秒まで）', !z.one.some(lg), bad(z.one, lg, (r) => r.len.toFixed(2) + 's'));
       const sc = (r) => r.low > 1.2 || r.rough > 0.8;
       check('11.5 ズバッと：低くて大きい音が 1.2 秒より続かない・大きくにごった音が 0.8 秒より続かない（小2が こわがらない）', !z.one.some(sc), '低い音 最長 ' + Math.max(...z.one.map((r) => r.low)).toFixed(2) + 's / にごり 最長 ' + Math.max(...z.one.map((r) => r.rough)).toFixed(2) + 's ' + bad(z.one, sc, (r) => r.low.toFixed(2) + '/' + r.rough.toFixed(2)));
       check('11.6 ズバッと：8つの国 × ふつう・流星・総大将の曲で、足した音の高さが 3.1kHz まで', z.hi.length === 0, z.hi.slice(0, 6).join(', '));
@@ -2334,7 +2376,16 @@ async function main() {
       check('11.8 ズバッと：足した音が 正解の一撃をかくさない（頭 60ms は一撃が 6dB 以上大きい。つぎの場面の合図は、一撃の余韻がすぎてから）', !z.mask.some(mk), bad(z.mask, mk, (r) => r.a.toFixed(1) + '/' + r.b.toFixed(1)));
       check('11.9 ズバッと：来るまでの太鼓が、曲の 16 分音符にのっている（3つの曲）', z.off < 0.012, 'ずれの最大 ' + (z.off * 1000).toFixed(1) + 'ms');
       for (const k in z.sc) console.log('  重なり：' + k + '  peak ' + f3(z.sc[k].peak) + '  声 ' + z.sc[k].maxSfx + '/28  止めた ' + z.sc[k].stolen + '  あきらめた ' + z.sc[k].dropped);
-      check('11.10 ズバッと：実走で見つかった重なり（' + Object.keys(z.sc).length + ' 場面）で、割れない・声の上限で音が切られない', Object.keys(z.sc).every((k) => { const r = z.sc[k]; return r.peak < 0.95 && !r.nan && r.stolen === 0 && r.dropped === 0; }), '');
+      check('11.10 ズバッと：実走で見つかった重なり（' + Object.keys(z.sc).length + ' 場面）で、割れない・声の上限で音が切られない', Object.keys(z.sc).every((k) => { const r = z.sc[k]; return r.peak < 0.95 && !r.nan && r.stolen === (r.own || 0) && r.dropped === 0; }), '');
+      const W4 = ['girl', 'boy', 'fox', 'kage'].map((k) => z.wz[k]), wt = z.wz.top, wf = z.wz.full, w4 = (f) => W4.map((r) => f(r)).join(' ');
+      console.log('  必殺技（0.4秒の大きさ / 太鼓の胴 / 頭60ms / 直前 / 長さ）：' + W4.map((r) => [r.all, r.low, r.head, Math.max(-99, r.before)].map((v) => v.toFixed(1)).join(' / ') + ' / ' + r.len.toFixed(2) + 's').join('  ') + '  ｜ 特大 ' + [wt.all, wt.low, wt.head].map((v) => v.toFixed(1)).join(' / ') + ' / ' + wt.len.toFixed(2) + 's  ｜ 特大＋大きい玉＋そうくずれ ' + [wf.all, wf.low, wf.head].map((v) => v.toFixed(1)).join(' / '));
+      check('11.20 ズバッと：必殺技は、特大の一撃より 5dB 以上・ふだんの いちばん大きい重なりより 1dB 以上 大きく、胴の音は 3dB 以上 厚く、1.5 倍以上 長い（4人とも）', W4.every((r) => r.all > wt.all + 5 && r.all > wf.all + 1 && r.low > wt.low + 3 && r.head > wt.head + 1.5 && r.len > wt.len * 1.5), '特大との差 ' + w4((r) => '+' + (r.all - wt.all).toFixed(1)) + ' / いちばん大きい重なりとの差 ' + w4((r) => '+' + (r.all - wf.all).toFixed(1)));
+      check('11.21 ズバッと：必殺技が当たる直前の 0.05 秒は、しずか（−40dB より下。「ため」）', W4.every((r) => r.before < -40), w4((r) => Math.max(-99, r.before).toFixed(0)) + ' dB');
+      check('11.22 ズバッと：お祝い（ぎゃくてん・さいごの しょうぶに勝った）が、小さい合図の うしろに回されない（0.5 秒以内に主和音・かけ上がりは 0.2 秒以内）', z.win.every((v) => v <= 0.5), z.win.map(f3).join(' / ') + ' 秒');
+      console.log('  さいごの しょうぶ の曲：' + z.last.map((r) => r.name + ' ' + f3(r.rms) + '（' + r.a.toFixed(0) + '→' + r.b.toFixed(0) + 'dB）').join(' '));
+      check('11.23 ズバッと：「さいごの しょうぶ」の曲は、どの国でも 実効値 0.05〜0.1・割れない・くり返しても しずまない（24〜40 秒が 1〜9 秒より 2dB 以上 小さくならない）', z.last.every((r) => r.rms >= 0.05 && r.rms <= 0.1 && r.peak < 0.95 && r.b > r.a - 2), z.last.filter((r) => !(r.rms >= 0.05 && r.rms <= 0.1 && r.peak < 0.95 && r.b > r.a - 2)).map((r) => r.name + ' ' + f3(r.rms) + ' ' + r.a.toFixed(1) + '→' + r.b.toFixed(1)).join(', '));
+      check('11.24 ズバッと：その曲は こわくない（低くて大きい音が 1.2 秒より続かない・にごりが 0.8 秒より続かない・高さは レ・ソ・ラだけ＝暗い音も ぶつかる音もない）', z.last.every((r) => r.low <= 1.2 && r.rough <= 0.8) && z.lastNotes.every((v) => /^0\//.test(v) && v !== '0/0'), '低い音 最長 ' + Math.max(...z.last.map((r) => r.low)).toFixed(2) + 's / にごり 最長 ' + Math.max(...z.last.map((r) => r.rough)).toFixed(2) + 's / 外れた音 ' + z.lastNotes.join(' '));
+      check('11.25 ズバッと：のこり1本の鼓動が、曲の 2拍ごとの頭にのる・7つ目から小さくなる・考えこんでいる間は鳴らない', z.pulse.n > 20 && z.pulse.off < 0.012 && z.pulse.vols.every((v) => v < 0.8) && z.pulse.quiet === 0, z.pulse.n + ' 回 / ずれの最大 ' + (z.pulse.off * 1000).toFixed(1) + 'ms / あとの大きさ ' + z.pulse.vols.map((v) => v.toFixed(2)).join(' '));
       await pz.context().close();
 
       // ---------------------------------------------------------------- ほしのぼり
@@ -2347,17 +2398,18 @@ async function main() {
         const L = (x) => { S.landNote(7); S.launch(Object.assign({ combo: 8, gear: 3, rank: 'A', w: 1, streak: 0 }, x)); };
         const one = async (list, name, f, dur, pre) => { NB.Tune.SFX.BGM_VOL = 0; list.push(await G.one(name, () => { (pre || (() => begin(3)))(); f(); }, dur || 2.2, { step: 1, onStep: () => {} })); NB.Tune.SFX.BGM_VOL = vol; };
         await one(out.hit, '正解（ふつう）', () => L({ rank: 'B', gear: 1 })); await one(out.hit, '正解（はやい）', () => L({})); await one(out.hit, '正解（しんそく・ギア5）', () => L({ rank: 'S', streak: 4, air: true, gear: 5 }));
-        const fly = { slip: () => S.slip(1), hazard: () => S.hazard(), whoosh: () => S.whoosh(), streak1: () => S.streak(1), streak2: () => S.streak(2), streak3: () => S.streak(3), found: () => S.found(), tick: () => S.tick(5), assist: () => S.assist(), reveal: () => S.reveal() }, rest = {};
+        const fly = { slip: () => S.slip(1), hazard: () => S.hazard(), whoosh: () => S.whoosh(), streak1: () => S.streak(1), streak2: () => S.streak(2), streak3: () => S.streak(3), found: () => S.found(), tick: () => S.tick(5), assist: () => S.assist(), reveal: () => S.reveal(),
+          clockStop: () => S.clockStop(), fork: () => S.fork(), forkGoEasy: () => S.forkGo(false), forkGoHard: () => S.forkGo(true), treasure: () => S.treasure(false), treasureX3: () => S.treasure(true), 'gearUp×2': () => S.gearUp(3), 'gearUp×3': () => S.gearUp(4), 'gearUp×4': () => S.gearUp(5) }, rest = { naoAll: () => S.naoAll() };
         ['usagi', 'neko', 'penguin', 'kitsune', 'doragon', 'hoshi', 'hikouki', 'glider', 'rocket'].forEach((id) => [0, 1, 2].forEach((k) => { rest['poke:' + id + k] = () => S.poke(id, k); }));
         [1, 2, 3].forEach((k) => { rest['naoOk' + k] = () => S.naoOk(k, 3); }); rest.naoDone1 = () => S.naoDone(1); rest.naoDone3 = () => S.naoDone(3);
-        const goal = { 'lastJump:clear': () => S.lastJump(true), lastJump: () => S.lastJump(false) };
+        const goal = { present: () => S.present('deco'), presentUp: () => S.present('chara'), 'lastJump:clear': () => S.lastJump(true), lastJump: () => S.lastJump(false) };
         ['bronze', 'silver', 'gold', 'rainbow', 'kiwami'].forEach((m) => { goal['drillGoal:' + m] = () => S.drillGoal(m, true); }); ['bronze', 'silver', 'gold'].forEach((m) => { goal['result:' + m] = () => S.result(true, m); });
         for (const k in fly) await one(out.one, k, fly[k], 2.6);
         for (const k in rest) await one(out.one, k, rest[k], 2.6, home);
         for (const k in goal) await one(out.one, k, goal[k], 3.4, /lastJump/.test(k) ? null : home);
         // 高さと音階：とぶ間の音は 6つの曲のどの小節でも、待機の音は 待機の曲のどの小節でも。メダル・結果の音は、待機の曲の1小節目（そこで鳴る）
         const song = S._song(), test = (names, src, pcs, where) => {
-          for (const k of names) { const voiced = /poke|slip|tick/.test(k), ps = G.pitches(src[k], voiced), top = Math.max(...ps); out.count += ps.length;
+          for (const k of names) { S._state().naoAt = -9; const voiced = /poke|slip|tick/.test(k), ps = G.pitches(src[k], voiced), top = Math.max(...ps); out.count += ps.length;
             if (top > 103.1) out.hi.push(where + '/' + k + '=' + top.toFixed(1));
             if (ps.some((p) => pcs.every((c) => Math.abs((((p - c) % 12) + 18) % 12 - 6) > 0.1))) out.scale.push(where + '/' + k); }
         };
@@ -2381,10 +2433,27 @@ async function main() {
         // 正解の音（ふつうの重さ）と、同じ瞬間・すぐあとに頼まれる音
         const T = 0.8, KS = ['tone', 'noise', 'note', 'chord', 'arp', 'phrase', 'hit', 'crash', 'tom'], hush = (f) => { const old = {}; KS.forEach((k) => { old[k] = A[k]; A[k] = () => ({ dur: 0, stop: () => {} }); }); try { f(); } finally { KS.forEach((k) => { A[k] = old[k]; }); } };
         const part = async (f, dt, keep) => { NB.Tune.SFX.BGM_VOL = 0; let a = 0, c = 0; const b = await A.render({ dur: 1.8, step: 0.0125, onStep: (t) => { if (!a && t + 0.004 >= T) { a = 1; keep ? L({}) : hush(() => L({})); } if (!c && t + 0.004 >= T + dt) { c = 1; keep ? hush(f) : f(); } } }, () => begin(3)); NB.Tune.SFX.BGM_VOL = vol; return G.hp(G.mono(b)); };
-        for (const [k, dt, f] of [['よけるものが来る', 0.0001, fly.hazard], ['なかまに会った', 0.0001, fly.found], ['10れんぞく', 0.0001, fly.streak1], ['50れんぞく', 0.0001, fly.streak3], ['残り5秒', 0, fly.tick], ['風', -0.05, fly.whoosh], ['ラストジャンプ', 0.0001, goal.lastJump]]) {
+        for (const [k, dt, f] of [['よけるものが来る', 0.0001, fly.hazard], ['なかまに会った', 0.0001, fly.found], ['10れんぞく', 0.0001, fly.streak1], ['50れんぞく', 0.0001, fly.streak3], ['残り5秒', 0, fly.tick], ['風', -0.05, fly.whoosh], ['分かれ道', 0.0001, fly.fork], ['星のかけら', 0.0001, fly.treasure], ['×2', 0, fly['gearUp×2']], ['×3', 0, fly['gearUp×3']], ['×4', 0, fly['gearUp×4']], ['ラストジャンプ', 0.0001, goal.lastJump]]) {
           const h = await part(f, dt, true), o = await part(f, dt, false);
           out.mask.push({ name: k, a: G.rms(h, T, T + 0.06) - G.rms(o, T, T + 0.06), b: G.rms(h, T + 0.06, T + 0.2) - G.rms(o, T + 0.06, T + 0.2) });
         }
+        // 倍率の合図：どの小節どうしでも ×2 → ×3 → ×4 の順に高い／大ジャンプは、つづくほど高い所から／流れ星は、駆け上がりのあとに
+        out.gear = []; out.jump = {};
+        for (const pat of ['z0', 'z1', 'z2', 'z3', 'z4', 'z5']) {
+          const r = { pat, bars: {} };
+          await A.render({ dur: 34, step: 0.05, onStep: (t) => {
+            const B = S._bgm(), p = B && B.position(); if (!p || t < 0.5 || r.bars[p.bar]) return;
+            const st = S._state(), keep = [st.level, st.bigAt, st.big, st.combo], n = {};
+            for (const g of [3, 4, 5]) { st.bigAt = -9; n[g] = G.notes(() => S.gearUp(g)).filter((e) => e[0] === 'arp').map((e) => e[1]); }
+            n.s = [5, 10, 15, 20].map((c) => { st.bigAt = -9; st.combo = c; return Math.max(...G.notes(() => S.spring()).filter((e) => e[0] === 'arp').map((e) => e[1])); });
+            [st.level, st.bigAt, st.big, st.combo] = keep; r.bars[p.bar] = n;
+          } }, () => { begin(4); S._bgm().setLevel(0); if (pat !== 'z0') { S._bgm().setPattern(pat, 'now'); const st = S._state(); st.pat = st.heard = pat; st.key = song.info[pat].key; } });
+          out.gear.push(r);
+        }
+        { begin(3); const st = S._state(); st.combo = 10; const n = G.notes(() => { S.spring(); S.dashEnd(3, false); S.streak(1); }).filter((e) => e[0] === 'arp'); out.jump = { up: Math.max(...n.slice(0, 7).map((e) => e[2])), dn: n.slice(7, 10).map((e) => e[2]), st: Math.min(...n.slice(10).map((e) => e[2])) }; }
+        out.gearDb = []; for (const g of [3, 4, 5]) { NB.Tune.SFX.BGM_VOL = 0; out.gearDb.push(G.pad(await A.render({ dur: 2, step: 1, onStep: () => {} }, () => { begin(g - 1); S.gearUp(g); L({ gear: g }); }))); NB.Tune.SFX.BGM_VOL = vol; }
+        // なおしが終わった → 0.55 秒後の花まる：待機の曲のどの小節でも、2つの和音が同じ
+        out.nao = 0; await A.render({ dur: 19, step: 0.05, onStep: (t) => { if (t < 0.5 || Math.round(t / 0.05) % 12) return; S._state().naoAt = -9; const a = G.notes(() => S.naoDone(3)).filter((e) => e[0] === 'chord').map((e) => e[1] % 12).sort().join(), A0 = A.now; A.now = () => A0() + 0.55; const b = G.notes(() => S.naoAll()).filter((e) => e[0] === 'chord').map((e) => e[1] % 12); A.now = A0; if (Array.from(new Set(b)).sort().join() !== a) out.nao++; } }, () => home());
         const T3 = 1.6, S5 = { combo: 25, gear: 5, rank: 'S', air: true, w: 1.8, streak: 4 };
         out.sc['50れんぞく ＋ばね雲 ＋星座（金）＋ダッシュ'] = await G.play(4, () => begin(5), [[T3, () => { L(S5); S.spring(); S.streak(3); S.star(true); S.dashEnd(6, true); }], [T3 + 0.02, () => S.found()], [T3 + 0.28, () => S.land({ note: 9 })]]);
         out.sc['25れんぞく ＋ギア5 ＋なかま ＋よけるもの'] = await G.play(4, () => begin(4), [[T3, () => { S.gearUp(5); L(S5); S.stepJump(); S.streak(2); S.hazard(); S.gauge(0.05); }], [T3 + 0.02, () => { S.zone(2); S.found(); }], [T3 + 0.4, () => S.land({ note: 9 })]]);
@@ -2399,17 +2468,21 @@ async function main() {
       check('11.11 ほしのぼり：正解の音（3とおり）が、仕上げの前の版（77df9a0）と同じ大きさ・同じ速さ・同じ長さ', n.hit.every((r, i) => same(r, REFN[i])), '');
       const nq = (r) => !(r.peak < 0.95 && !r.nan && r.pad > -24 && r.pad < -12);
       check('11.12 ほしのぼり：足した音が 割れない・iPad の内蔵スピーカーでも聞こえて、大きすぎない（−24〜−12dB。' + n.one.length + ' 音）', !n.one.some(nq), bad(n.one, nq, (r) => f3(r.peak) + '/' + db(r.pad)));
-      const LN = (k) => (/^poke/.test(k) ? 0.85 : k === 'tick' ? 0.15 : k === 'whoosh' ? 0.5 : /^(slip|hazard)$/.test(k) ? 0.6 : /^(found|naoOk[12])$/.test(k) ? 0.9 : k === 'drillGoal:kiwami' ? 3 : 2.2), nl = (r) => r.len - (r.name === 'slip' ? 0.1 : 0) > LN(r.name);
-      check('11.13 ほしのぼり：くり返し鳴る音は短い（残り5秒の「コッ」0.15 秒・ずり落ちる／よける 0.6 秒・つついた声 0.85 秒まで。ほかも 2.2 秒、いちばん上のメダルだけ 3 秒まで）', !n.one.some(nl), bad(n.one, nl, (r) => r.len.toFixed(2) + 's'));
+      const LN = (k) => (/^poke/.test(k) ? 0.85 : k === 'tick' ? 0.15 : k === 'whoosh' ? 0.5 : /^(slip|hazard)$/.test(k) ? 0.6 : /^(found|naoOk[12])$/.test(k) ? 0.9 : k === 'drillGoal:kiwami' ? 3 : k === 'presentUp' ? 2.4 : 2.2), nl = (r) => r.len - (r.name === 'slip' ? 0.1 : 0) > LN(r.name);
+      check('11.13 ほしのぼり：くり返し鳴る音は短い（残り5秒の「コッ」0.15 秒・ずり落ちる／よける 0.6 秒・つついた声 0.85 秒まで。ほかも 2.2 秒、なかまが増えたときは 2.4 秒、いちばん上のメダルは 3 秒まで）', !n.one.some(nl), bad(n.one, nl, (r) => r.len.toFixed(2) + 's'));
       check('11.14 ほしのぼり：低くて大きい音が 1.2 秒より続かない・大きくにごった音が 0.8 秒より続かない', !n.one.some(sc), '低い音 最長 ' + Math.max(...n.one.map((r) => r.low)).toFixed(2) + 's / にごり 最長 ' + Math.max(...n.one.map((r) => r.rough)).toFixed(2) + 's ' + bad(n.one, sc, (r) => r.low.toFixed(2) + '/' + r.rough.toFixed(2)));
       check('11.15 ほしのぼり：足した音の高さが 3.1kHz まで（6つの曲＋待機の曲。メダルの「キラン」も）', n.hi.length === 0, n.hi.slice(0, 6).join(', '));
       check('11.16 ほしのぼり：足した音が、そのとき鳴っている小節の音階の中（' + n.count + ' 音。声の はじまりと おわりの高さも）', n.scale.length === 0 && n.count > 3000, n.scale.slice(0, 6).join(', '));
       check('11.17 ほしのぼり：' + n.ways.length + ' つの道の どれでも、いちばんはじめの正解から その道の曲の調で鳴る', n.ways.length === 7 && n.ways.every((w) => w.bad === 0 && w.n > 0), n.ways.map((w) => w.id + ' 曲' + w.tune + (w.bad ? ' はずれ' + w.bad : '')).join(' / '));
       console.log('  正解 − 足した音（頭60ms / 0.06〜0.2秒）：' + n.mask.map((r) => r.name + ' ' + Math.min(99, r.a).toFixed(0) + '/' + Math.min(99, r.b).toFixed(0)).join('  ') + ' dB');
-      const nm = (r) => r.a < (/残り|風/.test(r.name) ? 0 : 6) || r.b < (/よける|なかま/.test(r.name) ? 6 : /ラスト/.test(r.name) ? -12 : -3);      // 残り5秒の「コッ」と風は、正解とたまたま同じ瞬間になったときだけ。ラストジャンプは、最後の正解の つづき
+      const nm = (r) => r.a < (/残り|風/.test(r.name) ? 0 : 6) || r.b < (/よける|なかま/.test(r.name) ? 6 : /ラスト/.test(r.name) ? -12 : /^×/.test(r.name) ? -9 : -3);      // 残り5秒の「コッ」と風は、正解とたまたま同じ瞬間になったときだけ。ラストジャンプは、最後の正解の つづき。倍率の合図は、正解の音のすぐあとに続く（0.09 秒から）
       check('11.18 ほしのぼり：足した音が 正解の音をかくさない（いっしょに頼まれる音は、頭 60ms で正解が 6dB 以上大きい）', !n.mask.some(nm), bad(n.mask, nm, (r) => r.a.toFixed(1) + '/' + r.b.toFixed(1)));
       for (const k in n.sc) console.log('  重なり：' + k + '  peak ' + f3(n.sc[k].peak) + '  声 ' + n.sc[k].maxSfx + '/28  止めた ' + n.sc[k].stolen + '  あきらめた ' + n.sc[k].dropped);
       check('11.19 ほしのぼり：いちばん重なる場面（' + Object.keys(n.sc).length + '）で、割れない・声の上限で音が切られない', Object.keys(n.sc).every((k) => { const r = n.sc[k]; return r.peak < 0.95 && !r.nan && r.stolen === 0 && r.dropped === 0; }), '');
+      const gr = n.gear.map((r) => { const b = Object.values(r.bars), rg = (f) => [Math.min(...b.map(f)), Math.max(...b.map(f))]; return { pat: r.pat, n: b.length, t: [3, 4, 5].map((g) => rg((x) => Math.max(...x[g]))), s: b.every((x) => x.s.every((v, i) => !i || v > x.s[i - 1])) }; });
+      check('11.26 ほしのぼり：倍率が上がる合図は、6つの曲のどの小節で上がっても ×2 より ×3・×3 より ×4 が高く（同じ高さまで）、大きさも だんだん大きい', gr.every((r) => r.n >= 8 && r.t[1][0] > r.t[0][1] && r.t[2][0] >= r.t[1][1]) && n.gearDb[1] > n.gearDb[0] && n.gearDb[2] > n.gearDb[1], gr.map((r) => r.pat + ' ' + r.t.map((v) => v.join('〜')).join('→')).join(' / ') + ' / ' + n.gearDb.map(db).join(' → '));
+      check('11.27 ほしのぼり：5・10・15・20 れんぞくの大ジャンプは、つづくほど高く上がる。流れ星は駆け上がりが てっぺんに着いてから、れんぞくの合図は そのあと', gr.every((r) => r.s) && n.jump.dn.every((t) => t >= n.jump.up) && n.jump.st > Math.max(...n.jump.dn), 'てっぺん ' + f3(n.jump.up) + ' → 流れ星 ' + n.jump.dn.map(f3).join(' ') + ' → れんぞく ' + f3(n.jump.st));
+      check('11.28 ほしのぼり：なおしが終わった音と、すぐあとの花まるの音が、同じ和音（待機の曲のどの小節でも）', n.nao === 0, n.nao + ' か所でちがう');
       await pn.context().close();
     }
 

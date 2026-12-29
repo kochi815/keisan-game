@@ -4,6 +4,7 @@
  *   mid  大きなもの（put）・遠くの雲・雲の海・地球のふち・出発の場所・よこの柱・ながれ星モードの空・手前の雲
  *   near 空のつぶ（はしごの px と 1:1 で流れる）・風の線
  * なにを描くかは、いまの道（S.way。ways.js）の LOOK が決める。境目は S.zones.sky（meta.js。その子の基準高度から）。
+ * 延長フライトの間は、道の空のかわりに 専用の空（ways.js の OVER）：5問とぶごとに色が変わる 光のトンネル。5問ごとに、なにかが大きく通りすぎる（passer）。
  * 1フレームのはじめに W（いまの絵 a と、となりの絵 b を どれだけ まぜるか k）を1回だけ決めて、どの層も それを使う。
  * 量は tune.js の上限で落とせる。
  */
@@ -23,6 +24,19 @@
     return x - Math.floor(x);
   }
   function bands() { return S.zones.sky; }
+  // 延長の空：k ＝ 0（道の空）〜 1（延長の空）、a・b ＝ いまの色と つぎの色、m ＝ その まぜぐあい
+  var ov = { k: 0, i: 0, a: null, b: null, m: 1 };
+  function overSky(dt) {
+    var L = NB.Ways.OVER, on = !!S.over && (S.scene === 'play' || S.scene === 'pause'), i;
+    if (on) {
+      i = Math.min(L.length - 1, Math.floor(S.over.n / T.OVER_PASS));
+      if (ov.k < 0.02) { ov.i = i; ov.a = ov.b = L[i]; ov.m = 1; } else if (i !== ov.i) { ov.a = ov.b; ov.b = L[i]; ov.i = i; ov.m = 0; }
+    }
+    ov.k = clamp(ov.k + (on ? dt / 0.7 : -dt / 0.45), 0, 1);
+    if (ov.m < 1) ov.m = Math.min(1, ov.m + dt / 0.9);
+    if (ov.k <= 0) return;
+    if (ov.k < 1) { W.a = W.k > 0.5 ? W.b : W.a; W.b = ov.b; W.k = ov.k; } else if (ov.m < 1) { W.a = ov.a; W.b = ov.b; W.k = ov.m; } else { W.a = W.b = ov.b; W.k = 1; }
+  }
   // いまの絵と、となりの絵の まぜぐあい。境目の手前 B で 0 → 0.6、こえてから 0.6B で 1 まで
   function blend() {
     var z = bands(), alt = S.camSky, B = S.zones.blend, i = 0, k;
@@ -35,9 +49,9 @@
   // その性質（LOOK の key が val のもの。val を省けば、あるもの）の濃さ 0〜1
   function has(l, key, val) { return val === undefined ? (l[key] ? 1 : 0) : l[key] === val ? 1 : 0; }
   function weight(key, val) { return has(W.a.look, key, val) * (1 - W.k) + has(W.b.look, key, val) * W.k; }
-  function cur() { return bands()[W.i]; }
+  function cur() { return ov.k > 0 ? (W.k > 0.5 ? W.b : W.a) : bands()[W.i]; }
   // その絵の中の進み（0〜1）
-  function progress(i) { var z = bands(), to = i + 1 < z.length ? z[i + 1].from : z[i].from + Math.max(60, (S.zones.ref - T.LIFT_SUM) * 0.35); return clamp((S.camSky - z[i].from) / Math.max(1, to - z[i].from), 0, 1); }
+  function progress(i) { var z = bands(), to = i + 1 < z.length ? z[i + 1].from : z[i].from + Math.max(60, S.zones.ref * 0.35); return clamp((S.camSky - z[i].from) / Math.max(1, to - z[i].from), 0, 1); }
 
   // ---------------------------------------------------------------- 空
   // 昼は、空の色の帯を引きのばすだけ（いちばん軽い）。夜は、空の色に 敷きつめた星・天の川・星座 を重ねた絵を、画面と同じ大きさで先に作っておき、
@@ -122,7 +136,7 @@
 
   // 空：いまの絵を全面に。境目の前後は、となりの絵の「空の色」の帯を上からうすく重ねる
   function drawSky() {
-    var w = geo.w, h = geo.h, z = bands(), c = cur(), nx = z[W.i + 1], other = W.a === c ? W.b : W.a, mix = W.a === W.b ? 0 : c === W.b ? 1 - W.k : W.k;
+    var w = geo.w, h = geo.h, z = bands(), c = cur(), nx = ov.k > 0 ? NB.Ways.OVER[Math.min(NB.Ways.OVER.length - 1, ov.i + 1)] : S.phase === 'spurt' && S.mode === 'fly' ? NB.Ways.OVER[0] : z[W.i + 1], other = W.a === c ? W.b : W.a, mix = W.a === W.b ? 0 : c === W.b ? 1 - W.k : W.k;
     var bk = c.dark ? (S.diving ? ready(c.id) : backOf(c, '')) : null;
     ctx.globalAlpha = 1;
     if (bk) {
@@ -130,8 +144,8 @@
       if (mix > 0) { ctx.globalAlpha = mix; ctx.drawImage(Art.sky[other.id], 0, 0, 4, 256, 0, 0, w, h); }
     } else ctx.drawImage(mix > 0 ? mixStrip(Art.sky[c.id], Art.sky[other.id], mix) : Art.sky[c.id], 0, 0, 4, 256, 0, 0, w, h);
     ctx.globalAlpha = 1;
-    // つぎが夜の絵なら、背景を先に作っておく（1フレームに1段ずつ。境目で一瞬止まらないように）
-    if (nx && nx.dark && !S.diving) backOf(nx, c.dark ? c.id : '', true);
+    // つぎが夜の絵なら、背景を先に作っておく（1フレームに1段ずつ。境目で一瞬止まらないように）。さいごの10秒の間は、延長の空を
+    if (nx && nx !== c && nx.dark && !S.diving) backOf(nx, c.dark ? c.id : '', true);
   }
 
   // 昼の太陽（左上）：光のすじは、細い三角を 12 本ぬる（1まいの大きな絵を回して重ねるより、ぬる面が ずっと少ない）。ゆっくり回る。
@@ -279,6 +293,40 @@
         ctx.save(); ctx.translate(x - Math.sin(an) * k, y + Math.cos(an) * k); ctx.rotate(an); ctx.globalAlpha = a * 0.9 * Math.sin(ph / 0.55 * Math.PI); ctx.drawImage(Art.spr.meteor, -6 * u, -r, 12 * u, r); ctx.restore();
       }
     },
+    comets: function (a) {        // すい星の群れ：尾をひいて、ゆっくり ななめに横切る
+      var u = geo.u, dir = geo.flip ? -1 : 1, i, ph, s, x, y, k;
+      for (i = 0; i < 6; i++) {
+        ph = wrap01(time * (0.05 + 0.03 * hash(i, 1, 141)) + hash(i, 2, 141)); s = (0.5 + 0.9 * hash(i, 3, 141)) * u; k = (-0.2 + 1.4 * ph) * geo.vis;
+        x = geo.left + (dir > 0 ? k : geo.vis - k); y = geo.h * (0.06 + 0.72 * hash(i, 4, 141)) - k * 0.24 + wrap01(S.camPx * 0.00012 + hash(i, 5, 141)) * geo.h * 0.3;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(dir * 1.8); ctx.globalAlpha = a * 0.85; ctx.drawImage(Art.spr.meteor, -11 * s, -190 * s, 22 * s, 190 * s); ctx.restore();
+        ctx.globalAlpha = a; ctx.drawImage(Art.spr.glow, x - 24 * s, y - 24 * s, 48 * s, 48 * s); ctx.drawImage(Art.spr.starPale, x - 12 * s, y - 12 * s, 24 * s, 24 * s);
+      }
+    },
+    ringdust: function (a) {      // 土星の輪の つぶ：氷と石が、輪にそって ななめに流れる
+      var u = geo.u, i, t, x, y, s, row, dir = geo.flip ? -1 : 1;
+      for (i = 0; i < 34; i++) {
+        row = i % 3; t = wrap01(time * (0.03 + 0.012 * row) + hash(i, 1, 151) + S.camPx * 0.00006); s = (4 + 9 * hash(i, 2, 151)) * u;
+        x = geo.left + geo.vis * (dir > 0 ? -0.1 + 1.2 * t : 1.1 - 1.2 * t); y = geo.h * wrap01(0.2 + 0.3 * row + 0.12 * (hash(i, 3, 151) - 0.5) + S.camPx * 0.00016) - (t - 0.5) * 120 * u;
+        ctx.globalAlpha = a * (0.5 + 0.5 * hash(i, 4, 151)); if (i % 4 === 0) { ctx.save(); ctx.translate(x, y); ctx.rotate(time * (hash(i, 5, 151) - 0.5) * 2 + i); ctx.drawImage(Art.spr.hzmeteorite, -s * 1.4, -s * 1.3, s * 2.8, s * 2.6); ctx.restore(); } else ctx.drawImage(i % 4 === 1 ? Art.spr.starPale : Art.spr.dot, x - s, y - s, s * 2, s * 2);
+      }
+    },
+    babystar: function (a) { rising(a, 13, Art.spr.starSmall, 15, 0.035, 26, 1, true); },
+    swirl: function (a) {         // ブラックホールへ すいこまれる光（うずをまいて、まん中で消える）
+      var u = geo.u, z = bands()[W.i], q = progress(W.i), cx = geo.left + geo.vis * (geo.flip ? 0.64 : 0.36), cy = geo.h * (0.1 + 1.1 * q), i, t, an, r, x, y, s;
+      if (!z.look || !z.look.put) return;
+      for (i = 0; i < 30; i++) { t = wrap01(time * 0.11 + hash(i, 1, 161)); r = (1 - t) * (1 - t) * 430 * u + 70 * u; an = hash(i, 2, 161) * TAU + 5.2 * t * t + time * 0.2; x = cx + Math.cos(an) * r; y = cy + Math.sin(an) * r * 0.62; s = (5 + 8 * hash(i, 3, 161)) * u * (1 - 0.6 * t); ctx.globalAlpha = a * Math.min(1, t * 5) * (1 - t * t * t); ctx.drawImage(i % 3 ? Art.spr.dot : Art.spr.starSmall, x - s, y - s, s * 2, s * 2); }
+    },
+    hikari: function (a) { falling(a, 14, [Art.spr.starSmall, Art.spr.konpei[0], Art.spr.starSmall, Art.spr.konpei[2]], 13, 0.045, 24, 1, 1); rising(a, 8, NB.SkyShow.bubble(), 20, 0.05, 20, 0.9, false); },
+    tunnel: function (a) {        // 延長の空：上の1点から光がひろがって、うしろへ とんでいく（どんどん 上がっている感じ）
+      var u = geo.u, cx = geo.left + geo.vis * (geo.flip ? 0.62 : 0.38), cy = geo.h * 0.2, R0 = geo.h * 1.05, i, t, an, r, k;
+      ctx.lineWidth = 5 * u; ctx.strokeStyle = '#ffffff';
+      for (i = 0; i < 3; i++) { t = wrap01(time * 0.34 + i / 3 + S.camPx * 0.0002); ctx.globalAlpha = a * 0.3 * Math.min(1, t * 3) * (1 - t); ctx.beginPath(); ctx.ellipse(cx, cy + t * t * 120 * u, t * t * R0 * 0.9 + 10 * u, (t * t * R0 * 0.9 + 10 * u) * 0.72, 0, 0, TAU); ctx.lineWidth = (3 + 14 * t) * u; ctx.stroke(); }
+      for (i = 0; i < 26; i++) {
+        t = wrap01(time * (0.55 + 0.5 * hash(i, 1, 171)) + hash(i, 2, 171)); an = i * 2.399 + hash(i, 3, 171); r = (0.06 + t * t) * R0; k = (30 + 260 * t * t) * u;
+        ctx.save(); ctx.translate(cx + Math.cos(an) * r, cy + Math.sin(an) * r); ctx.rotate(an - Math.PI / 2); ctx.globalAlpha = a * Math.min(1, t * 4) * 0.8 * (1 - 0.5 * t); ctx.drawImage(Art.spr.windLine, -3.4 * u * (0.5 + t), 0, 6.8 * u * (0.5 + t), k); ctx.restore();
+      }
+      ctx.globalAlpha = 0.6 * a; ctx.drawImage(Art.spr.glow, cx - 120 * u, cy - 120 * u, 240 * u, 240 * u);
+    },
     search: function (a) {        // サーチライト（地上から空へ）
       var u = geo.u, i, an, x, L = geo.h * 1.1;
       a *= clamp(1 - S.camPx / 2600, 0, 1); if (a <= 0) return;
@@ -315,10 +363,11 @@
       p = list[i];
       spr = p[0] === 'tower' ? null : Art.need(p[0]);
       x = geo.left + geo.vis * (geo.flip ? 1 - p[1] : p[1]) + (p[5] ? Math.sin(time * 0.6 + i * 2) * 10 * u : 0);
-      y = geo.h * (p[3] + (p[4] - p[3]) * q) + (p[5] ? Math.sin(time * 0.9 + i) * 8 * u : 0);
+      h = spr ? spr.h * p[2] * u : 0;
+      y = geo.h * (p[3] + (Math.max(p[4], spr && p[4] > 0.6 ? 1.04 + h / 2 / geo.h : 0) - p[3]) * q) + (p[5] ? Math.sin(time * 0.9 + i) * 8 * u : 0);
       if (p[0] === 'tower') { var tw = NB.SkyShow.tower('day', geo.vis * p[2], geo.h * p[2]), dq = NB.Render.dpr(); if (y - tw.h < geo.h && y > -20) { ctx.globalAlpha = a; ctx.drawImage(tw.cv, Math.round((x - tw.w / 2) * dq) / dq, Math.round((y - tw.h + tw.below) * dq) / dq, tw.w, tw.h); } continue; }
       if (!spr) continue;
-      w = spr.w * p[2] * u; h = spr.h * p[2] * u;
+      w = spr.w * p[2] * u;
       if (y - h / 2 > geo.h || y + h / 2 < 0) continue;
       ctx.globalAlpha = a;
       if (p[5]) { ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(time * 0.5 + i) * 0.12); ctx.drawImage(spr, -w / 2, -h / 2, w, h); ctx.restore(); } else ctx.drawImage(spr, x - w / 2, y - h / 2, w, h);
@@ -330,11 +379,12 @@
   function drawGoal() {
     var z = S.zones.list, u = geo.u, alt = S.camSky, id = S.way ? S.way.goal : 'moonBig', B = S.zones.blend;
     if (z.length < 6) return;
-    var a = clamp((alt - (z[3].from - B)) / (B * 2), 0, 1);
-    if (a <= 0.01) return;
-    var k = alt < z[5].from ? clamp((alt - z[3].from) / Math.max(1, z[5].from - z[3].from), 0, 1) : 1 + clamp((alt - z[5].from) / Math.max(40, (S.zones.ref - T.LIFT_SUM) * 0.3), 0, 1);
+    var a = clamp((alt - (z[3].from - B)) / (B * 2), 0, 1) * (1 - ov.k), out = z[6] ? clamp((alt - z[5].from) / Math.max(1, z[6].from - z[5].from), 0, 1) : 0;
+    if (a <= 0.01 || (z[6] && alt >= z[6].from)) return;
+    // 段5：はじめの 35% で空いっぱいに近づき、そのあと 足もとへ流れて消える（■ 前は、ここから先ずっと同じ月の前だった）
+    var k = alt < z[5].from ? clamp((alt - z[3].from) / Math.max(1, z[5].from - z[3].from), 0, 1) : 1 + clamp(out / 0.35, 0, 1), away = clamp((out - 0.42) / 0.5, 0, 1);
     var m = Art.need(id) || Art.spr[id], size = (k <= 1 ? 66 + 170 * k * k : 236 + 330 * (k - 1)) * u * (id === 'saturn' || id === 'galaxyBig' ? 1.35 : 1), kk = Math.min(k, 1), e = kk * kk * (3 - 2 * kk), fx = 0.66 - 0.36 * e;
-    var mx = geo.left + geo.vis * (geo.flip ? 1 - fx : fx), my = geo.h * (0.2 + 0.11 * e) + (k > 1 ? (k - 1) * 40 * u : 0) + Math.sin(time * 0.6) * 3 * u, gl = size * (k > 1 ? 0.66 : 0.9);
+    var mx = geo.left + geo.vis * (geo.flip ? 1 - fx : fx), my = geo.h * (0.2 + 0.11 * e) + (k > 1 ? (k - 1) * 40 * u : 0) + Math.sin(time * 0.6) * 3 * u + away * away * (geo.h * 0.75 + size * 0.6), gl = size * (k > 1 ? 0.66 : 0.9);
     ctx.globalAlpha = 0.5 * a * T.GLOW_SCALE;
     ctx.drawImage(Art.spr.glowWarm, mx - gl, my - gl, gl * 2, gl * 2);
     ctx.globalAlpha = a;
@@ -448,6 +498,20 @@
     ctx.globalAlpha = 1;
   }
 
+  // 延長で5問ごとに通りすぎるもの（図鑑の なかま）：奥を、大きく ゆっくり横切る。星の粉をひく
+  var pas = null;
+  function drawPasser(dt) {
+    if (!pas) return;
+    pas.t += dt;
+    var L0 = 5.4, q = pas.t / L0, u = geo.u, spr = Art.zooBig(pas.id, 240), dir = geo.flip ? -1 : 1, s = 250 * u, x, y, i, k;
+    if (q >= 1 || !spr) { pas = null; return; }
+    k = -0.28 + 1.56 * (q < 0.5 ? 0.5 * Math.pow(q * 2, 0.8) : 1 - 0.5 * Math.pow((1 - q) * 2, 0.8));          // まん中で すこし ゆっくり
+    x = geo.left + geo.vis * (dir > 0 ? k : 1 - k); y = geo.h * 0.37 + Math.sin(pas.t * 2.4) * 16 * u;
+    for (i = 1; i < 10; i++) { var tx1 = x - dir * (90 + i * 30) * u, ty = geo.h * 0.37 + Math.sin(pas.t * 2.4 - i * 0.35) * 16 * u + (i % 2 ? 26 : -18) * u, ss = (17 - i * 1.2) * u; ctx.globalAlpha = 0.9 * (1 - i / 10); ctx.drawImage(i % 3 ? Art.spr.starSmall : Art.spr.spark, tx1 - ss, ty - ss, ss * 2, ss * 2); }
+    ctx.globalAlpha = 0.75; ctx.drawImage(Art.spr.glow, x - s * 0.85, y - s * 0.85, s * 1.7, s * 1.7); ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(pas.t * 1.7) * 0.07); if (dir < 0) ctx.scale(-1, 1); ctx.drawImage(spr, -s / 2, -s / 2, s, s); ctx.restore();
+  }
+
   // 流れ星モードの空：金色のもやと、ななめに降る流れ星
   function drawFever(dt) {
     var on = S.gear >= T.GEAR_MAX && (S.scene === 'play' || S.scene === 'pause') ? 1 : 0;
@@ -504,6 +568,7 @@
       time = t;
       frameDt = S.scene === 'play' ? dt : 0;
       blend();
+      overSky(dt);
       // 結果の画面の間に、つぎの道の出発の夜空を作っておく（再発射の瞬間に止まらないように）
       if (S.scene === 'result' && !(S.ending > 0) && S.nextWay) { var nw = NB.Ways.get(S.nextWay), nl = nw.looks[nw.tiers[0]]; if (nl.dark) backOf({ id: nw.tiers[0], look: nl }, cur().dark ? cur().id : '', true); }
       drawSky();
@@ -518,6 +583,7 @@
       time = t;
       drawCloudLayer(1, 0.12, 230 * u, 1.18, 1, 0.4, 0.25);
       drawPut();
+      drawPasser(dt);
       drawLimb();
       drawGround();
       drawSea();
@@ -530,6 +596,8 @@
       drawBits(dt, scrollPx);
       drawWind(dt, scrollPx);
     },
+    passer: function (id) { pas = id ? { id: id, t: 0 } : null; },
+    over: function () { return ov.k; },
     fever: function () { return feverA; },
     dark: function () { return !!cur().dark; },                  // 夜の絵か（光の重ね方・粒の色を変える）
     look: function () { return cur().look; },

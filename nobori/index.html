@@ -19,13 +19,14 @@
 <link rel="stylesheet" href="result.css">
 <link rel="stylesheet" href="home.css">
 <link rel="stylesheet" href="sheet.css">
+<link rel="stylesheet" href="deco.css">
 <!--
   ゲームB「ほしのぼり」。仕様は docs/spec-nobori.md。
-  URL の指定： ?player=aoi|yuki|guest（遊ぶ人） ?seed=123（出題の乱数を固定） ?debug=1（FPS 表示） ?chara=usagi|neko|hoshi|hikouki|penguin|kitsune|doragon|glider|rocket ?pick=1（はじめの えらぶ画面を出す） ?way=umi（道を指定） ?go=toku:pi / ?go=ta（ランチャーから直接入る入口）
-  ボタン（data-kg-act）： start / pause / resume / quit / hint（ヒント）/ way（つぎの道を選ぶ）/ toku（とっくんを選ぶ画面）/ toku-<id> / drills（タイムアタックの種目）/ drill-<id> /
-                         zukan（図鑑）/ back。図鑑の中の見出し：zukan / chara（キャラクター。chara-<id> でえらぶ）。
-                         はじめての画面：pick-<id>（だれと とぶ？。1人めは start）。結果の画面：naoshi（なおす）/ new-chara（なかま）/ new-zukan（図鑑にふえた）
-  場面（data-scene）： title / ready / play / pause / result / toku / drills / drill / drillend / zukan / chara（なおしの間は、__KG.state().scene が naoshi）
+  URL の指定： ?player=aoi|yuki|guest（遊ぶ人） ?seed=123（出題の乱数を固定） ?debug=1（FPS 表示） ?chara=usagi|neko|hoshi|hikouki|penguin|kitsune|doragon|glider|rocket ?pick=1（はじめの えらぶ画面を出す） ?way=umi（道を指定） ?go=toku:pi （kuku2〜kuku9・borrow…）/ ?go=ta / ?go=honban（ランチャーから直接入る入口。&from=launcher ＝ タイトルをとばす・&back=table ＝ 終わりのボタンで 九九の表へ）
+  ボタン（data-kg-act）： start / pause / resume / quit / hint（ヒント）/ way（つぎの道を選ぶ）/ play-fly・play-jiku（60びょう／じっくり）/ fork-hard・fork-easy（分かれ道の雲）/ toku（とっくんを選ぶ画面）/ toku-<id> / drills（タイムアタックの種目）/ drill-<id> /
+                         zukan（図鑑）/ back。図鑑の中の見出し：zukan / chara（キャラクター。chara-<id> でえらぶ）/ deco（かざり。deco-<id> で付ける・はずす、deco-none-<head|neck|tail>）。
+                         はじめての画面：pick-<id>（だれと とぶ？。1人めは start）。結果の画面：again（もう1回！）/ naoshi（なおす）。画面いっぱいの「もらった！」：present-ok（つぎへ）/ present-fly（この子で とぶ）
+  場面（data-scene）： title / ready / play / pause / result / toku / drills / drill / drillend / zukan / chara / deco（なおしの間は、__KG.state().scene が naoshi。「もらった！」の間は present）
 -->
 </head>
 <body>
@@ -53,22 +54,40 @@
 
   <button class="nb-iconbtn nb-pausebtn" id="btnPause" data-kg-act="pause" aria-label="ひとやすみ"><i></i><i></i></button>
 
-  <!-- 結果（空の側に出す。式バーには次の回の1問目がもう出ている）。上から：主役の1つ（いちばん大きい。news.js）→ 高さ → 正解の数・さいこう → まちがえた問題と「なおす」（無い回は、つぎの めあて） -->
+  <!-- 結果（空の側。「もう1回」のための画面。ui.js・news.js）。上から：着いた空（か 全問正解・新記録）→ 正かくさの輪と 高さ → ほんとうに できた計算を1行 →（小5だけ）まちがえた問題
+       → つぎの めあて1つ → 「もう1回！」の大きいボタン（と、なおす）。式バーには次の回の1問目がもう出ているので、すぐ答えても始まる -->
   <section class="nb-result" id="result">
     <div class="nb-res-card" id="resCard">
-      <!-- 会えた なかまが主役の回は、ここが押せる（図鑑へ） -->
-      <div class="nb-res-head" id="resHead"><span class="nb-res-headpic" id="resHeadPic"></span><span class="nb-res-headtx"><small id="resHeadS"></small><b id="resHeadB"></b></span></div>
-      <div class="nb-res-alt"><b id="resAlt">0</b><span id="resUnit">m</span><em id="resPlus"></em></div>
-      <div class="nb-res-line" id="resLine"><span id="resCount"></span><span class="nb-res-cmp" id="resCmp"></span></div>
-      <div class="nb-res-nao" id="resNao"></div>
-      <div class="nb-res-goal" id="resGoal"></div>
+      <div class="nb-res-head" id="resHead"><small id="resHeadS"></small><b id="resHeadB"></b></div>
+      <div class="nb-res-main" id="resMain">
+        <div class="nb-acc" id="resAcc"><canvas id="resRing" width="280" height="280"></canvas><b id="resOk"></b><small id="resOf"></small></div>
+        <div class="nb-res-alt"><b id="resAlt">0</b><span>m</span><em id="resPlus"></em></div>
+        <div class="nb-res-cmp" id="resCmp"></div>
+        <div class="nb-res-legend" id="resCount"></div>
+        <div class="nb-res-nao" id="resNao"></div>
+      </div>
+      <div class="nb-res-mini" id="resMini"></div>
     </div>
-    <!-- カードの下の札：なかまになった子・図鑑に ふえたもの。押すと その場所へ -->
-    <button class="nb-tag" id="resTag" data-kg-act="new-zukan"></button>
+    <div class="nb-res-low">
+      <div class="nb-res-goal" id="resGoal"></div>
+      <div class="nb-res-acts">
+        <button class="nb-again" id="btnAgain" data-kg-act="again" type="button"><b></b><small></small></button>
+      </div>
+    </div>
+    <button class="nb-fix" id="btnFix" data-kg-act="naoshi" type="button"></button>
   </section>
+
+  <!-- 画面いっぱいの「もらった！」（present.js）：かざり・なかま・図鑑の新しい絵。結果の前に、1回に1つだけ -->
+  <section class="nb-present" id="present"><canvas id="preCv"></canvas><div class="nb-pre-acts" id="preActs"></div><div class="nb-pre-next" id="preNext"></div></section>
 
   <!-- 待機・結果：つぎの道（押すたびに、行ける道が順に替わる） -->
   <button class="nb-way" data-kg-act="way" id="btnWay"><canvas id="wayPic" width="168" height="120"></canvas><span><small id="wayTag"></small><b id="wayName"></b></span></button>
+
+  <!-- 遊び方：60びょう／じっくり 15もん（2回目から） -->
+  <div class="nb-play" id="playSel"><button type="button" data-kg-act="play-jiku" data-play="jiku"><b></b><small></small></button><button type="button" data-kg-act="play-fly" data-play="fly"><b></b><small></small></button></div>
+
+  <!-- 分かれ道：雲が2つ（中身は fork.js） -->
+  <div class="nb-fork" id="fork"><div class="nb-fork-ask" id="forkAsk"></div><div class="nb-fork-row" id="forkRow"></div></div>
 
   <!-- 待機の画面：きょうの やること（はじめての回は出さない） -->
   <div class="nb-todo nb-todo-ready" id="readyTodo"></div>
@@ -98,6 +117,17 @@
     </div>
   </section>
 
+  <!-- 「本番 10問」の結果（小5。home.js の honbanEnd） -->
+  <section class="nb-result nb-honban" id="honbanEnd">
+    <div class="nb-res-card">
+      <div class="nb-hbhead"><small>一発で合った</small><b id="hbScore">0</b><span id="hbOf"></span><em id="hbTime"></em></div>
+      <div class="nb-hbday" id="hbDay"></div>
+      <div class="nb-hbline" id="hbLine"></div>
+      <div class="nb-hblist" id="hbList"></div>
+      <div class="nb-hbacts" id="hbActs"></div>
+    </div>
+  </section>
+
   <!-- 入口の先の画面（とっくん・タイムアタックの種目・図鑑・キャラクター）。画面いっぱいにかぶせる -->
   <section class="nb-sheet" id="sheet">
     <header class="nb-sheet-head">
@@ -106,6 +136,7 @@
       <nav class="nb-tabs" id="tabs">
         <button class="nb-tab" data-kg-act="zukan" id="tabZukan"></button>
         <button class="nb-tab" data-kg-act="chara" id="tabChara"></button>
+        <button class="nb-tab" data-kg-act="deco" id="tabDeco"></button>
       </nav>
       <div class="nb-sheet-sub" id="sheetSub"></div>
     </header>
@@ -156,6 +187,7 @@
 <script src="art2.js"></script>
 <script src="ways.js"></script>
 <script src="artways.js"></script>
+<script src="artdeco.js"></script>
 <script src="fx.js"></script>
 <script src="stardata.js"></script>
 <script src="stars.js"></script>
@@ -174,10 +206,12 @@
 <script src="zonefx.js"></script>
 <script src="skyshow.js"></script>
 <script src="moves.js"></script>
+<script src="fork.js"></script>
 <script src="renderchara.js"></script>
 <script src="render.js"></script>
 <script src="rendertitle.js"></script>
 <script src="drillview.js"></script>
+<script src="present.js"></script>
 <script src="ui.js"></script>
 <script src="home.js"></script>
 <script src="main.js"></script>

@@ -5,8 +5,9 @@
  *   var save = NB.Meta.open(profile);                      // 保存を開く（古い形 v1 は読んで直す）
  *   var zones = NB.Meta.zones(save, grade, way);           // { ref, fixed, blend, list:[{ id, from }], sky:[{ id, from, tier, look, dark }] }  空の段の境目（m）。段は どの道でも同じ。sky は、その道（ways.js）の空の絵の境目。way を省くと sky は list と同じ
  *   var a = NB.Meta.tokuSky(list, frac);                   // とっくん（問題の進み frac 0〜1）で見せる空の高さ（m）
- *   var opp = NB.Meta.opponent(save, now);                 // null | { kind, alt, series, far, t, old }  この回の相手。◎ 名前と中身は いつも同じ・負けても弱い相手にすり替えない（docs/spec-final.md 8.5）
+ *   var opp = NB.Meta.opponent(save, now);                 // null | { kind, alt, series, far, t, old }  この回の相手。名前と中身は いつも同じ（うそをつかない）
  *      //   小5：'silver' ＝ きのうのベスト（きょう まだ こえていない間）→ 'best' ＝ 自己ベスト。小2：'last' ＝ ひとつ前の回（さっきの じぶん。old ＝ 前の日の回なので「まえの じぶん」）
+ *      //   ■ 2〜4回目と、相手が いつもの高さの RIVAL_FAR 倍より高いときは、'last'（前の回）か 'usual'（いつもの高さの回）：ずっと上にいて追いつけない相手を出さない（docs/spec-final2.md 4.7）
  *      //   far ＝ さいごに遊んだ日が「きのう」ではない（「この前のベスト」と言う）
  *   var w = NB.Meta.rawUsual(save);                        // 金の輪（全問正解）の分をのぞいた いつもの高さ。run.raw ＝ その回の、輪の分を足す前の高さ
  *   var u = NB.Meta.usual(save);                           // その子の いつもの高さ（直近10プレイのまん中。まだ少なければ 0 か、少ないなりの まん中）
@@ -20,10 +21,11 @@
  *   var r = NB.Meta.addNao(save, t, m, sessions);          // なおし：時刻 t の回の高さに m を足す（同じ回の控えを ぜんぶ・遊んだ記録も）→ { alt, newBest }
  *
  *   var res = NB.Meta.finishToku(save, grade, run, now, extra);   // とっくんの1回：たびと図鑑にだけ足す（ベスト・相手・いつもの高さ・基準高度には入れない）
+ *   var res = NB.Meta.finishJiku(save, grade, run, now, extra);   // じっくり（時計なし・15問）の1回：たび・図鑑・道に足し、じっくりだけの さいこう（jikuBest）を くらべる（newBest は その話。60びょうの記録とは まぜない）
  *
- * 保存の形（v3。v2 との ちがいは高さの物差しだけ：どの回にも打ち上げの LIFT_SUM ＝ 200m が足されるようになったので、
- *   v2 の保存を開くときに、ベスト・ゴーストの控え・基準高度・いつもの高さ・遊んだ記録（profile.sessions の score）へ同じ 200m を足して引きつぐ。
- *   たび（total・tabiGoal）は、進んだ割合が変わらないように同じ比で のばす。メダル・図鑑・勝ち負けは そのまま）:
+ * 保存の形（v4。v3 との ちがいは高さの物差しだけ：第8版で、はじめの3問の +40m をやめて「つづけるほど1歩が大きい」式にした。
+ *   v3 の保存を開くときに、ベスト・ゴーストの控え・基準高度・いつもの高さ・遊んだ記録（profile.sessions の score）を、同じ力の子が新しい式で とぶ高さに直す（conv4。tune.js の V4）。
+ *   たび（total・tabiGoal）は、進んだ割合が変わらないように同じ比で。メダル・図鑑・勝ち負けは そのまま。v2 → v3 は、どの回にも 200m を足す（前の版の決まり）。続けて2つとも直る）:
  *   plays（遊んだ回数）, flights（いまの物差しで遊んだ回数）, best（1プレイの最高高度 m）, total（累計の高さ＝つきまでの たび）,
  *   ref（基準高度。0＝まだ決まっていない。4 回目で決め、10 回目までは下げることだけある。上がるのは そらランクが上がるときだけ）, rank（そらランク）,
  *   firstAlt（1回目の高度。基準が決まるまでの空の境目にだけ使う）, refSamples（2〜10 回目の高度）, hist（ref が決まってからの直近 10 プレイの高度）,
@@ -31,6 +33,7 @@
  *   today { date, runs:[run…], medals:[kind…] }（きょうの回と、きょう取ったメダル）,
  *   hi（小5か。相手の決まりが学年でちがうので、開くときに控える）, recent（直近 10 プレイ。いつもの高さに使う）, usualHi・usualD（いつもの高さの これまでの最高と、のびたと言った日）,
  *   medals { bronze, silver, gold }（これまでに取った数。bronze は前の版のぶんだけ）, chara,
+ *   play（えらんだ遊び方 'fly'|'jiku'。'' ＝ まだ）, jikuBest・jikuN・jikuLast（じっくりの さいこう・回数・前の回）, kakera（もらった 星のかけら。分かれ道の「むずかしい みち」の宝）,
  *   way（道すじ。ways.js）, overBest（延長フライトの さいこう）, metN（道ごとに段へ届いた回数。図鑑の会い方。collect.js）,
  *   stars・con・oks（星座さがし。stars.js）, toku・tokuAt・tokuMs（とっくん。toku.js）, focus・focusOld・starHi・low・polHi・prev・nearKind（結果で なにを言うかの控え。news.js）
  * v1（核の試作）の best / bestRun / lastRun は、高さの物差しがちがう（その子の目安 par.T で重みづけしていた）ので引きつがない
@@ -43,11 +46,11 @@
   var NB = (globalThis.NB = globalThis.NB || {});
   var KG = globalThis.KG;
   var DAY_SHIFT = 3 * 3600000;
-  var ZONE_IDS = ['town', 'cloud', 'sunset', 'stars', 'aurora', 'moon'];
+  var ZONE_IDS = ['town', 'cloud', 'sunset', 'stars', 'aurora', 'moon'], FAR_IDS = ['far1', 'far2', 'far3', 'far4'];      // FAR ＝ ゴールの星の先（way を渡したときだけ。ランチャーは 6つのまま）
   var RUNGS = ['bronze', 'silver', 'gold'];            // bronze は、前の版で取った分の数だけが残る
 
   var DEFAULTS = {
-    v: 3, way: null, tokuRuns: 0, overBest: 0, metN: null, plays: 0, flights: 0, best: 0, total: 0,
+    v: 4, play: '', jikuBest: 0, jikuN: 0, jikuLast: 0, kakera: 0, way: null, tokuRuns: 0, overBest: 0, metN: null, plays: 0, flights: 0, best: 0, total: 0,
     ref: 0, rank: 0, firstAlt: 0, refSamples: [], hist: [],
     lastRun: null, bestRun: null, dayBest: null, dayMedian: null, day: '',
     today: null, medals: null, chara: '',
@@ -79,7 +82,7 @@
 
   // v2 → v3：打ち上げの LIFT_SUM を、これまでの記録に足す（上の「保存の形」）。同じ回の控えが何か所にもあるので、2重に足さないように印をつけて回る
   function lift(g, profile) {
-    var B = T().LIFT_SUM, seen = [], was = g.ref > 0 ? g.ref : 0, k;
+    var B = 200, seen = [], was = g.ref > 0 ? g.ref : 0, k;
     function up(r) {
       if (!isRun(r) || seen.indexOf(r) >= 0) return;
       seen.push(r);
@@ -96,6 +99,35 @@
     if (profile && Array.isArray(profile.sessions)) profile.sessions.forEach(function (x) { if (x && x.game === 'nobori' && !x.mode && num(x.score, 0) > 0) x.score = Math.round(x.score + B); });
     g.v = 3;
   }
+  // v3 → v4：同じ力の子が、前の式で a m とんだ回は、新しい式では何 m か（tune.js の V4 ＝ 早回しで合わせた点を、直線でつなぐ）
+  function conv4(a) {
+    var q = T().V4, i;
+    if (!(a > 0)) return a;
+    for (i = 1; i < q.length - 1 && a > q[i][0]; i++) { /* その区間へ */ }
+    return Math.max(1, Math.round(q[i - 1][1] + (a - q[i - 1][0]) * (q[i][1] - q[i - 1][1]) / (q[i][0] - q[i - 1][0])));
+  }
+  function rescale(g, profile) {
+    var seen = [], was = g.ref > 0 ? g.ref : 0, was1 = g.firstAlt, k;
+    function up(r) {
+      if (!isRun(r) || seen.indexOf(r) >= 0) return;
+      seen.push(r);
+      var to = conv4(r.alt), f = to / Math.max(1, r.alt);
+      // のぼり方の形も新しい式に合わせる（前は はじめの6問で200m。いまは 後ろほど大きい）：むかしの自分が、出だしだけ ずっと上に見えないように
+      r.series = r.series.map(function (a, i) { var x = r.series.length > 1 ? i / (r.series.length - 1) : 1; return Math.round(Math.min(a * f, to * (0.25 * x + 0.75 * Math.pow(x, 1.35)) + 45 * Math.min(1, i / 9) * (1 - x))); });
+      r.series[r.series.length - 1] = to;
+      r.alt = to;
+      if (num(r.raw, 0) > 0) r.raw = Math.round(r.raw * f);
+    }
+    ['lastRun', 'bestRun', 'dayBest', 'dayMedian'].forEach(function (x) { up(g[x]); });
+    (g.recent || []).forEach(up);
+    if (g.today) g.today.runs.forEach(up);
+    ['best', 'ref', 'firstAlt', 'usualHi'].forEach(function (x) { if (g[x] > 0) g[x] = conv4(g[x]); });
+    ['refSamples', 'hist'].forEach(function (x) { g[x] = g[x].map(conv4); });
+    k = was > 0 ? g.ref / was : was1 > 0 ? g.firstAlt / was1 : 1;
+    if (g.total > 0) { g.total = Math.min(1e7, Math.round(g.total * k)); g.tabiGoal = Math.round(num(g.tabiGoal, 0) * k); }
+    if (profile && Array.isArray(profile.sessions)) profile.sessions.forEach(function (x) { if (x && x.game === 'nobori' && !x.mode && num(x.score, 0) > 0) x.score = conv4(x.score); });
+    g.v = 4;
+  }
 
   function repair(g, profile) {
     if (num(g.v, 1) < 2) {
@@ -103,7 +135,7 @@
       if (num(g.best, 0) > 0) g.bestV1 = g.best;
       g.best = 0; g.bestRun = null; g.lastRun = null;
       g.flights = 0; g.ref = 0; g.rank = 0;
-      g.v = 3;
+      g.v = 4;
     }
     g.plays = Math.max(0, Math.floor(num(g.plays, 0)));
     g.flights = Math.max(0, Math.floor(num(g.flights, 0)));
@@ -136,6 +168,9 @@
     g.usualHi = Math.max(0, Math.round(num(g.usualHi, 0)));
     if (typeof g.usualD !== 'string') g.usualD = '';
     if (num(g.v, 1) < 3) lift(g, profile);
+    if (num(g.v, 1) < 4) rescale(g, profile);
+    if (g.play !== 'fly' && g.play !== 'jiku') g.play = '';
+    ['jikuBest', 'jikuN', 'jikuLast', 'kakera'].forEach(function (k) { g[k] = Math.max(0, Math.round(num(g[k], 0))); });
     g.overBest = Math.max(0, Math.floor(num(g.overBest, 0)));
     if (typeof g.chara !== 'string') g.chara = '';
     ['starHi', 'low'].forEach(function (k) { if (!g[k] || typeof g[k] !== 'object' || Array.isArray(g[k])) g[k] = {}; });
@@ -190,30 +225,34 @@
     var s = x < 100 ? 5 : x < 300 ? 10 : x < 1200 ? 50 : 100;
     return Math.max(s, Math.round(x / s) * s);
   }
-  // 基準高度が決まるまで（1〜4 回目）の仮の基準：1回目は学年の仮の値、2回目からは それまでの回のまん中（仮の値の 半分〜1倍）。打ち上げの LIFT_SUM は別に足す
+  // 基準高度が決まるまで（1〜4 回目）の仮の基準：1回目は学年の仮の値、2回目からは それまでの回のまん中（仮の値の 半分〜1倍）
   function provisional(save, grade) {
     var tn = T(), p = grade >= 4 ? tn.REF_PROVISIONAL.g5 : tn.REF_PROVISIONAL.g2, a = (save.firstAlt > 0 ? [save.firstAlt] : []).concat(save.refSamples);
-    return tn.LIFT_SUM + (a.length ? Math.round(Math.max(p * 0.5, Math.min(p, median(a) - tn.LIFT_SUM))) : p);
+    return a.length ? Math.round(Math.max(p * 0.5, Math.min(p, median(a)))) : p;
   }
   function zones(save, grade, way) {
-    var tn = T(), fixed = save.ref > 0, ref = fixed ? save.ref : provisional(save, grade), r = Math.max(60, ref - tn.LIFT_SUM);
+    var tn = T(), fixed = save.ref > 0, ref = Math.max(100, fixed ? save.ref : provisional(save, grade));
     var at = fixed ? tn.ZONE_AT : tn.ZONE_AT_PROVISIONAL, list = [{ id: ZONE_IDS[0], from: 0 }, { id: ZONE_IDS[1], from: tn.CLOUD_AT }], sky = [], i, v, look;
     for (i = 0; i < at.length; i++) {
-      v = nice(tn.LIFT_SUM + r * at[i]);
-      if (v <= list[i + 1].from) v = list[i + 1].from + 10;
+      v = nice(ref * at[i]);
+      if (v <= list[i + 1].from + 20) v = list[i + 1].from + 25;
       list.push({ id: ZONE_IDS[i + 2], from: v });
     }
     if (!way) sky = list.slice();
-    else list.forEach(function (z, k) {
-      look = way.looks[way.tiers[k]];
-      sky.push({ id: way.tiers[k], from: z.from, tier: k, look: look, dark: !!look.dark });
-      var mid = way.mids[k], m = mid ? Math.round(tn.LIFT_SUM + r * tn.SKY_LATE_AT[k - 2]) : 0;
-      if (mid && m > z.from && m < list[k + 1].from) sky.push({ id: mid, from: m, tier: k, look: way.looks[mid], dark: !!way.looks[mid].dark });
-    });
-    return { ref: ref, fixed: fixed, blend: Math.max(tn.ZONE_BLEND_MIN_M, r * tn.ZONE_BLEND), list: list, sky: sky };
+    else {
+      (fixed ? tn.FAR_AT : tn.FAR_AT_PROVISIONAL).forEach(function (x, k) { list.push({ id: FAR_IDS[k], from: Math.max(nice(ref * x), list[k + 5].from + 25) }); });
+      list.forEach(function (z, k) {
+        var id = k < 6 ? way.tiers[k] : way.far[k - 6], mid = way.mids[k], m = mid ? Math.round(k === 4 ? (z.from + list[5].from) / 2 : ref * tn.SKY_LATE_AT[k - 2]) : 0;
+        look = way.looks[id];
+        sky.push({ id: id, from: z.from, tier: k, look: look, dark: !!look.dark });
+        if (mid && m > z.from && m < list[k + 1].from) sky.push({ id: mid, from: m, tier: k, look: way.looks[mid], dark: !!way.looks[mid].dark });
+      });
+    }
+    return { ref: ref, fixed: fixed, blend: Math.max(tn.ZONE_BLEND_MIN_M, ref * tn.ZONE_BLEND), list: list, sky: sky };
   }
-  // とっくん：問題の進み（0〜1）に合わせて、段0 → 段5 を順に見せる
+  // とっくん・じっくり：問題の進み（0〜1）に合わせて、段0 → 段5（ゴールの星）を順に見せる。list ＝ zones().sky を渡すと、途中の絵（b）も1まいずつ数える（15問で9まい）
   function tokuSky(list, frac) {
+    list = list.filter(function (z) { return !(z.tier > 5) && !/^far/.test(z.id); });
     var k = Math.max(0, Math.min(0.999, frac)) * list.length, i = Math.floor(k), a = list[i].from, b = i + 1 < list.length ? list[i + 1].from : a * 1.25;
     return a + (b - a) * (k - i);
   }
@@ -225,15 +264,20 @@
 
   // ---------------------------------------------------------------- ゴースト（相手えらび）
 
-  // 相手は うそをつかない：「きのうのベスト」なら きのうのベスト。勝てなくても、弱い相手に替えない（新記録の次の回の楽しみは、相手でなく めあて＝collect.js の aimOf で作る）
+  // 相手は うそをつかない：「きのうのベスト」なら きのうのベスト。ただし、追いつける相手にする：
+  //   2〜4回目と、相手が いつもの高さの RIVAL_FAR 倍より高いときは、前の回か、いつもの高さの回（たまたまの大きな記録に、何回も続けて負けない）
   function opponent(save, now) {
     roll(save, now);
-    var last = save.lastRun, day = save.dayBest, best = save.bestRun, far = !!save.day && dayKey(now - 86400000) !== save.day, top = topOf(save.today);
+    var tn = T(), last = save.lastRun, day = save.dayBest, best = save.bestRun, far = !!save.day && dayKey(now - 86400000) !== save.day, top = topOf(save.today), us = usual(save), pick, c;
     function of(kind, run) { return { kind: kind, alt: run.alt, series: run.series, far: far, t: run.t, old: kind === 'last' && dayKey(run.t) !== dayKey(now) }; }
     if (!last) return null;
-    if (!save.hi) return of('last', last);
-    if (day && top < day.alt && !(best && best.t === day.t)) return of('silver', day);
-    return best ? of('best', best) : of('last', last);
+    // いつもの高さの回：直近の回のうち、高さが まん中のもの
+    function mid() { return save.recent.slice().sort(function (a, b) { return Math.abs(a.alt - us) - Math.abs(b.alt - us) || b.t - a.t; })[0] || last; }
+    function near() { return save.recent.length < 3 || (last.alt <= us * tn.RIVAL_FAR && last.alt >= us * 0.8) ? of('last', last) : of('usual', mid()); }
+    if (!save.hi) return near();
+    c = day && top < day.alt && !(best && best.t === day.t) ? ['silver', day] : best ? ['best', best] : null;
+    pick = !c || save.flights < tn.RIVAL_FROM - 1 || c[1].alt > us * tn.RIVAL_FAR;
+    return pick ? near() : of(c[0], c[1]);
   }
   function topOf(td) { return td.runs.reduce(function (a, r) { return Math.max(a, r.alt); }, 0); }      // きょうの いちばん
 
@@ -278,7 +322,8 @@
 
     // ---- 基準高度（2〜10 回目の中央値。1回目は操作になれる回なので入れない）
     var zBefore = zones(save, grade);
-    res.zone = zoneOf(zBefore.list, alt);
+    if (extra && extra.way && NB.Ways) zBefore = zones(save, grade, NB.Ways.get(extra.way));      // とんだ道の境目（月の先の段も）
+    res.zone = Math.max(zoneOf(zBefore.list, alt), extra && num(extra.tier, 0));                  // 長く いた空は、高さが足りなくても 次の空へ進む（frame.js の skyFlow）。着いた空は、見えた空
     res.nextZone = res.zone + 1 < zBefore.list.length ? zBefore.list[res.zone + 1] : null;
     // 4 回目で決めてゾーンを出し、そのあとも REF_PLAYS 回ぶんたまるまでは、まん中の値を取り直す。ただし下げるだけ
     // （1回ごとの高度は同じ力でも ±20〜30% ゆれる。たまたま良かった3回で決めて固定すると、オーロラと月が何週間も遠いままになった。
@@ -287,7 +332,7 @@
     if (!(save.rank > 0) && save.refSamples.length < tn.REF_PLAYS) {
       if (save.flights >= 2) save.refSamples.push(alt);
       if (save.refSamples.length >= 3) {
-        var mid = Math.max(tn.LIFT_SUM + tn.REF_MIN, Math.round(median(save.refSamples)));
+        var mid = Math.max(tn.REF_MIN, Math.round(median(save.refSamples)));
         save.ref = had ? Math.min(save.ref, mid) : mid;
       }
       if (!had && save.ref > 0) { save.hist = []; res.refSet = true; }
@@ -298,7 +343,7 @@
       if (save.hist.length > tn.RANK_WINDOW) save.hist.shift();
       if (save.hist.length >= tn.RANK_WINDOW) {
         var med = median(save.hist);
-        if (med - tn.LIFT_SUM > (save.ref - tn.LIFT_SUM) * tn.RANK_UP) {
+        if (med > save.ref * tn.RANK_UP) {
           res.rankUp = { rank: save.rank + 1, ref: Math.round(med), before: save.ref };
           save.rank++;
           save.ref = Math.round(med);
@@ -308,7 +353,7 @@
     }
     // ---- 図鑑・つきまでの たび・キャラクター（collect.js。届いたゾーンは、この回の境目で数える）
     if (extra && num(extra.over, 0) > save.overBest) save.overBest = extra.over;
-    if (extra && extra.way && NB.Ways) NB.Ways.fly(save, extra.way);
+    if (extra && extra.way && NB.Ways) NB.Ways.fly(save, extra.way, now);
     if (extra) extra.gotMedals = res.medals.length;
     if (NB.Collect) res.collect = NB.Collect.afterRun(save, grade, alt + jump, res.zone, now, extra);
     return res;
@@ -339,18 +384,32 @@
     var res = { best: save.best, newBest: false, first: false, last: 0, day: null, ghost: null, medal: null, medals: [], refSet: false, rankUp: null, usualUp: null, usual: usual(save), zone: extra ? extra.tier || 0 : 0, nextZone: null, collect: null, toku: true };
     save.total = Math.round(save.total + alt + jump);
     save.tokuRuns = num(save.tokuRuns, 0) + 1;
-    if (extra && extra.way && NB.Ways) NB.Ways.fly(save, extra.way);
+    if (extra && extra.way && NB.Ways) NB.Ways.fly(save, extra.way, now);
     if (NB.Collect) res.collect = NB.Collect.afterRun(save, grade, alt + jump, res.zone, now, Object.assign({ con: null }, extra));
     return res;
   }
 
+  // じっくり（時計なし・15問）の1回：たび・図鑑・道の控えと、じっくりだけの さいこう。60びょうの記録・相手・いつもの高さ・基準高度には入れない（時計がちがうので、くらべられない）
+  function finishJiku(save, grade, run, now, extra) {
+    var was = save.jikuBest, res = finishToku(save, grade, run, now, extra);
+    save.tokuRuns--;                                         // とっくんの回数には数えない
+    save.plays++;
+    save.jikuN++;
+    res.toku = false; res.jiku = true;
+    res.first = save.jikuN === 1; res.best = was; res.last = save.jikuLast;
+    save.jikuLast = Math.round(run.alt);
+    if (run.alt > was) { res.newBest = was > 0; save.jikuBest = Math.round(run.alt); }
+    if (extra && num(extra.ok, -1) >= 0) { save.oks.push(extra.ok); if (save.oks.length > 5) save.oks.shift(); }
+    return res;
+  }
+
   NB.Meta = {
-    DEFAULTS: DEFAULTS, ZONE_IDS: ZONE_IDS, RUNGS: RUNGS,
+    DEFAULTS: DEFAULTS, ZONE_IDS: ZONE_IDS, FAR_IDS: FAR_IDS, RUNGS: RUNGS,
     open: open, repair: repair, roll: roll, dayKey: dayKey,
-    zones: zones, zoneOf: zoneOf, tokuSky: tokuSky, finishToku: finishToku, addNao: addNao, opponent: opponent, finish: finish, usual: usual, rawUsual: rawUsual,
+    zones: zones, zoneOf: zoneOf, tokuSky: tokuSky, finishToku: finishToku, finishJiku: finishJiku, conv4: conv4, addNao: addNao, opponent: opponent, finish: finish, usual: usual, rawUsual: rawUsual,
   };
   if (typeof module !== 'undefined' && module.exports) {
-    try { require('./ways.js'); require('./stars.js'); require('./toku.js'); require('./collect.js'); require('./news.js'); } catch (e) { /* 無くても、ゴーストとゾーンは動く */ }
+    try { require('./artdeco.js'); require('./ways.js'); require('./stars.js'); require('./toku.js'); require('./collect.js'); require('./news.js'); } catch (e) { /* 無くても、ゴーストとゾーンは動く */ }
     module.exports = NB.Meta;
   }
 })();

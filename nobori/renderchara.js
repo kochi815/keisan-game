@@ -60,6 +60,8 @@
     return NB.Moves.of(E.charaId, q);
   }
   var Q = {};
+  // いま つけている かざり（artdeco.js）
+  function worn() { var d = S && S.save && S.save.deco; return d ? d.on : null; }
 
   // ------------------------------------------------------------------ マフラー・光の尾
 
@@ -73,7 +75,8 @@
     if (blinkT > 0) blinkT -= dt;
     else if ((blinkIn -= dt) <= 0) { blinkT = 0.13; blinkIn = 2.2 + Math.random() * 2.6; }
     // 考えている度合い：手が止まって しばらくすると 1 へ。打つと すぐ もどる
-    var idle = S.scene === 'play' && S.item && c.crouch < 0.05 ? S.gt - S.idleFrom : 0, th = idle > (c.onStar ? 900 : 1700) ? 1 : 0;
+    //   待機の1問目を まちがえたとき（S.tilt）も、首をかしげる。分かれ道では、左右の雲を 見くらべている
+    var idle = S.scene === 'play' && S.item && c.crouch < 0.05 ? S.gt - S.idleFrom : 0, th = S.tilt || S.fork || idle > (c.onStar ? 900 : 1700) ? 1 : 0;
     act.think += (th - act.think) * (1 - Math.exp(-dt * (th ? 5 : 16)));
     mv = moveNow();
     fxOf(a, c, dt);
@@ -172,7 +175,9 @@
   }
   // 節の列を、いまのキャラクターの尾として描く（タイトルの絵は、止めた形の節を渡す）
   function paintTail(pts, n, gear) {
-    var ctx = E.ctx, u = geo.u, i, a = A(), kind = a.trail, glowy = gear >= 3 || kind === 'comet', s, k, spr, warm = gear >= 5, cx2;
+    var on = worn(), a = A(), cl = on && NB.Deco ? NB.Deco.cloth(on) : null, ctx = E.ctx, u = geo.u, i, own = on && on.tail, kind = a.trail;
+    if (on && on.neck && !cl && (kind === 'scarf' || kind === 'ribbon')) kind = 'comet';      // 首に べつの かざりを付けた：布の尾のかわりに、光の尾
+    var glowy = gear >= 3 || (kind === 'comet' && !own), s, k, spr, warm = gear >= 5, cx2;
     if (n < 2) return;
     if (glowy) {
       var gk = gear >= 5 ? 1.7 : gear >= 4 ? 1.2 : 0.85, gspr = warm ? Art.spr.glowWarm : Art.spr.glowMe;
@@ -184,12 +189,18 @@
       }
       ctx.globalAlpha = 1;
     }
+    if (own && NB.Deco.trail(ctx, own, pts, n, u, gear, E.time, ribbon)) { ctx.globalAlpha = 1; return; }
     ctx.lineJoin = 'round';
     function band(p2, w, w1, col, al) { ctx.globalAlpha = al; ctx.fillStyle = col; ribbon(p2, n, w * u, w1 * u); ctx.fill(); ctx.globalAlpha = 1; }
     function cloth(p2, w, w1) {                          // ふちどりつきの布。まん中にあかるい すじ
       ribbon(p2, n, w * u, w1 * u);
       ctx.lineWidth = 5 * u; ctx.strokeStyle = Art.INK; ctx.stroke();
-      ctx.fillStyle = E.color; ctx.fill();
+      ctx.fillStyle = cl ? cl[0] : E.color; ctx.fill();
+      if (cl) {                                          // かざりのマフラー：同じ しま（か 星）の布
+        ctx.save(); ctx.clip();
+        for (var j = 1; j < n; j += 2) { if (cl[2]) { ctx.drawImage(Art.spr.starSmall, p2[j].x - 6 * u, p2[j].y - 6 * u, 12 * u, 12 * u); } else { var q0 = p2[j - 1], q1 = p2[Math.min(n - 1, j + 1)], ex = q1.x - q0.x, ey = q1.y - q0.y, el = Math.sqrt(ex * ex + ey * ey) || 1; ctx.strokeStyle = cl[1]; ctx.lineWidth = 4.6 * u; ctx.beginPath(); ctx.moveTo(p2[j].x - ey / el * 12 * u, p2[j].y + ex / el * 12 * u); ctx.lineTo(p2[j].x + ey / el * 12 * u, p2[j].y - ex / el * 12 * u); ctx.stroke(); } }
+        ctx.restore(); return;
+      }
       band(p2, w * 0.34, w1 * 0.2, '#ffffff', 0.45);
     }
     if (kind === 'comet' || kind === 'spark') {
@@ -246,10 +257,12 @@
 
   // ------------------------------------------------------------------ キャラクター
 
-  // 1人を描く。m ＝ moves.js の動き、a2 ＝ こさ、sy0 ＝ ばねの つぶれ・のび、rot0 ＝ いっしょに かたむける分、ears ＝ 耳のゆれ
-  function rig(ctx, id, x, y, u, flip, m, a2, sy0, rot0, ears) {
+  // 1人を描く。m ＝ moves.js の動き、a2 ＝ こさ、sy0 ＝ ばねの つぶれ・のび、rot0 ＝ いっしょに かたむける分、ears ＝ 耳のゆれ、
+  //   on ＝ つけている かざり（省ける）、t ＝ かざりの ゆれの時刻（秒）、live ＝ 大きく見せる所（かざりを 線から描く）
+  function rig(ctx, id, x, y, u, flip, m, a2, sy0, rot0, ears, on, t, live) {
     var a = Art.chara[id], i, d = flip ? -1 : 1, sy = a.hard ? 1 + (sy0 - 1) * 0.3 : sy0, sx = 1 / Math.sqrt(sy), img = a.bare[m.pose], sc = Art.spr.scarf, k;
-    m.parts.pose = m.pose;
+    m.parts.pose = m.pose; m.parts.hat = !!(on && on.head);
+    var D = on && NB.Deco ? { x: a.ax, y: a.ay, k: 1, layer: 'back', pose: m.pose, t: t || 0, still: false, live: live } : null;
     for (k = m.twins > 2 ? -1 : 0; k <= (m.twins > 2 ? 1 : 0); k++) {
       ctx.save();
       ctx.globalAlpha = a2 * (k ? 0.55 : 1);
@@ -260,13 +273,15 @@
       ctx.scale((Math.abs(m.sx) < 0.2 ? 0.2 : m.sx) * sx, m.sy * sy);
       if (m.mid) ctx.translate(0, a.mid);
       ctx.translate(-a.ax, -a.ay);
+      if (D) { D.layer = 'back'; NB.Deco.draw(ctx, id, on, D); }
       if (a.earAt) for (i = 0; i < 2; i++) {            // 耳：上がるときは後ろへなびき、落ちるときは立つ
         ctx.save(); ctx.translate(a.earAt[i][0], a.earAt[i][1]); ctx.rotate((i ? 0.17 : -0.17) + ears * (i ? 1.1 : 0.9) + (m.ear ? m.ear[i] : 0)); ctx.drawImage(a.ear, -a.ear.w / 2, -a.ear.h * 0.9, a.ear.w, a.ear.h); ctx.restore();
       }
       if (a.back) a.back(ctx, m.parts);
       ctx.drawImage(img, 0, 0, img.w, img.h);
       if (a.front) a.front(ctx, m.parts);
-      if (!a.noScarf) ctx.drawImage(sc, a.neck[0] - sc.w / 2, a.neck[1] - sc.h / 2, sc.w, sc.h);      // 首のマフラー（結び目は、なびく側）
+      if (!a.noScarf && !(on && on.neck)) ctx.drawImage(sc, a.neck[0] - sc.w / 2, a.neck[1] - sc.h / 2, sc.w, sc.h);      // 首のマフラー（結び目は、なびく側）
+      if (D) { D.layer = 'front'; NB.Deco.draw(ctx, id, on, D); }
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -303,7 +318,7 @@
       sy *= 1 - 0.07 * ib;
     }
     if (!pose) rot = (m.mid ? 0 : clamp(-c.vy * 0.12, -0.14, 0.14)) + slipTilt() * (geo.flip ? -1 : 1) + (m.mid ? 0 : 0.08 * S.cruise);          // 星にのってすべっている間は、進むほうへ少しかたむく
-    rig(E.ctx, E.charaId, x, yFeet, u, geo.flip, m, alpha, sy, rot, pose ? 0 : earA);
+    rig(E.ctx, E.charaId, x, yFeet, u, geo.flip, m, alpha, sy, rot, pose ? 0 : earA, worn(), E.time);
   }
 
   // 重い問題を考えている間：力の星が、まわりを回りながら1つずつ ふえていく（2.5 秒ごと・正しい1字ごと。S.charge）。答えた瞬間に ぜんぶ飛び出す。
@@ -366,7 +381,7 @@
     land: function () { act.land = E.time; },
     joy: function (late) { act.joy = E.time + (late || 0); act.poke = -99; },
     poke: function () { act.poke = E.time; act.joy = -99; act.pk = (act.pk + 1) % 3; return act.pk; },
-    rig: rig,
+    rig: rig, worn: worn,
     top: function () { return Art.chara[E.charaId].top; },
     charX: charX, charY: charY, sinkOff: sinkOff, slipTilt: slipTilt, streak: drawStreak,
     tailEnd: function () { return tail[tail.length - 1]; },
@@ -375,7 +390,7 @@
   };
 
   // ------------------------------------------------------------------ 遊んでいない所に立つ1人（タイトル・えらぶ画面・なおし）
-  // NB.Puppet.create(canvas, id, { k（倍率。1 ＝ 100px くらい）, foot（足もとの高さ 0〜1）, plat（足もとの雲を描く）, shy（自分からは うごかない＝しぐさの間を長く） })
+  // NB.Puppet.create(canvas, id, { k（倍率。1 ＝ 100px くらい）, foot（足もとの高さ 0〜1）, plat（足もとの雲を描く）, wear（いま つけている かざりを付ける。関数なら その戻り値）, live（大きく見せる）, trail（とんだ あとも うしろに ゆらす）, shy（自分からは うごかない＝しぐさの間を長く） })
   //   → { id, set(id), poke()（つつく。何番目か）, joy(), think(on), frame(dt) }。frame は main.js の1つのループから NB.Puppet.tick(dt) で まとめて呼ぶ
   var pups = [];
   function create(cv, id, o) {
@@ -401,7 +416,9 @@
       if (p.o.plat) { var pc = Art.spr.platCloud, pw = pc.w * k, ph = pc.h * k; g.drawImage(pc, fx - pw / 2, fy - ph * 0.3, pw, ph); }
       q = { t: p.t, mode: 'stand', ft: 9, p: 0, typed: 0, think: a.think, land: 99, slip: 99, joy: p.t - a.joy, poke: p.t - a.poke, pk: a.pk, gear: 1, blink: p.blink > 0 };
       m = NB.Moves.of(p.id, q);
-      rig(g, p.id, fx, fy, k, !!p.o.flip, m, 1, 1 + 0.02 * Math.sin(p.t * 3), 0, 0.06 * Math.sin(p.t * 1.9));
+      var on = typeof p.o.wear === 'function' ? p.o.wear() : p.o.wear ? worn() : null, ch = Art.chara[p.id];
+      if (p.o.trail && on && on.tail) NB.Deco.wave(g, on.tail, fx + (m.x + ch.neck[0] - ch.ax) * k, fy + (ch.neck[1] - ch.ay - m.y) * k, k, p.t);
+      rig(g, p.id, fx, fy, k, !!p.o.flip, m, 1, 1 + 0.02 * Math.sin(p.t * 3), 0, 0.06 * Math.sin(p.t * 1.9), on, p.t, k > 1.5);
     };
     pups.push(p);
     return p;

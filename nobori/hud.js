@@ -1,7 +1,7 @@
 /*
- * ほしのぼり — 空の上に重ねる表示（Canvas）：時計（はっきりしたゲージ。さいごの10秒は数字）・高度・いきおいと 流れ星モードの残り（別のゲージ）・
+ * ほしのぼり — 空の上に重ねる表示（Canvas）：時計（はっきりしたゲージ。考えている間は 青くなって止まる。さいごの10秒は数字）・高度・倍率の札（×1〜×4 と、つぎまでの 進み）・
  * 大きなことば・正解のひとこと。render.js の frame() から呼ばれる。式バーとテンキー（DOM）の上には何も描かない。
- * はじめての回に出すのは、時計と高度だけ（tune.js の SHOW_FROM）。
+ * はじめての回に出すのは、時計と高度だけ。倍率の札は、×2 になったときに はじめて出る。
  */
 (function () {
   'use strict';
@@ -10,7 +10,7 @@
   var ctx, geo, Art, T, S, tx, Fx;
   var color = '#ff6b9a';
   var time = 0;
-  var st = { altPop: 0, gearPop: 0, overPop: 0, gain: null, banner: null, queue: [], lastAlt: 0, runAt: 0 };
+  var st = { stopK: 0, stopAt: 0, wasStop: false, badge: 0, altPop: 0, gearPop: 0, overPop: 0, gain: null, banner: null, queue: [], lastAlt: 0, runAt: 0 };
   var MEDAL = { bronze: ['#e9a05c', '#a8612a'], silver: ['#eef3fb', '#8f9fba'], gold: ['#ffe066', '#d99a12'], rainbow: ['#ffffff', '#ff8fc8'], kiwami: ['#3a2f7a', '#ffd84a'] };
   var ARC = ['#ff7d8f', '#ffc05c', '#ffee80', '#8ee59c', '#6cc8ff', '#c09cff'];
 
@@ -89,16 +89,16 @@
     else { ctx.strokeStyle = Art.INK; ctx.lineWidth = 3 * geo.u; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(TAU * frac) * r * 0.62, y - Math.cos(TAU * frac) * r * 0.62); ctx.stroke(); }
   }
 
-  // 残り時間：はっきりした横のゲージ。のこりが減ると左へ ちぢむ。さいごの10秒は、数字も出る。止まっている間は むらさき＋「とけい ストップ」。
-  // とっくんでは、時計のかわりに「なん問目か」。延長では、数えた数
+  // 残り時間：はっきりした横のゲージ（動いている間は あたたかい黄色）。のこりが減ると左へ ちぢむ。さいごの10秒は、数字も出る。
+  // 考えている間は止まる：青くなって「考え中」。答えると、また動く。じっくり・とっくんでは、時計のかわりに「なん問目か」。延長では、数えた数
   function drawClock(dt) {
     var u = geo.u, pad = 104 * u, x0 = geo.flip ? geo.left + 30 * u : geo.left + pad, x1 = geo.left + geo.vis - (geo.flip ? pad : 30 * u), y = 30 * u, r = 20 * u, h = 23 * u, bx = x0 + r * 2 + 6 * u, w = Math.min(x1 - bx, 430 * u);
     var leftMs = T.PLAY_SEC * 1000 - S.clockMs, f = clamp(leftMs / (T.PLAY_SEC * 1000), 0, 1), stop = S.clockStopped && S.scene === 'play' && !S.final, sec = Math.ceil(leftMs / 1000), i;
     if (S.scene === 'result') return;
-    var toku = S.scene === 'ready' ? !!S.nextToku : S.mode === 'toku';
-    if (toku) {
-      // とっくん：15 このしるしが、解くたびに うまっていく
-      var n = T.TOKU_N, done = S.stats ? S.stats.n : 0, gap = Math.min(30 * u, (x1 - x0 - 110 * u) / n);
+    var dots = S.scene === 'ready' ? S.nextMode !== 'fly' : S.mode !== 'fly';
+    if (dots) {
+      // じっくり・とっくん：15 このしるしが、解くたびに うまっていく
+      var n = (S.scene === 'ready' ? S.nextMode : S.mode) === 'jiku' ? T.JIKU_N : T.TOKU_N, done = S.stats ? S.stats.n : 0, gap = Math.min(30 * u, (x1 - x0 - 110 * u) / n);
       for (i = 0; i < n; i++) { var px = x0 + 12 * u + i * gap, on = i < done, rr = (i === done ? 9.5 + 1.5 * Math.sin(time * 6) : 8.5) * u; ctx.fillStyle = Art.INK; ctx.beginPath(); ctx.arc(px, y, rr + 2.6 * u, 0, TAU); ctx.fill(); ctx.fillStyle = on ? '#ffd84a' : i === done ? '#ffffff' : 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(px, y, rr, 0, TAU); ctx.fill(); }
       text(tx.tokuCount(Math.min(n, done + (S.scene === 'play' ? 1 : 0)), n), x0 + 12 * u + n * gap + 8 * u, y + 1 * u, 21 * u, '#ffffff', 5.5 * u, null, 'left');
       return;
@@ -108,14 +108,25 @@
       if (S.over) { var hi = S.over.n > (S.save.overBest || 0) && S.save.flights > 0 && S.over.n > 1; text(hi ? tx.overHi(S.over.n) : tx.overCount(S.over.n), x0 + 4 * u, y + 4 * u, (28 + 12 * st.overPop) * u, hi ? '#fff6c2' : '#ffd23e', 7 * u, "'KG Pop', 'KG Round', sans-serif", 'left'); }
       return;
     }
-    var col = stop ? '#c3aeff' : sec <= 10 ? '#ff8a4a' : sec <= 20 ? '#ffd84a' : '#7fe0ff', show = sec <= 10 && S.scene === 'play';
+    st.stopK += ((stop ? 1 : 0) - st.stopK) * (1 - Math.exp(-dt * 14));
+    var col = stop ? '#4f9bff' : sec <= 10 ? '#ff7a4a' : '#ffd84a', show = sec <= 10 && S.scene === 'play';
     pill(bx - 3.5 * u, y - h / 2 - 3.5 * u, w + 7 * u, h + 7 * u, Art.INK);
     pill(bx, y - h / 2, w, h, 'rgba(255,255,255,0.3)');
     if (f > 0.004) { ctx.save(); ctx.beginPath(); ctx.rect(bx, y - h, Math.max(h * 0.6, w * f), h * 2); ctx.clip(); pill(bx, y - h / 2, w, h, col); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(bx + 8 * u, y - h / 2 + 3 * u, w - 16 * u, 4 * u); ctx.restore(); }
     // 10 秒ごとの きざみ
     ctx.fillStyle = 'rgba(39,51,110,0.35)'; for (i = 1; i < 6; i++) ctx.fillRect(bx + w * i / 6 - 1 * u, y - h / 2, 2 * u, h);
     clockFace(x0 + r, y, r, f, stop, col);
-    if (stop) { ctx.globalAlpha = 0.75 + 0.25 * Math.sin(time * 4); text(tx.clockStop, bx + w * 0.5, y + 1 * u, 19 * u, '#ffffff', 5 * u); ctx.globalAlpha = 1; }
+    if (st.stopK > 0.02) {
+      // 考え中：青い光がゲージを ゆっくり なぞる（待っている。急がなくていい）
+      if (S.stopWhy !== 'fork') {
+        ctx.globalAlpha = st.stopK;
+        text(tx.clockStop, bx + w * 0.5, y + 1 * u, (19 + 5 * Math.max(0, 1 - (time - (st.stopAt || 0)) * 3)) * u, '#ffffff', 5.5 * u);
+        for (i = 0; i < 3; i++) { ctx.globalAlpha = st.stopK * (0.35 + 0.65 * Math.max(0, Math.sin(time * 3.4 - i * 0.9))); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(bx + w * 0.5 + (40 + 11 * i) * u, y + 5 * u, 3.1 * u, 0, TAU); ctx.fill(); }
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (stop && !st.wasStop) st.stopAt = time;
+    st.wasStop = stop;
     if (show && !stop) {
       // さいごの10秒：ゲージのすぐ下に、大きな数字（1秒ごとに はずむ）
       var beat = 1 - (leftMs / 1000 - Math.floor(leftMs / 1000)), k = 1 + 0.4 * Math.max(0, 1 - beat * 4);
@@ -131,6 +142,41 @@
       ctx.font = Math.round(21 * u) + "px 'KG Round', sans-serif"; ctx.textAlign = 'left'; ctx.fillStyle = Art.INK; ctx.fillText(tx.clockIs, bxx + 17 * u, by + 1 * u);
       ctx.globalAlpha = 1;
     }
+  }
+
+  // 倍率の札（1つだけ）：「×2」と、つぎの倍率までの 進み。いっぱいになると「ポン」と大きくなって上がる。×4（流れ星モード）は金色で、進みのかわりに星が回る
+  var MULT = { 1: ['#eef3ff', '#b9c6ee', '#27336e'], 3: ['#a8f5b8', '#3fc26b', '#0f4a2a'], 4: ['#ffd9a0', '#ff9a3c', '#7a3200'], 5: ['#fff6b0', '#ffc928', '#7a4a00'] };
+  function drawMult(dt, x) {
+    var u = geo.u, g = S.gear, fever = g >= T.GEAR_MAX, c = MULT[g] || MULT[1], impact = "'KG Impact', 'KG Round', sans-serif", y = geo.gearY + 14 * u, i;
+    st.gearPop = Math.max(0, st.gearPop - dt * 1.9);
+    geo.gearX = x;
+    var want = S.scene === 'play' || S.scene === 'pause' ? (g > 1 || S.run > 1 ? 1 : 0) : 0;      // はじめての回は、×2 になってから
+    st.badge += (want - st.badge) * (1 - Math.exp(-dt * 9));
+    if (st.badge < 0.02) return;
+    var need = T.GEAR_NEED[g] || 1, f = fever ? 1 : clamp(S.grains / need, 0, 1), k = 1 + 0.32 * Math.sin(Math.min(1, st.gearPop) * Math.PI) * (st.gearPop > 0 ? 1 : 0), wd = (fever ? 116 : 206) * u, h = 40 * u, bx = x - 12 * u - wd / 2, bp = NB.Sfx.beatPhase(), beat = bp == null ? Math.max(0, Math.sin(time * 5.8)) * 0.6 : (1 - bp) * (1 - bp);
+    st.fill = st.fill == null || f < st.fill - 0.3 ? f : st.fill + (f - st.fill) * (1 - Math.exp(-dt * 10));
+    ctx.save();
+    ctx.globalAlpha = st.badge;
+    ctx.translate(x - 12 * u, y); ctx.scale(k, k); ctx.translate(-(x - 12 * u), -y);
+    if (fever) { ctx.globalAlpha = st.badge * (0.5 + 0.3 * beat); ctx.drawImage(Art.spr.glowWarm, x - 112 * u, y - 62 * u, 200 * u, 124 * u); ctx.globalAlpha = st.badge; }
+    pill(bx - 3.5 * u, y - h / 2 - 3.5 * u, wd + 7 * u, h + 8.5 * u, Art.INK);
+    pill(bx, y - h / 2, wd, h, c[1]);
+    ctx.save(); ctx.beginPath(); ctx.rect(bx, y - h / 2, wd, h * 0.52); ctx.clip(); pill(bx + 2 * u, y - h / 2 + 2 * u, wd - 4 * u, h - 4 * u, c[0]); ctx.restore();
+    var nx = fever ? x - 12 * u : bx + 38 * u;
+    text(tx.mult(T.GEAR_MULT[g]), nx, y + 1.5 * u, (fever ? 34 : 31) * u, '#ffffff', 6.5 * u, impact);
+    if (fever) {
+      for (i = 0; i < 2; i++) { var sx = x - 12 * u + (i ? 1 : -1) * 47 * u, ss = (15 + 3 * beat) * u; ctx.save(); ctx.translate(sx, y); ctx.rotate((i ? 1 : -1) * time * 1.6); ctx.drawImage(Art.spr.starSmall, -ss, -ss, ss * 2, ss * 2); ctx.restore(); }
+    } else {
+      // 進み：つぎの倍率（右はしに小さく）まで
+      var px = bx + 74 * u, pw = 84 * u, ph = 13 * u, up = T.GEAR_UP[g];
+      pill(px - 2.5 * u, y - ph / 2 - 2.5 * u, pw + 5 * u, ph + 5 * u, Art.INK);
+      pill(px, y - ph / 2, pw, ph, 'rgba(255,255,255,0.35)');
+      if (st.fill > 0.03) { ctx.save(); ctx.beginPath(); ctx.rect(px, y - ph, pw * st.fill, ph * 2); ctx.clip(); pill(px, y - ph / 2, pw, ph, '#ffffff'); ctx.globalAlpha = st.badge * 0.55; ctx.fillStyle = c[1]; ctx.fillRect(px, y, pw, ph / 2); ctx.restore(); }
+      if (up) text(tx.mult(T.GEAR_MULT[up]), px + pw + 22 * u, y + 1 * u, 18 * u, '#ffffff', 4.5 * u, impact);
+      geo.gearX = px + pw * st.fill;
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
   function draw(dt) {
@@ -150,49 +196,21 @@
     var tw = textW(str, as, impact);
     text(str, x - 12 * u, 94 * u, as, '#ffffff', 9 * u, impact);
     text('m', x - 12 * u + tw / 2 + 17 * u, 101 * u, 27 * u, '#ffffff', 7 * u, impact);
-    // この1問で のぼった高さ（+43m）。ずり落ちたときは −（すぐ もどせる）
-    if (st.gain && st.gain.t < 0.95) {
-      var g = st.gain, ga = g.t > 0.65 ? (0.95 - g.t) / 0.3 : 1, gs = (g.v >= 30 ? 34 : 27) * (g.t < 0.1 ? 0.7 + 4.5 * g.t : 1.15 - 0.15 * Math.min(1, (g.t - 0.1) * 10));
+    // この1問で のぼった高さ（+43m）。大きく のぼるほど、字も大きい。ずり落ちたときは −（すぐ もどせる）
+    if (st.gain && st.gain.t < 1.05) {
+      var g = st.gain, ga = g.t > 0.75 ? (1.05 - g.t) / 0.3 : 1, g0 = g.v < 0 ? 27 : Math.min(60, 22 + 3.6 * Math.sqrt(g.v)), gs = g0 * (g.t < 0.1 ? 0.7 + 4.8 * g.t : 1.18 - 0.18 * Math.min(1, (g.t - 0.1) * 8));
       g.t += dt;
       ctx.globalAlpha = clamp(ga, 0, 1);
       // 数字の右に。右に入りきらないとき（左きき・せまい画面）は、数字の左に
-      var gt = (g.v < 0 ? '−' : '+') + tx.meters(Math.abs(g.v)) + 'm', pop = "'KG Pop', 'KG Round', sans-serif", gx0 = x - 12 * u + tw / 2 + 36 * u, over = gx0 + textW(gt, (g.v >= 30 ? 39 : 31) * u, pop) > geo.left + geo.vis - 10 * u;
-      text(gt, over ? x - 12 * u - tw / 2 - 10 * u : gx0, (84 - 16 * g.t) * u, gs * u, g.v < 0 ? '#d6e4ff' : '#ffe066', 6 * u, pop, over ? 'right' : 'left');
+      var gt = (g.v < 0 ? '−' : '+') + tx.meters(Math.abs(g.v)) + 'm', pop = "'KG Pop', 'KG Round', sans-serif", gx0 = x - 12 * u + tw / 2 + 36 * u, over = gx0 + textW(gt, g0 * 1.1 * u, pop) > geo.left + geo.vis - 10 * u;
+      text(gt, over ? x - 12 * u - tw / 2 - 10 * u : gx0, (88 - 14 * g.t) * u, gs * u, g.v < 0 ? '#d6e4ff' : g.v >= 60 ? '#fff6c2' : '#ffe066', (g0 > 40 ? 8 : 6) * u, pop, over ? 'right' : 'left');
       ctx.globalAlpha = 1;
     }
-
-    // ---- いきおい：●4つ ＋ 星。星が満ちると流れ星モード（下に、別のゲージ）。2回目のプレイから出る
-    st.gearPop = Math.max(0, st.gearPop - dt * 2.2);
-    var fever = S.gear >= T.GEAR_MAX, gy = geo.gearY;
-    if (NB.Game.shows('gear')) {
-      var pw = 34 * u, phh = 16 * u, gap2 = 6 * u, gx = x - (pw * 4 + gap2 * 4 + 28 * u) / 2, lit = Math.min(S.gear, 4), grain = fever ? 0 : S.grains / (T.GEAR_NEED[Math.min(S.gear, T.GEAR_MAX - 1)] || 1);
-      var bp = NB.Sfx.beatPhase(), beat2 = bp == null ? Math.max(0, Math.sin(time * 5.8)) * 0.6 : (1 - bp) * (1 - bp);
-      for (i = 0; i < 4; i++) {
-        var bx = gx + i * (pw + gap2), on = i < lit, by2 = gy - (on && i === lit - 1 ? st.gearPop * 8 * u : 0);
-        pill(bx - 2.5 * u, by2 - 2.5 * u, pw + 5 * u, phh + 5 * u, Art.INK);
-        pill(bx, by2, pw, phh, on ? color : 'rgba(255,255,255,0.28)');
-        if (i === S.gear && grain > 0) { ctx.save(); ctx.beginPath(); ctx.rect(bx, by2, pw * clamp(grain, 0, 1), phh); ctx.clip(); pill(bx, by2, pw, phh, 'rgba(255,255,255,0.95)'); ctx.restore(); }
-        if (on) { ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(bx + 5 * u, by2 + 3 * u, pw - 10 * u, 2.5 * u); }
-        if (on && beat2 > 0.02 && S.scene === 'play') { ctx.globalAlpha = 0.5 * beat2; pill(bx, by2, pw, phh, '#ffffff'); ctx.globalAlpha = 1; }
-      }
-      // 星：いきおいが4つ そろってから、下から金色が たまっていく
-      var sx = gx + 4 * (pw + gap2) + 15 * u, sy = gy + phh / 2, fill = fever ? 1 : S.gear === 4 ? clamp(grain, 0, 1) : 0, ss = (21 + (fever ? 3 * Math.sin(time * 8) : 0) + 6 * st.gearPop * (S.gear >= 4 ? 1 : 0)) * u;
-      ctx.globalAlpha = 0.4; ctx.drawImage(Art.spr.starPale, sx - ss, sy - ss, ss * 2, ss * 2); ctx.globalAlpha = 1;
-      if (fill > 0) { ctx.save(); ctx.beginPath(); ctx.rect(sx - ss, sy + ss * 0.8 - ss * 1.6 * fill, ss * 2, ss * 2); ctx.clip(); ctx.drawImage(Art.spr.star, sx - ss, sy - ss, ss * 2, ss * 2); ctx.restore(); }
-      geo.gearX = S.gear >= 4 ? sx : gx + S.gear * (pw + gap2) + pw / 2;
-    }
-    if (fever && S.scene === 'play') {
-      // 流れ星モードの残り：いきおいとは別の、金色のゲージ。時計が止まっている間は止まる（むらさき）。さいごの10秒と延長では減らない
-      var fy = gy + 34 * u, fw = 190 * u, fx = x - fw / 2 + 12 * u, fu = S.phase === 'main' ? clamp(S.fuel / T.FEVER_MS, 0, 1) : 1, low = fu < 0.3 && !S.clockStopped ? 0.6 + 0.4 * Math.sin(time * 14) : 1;
-      pill(fx - 3 * u, fy - 3 * u, fw + 6 * u, 20 * u, Art.INK);
-      if (fu > 0.02) { ctx.save(); ctx.beginPath(); ctx.rect(fx, fy - 2 * u, fw * fu, 20 * u); ctx.clip(); ctx.globalAlpha = low; pill(fx, fy, fw, 14 * u, S.clockStopped ? '#d9c4ff' : '#ffd84a'); ctx.restore(); ctx.globalAlpha = 1; }
-      ctx.drawImage(Art.spr.star, fx - 26 * u, fy - 12 * u, 36 * u, 36 * u);
-      text(tx.gearMaxTag, fx + fw / 2, fy + 7.5 * u, 15.5 * u, '#ffffff', 4.5 * u);
-    }
+    drawMult(dt, x);
 
     // ---- 大きなことば（着いた空・ばね雲・よけた…）。重なったら順番に出す。キャラクターにはかぶせない
     if (!st.banner && st.queue.length) st.banner = st.queue.shift();
-    if (st.banner) {
+    if (st.banner && !S.fork) {                                // 分かれ道の雲とは重ねない（選んだあとに出る）
       var b = st.banner;
       b.t += dt;
       if (b.t >= b.life || (st.queue.length && b.t > 0.7)) st.banner = null;
@@ -230,8 +248,8 @@
     st.queue.push(b);
   }
 
-  var SIZE = { zone: 38, found: 36, ahead: 36, spring: 40, star: 40, close: 40, dodge: 40, pass: 44, fresh: 26 };
-  var COLOR = { spurt: '#ffd23e', pass: '#bfffd9', fever: '#ffe066', feverend: '#ffe066', spring: '#ffe066', found: '#ffe066', ahead: '#ffe066', star: '#ffe066', dash: '#bff0ff', close: '#bfffd9', dodge: '#bff0ff', fresh: '#d6e4ff' };
+  var SIZE = { zone: 38, found: 36, ahead: 36, big: 40, star: 40, dodge: 40, pass: 44, fresh: 26, fever: 44, over: 40, heat: 40 };
+  var COLOR = { spurt: '#ffd23e', pass: '#bfffd9', fever: '#ffe066', big: '#ffe066', found: '#ffe066', ahead: '#ffe066', star: '#ffe066', dodge: '#bff0ff', fresh: '#d6e4ff', over: '#ffd23e', heat: '#ffc6f0' };
   NB.Hud = {
     init: function (o) { ctx = o.ctx; geo = o.geo; Art = NB.Art; T = NB.Tune; S = NB.Game.S; Fx = NB.Fx; tx = o.tx; color = o.color; },
     draw: draw,

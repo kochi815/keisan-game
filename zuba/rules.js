@@ -39,7 +39,7 @@
     ships = null; stalks.length = 0; shields = 0; owe = 0;
     if (on) decals = decals.filter(function (d) { return d.k !== 'hole'; });
     if (!on) return;
-    if (cur === 'take') for (i = 0; i < 9; i++) stalks.push({ x: 0.5 + rnd(-0.018, 0.018) + (i % 2 ? 0.024 : 0), z: 0.03 + i * 0.118, up: true, g: Math.floor(i / 3), t: 0, h: rnd(0.9, 1.12) });
+    if (cur === 'take') for (i = 0; i < 9; i++) stalks.push({ x: Tune.frontX0 + 0.09 + rnd(-0.018, 0.018) + (i % 2 ? 0.024 : 0), z: 0.03 + i * 0.118, up: true, g: Math.floor(i / 3), t: 0, h: rnd(0.9, 1.12) });
     if (cur === 'machi') { shields = 6; shieldT = 0; }
     if (cur === 'umi') board();
   };
@@ -96,6 +96,15 @@
       };
     }
     return o;
+  };
+  // 必殺技が当たった：大だて・竹・船・雪玉も いっぺんに（それから からっぽ）
+  L.smash = function () {
+    var i, s, u = F.u;
+    if (!on) return;
+    for (i = 0; i < shields; i++) { s = shieldAt(i); Fx.shards(s.x, s.y - 40 * u, u, 9, 1.9); }
+    stalks.forEach(function (q, k) { if (q.up) { q.up = false; things.push({ k: 'bamboo', t: -0.015 * (k % 5), d: 0.95, x: q.x, z: q.z, h: q.h }); } });
+    if (ball) { things.push({ k: 'ball', t: 0, d: 0.62, x: F.hero.x - 0.13, z: 0.72, r: 52 }); ball = 0; ballA = 0; }
+    L.clear();
   };
   // からっぽになった
   L.clear = function () {
@@ -179,14 +188,14 @@
       Art.put(ctx, sail(), 78 * k, 8 * k, k * 1.15); Art.put(ctx, hull(), 0, 0, k);
       ctx.restore();
     }
-    for (i = 0; i < stalks.length; i++) if (stalks[i].z < 0.5) drawStalk(ctx, stalks[i], t);
+    if (!F.lastOn) for (i = 0; i < stalks.length; i++) if (stalks[i].z < 0.5) drawStalk(ctx, stalks[i], t);
   };
   function shipX(s) { var m = null, i, l; for (i = 0; i < F.lanes.length && !m; i++) for (l = 0; l < F.lanes[i].length && !m; l++) if (F.lanes[i][l].ship === s.k) m = F.lanes[i][l]; return m ? m.x - m.sx : F.frontX() - s.off - 0.13; }
   // ---- かく：手前（群れと主人公のあと）
   L.front = function (ctx, t) {
     var i, q, u = F.u, x, y, k, a, s;
-    if (shields && shieldT > 0) for (i = 0; i < shields; i++) { s = shieldAt(i); k = shieldT < 0.16 ? 1.5 - 0.5 * shieldT / 0.16 : 1; Art.put(ctx, shieldPic(), s.x, s.y - (F.marching ? Math.abs(Math.sin(t * 9 + i)) * 4 * u : 0), s.k * k); }
-    for (i = 0; i < stalks.length; i++) if (stalks[i].z >= 0.5) drawStalk(ctx, stalks[i], t);
+    if (shields && shieldT > 0 && !F.lastOn) for (i = 0; i < shields; i++) { s = shieldAt(i); k = shieldT < 0.16 ? 1.5 - 0.5 * shieldT / 0.16 : 1; Art.put(ctx, shieldPic(), s.x, s.y - (F.marching ? Math.abs(Math.sin(t * 9 + i)) * 4 * u : 0), s.k * k); }
+    if (!F.lastOn) for (i = 0; i < stalks.length; i++) if (stalks[i].z >= 0.5) drawStalk(ctx, stalks[i], t);      // さいごの しょうぶの間は、相手の前に立てない
     for (i = 0; i < things.length; i++) {
       q = things[i]; if (q.t < 0) continue;
       if (q.k === 'bamboo') {                      // ななめに切れて、左へ たおれる

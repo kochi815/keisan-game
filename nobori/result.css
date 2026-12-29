@@ -1,100 +1,156 @@
 /*
- * ほしのぼり — 結果の画面（空の側のカード・主役の1つ・メダルの丸・図鑑にふえたものの札）。タイムアタックの結果のカードも、同じ部品を使う。
- * いちばん大きい字は主役の1つ（news.js。できた話が先）、その次が高さ、ほかは小さく。押せるものだけ、白くて影を付ける。
+ * ほしのぼり — 結果の画面（着いた空・正かくさの輪・つぎの めあて・「もう1回！」・メダルの丸）。タイムアタックと本番の結果のカードも、同じ部品を使う。
+ * いちばん大きい字は見出し（news.js。着いた空・全問正解・新記録）と「もう1回！」。押せるものだけ、明るい色で影を付ける。
  * 色や大きさの変数は style.css の .nb-app にある。
  */
-/* ---------------------------------------------------------------- 結果（空の側） */
+/* ---------------------------------------------------------------- 結果（空の側ぜんぶ）。「もう1回」のための画面 */
+/* 上：カード（見出し・正かくさの輪・高さ）／左下：つぎの めあて → 「もう1回！」の大きいボタン／右下：いっしょに とんだ子（render.js。RESULT_FOOT） */
 .nb-result {
   position: absolute;
-  left: calc(var(--kg-u) * 58);
-  top: calc(var(--kg-u) * 60);
+  left: 0;
+  top: 0;
   z-index: 2;
   display: none;
-  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 280);      /* キャラクターの手前まで */
-  min-width: calc(var(--kg-u) * 324);
+  width: calc(100% - var(--nb-side-w));
+  height: 100%;
   pointer-events: none;
 }
 
 .nb-app[data-side="left"] .nb-result {
   left: auto;
-  right: calc(var(--kg-u) * 58);
-  direction: rtl;               /* カードがのびるとき、空の内側（左）へのびる */
-}
-
-.nb-app[data-side="left"] .nb-result > * {
-  direction: ltr;
+  right: 0;
 }
 
 .nb-app[data-scene="result"] .nb-result.nb-on {
   display: block;
 }
 
-/* カードは、いちばん長い行に合わせて横にのびる。空の幅はこえない。上から：主役の1つ → 高さ → 正解の数 → なおし（か、つぎの めあて） */
 .nb-res-card {
   box-sizing: border-box;
-  width: max-content;
-  min-width: 100%;
-  max-width: calc(59vw - var(--kg-u) * 76);     /* 空の幅（100% − 右の列 41%）から、左右のあきを引いた分（背の低いカードは、キャラクターの頭の上まで のびてよい） */
-  padding: calc(var(--kg-u) * 14) calc(var(--kg-u) * 18) calc(var(--kg-u) * 16);
-  border-radius: calc(var(--kg-u) * 26);
+  margin: calc(var(--kg-u) * 42) calc(var(--kg-u) * 24) 0;
+  padding: calc(var(--kg-u) * 10) calc(var(--kg-u) * 18) calc(var(--kg-u) * 12);
+  border-radius: calc(var(--kg-u) * 28);
   text-align: center;
   color: #ffffff;
   background: rgba(30, 38, 110, 0.94);
   box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.22), 0 8px 0 rgba(12, 18, 70, 0.4);
 }
 
-/* なおしの一覧が付いた 背の高いカードは、横にのびない（キャラクターに かからない） */
-.nb-res-card[data-nao="1"] {
-  width: auto;
-  max-width: 100%;
-}
-
 /* 全問正解：カードそのものが 金の輪 */
 .nb-res-card[data-perfect="1"] {
-  background: linear-gradient(180deg, rgba(84, 58, 20, 0.96) 0%, rgba(38, 38, 104, 0.95) 46%);
+  background: linear-gradient(180deg, rgba(92, 64, 20, 0.96) 0%, rgba(38, 38, 104, 0.95) 52%);
   box-shadow: inset 0 0 0 7px #ffd23e, inset 0 0 0 10px rgba(255, 246, 190, 0.75), 0 8px 0 rgba(12, 18, 70, 0.4), 0 0 calc(var(--kg-u) * 34) rgba(255, 214, 92, 0.85);
 }
 
-.nb-res-label {
-  font-size: calc(var(--kg-u) * 21);
-  color: rgba(255, 255, 255, 0.8);
+/* 見出し：はなれて見ても分かる大きさ */
+.nb-res-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.nb-res-head small {
+  font-size: calc(var(--kg-u) * 23);
+  color: #ffffff;
+}
+
+.nb-res-head small:empty {
+  display: none;
+}
+
+.nb-res-head b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 50);
+  font-weight: normal;
+  color: #ffe066;
+  text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65), 0 0 calc(var(--kg-u) * 18) rgba(255, 220, 110, 0.5);
+}
+
+.nb-res-head[data-kind="perfect"] b,
+.nb-res-head[data-kind="best"] b,
+.nb-res-head[data-kind="jiku"] b {
+  font-size: calc(var(--kg-u) * 54);
+}
+
+.nb-res-main {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas: "acc alt" "acc cmp" "acc legend";
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  column-gap: calc(var(--kg-u) * 26);
+  margin-top: calc(var(--kg-u) * 4);
+}
+
+/* 正かくさの輪：まん中に 一発で合った数 */
+.nb-acc {
+  position: relative;
+  grid-area: acc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--kg-u) * 176);
+  height: calc(var(--kg-u) * 176);
+}
+
+.nb-acc canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.nb-acc b {
+  position: relative;
+  font-family: var(--kg-font-impact);
+  font-size: calc(var(--kg-u) * 54);
+  font-weight: normal;
+  line-height: 1;
+}
+
+.nb-acc small {
+  position: relative;
+  font-size: calc(var(--kg-u) * 18);
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .nb-res-alt {
   position: relative;
-  width: max-content;
-  margin: 0 auto;
+  grid-area: alt;
+  justify-self: start;
   font-family: var(--kg-font-impact);
-  line-height: 1.12;
+  line-height: 1.08;
+  white-space: nowrap;
   color: #ffffff;
 }
 
 .nb-res-alt b {
-  font-size: calc(var(--kg-u) * 58);
+  font-size: calc(var(--kg-u) * 72);
   font-weight: normal;
   font-variant-numeric: tabular-nums;
 }
 
 .nb-res-alt span {
   margin-left: 0.15em;
-  font-size: calc(var(--kg-u) * 29);
+  font-size: calc(var(--kg-u) * 30);
 }
 
-.nb-res-card[data-mode="toku"] .nb-res-alt span {
-  font-family: var(--kg-font);
-  font-size: calc(var(--kg-u) * 27);
-}
-
-/* 足した高さ（金の輪・なおし）：数字の右下に */
+/* 足した高さ（金の輪・なおし） */
 .nb-res-alt em {
-  display: block;
-  width: max-content;
-  margin: calc(var(--kg-u) * -2) auto 0;
-  padding: 0 0.8em 0.1em;
+  position: absolute;
+  right: calc(var(--kg-u) * -14);
+  top: calc(var(--kg-u) * -15);
+  padding: 0 0.7em 0.06em;
   border-radius: 999px;
   font-family: var(--kg-font);
   font-style: normal;
-  font-size: calc(var(--kg-u) * 21);
+  font-size: calc(var(--kg-u) * 17);
   line-height: 1.45;
   color: #5a3200;
   background: linear-gradient(180deg, #fff3b0 0%, #ffd23e 100%);
@@ -102,6 +158,396 @@
 
 .nb-res-alt em:empty {
   display: none;
+}
+
+.nb-res-cmp {
+  grid-area: cmp;
+  justify-self: start;
+  font-size: calc(var(--kg-u) * 19);
+  line-height: 1.3;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.nb-res-cmp:empty {
+  display: none;
+}
+
+.nb-res-cmp[data-kind="near"],
+.nb-res-cmp[data-kind="nearDay"] {
+  font-size: calc(var(--kg-u) * 24);
+  color: #ffe066;
+}
+
+/* 輪の色の説明（一発・自分で直した・ヒントで） */
+.nb-res-legend {
+  grid-area: legend;
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  gap: 0 calc(var(--kg-u) * 14);
+  max-width: calc(var(--kg-u) * 340);
+  font-size: calc(var(--kg-u) * 21);
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.nb-res-legend i {
+  display: inline-block;
+  width: 0.72em;
+  height: 0.72em;
+  margin-right: 0.35em;
+  border-radius: 50%;
+}
+
+/* 計算について、本当にあったことを1行・ずかんに ふえたもの */
+.nb-res-mini {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--kg-u) * 18);
+  margin-top: calc(var(--kg-u) * 5);
+  font-size: calc(var(--kg-u) * 20);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.nb-res-mini.nb-on {
+  display: flex;
+}
+
+.nb-res-mini span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.nb-res-mini b {
+  font-weight: normal;
+}
+
+.nb-mini-ok {
+  color: #9dffd0;
+}
+
+.nb-mini-new {
+  color: #ffe78f;
+}
+
+.nb-res-mini .nb-ico {
+  width: calc(var(--kg-u) * 30) !important;
+  height: calc(var(--kg-u) * 30) !important;
+}
+
+.nb-res-mini .nb-con {
+  width: calc(var(--kg-u) * 42) !important;
+  border-radius: calc(var(--kg-u) * 8);
+}
+
+/* 特訓：その種類の成績だけ（高さは言わない） */
+.nb-res-card[data-mode="toku"] .nb-res-alt,
+.nb-res-card[data-mode="toku"] .nb-res-cmp {
+  display: none;
+}
+
+.nb-res-card[data-mode="toku"] .nb-res-main {
+  grid-template-areas: "acc legend";
+}
+
+.nb-res-card[data-mode="toku"] .nb-res-legend {
+  flex-direction: column;
+  font-size: calc(var(--kg-u) * 24);
+}
+
+/* なおしの一覧（小5。shared/naoshi.js）：右の列に */
+.nb-res-nao {
+  display: none;
+  grid-area: nao;
+  align-self: stretch;
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.nb-res-nao.nb-on {
+  display: block;
+}
+
+.nb-res-card[data-nao="1"] .nb-res-main {
+  grid-template-columns: max-content max-content minmax(0, calc(var(--kg-u) * 330));
+  grid-template-areas: "alt alt nao" "cmp cmp nao" "acc legend nao";
+  align-content: center;
+  column-gap: calc(var(--kg-u) * 12);
+}
+
+.nb-res-card[data-nao="1"][data-mode="toku"] .nb-res-main {
+  grid-template-areas: "acc acc nao" "legend legend nao";
+}
+
+.nb-res-card[data-nao="1"] .nb-acc {
+  width: calc(var(--kg-u) * 112);
+  height: calc(var(--kg-u) * 112);
+}
+
+.nb-res-card[data-nao="1"] .nb-acc b {
+  font-size: calc(var(--kg-u) * 36);
+}
+
+.nb-res-card[data-nao="1"] .nb-acc small {
+  font-size: calc(var(--kg-u) * 13.5);
+}
+
+.nb-res-card[data-nao="1"] .nb-res-alt,
+.nb-res-card[data-nao="1"] .nb-res-cmp,
+.nb-res-card[data-nao="1"][data-mode="toku"] .nb-acc,
+.nb-res-card[data-nao="1"][data-mode="toku"] .nb-res-legend {
+  justify-self: center;
+}
+
+.nb-res-card[data-nao="1"] .nb-res-legend {
+  flex-direction: column;
+  font-size: calc(var(--kg-u) * 15.5);
+}
+
+.nb-res-card[data-nao="1"] .nb-res-head b {
+  font-size: calc(var(--kg-u) * 42);
+}
+
+.nb-res-card[data-nao="1"] .nb-res-alt b {
+  font-size: calc(var(--kg-u) * 60);
+}
+
+.nb-res-card[data-nao="1"] .nb-res-mini {
+  font-size: calc(var(--kg-u) * 18);
+}
+
+.nb-res-nao .kg-naoshi {
+  --kg-naoshi-bg: rgba(10, 14, 60, 0.5);
+  --kg-naoshi-title: #ffe78f;
+  --kg-naoshi-size: calc(var(--kg-u) * 18);
+  padding: 0.2em 0.7em 0.25em;
+  text-align: left;
+}
+
+.nb-res-nao .kg-naoshi-row {
+  min-height: 1.55em;
+}
+
+/* 背の低い画面（Safari のタブバーあり） */
+@media (max-height: 740px) {
+  .nb-res-card {
+    margin-top: calc(var(--kg-u) * 40);
+    padding: calc(var(--kg-u) * 6) calc(var(--kg-u) * 18) calc(var(--kg-u) * 9);
+  }
+
+  .nb-res-head b {
+    font-size: calc(var(--kg-u) * 44);
+  }
+
+  .nb-res-card[data-nao="0"] .nb-acc {
+    width: calc(var(--kg-u) * 152);
+    height: calc(var(--kg-u) * 152);
+  }
+
+  .nb-res-alt b {
+    font-size: calc(var(--kg-u) * 60);
+  }
+}
+
+@media (max-height: 740px) {
+  .nb-res-card[data-nao="1"] .nb-res-mini {
+    display: none;
+  }
+
+  .nb-res-nao .kg-naoshi {
+    --kg-naoshi-size: calc(var(--kg-u) * 16);
+  }
+
+  .nb-res-card[data-nao="1"] .nb-acc {
+    width: calc(var(--kg-u) * 96);
+    height: calc(var(--kg-u) * 96);
+  }
+
+  .nb-res-low .nb-res-goal {
+    min-height: calc(var(--kg-u) * 54);
+    margin-bottom: calc(var(--kg-u) * 9);
+    font-size: calc(var(--kg-u) * 24);
+  }
+
+  .nb-res-low .nb-res-goal .nb-ico {
+    height: calc(var(--kg-u) * 48) !important;
+  }
+
+  .nb-res-low .nb-again {
+    height: calc(var(--kg-u) * 82);
+  }
+}
+
+/* つぎの めあて（1つだけ） → 「もう1回！」 */
+.nb-res-low {
+  position: absolute;
+  left: calc(var(--kg-u) * 24);
+  bottom: calc(96px + max(76px, var(--kg-u) * 75) + var(--kg-u) * 16 + var(--kg-safe-b));
+  width: calc(100% - var(--kg-u) * 286);
+}
+
+.nb-app[data-side="left"] .nb-res-low {
+  left: auto;
+  right: calc(var(--kg-u) * 24);
+}
+
+.nb-res-goal {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--kg-u) * 12);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  min-height: calc(var(--kg-u) * 62);
+  margin-bottom: calc(var(--kg-u) * 12);
+  padding: calc(var(--kg-u) * 4) calc(var(--kg-u) * 20) calc(var(--kg-u) * 5) calc(var(--kg-u) * 10);
+  border-radius: calc(var(--kg-u) * 22);
+  font-size: calc(var(--kg-u) * 27);
+  line-height: 1.22;
+  white-space: nowrap;
+  color: #ffe78f;
+  background: rgba(30, 38, 110, 0.9);
+}
+
+.nb-res-goal:empty {
+  display: none;
+}
+
+.nb-res-goal small,
+.nb-res-goal b {
+  display: block;
+  font-weight: normal;
+}
+
+.nb-res-goal small {
+  font-size: 0.68em;
+  color: #ffffff;
+}
+
+.nb-res-goal .nb-ico {
+  width: calc(var(--kg-u) * 58) !important;
+  height: calc(var(--kg-u) * 58) !important;
+}
+
+.nb-res-goal .nb-zonepic {
+  width: calc(var(--kg-u) * 76) !important;
+  border-radius: calc(var(--kg-u) * 10);
+}
+
+.nb-again {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: calc(var(--kg-u) * 420);
+  height: calc(var(--kg-u) * 92);
+  padding: 0 0 calc(var(--kg-u) * 4);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 30);
+  font-family: var(--kg-font);
+  white-space: nowrap;
+  color: #6a3a00;
+  background: linear-gradient(180deg, #fff6b8 0%, #ffd84a 48%, #ffb92e 100%);
+  box-shadow: 0 8px 0 #b06a0a, 0 0 0 5px #ffffff, 0 12px calc(var(--kg-u) * 26) rgba(255, 214, 92, 0.75), inset 0 3px 0 rgba(255, 255, 255, 0.9);
+  pointer-events: auto;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-again b {
+  font-family: var(--kg-font-pop);
+  font-size: calc(var(--kg-u) * 45);
+  font-weight: normal;
+  line-height: 1.1;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.7);
+}
+
+.nb-again small {
+  font-size: calc(var(--kg-u) * 16);
+  opacity: 0.86;
+}
+
+.nb-again.kg-pressed {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 #b06a0a, 0 0 0 5px #ffffff, inset 0 3px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* なおす（小2）：つぎの道のボタンの となりに、小さく */
+.nb-fix {
+  position: absolute;
+  left: calc(var(--kg-u) * 304);
+  bottom: calc(96px + var(--kg-safe-b));
+  display: none;
+  min-width: calc(var(--kg-u) * 84);
+  min-height: 76px;
+  padding: 0 calc(var(--kg-u) * 8);
+  border: 0;
+  border-radius: calc(var(--kg-u) * 18);
+  font-family: var(--kg-font);
+  font-size: calc(var(--kg-u) * 20);
+  line-height: 1.25;
+  white-space: pre;
+  color: #0f4a3a;
+  background: linear-gradient(180deg, #e2fff0 0%, #a6f0cc 100%);
+  box-shadow: 0 5px 0 rgba(20, 110, 80, 0.7), inset 0 2px 0 rgba(255, 255, 255, 0.9);
+  pointer-events: auto;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.nb-app[data-side="left"] .nb-fix {
+  left: auto;
+  right: calc(var(--kg-u) * 304);
+}
+
+.nb-fix.nb-on {
+  display: block;
+}
+
+.nb-fix.kg-pressed {
+  transform: translateY(3px);
+}
+
+/* ぜんぶ なおした：もう押せない（平らな札） */
+.nb-fix.nb-done {
+  color: #ffe78f;
+  background: rgba(30, 38, 110, 0.86);
+  box-shadow: none;
+}
+
+/* 結果の画面では、押す所を しぼる：遊び方は待機の画面で。小2は とっくん・タイムアタックも（5つまで） */
+.nb-app[data-scene="result"] .nb-play.nb-on,
+.nb-app[data-scene="result"][data-grade="lo"] .nb-dockbtn[data-kg-act="toku"],
+.nb-app[data-scene="result"][data-grade="lo"] .nb-dockbtn[data-kg-act="drills"] {
+  display: none !important;
+}
+
+.nb-app[data-scene="result"][data-first="1"] #btnWay,
+.nb-app[data-scene="result"][data-first="1"] .nb-mini-new {
+  display: none;
+}
+
+/* 部品（タイムアタックの結果・本番の結果のカードでも使う） */
+.nb-drillend .nb-res-card,
+.nb-honban .nb-res-card {
+  margin: 0;
+}
+
+.nb-drillend .nb-res-alt {
+  width: max-content;
+  margin: 0 auto;
+}
+
+.nb-res-label {
+  font-size: calc(var(--kg-u) * 21);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .nb-res-ghost {
@@ -142,197 +588,6 @@
   color: rgba(255, 255, 255, 0.7);
 }
 
-/* 正解の数と、さいこうと くらべた話：小さく1行 */
-.nb-res-line {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: calc(var(--kg-u) * 3);
-  font-size: calc(var(--kg-u) * 20);
-  line-height: 1.3;
-  white-space: nowrap;
-  color: #ffffff;
-}
-
-.nb-res-line span:empty {
-  display: none;
-}
-
-.nb-res-cmp {
-  font-size: 0.86em;
-  color: rgba(255, 255, 255, 0.66);
-}
-
-.nb-res-cmp[data-kind="near"],
-.nb-res-cmp[data-kind="nearDay"] {
-  color: #ffe78f;
-}
-
-/* なおし（shared/naoshi.js の一覧）。押せるのは「なおす」だけ */
-.nb-res-nao {
-  display: none;
-  margin-top: calc(var(--kg-u) * 9);
-  pointer-events: auto;
-}
-
-.nb-res-nao.nb-on {
-  display: block;
-}
-
-.nb-res-nao .kg-naoshi {
-  --kg-naoshi-bg: rgba(10, 14, 60, 0.5);
-  --kg-naoshi-title: #ffe78f;
-  --kg-naoshi-size: calc(var(--kg-u) * 19);
-  padding: 0.3em 0.7em 0.35em;
-  text-align: left;
-}
-
-.nb-res-nao .kg-naoshi-row {
-  min-height: 1.62em;
-}
-
-.nb-res-goal {
-  margin-top: calc(var(--kg-u) * 9);
-  font-size: calc(var(--kg-u) * 20);
-  white-space: nowrap;
-  color: #ffe78f;
-}
-
-.nb-res-goal:empty {
-  display: none;
-}
-
-/* 主役の1つ（news.js の head）：カードのいちばん上に、いちばん大きく。はなれて見ても分かる大きさ */
-.nb-res-head {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  gap: calc(var(--kg-u) * 10);
-  margin: 0 auto calc(var(--kg-u) * 4);
-  color: #ffffff;
-}
-
-.nb-res-head.nb-on {
-  display: flex;
-}
-
-.nb-res-headtx {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  font-size: calc(var(--kg-u) * 24);      /* 中の字は、ぜんぶ これの倍数（長い知らせは、ここを縮めて入れる。ui.js の fitHead） */
-  line-height: 1.15;
-  white-space: nowrap;
-}
-
-.nb-res-headtx small {
-  font-size: 1em;
-  color: #ffffff;
-}
-
-.nb-res-headtx small:empty {
-  display: none;
-}
-
-.nb-res-headtx b {
-  font-family: var(--kg-font-pop);
-  font-size: 1.95em;
-  font-weight: normal;
-}
-
-.nb-res-headpic {
-  display: flex;
-  flex: none;
-}
-
-.nb-res-headpic:empty {
-  display: none;
-}
-
-.nb-res-headpic .nb-ico {
-  width: calc(var(--kg-u) * 52) !important;
-  height: calc(var(--kg-u) * 52) !important;
-}
-
-.nb-res-headpic .nb-ring {
-  width: calc(var(--kg-u) * 94) !important;
-  height: calc(var(--kg-u) * 94) !important;
-  animation: nb-ringturn 9s linear infinite;
-}
-
-@keyframes nb-ringturn {
-  to { transform: rotate(360deg); }
-}
-
-.nb-res-headpic .nb-medal {
-  width: calc(var(--kg-u) * 46);
-  height: calc(var(--kg-u) * 46);
-  margin: 0;
-}
-
-.nb-res-head b {
-  color: #ffe066;
-  text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65), 0 0 calc(var(--kg-u) * 18) rgba(255, 220, 110, 0.5);
-}
-
-/* はじめて とけた・こんどは せいかい：その計算を 大きく見せる */
-.nb-res-head[data-kind="first"] b,
-.nb-res-head[data-kind="again"] b {
-  font-size: 1.32em;
-}
-
-.nb-res-head[data-kind="first"] small,
-.nb-res-head[data-kind="again"] small {
-  font-size: 1.4em;
-}
-
-/* できるようになった話は緑、正解の数・とっくんは白 */
-.nb-res-head[data-kind="clear"] b,
-.nb-res-head[data-kind="first"] b,
-.nb-res-head[data-kind="again"] b,
-.nb-res-head[data-kind="up"] b,
-.nb-res-head[data-kind="grew"] b {
-  color: #9dffd0;
-  text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65);
-}
-
-.nb-res-head[data-kind="solved"] b,
-.nb-res-head[data-kind="toku"] b {
-  color: #ffffff;
-  text-shadow: 0 3px 0 rgba(12, 18, 70, 0.65);
-}
-
-/* 会えた なかま：白いカードにして、押せる（図鑑へ） */
-.nb-res-head.nb-press {
-  width: max-content;
-  min-height: 72px;
-  margin-bottom: calc(var(--kg-u) * 8);
-  padding: calc(var(--kg-u) * 2) calc(var(--kg-u) * 22) calc(var(--kg-u) * 4) calc(var(--kg-u) * 12);
-  border-radius: calc(var(--kg-u) * 24);
-  background: linear-gradient(180deg, #ffffff 0%, #fff3c4 100%);
-  box-shadow: 0 5px 0 rgba(168, 112, 12, 0.6), 0 0 calc(var(--kg-u) * 20) rgba(255, 220, 110, 0.7);
-  pointer-events: auto;
-}
-
-.nb-res-head.nb-press .nb-ico {
-  width: calc(var(--kg-u) * 68) !important;
-  height: calc(var(--kg-u) * 68) !important;
-}
-
-.nb-res-head.nb-press small {
-  color: #7a4300;
-}
-
-.nb-res-head.nb-press b {
-  color: var(--nb-ink);
-  text-shadow: none;
-}
-
-.nb-res-head.nb-press.kg-pressed {
-  transform: translateY(4px);
-  box-shadow: 0 1px 0 rgba(168, 112, 12, 0.6);
-}
-
 .nb-res-near {
   margin-top: calc(var(--kg-u) * 8);
   font-size: calc(var(--kg-u) * 20);
@@ -341,6 +596,28 @@
 
 .nb-res-near:empty {
   display: none;
+}
+
+/* 小さな部品：全問正解の金の輪（待機の めあて） */
+.nb-ring {
+  animation: nb-ringturn 9s linear infinite;
+}
+
+@keyframes nb-ringturn {
+  to { transform: rotate(360deg); }
+}
+
+/* タイムアタックの結果のカードの場所 */
+.nb-drillend {
+  left: calc(var(--kg-u) * 58);
+  top: calc(var(--kg-u) * 60);
+  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 280);
+  min-width: calc(var(--kg-u) * 324);
+  height: auto;
+}
+
+.nb-app[data-side="left"] .nb-drillend {
+  right: calc(var(--kg-u) * 58);
 }
 
 /* メダルの丸（ブロンズ・シルバー・ゴールド）。色だけで見せる（絵文字は使わない） */
@@ -407,86 +684,6 @@
   margin: 0 0 0 0.25em;
 }
 
-/* カードの下の札：なかまになった子・図鑑に ふえたもの。白くて影がある＝押せる。押すと その場所へ */
-.nb-tag {
-  display: none;
-  align-items: center;
-  gap: calc(var(--kg-u) * 8);
-  width: max-content;
-  min-height: 64px;
-  max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 262);      /* キャラクターの足場の手前まで（空の幅 − 左のあき − キャラクターの列） */
-  box-sizing: border-box;
-  margin-top: calc(var(--kg-u) * 12);
-  padding: calc(var(--kg-u) * 5) calc(var(--kg-u) * 12) calc(var(--kg-u) * 5) calc(var(--kg-u) * 6);
-  border: 0;
-  border-radius: calc(var(--kg-u) * 18);
-  font-family: var(--kg-font);
-  font-size: calc(var(--kg-u) * 18);
-  line-height: 1.25;
-  text-align: left;
-  white-space: pre-line;
-  word-break: keep-all;
-  color: var(--nb-ink);
-  background: linear-gradient(180deg, #ffffff 0%, #e6ecff 100%);
-  box-shadow: 0 5px 0 rgba(39, 51, 110, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.9);
-  pointer-events: auto;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.nb-tag.nb-on {
-  display: flex;
-}
-
-.nb-tag.kg-pressed {
-  transform: translateY(4px);
-  box-shadow: 0 1px 0 rgba(39, 51, 110, 0.45), 0 0 0 3px rgba(255, 255, 255, 0.8);
-}
-
-.nb-tag.nb-friend {
-  font-size: calc(var(--kg-u) * 21);
-  background: linear-gradient(180deg, #fffdf0 0%, #ffe38a 100%);
-  box-shadow: 0 5px 0 rgba(168, 112, 12, 0.6), 0 0 calc(var(--kg-u) * 20) rgba(255, 220, 110, 0.8);
-}
-
-.nb-tag.nb-friend .nb-ico {
-  width: calc(var(--kg-u) * 58) !important;
-  height: calc(var(--kg-u) * 58) !important;
-}
-
-.nb-tag-pics {
-  display: flex;
-  flex: none;
-}
-
-.nb-tag .nb-ico {
-  width: calc(var(--kg-u) * 42) !important;
-  height: calc(var(--kg-u) * 42) !important;
-}
-
-.nb-tag .nb-con {
-  width: calc(var(--kg-u) * 62) !important;
-  height: calc(var(--kg-u) * 48) !important;
-  border-radius: calc(var(--kg-u) * 13);
-}
-
-/* 押すと先がある、の印（右向きの三角） */
-.nb-tag-go {
-  flex: none;
-  width: 0;
-  height: 0;
-  margin-left: calc(var(--kg-u) * 2);
-  border-left: 10px solid #7d8bd0;
-  border-top: 8px solid transparent;
-  border-bottom: 8px solid transparent;
-}
-
-@media (max-width: 1100px) {
-  .nb-tag {
-    max-width: calc(59vw - var(--kg-u) * 58 - var(--kg-u) * 250);
-  }
-}
-
 /* ---------------------------------------------------------------- なおしの画面（shared/naoshi.js）：空の色と、左に立つ子 */
 .kg-nao {
   --kg-nao-bg: linear-gradient(180deg, #1c2468 0%, #3b3f9e 55%, #7a62c4 100%);
@@ -532,4 +729,135 @@
 .kg-nao[data-side="left"] .nb-nao-chara {
   left: auto;
   right: 3%;
+}
+
+/* ---------------------------------------------------------------- 「本番 10問」の結果（小5）：主役は 一発で合った数 */
+.nb-app[data-scene="drillend"] .nb-honban.nb-on {
+  display: block;
+}
+
+.nb-honban {
+  left: calc(var(--kg-u) * 92);
+  top: calc(var(--kg-u) * 20);
+  width: calc(100% - var(--nb-side-w) - var(--kg-u) * 112);
+  height: auto;
+  pointer-events: auto;
+}
+
+.nb-app[data-side="left"] .nb-honban {
+  right: calc(var(--kg-u) * 92);
+}
+
+.nb-honban .nb-res-card {
+  width: 100%;
+  max-width: none;
+  max-height: calc(var(--kg-vh) - var(--kg-u) * 190);
+  overflow: hidden;
+}
+
+.nb-hbhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.35em;
+  font-size: calc(var(--kg-u) * 24);
+}
+
+.nb-hbhead b {
+  font-family: 'KG Impact', var(--kg-font);
+  font-size: calc(var(--kg-u) * 96);
+  font-weight: normal;
+  line-height: 1;
+  color: #ffe066;
+}
+
+.nb-hbhead em {
+  margin-left: 0.6em;
+  font-size: 0.78em;
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.nb-hbday {
+  font-size: calc(var(--kg-u) * 27);
+  color: #ffe066;
+}
+
+.nb-hbday:empty {
+  display: none;
+}
+
+.nb-hbline {
+  min-height: 1.4em;
+  font-size: calc(var(--kg-u) * 21);
+  color: #bfffd9;
+}
+
+.nb-hblist {
+  margin: calc(var(--kg-u) * 6) 0;
+}
+
+.nb-hbrow {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: calc(var(--kg-u) * 50);
+  padding: 0 calc(var(--kg-u) * 12);
+  border-radius: calc(var(--kg-u) * 12);
+  font-size: calc(var(--kg-u) * 25);
+  white-space: nowrap;
+}
+
+.nb-hbrow:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.nb-hbrow i {
+  margin-left: auto;
+  font-size: 0.72em;
+  font-style: normal;
+  color: #ffc6d4;
+}
+
+.nb-hbans {
+  min-width: 2.6em;
+  text-align: center;
+  color: #9dff8a;
+}
+
+.nb-hblist.nb-many .nb-hbrow {
+  min-height: calc(var(--kg-u) * 38);
+  font-size: calc(var(--kg-u) * 20);
+}
+
+.nb-hbacts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--kg-u) * 16);
+}
+
+.nb-hbacts .kg-btn {
+  min-height: 60px;
+  font-size: calc(var(--kg-u) * 25);
+}
+
+.nb-hbdone {
+  font-size: calc(var(--kg-u) * 25);
+  color: #ffe066;
+}
+
+.nb-hbrow {
+  --kg-eq-typed-ink: #ff9db4;
+}
+
+/* 本番の結果では、答えて始めるのではなく「もう1回」のボタンで（吹き出しは出さない） */
+.nb-app[data-blind="1"][data-scene="drillend"] .nb-balloon {
+  display: none;
+}
+
+/* 九九の表から来たとき：「ひょうに もどる」は、いつもの大きさのボタンに2行で（ほかの入口の場所を動かさない） */
+.nb-app[data-back="table"] .nb-dockbtn[data-kg-act="quit"] {
+  white-space: normal;
+  line-height: 1.15;
 }

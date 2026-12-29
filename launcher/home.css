@@ -102,8 +102,12 @@
   transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.6), box-shadow 0.14s ease-out;
 }
 
+.lc-home[data-kid="big"] {
+  gap: calc(var(--u) * 11);
+}
+
 .lc-home[data-kid="big"] .lc-game {
-  height: calc(var(--u) * 396);
+  height: calc(var(--u) * 336);
 }
 
 .lc-game::after {
@@ -351,56 +355,219 @@
   50% { transform: scale(1.08); }
 }
 
-.lc-quick {
+/* 小5：じっくり特訓（左・6つ）と 力だめし（右・本番とタイムアタック）。金色は「今日のおすすめ」の1つだけ */
+.lc-tk {
   display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 9);
+  gap: calc(var(--u) * 12);
   width: calc(var(--u) * 944);
   margin-top: calc(var(--u) * -4);
-  padding: calc(var(--u) * 8) calc(var(--u) * 12) calc(var(--u) * 8) calc(var(--u) * 20);
+}
+
+.lc-tk-l,
+.lc-tk-r {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 9);
+  padding: calc(var(--u) * 8) calc(var(--u) * 14) calc(var(--u) * 13);
   border-radius: calc(var(--u) * 26);
-  background: rgba(8, 10, 52, 0.62);
+  background: rgba(8, 10, 52, 0.66);
   box-shadow: inset 0 0 0 calc(var(--u) * 2) rgba(150, 170, 255, 0.35);
 }
 
-.lc-quick-t {
-  flex: none;
-  margin-right: calc(var(--u) * 6);
+.lc-tk-l {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lc-tk-r {
+  flex: 0 0 calc(var(--u) * 232);
+}
+
+.lc-tk-h {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  height: calc(var(--u) * 32);
   font-family: var(--kg-font-pop);
-  font-size: calc(var(--u) * 24);
-  color: #cfe0ff;
+  font-size: calc(var(--u) * 23);
+  color: #e6edff;
   white-space: nowrap;
 }
 
-.lc-q {
-  flex: 1 1 auto;
+.lc-tk-h b {
+  font-weight: normal;
+}
+
+.lc-tk-free {
+  padding: 0.1em 0.8em 0.16em;
+  border-radius: 999px;
+  font-family: var(--kg-font);
+  font-size: calc(var(--u) * 18);
+  font-size: max(15px, calc(var(--u) * 18));
+  color: #0d3a2c;
+  background: linear-gradient(180deg, #d9ffe6, #8fe3b4);
+}
+
+/* 特訓した日のスタンプ（10こで1枚） */
+.lc-tk-card {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  margin-left: auto;
+  font-family: var(--kg-font);
+}
+
+.lc-tk-card span {
+  margin-right: calc(var(--u) * 4);
+  font-size: 14px;
+  font-size: max(14px, calc(var(--u) * 14.5));
+  color: rgba(214, 224, 255, 0.92);
+}
+
+.lc-tk-card i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--u) * 21);
+  height: calc(var(--u) * 21);
+  border-radius: 50%;
+  overflow: hidden;
+  font-style: normal;
+  font-size: 0;
+  box-shadow: inset 0 0 0 calc(var(--u) * 1.6) rgba(170, 190, 255, 0.5);
+}
+
+.lc-tk-card i.lc-on {
+  box-shadow: none;
+  background: radial-gradient(circle, #ff8fa8 0, #f0445e 70%);
+}
+
+.lc-tk-card i.lc-on::after {
+  content: '';
+  width: 68%;
+  height: 68%;
+  background: #fff;
+  -webkit-clip-path: polygon(50% 2%, 62% 35%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 35%);
+  clip-path: polygon(50% 2%, 62% 35%, 98% 36%, 69% 58%, 80% 93%, 50% 72%, 20% 93%, 31% 58%, 2% 36%, 38% 35%);
+}
+
+.lc-tk-card i.lc-now {
+  box-shadow: 0 0 0 calc(var(--u) * 2.5) #ffe48a;
+}
+
+.lc-tk-g {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(var(--u) * 13) calc(var(--u) * 9);
+}
+
+.lc-tk-b,
+.lc-tk-t {
+  position: relative;
+  display: flex;
+  align-items: center;
   min-width: 88px;
   height: calc(var(--u) * 60);
-  min-height: 60px;
-  padding: 0 calc(var(--u) * 10) calc(var(--u) * 3);
+  min-height: 56px;
+  margin: 0;
   border: 0;
   border-radius: calc(var(--u) * 18);
   font: inherit;
-  font-size: calc(var(--u) * 21);
   color: #ffffff;
   white-space: nowrap;
-  background: linear-gradient(180deg, #5a7cf0, #3a51c4);
-  box-shadow: 0 calc(var(--u) * 4) 0 #202f86, inset 0 2px 0 rgba(255, 255, 255, 0.35);
   cursor: pointer;
   outline: none;
   -webkit-appearance: none;
   appearance: none;
 }
 
-.lc-q.lc-q-ta {
-  margin-left: calc(var(--u) * 10);
-  color: #5a2a00;
-  background: linear-gradient(180deg, #ffe48a, #ffb52e);
-  box-shadow: 0 calc(var(--u) * 4) 0 #b56a08, inset 0 2px 0 rgba(255, 255, 255, 0.6);
+.lc-tk-b {
+  justify-content: space-between;
+  padding: 0 calc(var(--u) * 12) calc(var(--u) * 3) calc(var(--u) * 16);
+  background: linear-gradient(180deg, #5a7cf0, #3a51c4);
+  box-shadow: 0 calc(var(--u) * 5) 0 #202f86, inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 
-.lc-q.kg-pressed {
-  transform: translateY(calc(var(--u) * 3));
+.lc-tk-b b {
+  font-weight: normal;
+  font-size: calc(var(--u) * 25);
+}
+
+.lc-tk-b small {
+  flex: none;
+  padding: 0.16em 0.7em 0.22em;
+  border-radius: 999px;
+  font-size: 14px;
+  font-size: max(14px, calc(var(--u) * 15));
+}
+
+.lc-tk-weak {
+  color: #ffffff;
+  background: #f0445e;
+}
+
+.lc-tk-did {
+  color: #0d3a2c;
+  background: #a8ecc4;
+}
+
+.lc-tk-b.lc-did {
+  background: linear-gradient(180deg, #4764c8, #30439f);
+}
+
+.lc-tk-b.lc-rec {
+  color: #5a2a00;
+  background: linear-gradient(180deg, #ffe48a, #ffb52e);
+  box-shadow: 0 calc(var(--u) * 5) 0 #b56a08, 0 0 calc(var(--u) * 14) rgba(255, 214, 92, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.6);
+}
+
+.lc-tk-b em {
+  position: absolute;
+  left: calc(var(--u) * 12);
+  top: calc(var(--u) * -10);
+  padding: 0.06em 0.75em 0.12em;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 13px;
+  font-size: max(13px, calc(var(--u) * 13.5));
+  line-height: 1.35;
+  color: #ffffff;
+  background: #d2560a;
+}
+
+.lc-tk-b.lc-rec b {
+  padding-top: calc(var(--u) * 5);
+}
+
+.lc-tk-t {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 calc(var(--u) * 16) calc(var(--u) * 3);
+  background: linear-gradient(180deg, #2f3a8c, #1f2768);
+  box-shadow: 0 calc(var(--u) * 5) 0 #10153f, inset 0 0 0 calc(var(--u) * 2) rgba(150, 190, 255, 0.55);
+}
+
+.lc-tk-t + .lc-tk-t {
+  margin-top: calc(var(--u) * 4);
+}
+
+.lc-tk-t b {
+  font-weight: normal;
+  font-size: calc(var(--u) * 22);
+  line-height: 1.2;
+}
+
+.lc-tk-t small {
+  font-size: 13px;
+  font-size: max(13px, calc(var(--u) * 13.5));
+  line-height: 1.25;
+  color: #bcd0ff;
+}
+
+.lc-tk-b.kg-pressed,
+.lc-tk-t.kg-pressed {
+  transform: translateY(calc(var(--u) * 4));
   filter: brightness(1.12);
 }
 

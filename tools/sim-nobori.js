@@ -2,7 +2,7 @@
 'use strict';
 /*
  * ほしのぼりの早回し。本物の nobori/tune.js・ways.js・flow.js・meta.js・game.js・thrill.js・frame.js と shared/（learn・pad・help・naoshi）を、
- * DOM なし・時間を早回しで動かす（高さ・時計・くさり・延長・はらはらの調整用。絵と音は空の受け皿に流す）。子どもの役は tools/playtest/lib/personas.js
+ * DOM なし・時間を早回しで動かす（高さ・倍率・時計・分かれ道・くさり・延長の調整用。絵と音は空の受け皿に流す）。子どもの役は tools/playtest/lib/personas.js
  * （ボットと同じ定義）。最後はかならず本物のボット（tools/playtest/run.js）で確かめること。
  *
  *   node tools/sim-nobori.js                              4つの役 × 乱数3つ × 21 プレイ（7日）。同じ速さの子（--steady）と、毎回 3% ずつ速くなる子（--improve 0.03）で、合格基準を判定する
@@ -10,6 +10,9 @@
  *   node tools/sim-nobori.js --persona yuki --dump /tmp/yuki.txt --plays 3    出題を1問1行で書き出す（くさりが つながっているか・星・時計を目で読む用）
  *   node tools/sim-nobori.js --persona aoi -v --plays 1                       1プレイのイベントを時刻順に表示
  *   node tools/sim-nobori.js --persona yuki --toku pi --plays 3               とっくん（時計なし 15 問）
+ *   node tools/sim-nobori.js --persona yuki_slow --play jiku --plays 6        じっくり（時計なし 15 問）。--play auto ＝ ゲームに まかせる（ゆっくりな子は じっくりになる）。省略＝60びょう
+ *   node tools/sim-nobori.js --persona aoi --chara rocket                     いっしょに とぶ子を決める（得意＝tune.js の TRAIT）
+ *   node tools/sim-nobori.js --persona yuki --fork hard                       分かれ道で いつも むずかしいほう（easy | hard | mix。既定は半々）
  *   node tools/sim-nobori.js --persona aoi --copy --plays 3                   わざと まちがえて、出た答えを写すだけの子（高さが出ないことの確認）
  *   node tools/sim-nobori.js --persona aoi --seeded 21     tools/seed-profile.js の「3週間遊んだ子」の学習記録から始める
  *   node tools/sim-nobori.js --set OVER_SHRINK=0.92        tune.js の値を差しかえて回す（何個でも）
@@ -18,15 +21,20 @@
  *   --persona 名前[,名前]（既定は aoi,aoi_slow,yuki,yuki_slow）  --plays N（既定 21）  --seeds N / --seed K（既定 3・1）
  *   --steady 同じ速さの子   --improve R 毎回 (1−R) 倍になる子（--steady を含む）  --day-every N（既定 3。0 でずっと同じ日）  --look MS（既定 3500）  --json
  *
- * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと平均が ±10% ほどゆれるので、決めるときは --seeds 20 以上で）:
+ * 合格基準（引数なしのとき判定して、終了コードで返す。乱数が少ないと平均が ±10% ほどゆれるので、決めるときは --seeds 14 以上で）:
+ *   ■ 1歩：×4 のときの ふつうの1歩のまん中が、はじめの3問のまん中の2倍以上／まちがえずに続いている間、10問ごとの1歩のまん中が下がらない（10% まで。問題の重さで ゆれる分）
+ *   ■ 1日目の2回目・3回目の高さのまん中が、1回目の 95% 以上（乱数 40 通り。ふつうに遊んで「やるたびに低くなる」にならない）
+ *   ■ 一度入った空の境目より下へ、1m も落ちない／考えている間は、時計が THINK_AT 倍より先へ進まない
  *   同じ速さの子：1日目の平均と 5〜7 日目の平均の差が ±15% 以内／速くなる子：+4% 以上の右上がり／
- *   はじめの3問で、だれでも雲の上（段1）。1問目で 40m 以上／前の答えとつながる問題が 8割以上（きのう落とした問題を出す回をのぞく）／
- *   重い問題の途中で時計が動きださない（動いたら 0 でない）／実時間の中央 85〜130 秒・90% が 165 秒以内／
- *   いきおいが、まちがえていないのに減った回数 0／延長：遅い子でも中央 2 問以上・とても速い子（fast）は 30 問に届く回がある／
- *   同じくらいの速さ（1問の秒数の差 10% 以内）の2回をくらべて、まちがいのある回が 全問正解の回より上に来た割合 25% 以下（問題の重さが回ごとにちがうので 0 にはならない）／
+ *   はじめの3問で、だれでも雲の上（段1）。1問目で 12m 以上／前の答えとつながる問題が 8割以上・小2は 78% 以上（弱点3問の約束を先に守る。分かれ道のむずかしいほう・新しい くさりもふくめて）／
+ *   重い問題の途中で時計が動きださない／実時間の中央 85〜165 秒・90% が 195 秒以内（考えている間は時計が止まるので、前より長い）／
+ *   倍率が、まちがえていないのに下がった回数 0／延長：遅い子でも中央 2 問以上・持ち時間が 1.5 秒を切らない・とても速い子（fast）は 30 問に届く回がある／
+ *   同じくらいの速さ（1問の秒数の差 10% 以内）の2回をくらべて、まちがいのある回が 全問正解の回より上に来た割合 25% 以下／
+ *   弱点は1回に平均3問以上・小5は 受験の5つの型（通分・約分・逆算・3.14・くふう）が 下から1割の回でも2問以上／
  *   写すだけの子の高さは 30m 以下／3連続で同じ道にならない・小2は 2回目から まち を通らない
  *
- * 見出しの意味: 高度 m／問・ミス／延長の問数／実時間／星（重い問題・じっくり）で時計が止まっていた秒／助けの文で止まっていた秒／くさり（つながった割合）／はらはら（ズ=ずり落ち ギ=ギリギリ よ=よけた）
+ * 見出しの意味: 高度 m／問・ミス／延長の問数／実時間／時計（動いた秒）／重い問題で止まっていた秒／考え中で止まっていた秒／分かれ道（むずかしいほうを選んだ数）と迷った秒／くさり（つながった割合）／
+ *               はらはら（ズ=ずり落ち よ=よけた 大=大ジャンプ か=星のかけら）／炎＝本気度（↑＝この回で上がった）
  */
 const path = require('path');
 const fs = require('fs');
@@ -70,7 +78,7 @@ function runOne(o) {
   const NB = (globalThis.NB = globalThis.NB || {});
   const sink = (own) => new Proxy(own || {}, { get: (t, k) => (own && k in own ? own[k] : k === 'landNote' ? () => 79 : k === 'beatPhase' ? () => null : k === 'view' ? () => null : quiet) });
   NB.Sfx = sink(); NB.Render = sink();
-  ['tune.js', 'text.js', 'fx.js', 'ways.js', 'stardata.js', 'stars.js', 'flow.js', 'toku.js', 'collect.js', 'meta.js', 'news.js', 'game.js', 'thrill.js', 'frame.js'].forEach((f) => {
+  ['tune.js', 'text.js', 'fx.js', 'artdeco.js', 'ways.js', 'stardata.js', 'stars.js', 'flow.js', 'toku.js', 'collect.js', 'meta.js', 'news.js', 'game.js', 'thrill.js', 'frame.js'].forEach((f) => {
     const file = path.join(ROOT, 'nobori', f);
     if (fs.existsSync(file)) require(file);
   });
@@ -92,20 +100,22 @@ function runOne(o) {
   // ---- プロフィール（まっさら、または「何日か遊んだ子」）
   Store._useStorage(Store._memoryStorage());
   if (o.seeded > 0) {
-    require(path.join(ROOT, 'tools/seed-profile.js')).build({ kid: who, days: o.seeded, end: Date.now() - 20 * 3600000, seed: o.seed, quiet: true });
+    require(path.join(ROOT, 'tools/seed-profile.js')).build({ kid: who, days: o.seeded, end: Date.now() - 20 * 3600000, seed: o.seed, pace: /_slow$/.test(o.persona) ? 'slow' : 'normal', quiet: true });
     Store._forgetCache();
   }
   const profile = Store.load(who);
   if (o.seeded > 0 && profile.games && profile.games.nobori && o.keepSave !== true) delete profile.games.nobori;   // ゲームの保存はまっさら（学習の記録だけ持ち越す）
   // 助けの段（考え方 → 1けた → 答え）は本物の KG.Help を、絵なしで回す
-  NB.UI = sink({ help: KG.Help.create({ grade: profile.grade, onChange: (lv, info) => G.onHelp(lv, info) }) });
+  NB.UI = sink({ forkAt: () => [{ id: 'left', kind: 'hard', x: 1, y: 1 }, { id: 'right', kind: 'easy', x: 2, y: 1 }], help: KG.Help.create({ grade: profile.grade, onChange: (lv, info) => G.onHelp(lv, info) }) });
   G.init({ profile, rng });
+  if (o.chara) S.save.chara = o.chara;                   // いっしょに とぶ子（得意のちがいで、高さが 5% より ちがわないかを見る）
   if (o.toku) NB.Toku.pick(S.save, o.toku, Date.now());
+  if (o.play === 'jiku') { S.save.play = 'jiku'; S.save.flights = S.save.flights || 1; } else if (o.play !== 'auto') S.save.play = 'fly';      // 60びょうの記録どうしを くらべる（--play jiku ＝ じっくり、--play auto ＝ ゲームに まかせる）
   G.start();
 
   // ---- 役（ボットと同じ考え方：問題を見て計画 → 1キーずつ押す）
   const isDigit = personas.isDigit;
-  let cur = null, lookUntil = 0, speed = 1, pauses = 0;
+  let cur = null, lookUntil = 0, speed = 1, pauses = 0, forkAt = 0;
   function plan(h) {
     const p = h.problem, sk = L.skill(p.skill);
     const info = { key: p.key, keys: p.keys, tier: p.review ? 'core' : p.tier, targetMs: p.light ? Math.max(600, p.std - 350 * (p.keys.length - 1)) : sk && sk.targetMs > 0 ? sk.targetMs : 0, skillGrade: p.light ? null : sk ? sk.grade : null, revealed: p.revealed };
@@ -122,6 +132,12 @@ function runOne(o) {
       if (!pausedAt) pausedAt = simNow;
       if (simNow - pausedAt > 2500) { pausedAt = 0; pauses++; G.resume(); }
       return;
+    }
+    // 分かれ道：役の迷う時間だけ見てから、雲を押す（--fork hard|easy|mix。既定は半々）
+    if (h.fork) {
+      if (!forkAt) forkAt = simNow + (def.fork ? def.fork.ms[0] + rng() * (def.fork.ms[1] - def.fork.ms[0]) : 1500);
+      if (simNow >= forkAt) { forkAt = 0; G.chooseFork(o.fork === 'hard' || o.fork === 'easy' ? o.fork : rng() < 0.5 ? 'hard' : 'easy'); }
+      cur = null; return;
     }
     if (!h.problem) { cur = null; return; }
     if (h.scene === 'result' && simNow < lookUntil) return;
@@ -161,31 +177,42 @@ function runOne(o) {
   }
 
   // ---- 進める
+  let preRow = null;
   const plays = [], dump = [];
-  let ei = 0, frames = 0, ranks = {}, t0 = 0, playNo = 0, curDump = null, m = null, starOn = null;
-  const newM = () => ({ t1: null, a1: null, n1: null, first: null, gearLoss: 0, starBreak: 0, lastMissAt: -1e9, zones: {}, kinds: {}, hard: 0, light: 0, met: 0 });
+  let ei = 0, frames = 0, ranks = {}, t0 = 0, playNo = 0, curDump = null, m = null, starOn = null, thinkOn = null, thinkClk = 0;
+  const newM = () => ({ t1: null, a1: null, n1: null, first: null, gearLoss: 0, starBreak: 0, thinkBreak: 0, lastMissAt: -1e9, zones: {}, kinds: {}, met: 0, col: [], path: [], skies: [], back: 0, overMin: null, must: 0, weak: {} });
   const maxFrames = 60 * 60 * 9 * o.plays;
   while (plays.length < o.plays && frames < maxFrames) {
     simNow += 1000 / 60; frames++;
     speed = Math.pow(1 - (o.improve || 0), plays.length);
     botStep();
     G.update(1 / 60, simNow);
+    if (m && S.scene === 'play' && S.zones) { m.top = Math.max(m.top || 0, S.alt); const lim = S.zones.sky[NB.Meta.zoneOf(S.zones.sky, m.top)].from; if (S.mode === 'fly' && S.alt < lim - 0.6) m.back = Math.max(m.back, lim - S.alt); if (S.over && !S.final) m.overMin = Math.min(m.overMin == null ? 1e9 : m.overMin, S.over.total); }
     // 重い問題の間に、時計が動いていないか
     if (m && S.scene === 'play' && S.item && S.item.star && !S.final) { if (starOn === S.item) { if (S.clockMs > m.clk + 40) { m.starBreak++; m.clk = S.clockMs; } } else { starOn = S.item; m.clk = S.clockMs; } }
+    // ふだんの時間 × THINK_AT をすぎて考えている間に、時計が進んでいないか（写しが続いている子は のぞく）
+    if (m && S.scene === 'play' && S.item && !S.over && !S.final) {
+      if (thinkOn !== S.item) { thinkOn = S.item; thinkClk = S.clockMs; }
+      else if (S.copyRun < T.COPY_NOSTOP && S.clockMs - thinkClk > Math.max(T.THINK_MIN_MS, S.item.par.usual * T.THINK_AT) + 60) { m.thinkBreak++; thinkClk = 1e12; }
+    }
     for (; ei < S.events.length; ei++) {
       const e = S.events[ei], at = (simNow - t0) / 1000;
-      if (e.type === 'launch') { t0 = simNow; playNo++; m = newM(); curDump = { no: playNo, way: e.way, rows: [], notes: [] }; if (S.item) curDump.rows.push(rowOf(S.item, 0)); }
+      if (e.type === 'launch') { t0 = simNow; playNo++; m = newM(); curDump = { no: playNo, way: e.way, rows: [], notes: [] }; if (preRow) curDump.rows.push(preRow); }      // preRow ＝ 待機・結果に出ていた1問目（答えが1文字だと、launch を読むときには もう2問目が出ている）
+      if (e.type === 'problem' && S.item && S.item.p.key === e.key && S.scene !== 'play') preRow = rowOf(S.item, 0);
       if (!m) continue;
       if (e.type === 'problem' && S.item && S.item.p.key === e.key && S.scene === 'play') { curDump.rows.push(rowOf(S.item, simNow - t0)); m.kinds[e.kind] = (m.kinds[e.kind] || 0) + 1; }
       if (e.type === 'miss') m.lastMissAt = simNow;
-      if (e.type === 'gear' && !e.up && e.why !== 'burn' && simNow - m.lastMissAt > 50) m.gearLoss++;
+      if (e.type === 'gear' && !e.up && simNow - m.lastMissAt > 50) m.gearLoss++;
+      if (e.type === 'sky' || (e.type === 'rush' && e.phase === 'over') || e.type === 'passover') m.skies.push(at);      // 延長は専用の空（5問ごとに色が変わる）
       if (e.type === 'correct') {
         ranks[e.rank || '-'] = (ranks[e.rank || '-'] || 0) + 1;
         if (m.a1 == null) m.a1 = Math.round(S.alt);
+        m.col.push([e.gain, e.mult, e.streak, e.big, e.kind, e.misses, e.help]); m.path.push([Math.round(at * 10) / 10, Math.round(S.alt)]);
+        { const sk = curDump.rows.filter((x) => !x.res)[0]; if (sk && L._.SET.must5[sk.skill]) m.must++; }
         const r = curDump.rows.filter((x) => !x.res)[0]; if (r) r.res = e;
       }
       if (e.type === 'zone') { m.zones[e.zone] = at; if (m.t1 == null) { m.t1 = at; m.n1 = S.stats.n; } }
-      if (/^(gear|spring|rush|zone|slip|crumble|close|dodge|hazard|hazardpass|fever|feverend|pass|star|dashend|final|finisher|streak|perfect|found|help)$/.test(e.type)) curDump.notes.push({ t: simNow - t0, e });
+      if (/^(gear|bigjump|forkjump|forkopen|fork|treasure|clockstop|rush|zone|slip|dodge|hazard|hazardpass|hazardcalm|fever|feverend|pass|star|final|finisher|streak|perfect|found|help|trait|heatup)$/.test(e.type)) curDump.notes.push({ t: simNow - t0, e });
       if (e.type === 'result') {
         const ranked = (ranks.S || 0) + (ranks.A || 0) + (ranks.B || 0);
         plays.push(Object.assign({}, e, { m, S: ranked ? Math.round((ranks.S || 0) / ranked * 100) : 0, pauses, tabiGoal: S.save.tabiGoal, zooN: Object.keys(S.save.zoo).length }));
@@ -194,7 +221,7 @@ function runOne(o) {
         lookUntil = simNow + 1250 + o.look;
         if (o.dayEvery > 0 && plays.length % o.dayEvery === 0) dayShift += 86400000;
       }
-      if (o.v && !o.vStuck && playNo === 1 && /correct|miss|gear|launch|land|result|rush|spring|help|fever|zone|pass|star|dashend|final|finisher|slip|close|crumble|dodge|hazard|streak|found/.test(e.type)) {
+      if (o.v && !o.vStuck && playNo === 1 && /correct|miss|gear|launch|land|result|rush|bigjump|fork|treasure|clockstop|help|fever|zone|pass|star|final|finisher|slip|dodge|hazard|streak|found|trait|heatup/.test(e.type)) {
         console.log(at.toFixed(1).padStart(6), e.type.padEnd(9), e.type === 'correct' ? `${e.key} ${e.kind}${e.star ? '★' : ''}${e.linked ? '' : ' 新'} ${e.word} ${e.ms}ms +${e.gain}m ${e.steps}段 いきおい${e.gear}` : e.type === 'gear' ? `→${e.gear} ${e.why}` : JSON.stringify(Object.assign({}, e, { t: undefined, type: undefined })).slice(0, 200));
       }
     }
@@ -205,7 +232,7 @@ function runOne(o) {
       break;
     }
   }
-  function rowOf(it, t) { return { t, text: it.p.text, ans: it.p.answer.text, skill: it.p.skill, tier: it.p.tier, kind: it.kind, star: it.star, linked: it.linked, timed: it.timed, heavy: !!it.par.heavy, review: it.p.review ? (it.p.review.morning ? 'あさ' : '復習') : '', w: it.par.w, usual: Math.round(it.par.usual), last: it.last }; }
+  function rowOf(it, t) { return { t, text: it.p.text, ans: it.p.answer.text, skill: it.p.skill, tier: it.p.tier, kind: it.kind, star: it.star, linked: it.linked, timed: it.timed, heavy: !!it.par.heavy, review: (it.p.review ? (it.p.review.morning ? 'あさ' : '復習') : '') + (it.p.weak ? '弱' : ''), w: it.par.w, usual: Math.round(it.par.usual), last: it.last }; }
   console.warn = warn;
   return { persona: o.persona, seed: o.seed, plays, dump: o.dump ? dump : null };
 }
@@ -219,10 +246,10 @@ const pct = (x) => (x >= 0 ? '+' : '') + (x * 100).toFixed(0) + '%';
 const linkOf = (p) => { const f = p.flow, n = f.linked + f.fresh; return n ? f.linked / n : 1; };
 
 function table(r) {
-  const out = [' 回   高度   問 ミス  S% 段1まで 延長  実時間 星停止 助停止 1問(s) くさり 終わり    道      段  はらはら        全問正解 相手'];
+  const out = [' 回   高度   問 ミス  S% 雲まで 延長  実時間 時計 星停止 考え中 分かれ道 1問(s) くさり 終わり    道      段  はらはら     全問正解 本気度 相手'];
   r.plays.forEach((p, i) => {
     if (p.stuck) { out.push(`${String(i + 1).padStart(3)}  行きづまり ${p.stuck}`); return; }
-    out.push(`${String(i + 1).padStart(3)} ${String(p.alt).padStart(6)} ${String(p.n).padStart(4)} ${String(p.miss).padStart(3)} ${String(p.S).padStart(4)} ${(p.m.t1 == null ? '-' : p.m.t1.toFixed(1)).padStart(6)} ${String(p.overN).padStart(4)}${p.overBest ? '*' : ' '} ${f1(p.wallMs).padStart(6)} ${f1(p.stoppedMs).padStart(6)} ${f1(p.helpMs).padStart(6)} ${f1(p.avgMs).padStart(6)} ${(linkOf(p) * 100).toFixed(0).padStart(5)}% ${String(p.why).padEnd(8)} ${String(p.way).padEnd(7)} ${p.tier}  ズ${p.slips} ギ${p.closes} よ${p.dodges}  ${p.perfect ? '◎+' + p.plus : ''}  ${p.ghost ? p.ghost.kind + (p.ghost.win ? ' かち' : ' まけ') : ''}${p.newBest ? ' 新記録' : ''}`);
+    out.push(`${String(i + 1).padStart(3)} ${String(p.alt).padStart(6)} ${String(p.n).padStart(4)} ${String(p.miss).padStart(3)} ${String(p.S).padStart(4)} ${(p.m.t1 == null ? '-' : p.m.t1.toFixed(1)).padStart(6)} ${String(p.overN).padStart(4)}${p.overBest ? '*' : ' '} ${f1(p.wallMs).padStart(6)} ${f1(p.clockMs).padStart(5)} ${f1(p.stoppedMs).padStart(6)} ${f1(p.thinkMs).padStart(6)} ${p.forks}(${p.hards}) ${f1(p.forkMs).padStart(4)} ${f1(p.avgMs).padStart(6)} ${(linkOf(p) * 100).toFixed(0).padStart(5)}% ${(p.why + (p.overWhy ? '/' + p.overWhy : '')).padEnd(14)} ${String(p.way).padEnd(7)} ${p.tier}  ズ${p.slips} よ${p.dodges} 大${p.bigs} か${p.kakera}  ${p.perfect ? '◎+' + p.plus : ''}  ${'炎'.repeat(p.heat)}${p.heatUp ? '↑' : ''}  ${p.ghost ? p.ghost.kind + (p.ghost.win ? ' かち' : ' まけ') : ''}${p.newBest ? ' 新記録' : ''}`);
   });
   return out.join('\n');
 }
@@ -231,20 +258,27 @@ function summarize(label, runs, o) {
   const ok = runs.filter((r) => r.plays.length >= o.plays && !r.plays.some((p) => p.stuck)), all = [].concat.apply([], ok.map((r) => r.plays)), byPlay = [];
   for (let i = 0; i < o.plays; i++) byPlay.push(mean(ok.map((r) => r.plays[i].alt)));
   const first = mean(byPlay.slice(0, 3)), late = mean(byPlay.length >= 15 ? byPlay.slice(12, 21) : byPlay.slice(byPlay.length >> 1)), early = mean(byPlay.slice(1, 4)), last3 = mean(byPlay.slice(-3));
-  const words = {}, tiers = [0, 0, 0, 0, 0, 0];
+  const words = {}, tiers = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   let pairs = 0, flip = 0;
   all.forEach((p) => { for (const k in p.words) words[k] = (words[k] || 0) + p.words[k]; tiers[p.tier]++; });
   // 同じくらいの速さの2回で、まちがいのある回が 全問正解の回より上に来た割合
   ok.forEach((r) => r.plays.forEach((a, i) => r.plays.forEach((b, j) => { if (a.perfect && !b.perfect && b.miss > 0 && i > 2 && j > 2 && Math.abs(a.avgMs - b.avgMs) < 0.1 * a.avgMs && Math.abs(a.overN - b.overN) <= 3) { pairs++; if (b.alt > a.alt) flip++; } })));
   const w = Object.keys(words).reduce((n, k) => n + words[k], 0), way = {}, bad = { same: 0, machi: 0 };
   ok.forEach((r) => r.plays.forEach((p, i) => { way[p.way] = (way[p.way] || 0) + 1; if (i && p.way === r.plays[i - 1].way) bad.same++; if (i && p.way === 'machi' && !/^yuki/.test(label)) bad.machi++; }));
-  const noMorning = all.filter((p) => !p.flow.morning && p.mode !== 'toku');
+  const noMorning = all.filter((p) => p.mode !== 'toku');
+  // 1歩の大きさ：はじめの3問のまん中／倍率がいちばん大きいときの ふつうの1歩（大ジャンプ・むずかしい みちを のぞく）のまん中／1〜10・11〜20・21〜30・31〜40 問目のまん中（まちがえずに続いている間だけ）
+  const f3 = [], g5 = [], dec = [[], [], [], []], gap = [];
+  all.forEach((p) => { let run = true; const sk = p.m.skies; sk.concat([p.wallMs / 1000]).forEach((t, i, a) => gap.push(t - (i ? a[i - 1] : 0))); p.m.col.forEach((c, i) => { if (c[5] || c[6] >= 2) run = false; if (i < 3) { if (c[0] > 0) f3.push(c[0]); } else if (c[1] >= 4 && !c[3] && c[4] !== 'hard' && c[0] > 0) g5.push(c[0]); if (run && i < 40 && c[0] > 0) dec[Math.floor(i / 10)].push(c[0]); }); });
+  // 同じ日の1〜3回目の高さ（全部の日を合わせて まん中）
+  const dayN = [[], [], []]; ok.forEach((r) => r.plays.forEach((p, i) => { if (i < 3) dayN[i % 3].push(p.alt); }));
   return { label, n: ok.length, dropped: runs.length - ok.length, byPlay: byPlay.map(Math.round), first, late, drift: first ? (late - first) / first : 0, rise: early ? (last3 - early) / early : 0,
     a1: q(all.filter((p) => p.m.a1 != null).map((p) => p.m.a1), 0.05), n1: q(all.map((p) => p.m.n1 || 99), 0.95), t1: all.map((p) => p.m.t1).filter((x) => x != null),
     zones: ['sunset', 'stars', 'aurora', 'moon'].map((z) => { const a = all.map((p) => p.m.zones[z]).filter((x) => x != null); return { z, share: a.length / Math.max(1, all.length), at: median(a) }; }),
+    f3: median(f3), g5: median(g5), dec: dec.map((a) => (a.length >= 8 ? median(a) : null)), dayN: dayN.map(median), gap: gap, back: Math.max(0, ...all.map((p) => p.m.back)), overMin: Math.min(...all.map((p) => p.m.overMin == null ? 1e9 : p.m.overMin)),
+    think: all.map((p) => p.thinkMs / 1000), clock: all.map((p) => p.clockMs / 1000), forkN: mean(all.map((p) => p.forks)), forkS: mean(all.map((p) => p.forkMs / 1000)), kakera: mean(all.map((p) => p.kakera)), bigs: mean(all.map((p) => p.bigs)), weakN: mean(all.map((p) => p.flow.weak || 0)), mustN: all.map((p) => p.m.must), heat: mean(all.map((p) => p.heat)),
     link: mean(noMorning.map(linkOf)), linkAll: mean(all.map(linkOf)), linkLow: noMorning.filter((p) => linkOf(p) < 0.6).length / Math.max(1, noMorning.length),
-    wall: all.map((p) => p.wallMs / 1000), stop: all.map((p) => p.stoppedMs / 1000), help: all.map((p) => (p.helpMs || 0) / 1000), n1q: mean(all.map((p) => p.n)), over: all.map((p) => p.overN), clear: all.filter((p) => p.why === 'clear').length,
-    starBreak: all.reduce((n, p) => n + p.m.starBreak, 0), gearLoss: all.reduce((n, p) => n + p.m.gearLoss, 0), slips: mean(all.map((p) => p.slips)), closes: mean(all.map((p) => p.closes)), dodges: mean(all.map((p) => p.dodges)), perfect: all.filter((p) => p.perfect).length / Math.max(1, all.length),
+    wall: all.map((p) => p.wallMs / 1000), stop: all.map((p) => p.stoppedMs / 1000), n1q: mean(all.map((p) => p.n)), over: all.map((p) => p.overN), clear: all.filter((p) => p.why === 'clear').length,
+    starBreak: all.reduce((n, p) => n + p.m.starBreak, 0), thinkBreak: all.reduce((n, p) => n + p.m.thinkBreak, 0), gearLoss: all.reduce((n, p) => n + p.m.gearLoss, 0), slips: mean(all.map((p) => p.slips)), dodges: mean(all.map((p) => p.dodges)), perfect: all.filter((p) => p.perfect).length / Math.max(1, all.length),
     pairs, flip: flip / Math.max(1, pairs), words, w, tiers, way, bad, races: all.filter((p) => p.ghost).length, wins: all.filter((p) => p.ghost && p.ghost.win).length, fever: mean(all.map((p) => p.gear5Sec)), fever5: all.filter((p) => p.gear5Sec >= 5).length / Math.max(1, all.length), S: mean(all.map((p) => p.S)),
     best: all.filter((p, i) => p.newBest).length / Math.max(1, ok.length), zoo: ok.map((r) => r.plays[r.plays.length - 1].zooN), zoo3: ok.map((r) => r.plays[Math.min(2, r.plays.length - 1)].zooN), alt: all.map((p) => p.alt), max: Math.max.apply(null, all.map((p) => p.alt)),
     penguin: ok.map((r) => r.plays.findIndex((p) => (p.charas || []).indexOf('penguin') >= 0) + 1).filter((x) => x > 0), rank: all.filter((p) => p.rankUp).length };
@@ -253,9 +287,10 @@ function line(s) {
   const p2 = (x) => (x * 100).toFixed(0) + '%', i2 = ' '.repeat(24);
   return [`${s.label.padEnd(23)} 高度 ${s.byPlay.join(' ')}`,
     `1日目 ${Math.round(s.first)} → 5〜7日目 ${Math.round(s.late)}（${pct(s.drift)}）  2〜4回目 → さいごの3回 ${pct(s.rise)}  いちばん高い回 ${s.max}  新記録 ${s.best.toFixed(1)} 回/人  勝ち ${s.wins}/${s.races}  そらランク ${s.rank}`,
+    `1歩 はじめの3問 +${s.f3} → ×4 のとき +${s.g5}（${(s.g5 / s.f3).toFixed(1)} 倍）  続けている間の 10問ごと ${s.dec.map((x) => (x == null ? '-' : '+' + x)).join(' → ')}  1日目の1〜3回目 ${s.dayN.join(' → ')}  1つの空 中央 ${median(s.gap).toFixed(0)}s・90% ${q(s.gap, 0.9).toFixed(0)}s`,
     `1問目のあと ${s.a1}m（下から5%）  雲の上まで ${s.n1} 問・中央 ${median(s.t1).toFixed(1)}s（90% ${q(s.t1, 0.9).toFixed(1)}s）  ` + s.zones.map((z) => `${z.z} ${p2(z.share)}@${z.at ? z.at.toFixed(0) : '-'}s`).join('  ') + `  さいごの段 ${s.tiers.join('/')}`,
-    `${s.n1q.toFixed(1)} 問／回  実時間 ${q(s.wall, 0.1).toFixed(0)}〜${median(s.wall).toFixed(0)}〜${q(s.wall, 0.9).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  星で停止 中央 ${median(s.stop).toFixed(0)}s・最長 ${Math.max.apply(null, s.stop).toFixed(0)}s  助けで停止 平均 ${mean(s.help).toFixed(1)}s  延長 ${q(s.over, 0.1)}〜${median(s.over)}〜${q(s.over, 0.9)} 問・最長 ${Math.max.apply(null, s.over)}・30問 ${s.clear} 回`,
-    `くさり ${p2(s.link)}（あさの復習のある回もふくめて ${p2(s.linkAll)}・6割を切った回 ${p2(s.linkLow)}）  流れ星モード 平均 ${s.fever.toFixed(0)}s（5秒以上の回 ${p2(s.fever5)}）  S ${s.S.toFixed(0)}%  ずり落ち ${s.slips.toFixed(1)}  ギリギリ ${s.closes.toFixed(1)}  よけた ${s.dodges.toFixed(1)}  全問正解 ${p2(s.perfect)}・同じ速さで ミスのある回が上 ${p2(s.flip)}（${s.pairs} 組）`,
+    `${s.n1q.toFixed(1)} 問／回  実時間 ${q(s.wall, 0.1).toFixed(0)}〜${median(s.wall).toFixed(0)}〜${q(s.wall, 0.9).toFixed(0)}s（最長 ${Math.max.apply(null, s.wall).toFixed(0)}）  重い問題で停止 中央 ${median(s.stop).toFixed(0)}s・最長 ${Math.max.apply(null, s.stop).toFixed(0)}s  考え中で停止 中央 ${median(s.think).toFixed(0)}s・最長 ${Math.max.apply(null, s.think).toFixed(0)}s  延長 ${q(s.over, 0.1)}〜${median(s.over)}〜${q(s.over, 0.9)} 問・最長 ${Math.max.apply(null, s.over)}・30問 ${s.clear} 回`,
+    `くさり ${p2(s.link)}（あさの復習のある回もふくめて ${p2(s.linkAll)}・6割を切った回 ${p2(s.linkLow)}）  ×4 平均 ${s.fever.toFixed(0)}s（5秒以上の回 ${p2(s.fever5)}）  S ${s.S.toFixed(0)}%  ずり落ち ${s.slips.toFixed(1)}  大ジャンプ ${s.bigs.toFixed(1)}  分かれ道 ${s.forkN.toFixed(1)}（1回 ${(s.forkS / Math.max(0.01, s.forkN)).toFixed(1)}s・かけら ${s.kakera.toFixed(1)}）  弱点 ${s.weakN.toFixed(1)} 問・受験の5つの型 ${q(s.mustN, 0.1)}〜${median(s.mustN)} 問  本気度 ${s.heat.toFixed(1)}  よけた ${s.dodges.toFixed(1)}  全問正解 ${p2(s.perfect)}・同じ速さで ミスのある回が上 ${p2(s.flip)}（${s.pairs} 組）`,
     'ことば ' + Object.keys(s.words).sort((a, b) => s.words[b] - s.words[a]).map((k) => k + ' ' + p2(s.words[k] / s.w)).join('  ') + `  図鑑 3回目 ${median(s.zoo3)}・さいご ${median(s.zoo)}/${ZOO_N}  ペンギン ${s.penguin.length ? median(s.penguin) + '回目' : '-'}  道 ` + Object.keys(s.way).map((k) => k + s.way[k]).join(' '),
   ].join('\n' + i2) + (s.dropped ? `\n${i2}!! 行きづまり ${s.dropped}` : '');
 }
@@ -272,8 +307,8 @@ function checkRef() {
   KG.Store = KG.Store || { game: (p, id, d) => (p.g = p.g || Object.assign({}, d)) };
   require(path.join(ROOT, 'nobori/tune.js'));
   require(path.join(ROOT, 'nobori/ways.js'));
-  const Meta = require(path.join(ROOT, 'nobori/meta.js')) || globalThis.NB.Meta, T = globalThis.NB.Tune, B = T.LIFT_SUM, day = new Date(2026, 3, 6, 16).getTime();
-  const play = (alts, save) => { const g = Meta.repair(save || { v: 3 }), out = []; alts.forEach((alt, i) => { const r = Meta.finish(g, 2, { alt: alt + B, series: [0, alt + B], t: day + i * 1000 }, null, day + i * 1000); out.push({ ref: g.ref ? g.ref - B : 0, up: !!r.rankUp, set: r.refSet }); }); return out; };
+  const Meta = require(path.join(ROOT, 'nobori/meta.js')) || globalThis.NB.Meta, T = globalThis.NB.Tune, day = new Date(2026, 3, 6, 16).getTime(), C = Meta.conv4;
+  const play = (alts, save) => { const g = Meta.repair(save || { v: 4 }), out = []; alts.forEach((alt, i) => { const r = Meta.finish(g, 2, { alt: alt, series: [0, alt], t: day + i * 1000 }, null, day + i * 1000); out.push({ ref: g.ref || 0, up: !!r.rankUp, set: r.refSet }); }); return out; };
   const a = play([300, 480, 500, 470, 330, 340, 350, 320, 360, 340, 900, 350]);
   if (!(a[3].ref === 480 && a[3].set && a[2].ref === 0)) bad.push(`4 回目で決まる（${a[3].ref}）`);
   if (a[9].ref !== 350) bad.push(`10 回目までに、2〜10 回目のまん中（350）まで下がる（${a[9].ref}）`);
@@ -282,14 +317,23 @@ function checkRef() {
   const b = play([300, 300, 310, 320, 420, 430, 480, 470, 460, 480, 470, 480, 470, 480, 470, 480]);
   if (b.slice(3).some((x, i) => i && x.ref > b[i + 2].ref && !x.up)) bad.push('ランクアップのほかに基準高度が上がった');
   if (!b.some((x) => x.up && x.ref > 310 * T.RANK_UP)) bad.push('直近 10 回のまん中が 145% をこえたら、そらランクが上がって基準高度を置き直す');
-  // 前の版（v2）の保存：どの控えにも、打ち上げの 200m が ちょうど1回ずつ足される。2回目に開いても変わらない
-  const run = (alt, t) => ({ alt, series: [0, 50, 120, alt], t }), r1 = run(400, day - 9e7), r2 = run(520, day - 8.6e7), prof = { sessions: [{ game: 'nobori', score: 400 }, { game: 'nobori', mode: 'drill' }, { game: 'zuba', score: 400 }] };
-  const g = Meta.repair({ v: 2, flights: 12, plays: 12, best: 520, bestRun: r2, lastRun: r1, recent: [r1, r2], dayBest: r2, dayMedian: r1, day: '2026-04-05', ref: 400, refSamples: [390, 400, 410], hist: [400, 520], total: 8000, tabiGoal: 26000, usualHi: 420, rank: 0 }, prof);
-  if (!(g.v === 3 && g.best === 720 && g.bestRun.alt === 720 && g.lastRun.alt === 600 && g.recent[0].alt === 600 && g.recent[1].alt === 720 && g.ref === 600 && g.usualHi === 620)) bad.push('v2 の保存に 200m を足して引きつぐ ' + JSON.stringify([g.v, g.best, g.bestRun.alt, g.lastRun.alt, g.recent.map((x) => x.alt), g.ref]));
+  // 前の版の保存（v3）：同じ力の子の、新しい式での高さに直る。進み具合（たび・空の段・ベストまでの近さ）は変わらない。2回目に開いても変わらない
+  const mk = () => { const run = (alt, t) => ({ alt, series: [0, 90, 200, alt], t }), r1 = run(600, day - 9e7), r2 = run(720, day - 8.6e7); return { v: 3, flights: 12, plays: 12, best: 720, bestRun: r2, lastRun: r1, recent: [r1, r2], dayBest: r2, dayMedian: r1, day: '2026-04-05', ref: 600, refSamples: [590, 600, 610], hist: [600, 720], total: 8000, tabiGoal: 26000, usualHi: 620, rank: 1, charas: { penguin: '2026-04-01' } }; };
+  const g = mk(), prof = { sessions: [{ game: 'nobori', score: 600 }, { game: 'nobori', mode: 'drill' }, { game: 'zuba', score: 600 }] };
+  Meta.repair(g, prof);
+  if (!(g.v === 4 && g.best === C(720) && g.bestRun.alt === g.best && g.lastRun.alt === C(600) && g.recent[0].alt === C(600) && g.recent[1].alt === C(720) && g.ref === C(600) && g.usualHi === C(620) && g.rank === 1)) bad.push('v3 の保存を新しい高さに直す ' + JSON.stringify([g.v, g.best, g.bestRun.alt, g.lastRun.alt, g.recent.map((x) => x.alt), g.ref]));
+  if (g.lastRun.series[g.lastRun.series.length - 1] !== g.lastRun.alt || g.lastRun.series.some((x, i, a) => i && x < a[i - 1])) bad.push('むかしの自分の控え（1秒ごとの高さ）が、右上がりで さいごが その回の高さ ' + JSON.stringify(g.lastRun.series));
   if (Math.abs(g.total / g.tabiGoal - 8000 / 26000) > 0.001) bad.push('たびの進んだ割合が変わらない');
-  if (prof.sessions[0].score !== 600 || prof.sessions[2].score !== 400) bad.push('遊んだ記録の score も同じだけ足す');
+  if (Math.abs(g.best / g.ref - 720 / 600) > 0.12) bad.push(`ベストと いつもの高さの比が変わりすぎない（${(g.best / g.ref).toFixed(2)}）`);
+  if (prof.sessions[0].score !== C(600) || prof.sessions[2].score !== 600) bad.push('遊んだ記録の score も同じだけ直す');
   const again = JSON.stringify(g); Meta.repair(g, prof);
-  if (JSON.stringify(g) !== again || prof.sessions[0].score !== 600) bad.push('2回目に開いたときは足さない');
+  if (JSON.stringify(g) !== again || prof.sessions[0].score !== C(600)) bad.push('2回目に開いたときは直さない');
+  const g2 = Meta.repair({ v: 2, flights: 12, best: 520, ref: 400, total: 8000, tabiGoal: 26000 }, { sessions: [] });
+  if (g2.v !== 4 || g2.best !== C(720) || g2.ref !== C(600)) bad.push('v2 の保存は、200m を足してから直す ' + JSON.stringify([g2.v, g2.best, g2.ref]));
+  // 相手：2〜4回目は前の回。最高記録が ずっと上（いつもの 1.2倍より上）なら、前の回か いつもの高さ。追いつける差なら 自己ベスト
+  const opp = (alts) => { const s = Meta.repair({ v: 4 }); s.hi = true; alts.forEach((alt, i) => Meta.finish(s, 5, { alt, series: [0, alt], t: day + i * 1000 }, null, day + i * 1000)); return Meta.opponent(s, day + 99000); };
+  const o1 = opp([1400, 900]), o2 = opp([1000, 2000, 1000, 1050, 980, 1020]), o3 = opp([1000, 1100, 1000, 1050, 980, 1020]), o4 = opp([1000, 2000, 1000, 1050, 980, 500]);
+  if (!(o1.kind === 'last' && o2.kind === 'last' && o3.kind === 'best' && o4.kind === 'usual' && o4.alt >= 900 && o4.alt <= 1100)) bad.push('相手のえらびかた ' + JSON.stringify([o1.kind, o2.kind, o3.kind, o4.kind, o4.alt]));
   return bad;
 }
 
@@ -314,17 +358,20 @@ function runAll(jobs) {
   });
 }
 
+const DAY1_SEEDS = 40;
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.child) return child(JSON.parse(args.child));
   if (args.help) { console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n'use strict';\n\/\*\n?/, '')); process.exit(0); }
   const names = String(args.persona || 'aoi,aoi_slow,yuki,yuki_slow').split(','), plays = Number(args.plays || 21), seeds = Number(args.seeds || 3), seed0 = Number(args.seed || 1);
-  const base = { plays, look: Number(args.look || 3500), dayEvery: args.dayEvery != null ? Number(args.dayEvery) : 3, set: args.set, v: !!args.v || !!args.vStuck, vStuck: !!args.vStuck, dump: args.dump, toku: args.toku && args.toku !== '1' ? args.toku : null, copy: !!args.copy, seeded: Number(args.seeded || 0) };
-  const judge = !args.steady && !args.improve && !args.v && !args.dump && !args.toku && !args.copy && !args.persona && !args.seeded;
+  const base = { plays, look: Number(args.look || 3500), dayEvery: args.dayEvery != null ? Number(args.dayEvery) : 3, set: args.set, v: !!args.v || !!args.vStuck, vStuck: !!args.vStuck, dump: args.dump, toku: args.toku && args.toku !== '1' ? args.toku : null, copy: !!args.copy, chara: args.chara || '', play: args.play && args.play !== '1' ? args.play : 'fly', fork: args.fork && args.fork !== '1' ? args.fork : 'mix', seeded: Number(args.seeded || 0) };
+  const judge = !args.steady && !args.improve && !args.v && !args.dump && !args.toku && !args.copy && !args.persona && !args.seeded && !args.play;
   const modes = args.improve ? [{ improve: Number(args.improve) }] : args.steady ? [{ steady: true }] : judge ? [{ steady: true }, { improve: 0.03 }] : [{}];
   const jobs = [], keys = [];
   modes.forEach((md) => names.forEach((persona) => { for (let i = 0; i < seeds; i++) { jobs.push(Object.assign({ persona, seed: seed0 + i }, base, md)); keys.push(persona + '|' + JSON.stringify(md)); } }));
   if (judge) { for (let i = 0; i < Math.max(3, seeds >> 1); i++) { jobs.push(Object.assign({}, base, { persona: 'fast', seed: seed0 + i, plays: 6, steady: true })); keys.push('fast|{}'); jobs.push(Object.assign({}, base, { persona: i % 2 ? 'yuki' : 'aoi', seed: seed0 + i, plays: 3, steady: true, copy: true })); keys.push('copy|{}'); } }
+  // 1日目の1〜3回目だけは、乱数 40 通りで見る（14 通りでは、まん中が ±10% ゆれて 合否が運になる）
+  if (judge) names.forEach((persona) => { for (let i = 0; i < DAY1_SEEDS; i++) { jobs.push(Object.assign({}, base, { persona, seed: seed0 + i, plays: 3, steady: true })); keys.push(persona + '|day1'); } });
   const res = await runAll(jobs), groups = {};
   res.forEach((r, i) => { (groups[keys[i]] = groups[keys[i]] || []).push(r); });
   if (args.json) { process.stdout.write(JSON.stringify(res) + '\n', () => process.exit(0)); return; }
@@ -333,20 +380,30 @@ async function main() {
   console.log('\n---- まとめ（乱数ちがいの平均）');
   const bad = [], sums = {};
   Object.keys(groups).forEach((k) => {
+    if (/\|day1$/.test(k)) {
+      const d = summarize(k, groups[k], { plays: 3 }).dayN, who1 = k.split('|')[0];
+      console.log(`${who1.padEnd(23)} 1日目の1〜3回目のまん中（${DAY1_SEEDS} 通り） ${d.join(' → ')}`);
+      if (Math.min(d[1], d[2]) < 0.95 * d[0]) bad.push(`${who1}：1日目の1〜3回目 ${d.join(' → ')}（1回目の 95% 以上）`);
+      return;
+    }
     const [who, md] = k.split('|'), imp = /improve/.test(md), s = summarize(who + (imp ? ' 速くなる' : who === 'copy' || who === 'fast' ? '' : args.steady || judge ? ' 同じ速さ' : ''), groups[k], who === 'fast' && judge ? { plays: 6 } : who === 'copy' ? { plays: 3 } : base);
     sums[k] = s; console.log(line(s));
     if (!judge) return;
     const no = (c, t) => { if (!c) bad.push(s.label + '：' + t); };
     no(s.dropped === 0, '行きづまり');
     if (who === 'copy') { no(s.max <= 30, `写すだけの子の高さ ${s.max}m（30m 以下）`); return; }
-    no(s.a1 >= 40, `1問目のあとの高さ ${s.a1}m`); no(s.n1 <= 4, `雲の上まで ${s.n1} 問`);
-    no(s.starBreak === 0, `重い問題の途中で時計が動いた ${s.starBreak} 回`); no(s.gearLoss === 0, `まちがえていないのに いきおいが減った ${s.gearLoss} 回`);
+    no(s.a1 >= 12, `1問目のあとの高さ ${s.a1}m`); no(s.n1 <= 4, `雲の上まで ${s.n1} 問`);
+    no(s.back <= 0.6, `一度入った空より ${s.back.toFixed(1)}m 下へ落ちた`); no(s.overMin >= 1500, `延長の持ち時間 ${Math.round(s.overMin)}ms（1500 以上）`);
+    no(s.g5 >= 2 * s.f3, `×4 の1歩 +${s.g5} が、はじめの3問 +${s.f3} の2倍に足りない`);
+    s.dec.forEach((x, i) => { if (i && x != null && s.dec[i - 1] != null) no(x >= 0.9 * s.dec[i - 1], `${i * 10 + 1}〜${i * 10 + 10} 問目の1歩 +${x} が、前の10問 +${s.dec[i - 1]} より小さい`); });
+    no(s.starBreak === 0, `重い問題の途中で時計が動いた ${s.starBreak} 回`); no(s.thinkBreak === 0, `考えている間に 時計が進んだ ${s.thinkBreak} 回`); no(s.gearLoss === 0, `まちがえていないのに 倍率が下がった ${s.gearLoss} 回`);
     no(s.bad.same === 0 && s.bad.machi === 0, `道：続けて同じ ${s.bad.same}・2回目からの まち ${s.bad.machi}`);
     if (who === 'fast') { no(s.clear > 0, 'とても速い子でも、延長 30 問に1回も届かない'); return; }
-    no(s.link >= 0.8, `くさり ${(s.link * 100).toFixed(0)}%（80% 以上）`);
-    no(median(s.wall) >= 85 && median(s.wall) <= 130, `実時間の中央 ${median(s.wall).toFixed(0)}s`); no(q(s.wall, 0.9) <= 165, `実時間の 90% ${q(s.wall, 0.9).toFixed(0)}s`);
+    no(s.link >= (/^aoi/.test(who) ? 0.78 : 0.8), `くさり ${(s.link * 100).toFixed(1)}%（80% 以上。小2は、弱点3問を先に守るので 78%）`);
+    no(median(s.wall) >= 85 && median(s.wall) <= 165, `実時間の中央 ${median(s.wall).toFixed(0)}s`); no(q(s.wall, 0.9) <= 195, `実時間の 90% ${q(s.wall, 0.9).toFixed(0)}s`);
     no(median(s.over) >= 2, `延長の中央 ${median(s.over)} 問`);
     if (s.pairs >= 20) no(s.flip <= 0.25, `同じ速さで、ミスのある回が上 ${(s.flip * 100).toFixed(0)}%`);
+    no(s.weakN >= 3, `弱点 ${s.weakN.toFixed(1)} 問（3問以上）`); if (/^yuki/.test(who)) no(q(s.mustN, 0.1) >= 2, `受験の5つの型 下から1割 ${q(s.mustN, 0.1)} 問`);
     if (imp) no(s.rise >= 0.04, `速くなる子の右上がり ${pct(s.rise)}`); else no(Math.abs(s.drift) <= 0.15, `1日目 → 5〜7日目 ${pct(s.drift)}`);
   });
   if (judge) {

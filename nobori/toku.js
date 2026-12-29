@@ -19,7 +19,12 @@
   var NB = (globalThis.NB = globalThis.NB || {});
   function T() { return NB.Tune; }
   function groups(grade) { return grade >= 4 ? T().TOKU.g5 : T().TOKU.g2; }
-  function find(grade, id) { return groups(grade).filter(function (g) { return g.id === id; })[0] || null; }
+  // DAN ＝ 一覧には並べない組（ランチャーの九九の表から ?go=toku:kuku7 で入る、その段だけの15問）
+  function find(grade, id) {
+    var m = /^kuku([2-9])$/.exec(id);
+    if (m && grade < 4) return { id: id, skills: ['mul_' + m[1]] };
+    return groups(grade).filter(function (g) { return g.id === id; })[0] || null;
+  }
 
   function list(save, learn, grade, now, sm) {
     if (!((save.flights || 0) >= (grade >= 4 ? T().DOCK_AT_G5 : T().DOCK_AT).toku)) return [];

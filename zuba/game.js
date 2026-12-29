@@ -1,6 +1,7 @@
 /*
  * ズバッと！ほしがえし — 合戦の心臓部（1問の流れ：出題 → キー入力 → 判定 → 正解／ミス、いきおい・一時停止）
- * 幕の進行と にげ武将は acts.js、幕の順番は plan.js、群れ・はた・大技は war.js、結果は result.js、点数の計算は score.js、ステージの設定は stages.js。
+ * 幕の進行と にげ武将は acts.js、幕の順番は plan.js、群れ・はた・敵の1歩・来るぞは war.js、のこり1本と「さいごの しょうぶ」は last.js、強敵は strong.js、結果は result.js、点数の計算は score.js、ステージの設定は stages.js。
+ * 出題エンジンの1回は begin（startBattle）→ next / report … → end（result.js の R.show か quitBattle）。取れるかどうかの点（B.pts）は、一発 1・自分で直した 0.5・写した 0。
  * 助け（考え方 → 1けた → 答え）・打った字の表示・光るキー・式の下の文は shared/help.js（KG.Help）。ここは音と演出だけを付ける。
  * 絵は描かない（field.js / render.js / strike.js）、音は鳴らし方を知らない（sfx.js）、DOM にも触らない（ui.js）。
  * 幕の切り替えは必ず「正解した瞬間」に行う（打っている最中に問題を入れ替えない）。
@@ -11,11 +12,11 @@
   'use strict';
   var ZB = (window.ZB = window.ZB || {});
   var KG = window.KG;
-  var Tune = ZB.Tune, Score = ZB.Score, Art = ZB.Art, Fx = ZB.Fx, F = ZB.Field, Sfx = ZB.Sfx, T = ZB.T, W = ZB.War;
+  var Tune = ZB.Tune, Score = ZB.Score, Art = ZB.Art, Fx = ZB.Fx, F = ZB.Field, Sfx = ZB.Sfx, T = ZB.T, W = ZB.War, L = ZB.Last;
   var G = (ZB.Game = {});
   // acts.js / war.js / result.js と分け合う状態
   var X = (G.X = { profile: null, learn: null, save: null, ui: null, help: null, rng: Math.random, B: null, cur: null, stage: null });
-  W.link(G);
+  W.link(G); L.link(G);
 
   var battleSeq = 0, presentSeq = 0, pendingPresent = false;
   var timers = [];               // 実時間の予約（一時停止中は進まない）
@@ -28,7 +29,7 @@
 
   G.scene = 'boot';
   G.hud = { show: false, stars: 0, starPulse: 9, ikioi: 0, ikioiPulse: 9, rushOn: false, rushLeft: 0, rushCount: 0, rushPulse: 9, rushHold: false, rushLast: false, bossName: '', bossTag: '',
-    toBest: 0, prevBest: 0, crown: 0, toCrown: 0, goalOn: false, crownPulse: 9, odai: null, odaiPulse: 9 };
+    gate: null, foe: null, last: null, toBest: 0, prevBest: 0, crown: 0, toCrown: 0, goalOn: false, crownPulse: 9, odai: null, odaiPulse: 9 };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function label(text, style) { return Art.label(text, style); }
@@ -51,6 +52,7 @@
   }
   G.setScene = setScene;
   G.after = function (ms, fn) { timers.push({ at: performance.now() + ms, fn: fn, id: battleSeq }); };
+  G.direct = false;               // ランチャーを通らずに 直接 開かれた（main.js）
   G.softSave = function () { try { KG.Store.saveSoon(X.profile); } catch (e) { /* 保存できなくても続行 */ } };
 
   // 保存の形と、古い形の読み直しは meta.js（地図・解放・きょうのぶん も そこ）
@@ -90,43 +92,52 @@
   };
 
   // stageId を省くと、ZB.Stages.pick が決める（最初の数合戦は短い合戦、そのあとは標準）
-  G.startBattle = function (stageId) {
-    var now = performance.now(), save = X.save, st = ZB.Stages.pick(save, stageId || G.wantStage), h = G.hud;
-    var before = G.learnNow(), line = ZB.Meta.crownLine(save, st);
+  // o = { strong: true } … 強敵の合戦（stageId の国の城で。strong.js）
+  G.startBattle = function (stageId, o) {
+    var now = performance.now(), save = X.save, st = ZB.Stages.pick(save, stageId || G.wantStage), h = G.hud, strong = !!(o && o.strong), wall = Date.now(), run;
+    if (strong && st.n !== 3) st = ZB.Stages.of(st.kuni, 3, st.lap);
+    var before = G.learnNow(), line = strong ? 0 : ZB.Meta.crownLine(save, st);
+    Art.grow = ZB.Meta.growAll(save, before.sum);
+    // きょう はじめて さわる直前の控え：ランチャーを通って来たときは ランチャーがしている
+    if (G.direct) { try { KG.Store.snapDay(X.profile, wall); } catch (e) { console.warn('snapDay', e); } }
+    try { run = KG.Learn.begin(X.learn, { game: 'zuba', mode: strong ? 'strong' : 'play', now: wall }); } catch (e) { console.warn('begin', e); run = { heat: 0 }; }
+    X.help.opts({ auto: true, button: true, toku: false, stop: true });
     battleSeq++;
     timers.length = 0;
     X.cur = null; X.stage = st; landed = 0; pendingPresent = false;
     var B = (X.B = {
-      id: battleSeq, t0: now, stage: st.id, phase: '', phaseAt: now, firstEver: save.battles === 0,
-      plan: G.wantPlan ? { id: 'X', acts: G.wantPlan.acts, odd: G.wantPlan.odd || '', lord: G.wantPlan.lord || '' } : ZB.Plan.pick(save, st, X.rng),      // 幕の順番と「今日はちがう」
+      id: battleSeq, t0: now, stage: st.id, phase: '', phaseAt: now, firstEver: save.battles === 0, heat: run.heat | 0, strong: strong, hp: strong ? ZB.Strong.hpOf(save, st.kuni, before.pace > 0 && before.pace < Tune.paceFast) : 0,
+      plan: strong ? { id: 'K', acts: Tune.strong.acts.slice(), odd: '', lord: '' } : G.wantPlan ? { id: 'X', acts: G.wantPlan.acts, odd: G.wantPlan.odd || '', lord: G.wantPlan.lord || '' } : ZB.Plan.pick(save, st, X.rng),      // 幕の順番と「今日はちがう」
       n: 0, ok: 0, miss: 0, stars: 0, asked: 0,
       right: 0, wrong: 0,        // はじめの1回で正解した数（打ちすべり・考え方を見ただけの問題も入る。結果の「せいかい」と★）・まちがえた問題の数
-      own: 0,                    // 自分で解けた数（答えを見て写したものだけが入らない。6割に届かないと とりでは取れない）
+      own: 0,                    // 自分で解けた数（答えを見て写したものだけが入らない）
+      pts: 0, nCopy: 0,         // 取れるかどうかの点（一発 1・自分で直した 0.5・写した 0）・写した数
+      kills: [], lastKills: [],  // ふつうの正解1つの星（必殺技の点の物差し）・さいごの3問ぶん
       nao: KG.Naoshi ? KG.Naoshi.collect() : null,      // 「なおし」に出す問題（結果の画面が使う）
       maxStreak: 0, okRun: 0, maxKami: 0, kami: 0, kuzure: 0,
       streak: 0, ikioi: 0, maxIkioi: 0, front: 0,
       recent: [], rally: 0, weapon: ZB.Meta.wear(save).w, seen0: 0,
       times: [], quick: [], grown: [], ranks: { S: 0, A: 0, B: 0 }, words: {}, topRun: 0, bySkill: {}, fail: 0, lastAt: 0,
-      prevBest: ZB.Meta.bestOf(save, st), crownLine: line, stars0: before.stars, ms0: before.ms, kidPace: before.pace, slow: before.pace >= Tune.slowPace,
+      sum0: before.sum || null, prevBest: ZB.Meta.bestOf(save, st), crownLine: line, stars0: before.stars, ms0: before.ms, kidPace: before.pace, slow: before.pace >= Tune.slowPace,
       tailMs: clamp((before.keyMs || 300) * Tune.tailK, Tune.tailMin, Tune.tailMax),
       mashed: G.scene === 'result' && lastInput - prevInput < Tune.mashGap,      // 結果の画面をたたき続けて始まった
     });
     F.reset(0);
     Fx.reset();
     W.begin(B);
+    L.begin(B);
     ZB.Acts.begin(B, now);
-    try { KG.Learn.startSession(X.learn, Date.now()); } catch (e) { console.warn('startSession', e); }
     if (G.onBattle) G.onBattle(st, B.plan);        // 絵の側（配色・敵の見た目・国の決まり）をステージに合わせる（main.js）
     ZB.Acts.enter(now);                            // 1つ目の幕の群れが、もう こちらへ走ってくる
     h.show = true; h.stars = 0; h.ikioi = 0; h.rushOn = false; h.rushCount = 0; h.bossName = h.bossTag = '';
-    h.toBest = B.prevBest; h.prevBest = B.prevBest; h.crown = line; h.toCrown = line; h.crownPulse = 9; h.goalOn = save.battles >= 2; h.old = save.battles > 0; h.odai = B.odai; h.odaiPulse = 9; h.rushLast = false;
+    h.toBest = B.prevBest; h.prevBest = B.prevBest; h.crown = line; h.toCrown = line; h.crownPulse = 9; h.goalOn = save.battles >= 2 && !strong; h.foe = strong ? { hp: B.hp, left: B.hp } : null; h.gate = null; h.last = null; h.old = save.battles > 0; h.odai = B.odai; h.odaiPulse = 9; h.rushLast = false;
     X.ui.clearProblem();                           // 前の合戦のとどめの色（金）を消してから始める
     X.ui.waza(false); X.ui.threat(0);
     Sfx.bgmStart();
     setScene('play');
     lastInput = now;
     ZB.Acts.opening(st);
-    log('battle', { n: save.battles + 1, stage: st.id, plan: B.plan.id, odd: B.plan.odd, acts: B.plan.acts.join('>') });
+    log('battle', { n: save.battles + 1, stage: st.id, strong: strong, hp: B.hp, heat: B.heat, plan: B.plan.id, odd: B.plan.odd, acts: B.plan.acts.join('>') });
     G.schedule(Tune.firstDelay);
   };
 
@@ -149,7 +160,7 @@
       p: p, judge: KG.Judge.create(p, { keep: true, tail: B.tailMs }), par: par, shownAt: now, idleFrom: now, firstKeyAt: null,
       missed: false, done: false, dropAt: 0, kept: 0, hintAsked: false, copied: false,
       noTime: B.asked === 0, phase: B.phase, step: B.gen ? B.gen.step : 0, timed: false, pressed: false, clash: false, light: false,
-      frac: p.answer.keys.indexOf('/') >= 0, nige: null, beatAt: now + Tune.idleFirst, beatN: 0, power: 0, hold: 0, ms: 0,
+      frac: p.answer.keys.indexOf('/') >= 0, nige: null, mid: false, stepped: false, risk: false, lost: false, beatAt: now + Tune.idleFirst, beatN: 0, power: 0, hold: 0, ms: 0,
       usual: 0,                  // この式・この計算を ふだん考える時間（出題エンジンの記録の、短いほう。無ければ 0）
       big: false,                // 大きい一撃で終わったか（じっくり・一騎打ちの最後・ためた一撃。つぎの話の帯を少し待たせる）
       early: B.asked === 0 && B.mashed ? Tune.earlyMash : 0,
@@ -163,10 +174,12 @@
     F.heroFocus(0);
     F.heroPower(0);
     X.ui.showProblem(p);
+    W.present(c, now);                             // 前線・突撃・大技・つばぜり合い
+    // 「来るぞ」の問題では、ヒントのボタンを すぐ出しておく（ふだんは 4.5 秒から＝輪が しまるほうが先で、止まった子が「待って」と言えなかった）。押せば 輪は青くなって待つ。とても速い子には出さない
+    X.help.opts({ soon: c.timed && B.speed !== 'fast' });
     // はじめて分数の答えが出る子には、打ち方を小さく出しておく（ARCHITECTURE 11.2）
     X.help.start(p, c.judge, par, now, { note: c.frac && !(X.profile.settings && X.profile.settings.fracIntro) ? KG.Help.TEXT[X.profile.grade > 3 ? 'big' : 'kid'].form : '' });
-    W.present(c, now);                             // 前線・突撃・大技・つばぜり合い
-    log('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill, timed: c.timed || c.pressed || (B.phase === 'rush'), phase: B.phase, review: !!p.review, w: par.w, quick: !!p.quick, T: Math.round(par.T), usual: Math.round(par.usual), heavy: !!par.heavy });
+    log('problem', { key: p.key, text: p.text, tier: p.tier, skill: p.skill, timed: c.timed || c.pressed || (B.phase === 'rush'), phase: B.phase, review: !!p.review, weak: p.weak || undefined, kin: p.kin || undefined, mid: c.mid || undefined, calm: !!par.calm, w: par.w, quick: !!p.quick, T: Math.round(par.T), usual: Math.round(par.usual), heavy: !!par.heavy });
   }
 
   // ------------------------------------------------------------ キー入力（pointerdown と同じティックで呼ばれる）
@@ -203,7 +216,7 @@
         if (r.done) { doneKey = key; echo.keys = redo ? ks.slice(1) : []; echo.at = t; correct(c, t); break; }
         Sfx.key(r.index);
         F.heroCharge(j.count);
-        if (c.phase !== 'rush') { F.chip(j.count, c.clash); Sfx.chip(j.count, c.clash); }      // 正しい1字ごとの小さな一撃（つばぜり合いなら ぐいっと押す）
+        if (c.phase !== 'rush') { F.chip(j.count, c.clash, key === '/'); Sfx.chip(j.count, c.clash); }      // 正しい1字ごとの小さな一撃（つばぜり合いなら ぐいっと押す）
         break;
       case 'miss':
         c.idleFrom = t; c.kept = j.count;
@@ -219,7 +232,8 @@
   G.onHelp = function (level, info) {
     var c = X.cur;
     if (!c || c.done) return;
-    if (info.by === 'button') c.hintAsked = true;  // 自分でヒントを押した：この問題の間は 敵も待つ
+    if (info.by === 'button') c.hintAsked = true;
+    W.hold(level);                                 // 助けが出た：来ていた輪は 青くなって待つ（答えが出たら消える）
     if (level >= 3) { c.power = 0; F.heroPower(0); Sfx.reveal(); log('reveal', { key: c.p.key, by: info.by }); }
     else Sfx.assist();
   };
@@ -246,18 +260,19 @@
     Sfx.miss();
     F.heroRecoil();              // 武器が「コツン」とはじかれ、モクモクが一歩前へ
     F.startle(0.45);
-    W.miss(c);
+    W.hold(X.help.level);                          // 同じ問題で まちがえた：もう急かさない
     c.missed = true;
     if (!c.settled && !c.dropAt) c.dropAt = now + Tune.slipMs;      // いきおいが下がるのは1問に1回・1段だけ。すぐ打ち直した「打ちすべり」では下げない
     log('miss', { key: key, problemKey: c.p.key, expected: r.expected, misses: c.judge.misses, keep: c.judge.count });
   }
-  function missSettle(c) { var B = X.B; c.dropAt = 0; c.settled = true; B.wrong++; B.kami = 0; B.okRun = 0; G.dropIkioi(); ZB.Acts.odaiTick(); }
+  // soft = 0.7 秒の見きわめが つく前に、もう自分で直していた：敵は1歩 来るだけ（「自分で直した！」と同時に はたを たおさない）
+  function missSettle(c, soft) { var B = X.B; c.dropAt = 0; c.settled = true; B.wrong++; B.kami = 0; B.okRun = 0; G.dropIkioi(); W.trouble(c, performance.now(), soft); ZB.Acts.odaiTick(); }
 
   // ------------------------------------------------------------ 正解（最後の1文字と同じティック）
   function correct(c, t) {
     var B = X.B, p = c.p, j = c.judge, ms = t - c.shownAt, res, profile = X.profile, lv = X.help.level, copied = lv >= 3, slip = j.quickFix && j.misses === 1 && !!c.missed && !c.lost;
     c.done = true; c.ms = ms; c.copied = copied;
-    if (c.dropAt) { if (slip) c.dropAt = 0; else missSettle(c); }
+    if (c.dropAt) { if (slip) c.dropAt = 0; else missSettle(c, lv < 3); }
     var clean = j.misses === 0 && lv === 0, right = (j.misses === 0 || slip) && lv <= 1, lvUp = 0;
     try {
       res = KG.Learn.report(X.learn, p, {
@@ -269,7 +284,7 @@
     var rank = res.rank || null, word = copied ? 'copy' : res.word || 'ok';
     B.n++;
     B.words[word] = (B.words[word] | 0) + 1;
-    if (!copied) B.own++;
+    if (copied) B.nCopy++; else { B.own++; B.pts += right ? 1 : Tune.half; }
     B.recent.push(right ? 0 : 1);
     if (B.recent.length > 5) B.recent.shift();
     B.fail = clean ? 0 : B.fail + 1;
@@ -296,7 +311,7 @@
     if (B.recent.reduce(function (a, x) { return a + x; }, 0) >= Tune.rallyMiss) { B.rally = Tune.rallyN; B.recent.length = 0; log('rally', {}); }
 
     // 間に合ったか（突撃・大技を はねかえしたか）・前線・群れが どれだけへるか。絵を決める前に
-    var horde = W.horde(c.phase) && !c.nige, parry = W.solve(c, rank, clean, copied, t), cut = horde ? W.cut(rank, copied, parry, ZB.Acts.timeUp(t)) : null;
+    var horde = W.horde(c.phase) && !c.nige && !c.mid, war = W.solve(c, rank, clean, right, copied, t), parry = war.parry, cut = horde ? W.cut(rank, copied, parry, ZB.Acts.timeUp(t)) : null, rev = L.solve(right);
     var vr = copied ? null : rank || (clean ? 'A' : 'B');      // 見た目の強さ：時間を使わない1問目は A、まちがえて直した・ヒントで解けた は B
     var n = Score.kill({
       w: c.par.w, rank: rank, ikioi: B.ikioi, revealed: copied, first: B.n === 1, weapon: B.weapon, boss: !horde && c.phase !== 'rush' && !c.nige,
@@ -304,6 +319,8 @@
       loose: B.firstEver,
     });
     if (parry) n = Math.round(n * Tune.parryMul);
+    if (!copied && c.phase !== 'rush') B.kills.push(n);
+    if (!copied) { B.lastKills.push(n); if (B.lastKills.length > 3) B.lastKills.shift(); }
     X.ui.pop(vr || 'B');
     // 段（小・中・大・特大）は倒す数で決まる。S は最低でも「中」。特大が続いたら、次は「大」の絵にする（毎回最大にしない）
     var tier = Math.max(Score.tierOf(n, G.gradeKey()), vr === 'S' ? 1 : 0);
@@ -322,8 +339,11 @@
     var up = right && W.streak(B.okRun);           // 10 れんぞく：たおれた はたが もどる
     // power = 考えている間に たまった力（idle.js）。絵と音だけが派手になる（星の数は同じ）
     var hit = { vr: vr, n: n, cut: cut ? cut.cut : 0, goal: cut ? cut.goal : 0, clear: !!cut && cut.clear, ms: res.showSec ? ms : null, combo: B.okRun, stamp: Score.stamp(word, right ? B.okRun : 0, B.n), clean: clean,
-      tier: tier, pw: pw, kind: '', power: power, note: '', back: parry, guard: horde && c.clash, up: up };
-    if (parry) { hit.note = T('pushBack'); Sfx.pushBack(); } else if (up) hit.note = T('flagUp');
+      tier: tier, pw: pw, kind: '', power: power, note: '', back: parry, guard: horde && c.clash, up: up, right: right };
+    // スタンプの下の ひとことは1つだけ（ぎゃくてんは 帯で大きく：strike.js の S.reverse）：はねかえした ＞ ふみとどまった ＞ はじめて解けた ＞ もとの式と同じ型 ＞ はたが もどった
+    if (parry) { hit.note = T('pushBack'); Sfx.pushBack(); } else if (war.held) { hit.note = T('held'); Sfx.held(); }
+    else if (res.firstHard && !copied) { hit.note = T('firstHard'); hit.first = true; } else if (word === 'kin' && res.of && T('kinOf')) hit.note = T('kinOf', res.of); else if (up) hit.note = T('flagUp');
+    hit.rev = rev;
     F.combo(right ? B.okRun : 0);                  // 主人公と空の見た目（10・25・50 れんぞく）
     var got = ZB.Acts.strike(c, hit, t, res);      // 幕ごとの一撃の絵と音。戻り値＝この正解で返した星（武将の星などを足した数）
     B.stars += got;
@@ -331,16 +351,18 @@
       quickFix: j.quickFix, phase: c.phase, w: c.par.w, ikioi: B.ikioi, heavy: !!c.par.heavy, left: B.wave && horde ? Math.round(B.wave.left * 100) / 100 : undefined });
     c.big = !!c.last || jik || power >= 2;
     X.cur = null;
-    if (hit.clear) kuzure();
-    W.charge();                                    // 必殺技が たまったか
+    if (hit.clear) { W.clearStep(); kuzure(false, hit.n, rev); }
+    if (rev) ZB.Strike.reverse();
+    if (!(c.phase === 'gen' && c.step > B.gen.combo)) W.charge();      // 必殺技が たまったか（とどめの一撃では ためない：もう撃つ所が無い）
     ZB.Acts.advance(c, t, hit);
     ZB.Acts.odaiTick();
   }
 
   // 総くずれ：群れが からっぽになった（星の数は一定）
-  function kuzure() {
+  function kuzure(quiet, own, rev) {
+    if (quiet) { X.B.kuzure++; X.B.stars += Tune.kuzureBonus; return; }      // 必殺技で からっぽ：絵は必殺技のもの（waza.js）
     var B = X.B, n = Tune.kuzureBonus * (B.plan.odd === 'kin' ? Tune.kinBonus : 1), i, nk = ZB.Meta.friends(X.save).slice(0, 4);
-    ZB.Strike.kuzure(n);
+    ZB.Strike.kuzure(n, ZB.Acts.waveNote(), own, rev);
     for (i = 0; i < nk.length; i++) F.runner('friend', 1.04 + i * 0.03, 0.3 + 0.17 * i, null, i * 0.12, nk[i]);   // なかまが駆け抜ける
     B.stars += n; B.kuzure++;
     ZB.Acts.odaiTick();
@@ -350,16 +372,17 @@
 
   // 必殺技のボタン（いきおいが満タンのとき。式も打ちかけの答えも そのまま）
   G.waza = function () {
-    var B = X.B, rush, r;
+    var B = X.B, rush, r, w;
     if (!B || !B.waza.ready) return;
     if (!W.canWaza()) { B.waza.want = performance.now() + Tune.waza.keep; return; }      // 問題と問題のすき間に押した：つぎの問題が出たら すぐ出す
     B.waza.want = 0;
     rush = B.phase === 'rush';
     r = W.fire() || (rush ? { goal: 0, clear: false } : null);
-    ZB.Strike.waza(Tune.waza.stars, r);
-    if (rush) ZB.Acts.rushMore();                       // 流星タイム：大群を まるごと。つぎの大群が すぐ来る（問数には数えない＝記録は計算だけで決まる）
+    // 点・群れ・目もりは いま決まる。絵は 0.9 秒後の「一線」で いっせいに（waza.js）。たて・竹・船も そのときに
+    ZB.Waza.fire(B.waza.stars, r, function () { if (X.B === B && w && B.wave === w && !w.on) ZB.Rules.smash(); });
+    if (rush) ZB.Acts.rushMore(1250);                       // 流星タイム：大群を まるごと。つぎの大群が すぐ来る（問数には数えない＝記録は計算だけで決まる）
     else if (!r) ZB.Acts.wazaBoss();
-    else if (r.clear) { kuzure(); W.wave(B.phase, Tune.emptyMs); }       // 幕は変えない（いま出ている問題が、前の幕のものになってしまう）
+    else { kuzure(true); ZB.Acts.wazaWave(); w = B.wave; }          // 幕は変えない（いま出ている問題が、前の幕のものになってしまう）
     ZB.Acts.odaiTick();
   };
 
@@ -381,9 +404,9 @@
     ZB.Acts.tick(dt, now, c);                      // 流星タイムの時計・考えている間の「ため」
     W.tick(dt, now, c);                            // 群れの登場・前線・突撃と大技
     if (B.waza.ready && c && !c.done) {             // 押しても出ない場面（にげ武将・とどめ）では、ボタンを しまっておく
-      tm = W.canWaza();
+      tm = W.canWaza(true);
       if (tm !== B.waza.shown) { B.waza.shown = tm; X.ui.waza(tm); }
-      if (tm && B.waza.want > now) G.waza();
+      if (tm && B.waza.want > now && W.canWaza()) G.waza();
     }
     F.marching = !!B.threat || (!!c && !c.done && c.pressed);
     F.front += (clamp(B.front, 0, 1.02) - F.front) * Math.min(1, dt * (B.threat ? 10 : 6));
@@ -392,6 +415,9 @@
     h.rushLeft = B.rush.on ? clamp(B.rush.left / Tune.rushMs, 0, 1) : 0;
     h.rushHold = B.rush.on && !!c && !c.done && X.help.level >= 3;    // 答えを見せている間は時計が止まっている
     h.toBest = B.prevBest > 0 ? Math.max(0, B.prevBest - B.stars + 1) : 0;
+    if (h.foe) h.foe.left = Math.max(0, B.hp - B.stars);
+    h.gate = B.phase === 'fin' ? null : ZB.Acts.gateNow();
+    h.last = B.last.on ? B.last : null; h.pinch = B.pinch && B.phase !== 'fin';
     i = B.crownLine > 0 ? Math.max(0, B.crownLine - B.stars + 1) : 0;
     if (h.toCrown > 0 && i === 0) { h.crownPulse = 0; Sfx.crown(); log('crown', { stars: B.stars, line: B.crownLine }); }     // おうかんの線を こえた瞬間
     h.toCrown = i;
@@ -419,17 +445,17 @@
     // 解いたぶんは きろくに残す（成長ノートの「きょう 解いた数・時間」に入る。mode: 'half' の行には星の数を入れない＝自己ベストや星の一覧にはまざらない）
     if (B && B.n >= Tune.halfMin) {
       med = Score.median(B.times);
-      try { KG.Store.logSession(X.profile, { game: 'zuba', mode: 'half', n: B.n, ok: B.right, avgMs: med == null ? 0 : Math.round(med), sec: Math.round(((pausedAt || performance.now()) - B.t0) / 1000), stage: B.stage }); } catch (e) { console.warn('logSession', e); }
+      try { KG.Store.logSession(X.profile, { game: 'zuba', mode: 'half', n: B.n, ok: B.right, first: B.right, fixed: B.own - B.right, copy: B.nCopy, avgMs: med == null ? 0 : Math.round(med), sec: Math.round(((pausedAt || performance.now()) - B.t0) / 1000), stage: B.stage }); } catch (e) { console.warn('logSession', e); }
     }
     battleSeq++; presentSeq++; timers.length = 0; pendingPresent = false;
     if (c && !c.done) { try { KG.Learn.discard(X.learn, c.p); } catch (e) { /* 取り消せなくても続行 */ } }
-    X.cur = null; X.B = null; X.help.stop(); X.ui.waza(false); X.ui.threat(0); F.threat('', 0);
+    X.cur = null; X.B = null; X.help.stop(); X.ui.waza(false); X.ui.threat(0); F.threat('', 0); F.pinch(0, 0); Sfx.pinch(false);
     G.hud.show = false;
     Sfx.bgmStop(0.2);
     X.ui.clearProblem();
-    try { KG.Learn.endSession(X.learn, Date.now()); } catch (e) { console.warn('endSession', e); }
+    try { KG.Learn.end(X.learn, { now: Date.now() }); } catch (e) { console.warn('end', e); }
     G.softSave();
-    G.hud.odai = null;
+    G.hud.odai = null; G.hud.foe = G.hud.gate = G.hud.last = null; G.hud.pinch = false;
     log('quit', { n: B ? B.n : 0, stars: news ? news.stars : 0, total: X.save.totalStars });
     G.toHome(null, news);
     KG.Platform.resume('zuba');
@@ -472,12 +498,12 @@
       player: X.profile ? X.profile.id : null,
       problem: c ? {
         key: c.p.key, text: c.p.text, keys: c.p.answer.keys.slice(), tier: c.p.tier, review: !!c.p.review, skill: c.p.skill,
-        help: X.help.level, revealed: X.help.level >= 3, shownAt: c.shownAt, timed: c.timed || c.pressed,
+        help: X.help.level, line: X.help.line, lines: X.help.lines, weak: c.p.weak || null, kin: c.p.kin || null, revealed: X.help.level >= 3, shownAt: c.shownAt, timed: c.timed,
       } : null,
       typed: c ? c.judge.count : 0,
       accepting: !!c && G.scene === 'play' && !KG.Platform.paused && now >= c.judge.ignoreUntil,
       stats: B ? { n: B.n, ok: B.ok, miss: B.miss, combo: B.streak, score: B.stars, stars: B.stars, ikioi: B.ikioi, front: Math.round(B.front * 100) / 100,
-        flags: B.flags, wave: B.wave ? Math.round(B.wave.left * 100) / 100 : 0, danger: B.threat ? B.threat.kind : '', waza: B.waza.ready && B.waza.shown, phase: B.phase, rush: B.rush.on, stage: B.stage } : { n: 0, ok: 0, miss: 0, combo: 0, score: 0, stars: 0, ikioi: 0, front: 0, phase: '', rush: false, stage: '' },
+        flags: B.flags, wave: B.wave ? Math.round(B.wave.left * 100) / 100 : 0, danger: B.threat && !B.threat.wait ? B.threat.kind : '', step: B.step, pinch: B.pinch, heat: B.heat, strong: B.strong, left: B.strong ? Math.max(0, B.hp - B.stars) : undefined, pts: B.pts, waza: B.waza.ready && B.waza.shown, phase: B.phase, rush: B.rush.on, stage: B.stage } : { n: 0, ok: 0, miss: 0, combo: 0, score: 0, stars: 0, ikioi: 0, front: 0, phase: '', rush: false, stage: '' },
     };
   };
 
@@ -498,6 +524,9 @@
     front: function (v) { if (X.B) X.B.front = v; F.front = v; },
     combo: function (v) { if (X.B) X.B.okRun = v; F.combo(v); },
     waza: function () { X.B.waza.ready = true; X.ui.waza(true); },
+    flags: function (n) { X.B.flags = n + 1; X.B.helped = true; W.debugLand(X.cur); },
+    heat: function (n) { X.learn.ht = { v: n, d: 99999999, u: 0 }; },
+    strong: function (kuni) { X.save.strongOn = 1; X.save.took[kuni || 'kusa'] = X.save.took[kuni || 'kusa'] || 2; G.startBattle((kuni || 'kusa') + '3', { strong: true }); },
     skip: function (to) { ZB.Acts.skip(to); },
     force: function (p) { return ZB.Acts.force(p); },
     result: function () { ZB.Result.show(); },

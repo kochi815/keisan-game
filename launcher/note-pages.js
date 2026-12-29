@@ -4,7 +4,9 @@
  * m は KG.Growth.model() の戻り値（m.unit は「秒」）。速さ・腕だめしは note-speed.js。小2までの子が見るのは えにっき（diary.js）で、ここからは九九の表だけを借りる（m.kid）。
  *
  * 決めたこと（spec-final 4章・9章）:
- * - いちばん上は「できるようになった計算の数」（★1つ以上＝正答率90%以上に なった計算の種類）。秒は「速さ」のページにだけ出す。
+ * - いちばん上は「できる計算の数」（★1つ以上＝正答率90%以上に なった計算の種類）。そのうち、前は だめだったのに基準をこえたものだけを「できるようになった計算」として、証拠（71% → 95%）といっしょに出す。
+ *   はじめから できていたものは「もうできる（確認ずみ）」：塾でとっくに やった計算を「今日できるようになった +7」と言われて、数字を信じてもらえなくなった。2つの数をたすと、できる計算の数になる。
+ * - 「あと少しで星が増える」は、いまの正答率が 85% 以上で あと3問以内のものだけ。無ければ見出しごと出さない（shared/growth.js の ALMOST）。
  * - ★＝正確さ、⚡＝速さ。つぎの★までの目あては、秒でなく「あと◯問 続けて正解」で言う。直近が 90% を切った計算は「みがき直し」（★は消さない）。
  * - 弱点は計算の種類で（summary().weakSkills。おうちの人ページと同じもの）。言い切りの「ない」は、解いた計算が足りていて、全部が 90% をこえたときだけ。
  * - まちがえた式は、直したものも消さずに右の列へ残す。
@@ -41,7 +43,7 @@
       if (/^(bronze|silver)/.test(card.ev)) { el.appendChild(pill(gameName({ game: 'nobori' }, k))); big.appendChild(h('span', 'gr-num gr-is', card.s + 'm')); }
       else if (card.ev === 'perfect') add(big, withUnit(card.s, q, 'gr-is'));
       else if (card.ev === 'won') { big.className += ' gr-math'; mathInto(big, card.s); }
-      else word(card.ev === 'kuni' ? tx('evKuni', k, { s: card.s }) : card.s);
+      else word(card.ev === 'kuni' || card.ev === 'tsuyo' ? tx('evKuni', k, { s: card.s }) : card.s);
     }
     else if (card.kind === 'count') add(big, h('span', 'gr-pre', tx('mCountA', k)), withUnit(comma(m.today.n), q), h('span', 'gr-post', tx('mCountB', k)));
     else if (card.kind === 'rest') add(big, h('span', 'gr-pre', tx('mRestA', k)), withUnit(comma(m.totals.n), q), h('span', 'gr-post', tx('mRestB', k)));
@@ -64,7 +66,7 @@
       case 'medal': return nm(card.skill, k) + ' ' + medalName(card, k);
       case 'lit': return tx('chipLit', k) + ' +' + card.lit;
       case 'cleared': return KG.LauncherText.math(card.text).replace(/\s+/g, '');
-      case 'event': return card.ev === 'kuni' ? tx('evKuni', k, { s: card.s }) : /^(chara|zoo|con|won)$/.test(card.ev) ? card.s : headText(card, k);
+      case 'event': return card.ev === 'kuni' || card.ev === 'tsuyo' ? tx('evKuni', k, { s: card.s }) : /^(chara|zoo|con|won|deco)$/.test(card.ev) ? card.s : headText(card, k);
       default: return tx(card.kind === 'count' ? 'mCount' : 'mRest', k);
     }
   }
@@ -144,9 +146,9 @@
     var nx = s.next;
     return nx.kind === 'max' ? (s.recent.ok >= s.recent.n * 0.95 ? tx('skMax', k) : '') : nx.k ? tx(nx.kind === 'star2' ? 'skTo2' : 'skTo1', k, { n: nx.k }) : tx({ star3: 'skTo3', acc95: 'skAt2', acc90: 'skAt1' }[nx.kind], k);
   }
-  function skillCard(s, m) {
+  function skillCard(s, m, soon) {                                    // soon ＝「あと少しで星が増える」の欄：いつも「あと◯問 連続正解で ★」（「あと1問で判定」だけだと、判定しても星が付かないことがある）
     var k = m.kanji, card = h('div', 'gr-sk'), a = h('div', 'gr-sk-a'), b = h('div', 'gr-sk-b'), r = s.recent, few = r.n < 8, pct = r.n ? Math.round(r.ok / r.n * 100) : null;
-    var note = h('small', s.next.kind === 'max' && !s.polish ? 'gr-good' : s.polish ? 'gr-polish' : '', s.polish ? tx('skPolish', k) : few && r.ok < r.n ? tx('skFew', k, { n: 8 - r.n }) : nextText(s, k));
+    var note = h('small', s.next.kind === 'max' && !s.polish ? 'gr-good' : s.polish ? 'gr-polish' : '', s.polish ? tx('skPolish', k) : few && !soon && r.ok < r.n ? tx('skFew', k, { n: 8 - r.n }) : nextText(s, k));
     add(a, h('b', '', nm(s.name, k)), marks(s));
     // 8問までは割合を言わない（1問まちがえただけの はじめの日に「0%」「50%」と赤く出ていた）。問題数だけ
     if (few) b.appendChild(add(h('strong', 'gr-num'), doc.createTextNode(String(r.ok)), h('span', 'gr-unit', tx('skOkN', k))));
@@ -171,24 +173,36 @@
   PAGES.skill = function (body, m) {
     var k = m.kanji, q = m.mastered;
     if (!m.skills.length) return V.emptyBox(body, tx('skNone', k));
-    var list = h('div', 'gr-list kg-scroll'), top = h('div', 'gr-master'), num = h('div', 'gr-master-n'), key = h('div', 'gr-master-key');
+    var list = h('div', 'gr-list kg-scroll'), top = h('div', 'gr-master'), num = h('div', 'gr-master-n'), got = h('div', 'gr-master-got'), key = h('div', 'gr-master-key');
     // まだ1つも無いあいだは「0種類」と書かず、出てきた計算の数と、入り方を
-    add(num, add(h('b', 'gr-num', String(q.n || q.seen)), h('span', 'gr-unit', tx(q.n ? 'kinds' : 'mast0', k))), h('small', '', tx(q.n ? 'mastOf' : 'mast0Of', k, { n: q.seen })), q.week ? h('em', '', tx('mastWeek', k, { n: q.week })) : null);
-    add(key, add(h('p'), star(true), keyLine(tx('keyStar', k))), add(h('p'), h('i', 'gr-bolt gr-on'), h('span', '', tx('keyBolt', k))));
+    add(num, add(h('b', 'gr-num', String(q.n || q.seen)), h('span', 'gr-unit', tx(q.n ? 'kinds' : 'mast0', k))), h('small', '', tx(q.n ? 'mastOf' : 'mast0Of', k, { n: q.seen })));
     var bar = h('div', 'gr-bar'), fill = h('i');
     fill.style.width = q.n / Math.max(1, q.seen) * 100 + '%';
     add(num, add(bar, fill));
-    list.appendChild(add(top, num, key));
+    // できるようになった計算：前は だめだったものだけ（新しい順に3つまで。まえ → いま）
+    var gh = add(h('div', 'gr-got-h'), h('span', '', tx('gotT', k)), m.got.list.length ? h('b', 'gr-num', String(m.got.list.length)) : null, m.got.list.length ? h('span', 'gr-unit', tx('kinds', k)) : null, m.got.week ? h('em', '', tx('gotWeek', k, { n: m.got.week })) : null), rest = q.n - m.got.list.length;
+    got.appendChild(gh);
+    m.got.list.slice(0, 3).forEach(function (g) {
+      var v = h('span', 'gr-got-v');
+      if (g.by === 'speed' && g.wasMs && g.nowMs) add(v, h('span', 'gr-num gr-was', sec1(g.wasMs)), arrow(), withUnit(sec1(g.nowMs), tx('sec', k), 'gr-is'));
+      else add(v, h('span', 'gr-num gr-was', g.was + '%'), arrow(), h('span', 'gr-num gr-is', g.now + '%'));
+      got.appendChild(add(h('div', 'gr-got-r'), h('span', '', nm(g.name, k)), v));
+    });
+    if (!m.got.list.length) got.appendChild(h('small', '', tx('gotNone', k)));
+    if (rest > 0) got.appendChild(add(h('div', 'gr-got-k'), h('span', '', tx('gotKnown', k)), withUnit(String(rest), tx('kinds', k))));
+    add(key, add(h('p'), star(true), keyLine(tx('keyStar', k))), add(h('p'), h('i', 'gr-bolt gr-on'), h('span', '', tx('keyBolt', k))));
+    list.appendChild(add(top, num, got));
+    list.appendChild(key);
     function section(name, items, cls) {
       var grid = h('div', 'gr-sgrid');
-      items.forEach(function (s) { grid.appendChild(skillCard(s, m)); });
+      items.forEach(function (s) { grid.appendChild(skillCard(s, m, cls === ' gr-almost')); });
       list.appendChild(h('div', 'gr-ghead' + (cls || ''), name));
       list.appendChild(grid);
     }
     if (m.almost.length) section(tx('skAlmost', k), m.almost, ' gr-almost');
     m.skills.forEach(function (g) {                                 // 上に出した2つは、下では くり返さない
       var rest = g.items.filter(function (s) { return m.almost.indexOf(s) < 0; });
-      if (rest.length) section(nm(g.name, k), rest);
+      if (rest.length) section(KG.LauncherText.tidy(g.name, 5), rest);       // 仲間の名前（計算の名前ではない）
     });
     body.appendChild(list);
     return null;
@@ -204,6 +218,9 @@
     }
   }
   // ---------------------------------------------------------------- 九九の星空（小5は 3.14・平方数・分数と小数 も）
+  // えにっきの九九（m.kid）は、くらい ます か だんの数字を押すと「この だんを やる！」（ctx.dan(段, el)）。その15問から もどったときは ctx.state.lit ＝ { dan, ups: [[a, b, まえの段, いまの段]…] }：
+  // 行く前の色で出してから、上がった ますを1つずつ光らせる
+  function nk(key, vars) { return KG.LauncherText.t('nikki.' + key, 2, vars); }
   PAGES.table = function (body, m, ctx) {
     var k = m.kanji, wrap = h('div', 'gr-fill gr-table'), sky = h('div', 'gr-sky'), side = h('div', 'gr-side');
     var names = { mul9: tx('tMul', k), pi: tx('tPi', k), sq: tx('tSq', k), fd: tx('tFd', k) };
@@ -211,29 +228,86 @@
     m.tables.forEach(function (t) { if (t.id === ctx.state.table) cur = t; });
     if (!cur) cur = m.tables[0];                                      // 小5は 3.14 から（九九は うしろ）
     function kid(lv) { return lv === 3 ? 2 : lv; }                    // えにっきでは 4色（まだ・といた・おぼえた・ぴかぴか）。「はやい」とは言わない
+    var kidCls = [0, 1, 3, 3, 4], cells = {}, heads = {}, timers = [], lit = m.kid && ctx.state.lit || null;
+    function rowOf(a) { return cur.rows[a - cur.from]; }
+    function darkIn(a) { return rowOf(a).filter(function (q) { return q.level < 2; }).length; }
+    // その だんを やる（1の だんの特訓は無い）
+    function danBtn(a, key) {
+      if (!ctx.dan || a < 2 || !darkIn(a)) return null;
+      var bt = h('button', 'kg-btn gr-dan', nk(key || 'danGo'));
+      bt.type = 'button'; bt.setAttribute('data-kg-act', 'dan-go'); bt.setAttribute('data-dan', a);
+      offs.push(V.onTap(bt, function () { ctx.dan(a, bt); }));
+      return bt;
+    }
+    // 1の だんは 15問の練習が無いので、行き先を ことばで（押しても何も起きない ますを作らない）
+    function row1(a) { return ctx.dan && a === 1 && darkIn(1) ? h('small', 'gr-ask', nk('dan1')) : null; }
+    function markRow(a) { for (var k2 in heads) heads[k2].classList.toggle('gr-hd-on', +k2 === a); }
+    function showDan(a) {
+      detail.textContent = ''; dots = null;
+      if (selEl) { selEl.classList.remove('gr-sel'); selEl = null; }
+      markRow(a);
+      var full = !darkIn(a), n = 9 - darkIn(a);
+      add(detail, h('b', '', nk('dan', { d: a })), h('small', '', full ? nk('danFull', { d: a }) : nk('danN', { n: n, of: 9 })), danBtn(a) || row1(a));
+    }
     function show(it, caption) {
       detail.textContent = '';
-      if (!it) { detail.appendChild(h('small', '', tx(m.kid ? 'tbHowKid' : 'tbHow', k))); return; }
+      if (!it) { detail.appendChild(h('small', m.kid && ctx.dan ? 'gr-ask' : '', m.kid && ctx.dan ? nk('danAsk') : tx(m.kid ? 'tbHowKid' : 'tbHow', k))); return; }
       if (caption) detail.appendChild(h('em', '', caption));
       var eq = it.label + ' = ' + it.ans, b = h('b', eq.length > 13 ? 'gr-vlong' : eq.length > 9 ? 'gr-long' : '');
       mathInto(b, eq);
       detail.appendChild(b);
       if (!it.n) detail.appendChild(h('small', '', tx('tbNot', k)));
       else if (m.kid) detail.appendChild(h('small', '', tx('lvKid', k)[kid(it.level)]));
-      if (m.kid && it.a) { dots = [h('canvas', 'gr-dots'), it]; detail.insertBefore(dots[0], detail.firstChild); if (wrap.parentNode) arrayPic(dots[0], it); }
+      if (m.kid && it.a) {
+        var go = !caption && it.level < 2 ? danBtn(it.a) || row1(it.a) : null;
+        dots = [h('canvas', 'gr-dots'), it]; detail.insertBefore(dots[0], detail.firstChild);
+        if (go) { markRow(it.a); detail.appendChild(go); } else { markRow(0); if (caption && ctx.dan && anyDark()) detail.appendChild(h('small', 'gr-ask', nk('danAsk'))); }
+        if (wrap.parentNode) arrayPic(dots[0], it);
+      }
       if (m.kid) return;
       if (it.n) {
         detail.appendChild(it.sec ? add(h('span', 'gr-num', sec1(it.sec)), h('span', 'gr-unit', m.unit)) : h('span', '', tx('tbPractice', k)));
         detail.appendChild(h('small', '', tx('lv', k)[it.level] + '・' + it.n + tx('times', k)));
       }
     }
+    function anyDark() { for (var a2 = 2; a2 <= 9; a2++) if (darkIn(a2)) return true; return false; }
+    // 15問から もどったとき：上がった ますを1つずつ
+    function shine(gb) {
+      var ups = lit.ups, n = 0, done = 0, dan = lit.dan;
+      ups.forEach(function (u) { if (u[2] < 2 && u[3] >= 2) n++; });
+      detail.textContent = ''; dots = null; markRow(dan);
+      // 1つめが光ったときに書く（「0こ ひかった！」を見せない）
+      var big = h('b', 'gr-lit', ups.length ? '\u00a0' : nk('dan', { d: dan }));
+      add(detail, h('em', '', nk('dan', { d: dan })), big);
+      function tail() {
+        if (n && ups.length > n) detail.appendChild(h('small', '', nk('litAlso', { n: ups.length - n })));
+        else if (!n) detail.appendChild(h('small', '', nk(ups.length ? 'litNone' : 'litSame')));
+        if (darkIn(dan)) add(detail, danBtn(dan, 'litMore')); else detail.appendChild(h('small', 'gr-full', nk('danFull', { d: dan })));
+        if (heads[dan] && !darkIn(dan)) heads[dan].classList.add('gr-hd-full');
+      }
+      ups.forEach(function (u, i) {
+        timers.push(setTimeout(function () {
+          var c = cells[u[0] + '-' + u[1]], r;
+          if (!c) return;
+          c.className = c.className.replace(/gr-l\d/, 'gr-l' + kidCls[u[3]]) + ' gr-born';
+          if (u[2] < 2 && u[3] >= 2) { done++; big.textContent = nk('litNew', { n: done }); if (gb) gb.firstChild.nodeValue = String(cur.known - n + done); }
+          else if (!n) big.textContent = nk('litAlso', { n: i + 1 });
+          r = c.getBoundingClientRect();
+          ctx.sound(u[3] >= 2 ? 'stick' : 'tap');
+          if (typeof ctx.burst === 'function') ctx.burst(r.left + r.width / 2, r.top + r.height / 2);
+        }, 650 + i * 230));
+      });
+      timers.push(setTimeout(tail, 700 + ups.length * 230));
+    }
     function cell(it) {
-      var c = h('button', 'gr-cell gr-l' + (m.kid ? [0, 1, 3, 3, 4][it.level] : it.level));
+      var lv0 = it.level;
+      if (lit) lit.ups.forEach(function (u) { if (u[0] === it.a && u[1] === it.b) lv0 = u[2]; });
+      var c = h('button', 'gr-cell gr-l' + (m.kid ? kidCls[lv0] : it.level));
       c.type = 'button';
       return c;
     }
     function pick(c, it) {
-      if (it === cur.star) { selEl = c; c.classList.add('gr-sel'); }
+      if (it === cur.star && !lit) { selEl = c; c.classList.add('gr-sel'); }
       offs.push(V.onTap(c, function () {
         if (selEl) selEl.classList.remove('gr-sel');
         selEl = c; c.classList.add('gr-sel');
@@ -248,11 +322,14 @@
       for (b = cur.from; b <= 9; b++) grid.appendChild(h('div', 'gr-hd', String(b)));
       for (a = cur.from; a <= 9; a++) {
         // はじめより はやくなった だんは、見出しに ▲（その ますの秒でなく、だんごとの速さ。1つの ますは2週間に2〜3回しか とかない）
-        var full = m.kid && cur.rows[a - cur.from].every(function (q) { return q.level >= 2; });      // えにっき：だんを ぜんぶ おぼえたら、見出しが星に なる
-        grid.appendChild(add(h('div', 'gr-hd' + (cur.ups[a] && !m.kid ? ' gr-hd-up' : '') + (full ? ' gr-hd-full' : ''), String(a)), cur.ups[a] && !m.kid ? h('i', 'gr-up') : null));
+        var full = m.kid && !darkIn(a) && !(lit && lit.ups.some(function (u) { return u[0] === a && u[2] < 2; }));      // えにっき：だんを ぜんぶ おぼえたら、見出しが星に なる
+        var hd = heads[a] = add(h('div', 'gr-hd' + (cur.ups[a] && !m.kid ? ' gr-hd-up' : '') + (full ? ' gr-hd-full' : ''), String(a)), cur.ups[a] && !m.kid ? h('i', 'gr-up') : null);
+        if (m.kid) { hd.setAttribute('data-kg-act', 'dan-' + a); (function (n2, el2) { offs.push(V.onTap(el2, function () { ctx.sound('tap'); showDan(n2); })); })(a, hd); }
+        grid.appendChild(hd);
         for (b = cur.from; b <= 9; b++) {
           var it = cur.rows[a - cur.from][b - cur.from], c = cell(it);
           c.textContent = it.ans;
+          cells[a + '-' + b] = c;
           pick(c, it);
           grid.appendChild(c);
         }
@@ -299,10 +376,11 @@
     });
     if (up) key.appendChild(add(h('div'), add(h('i', 'gr-key-up'), h('i', 'gr-up')), h('span', '', tx('tbUp', k))));
     // はじめは「とくいな ます」を出しておく（空の箱にしない。良い知らせから見せる）。まだ1つも おぼえて いないときは、おぼえ方
-    show(cur.star || null, cur.star ? tx(m.kid ? 'tbBestKid' : 'tbBest', k) : null);
+    if (lit) { ctx.state.lit = null; if (cur.known > 0) gb.firstChild.nodeValue = String(cur.known - lit.ups.filter(function (u) { return u[2] < 2 && u[3] >= 2; }).length); shine(cur.known > 0 ? gb : null); }
+    else show(cur.star || null, cur.star ? tx(m.kid ? 'tbBestKid' : 'tbBest', k) : null);
     add(side, gold, key, detail);
     add(body, add(wrap, sky, side));
-    ctx.cleanup = function () { offs.forEach(function (f) { f(); }); };
+    ctx.cleanup = function () { offs.forEach(function (f) { f(); }); timers.forEach(clearTimeout); };
     return function () {
       // 夜空の板は正方形に近い形で、高さいっぱい
       var bh = body.clientHeight, bw = body.clientWidth, u = V.unitPx(body);
@@ -331,10 +409,11 @@
     if (show.length) ws.appendChild(rows);
     else if (!few.length) ws.appendChild(h('p', 'gr-ws-none', tx(m.totals.n >= 60 && m.skillCount >= 8 ? 'wsNone' : 'wsWait', k)));
     var more = sure.slice(3);
-    if (more.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsMore', k) + more.map(function (s) { return nm(s.short, k) + ' ' + KG.Growth.util.rate(s) + '%'; }).join('、')));
-    if (few.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsFew', k) + few.slice(0, 4).map(function (s) { return nm(s.short, k) + tx('wsFewN', k, { n: s.n, m: s.miss }); }).join('、') + (few.length > 4 ? tx('wsEtc', k) : '')));
+    if (more.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsMore', k) + more.map(function (s) { return nm(s.name, k) + ' ' + KG.Growth.util.rate(s) + '%'; }).join('、')));
+    if (few.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsFew', k) + few.slice(0, 4).map(function (s) { return nm(s.name, k) + tx('wsFewN', k, { n: s.n, m: s.miss }); }).join('、') + (few.length > 4 ? tx('wsEtc', k) : '')));
 
-    if (m.ahead.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsAhead', k) + m.ahead.map(function (s) { return nm(s.short, k) + tx('wsAheadN', k, { n: s.n, ok: s.ok }); }).join('、')));
+    if (m.low.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsLow', k) + m.low.slice(0, 4).map(function (s) { return nm(s.name, k) + tx('wsFewN', k, { n: s.n, m: s.miss }); }).join('、')));
+    if (m.ahead.length) ws.appendChild(h('p', 'gr-ws-more', tx('wsAhead', k) + m.ahead.map(function (s) { return nm(s.name, k) + tx('wsAheadN', k, { n: s.n, ok: s.ok }); }).join('、')));
 
     var yet = m.wrongs.filter(function (x) { return !x.fixed; }), done = m.wrongs.filter(function (x) { return x.fixed; }), cols = h('div', 'gr-wcols'), LIMIT = 60;
     function row(x) {

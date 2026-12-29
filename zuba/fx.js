@@ -133,6 +133,18 @@
     texts.push(t);
     return t;
   };
+  // 新しい相手が出る瞬間は、ほかを消す：前の一撃の字・光を すぐ しまう（飛んでいる星と、なかまの知らせは そのまま）
+  Fx.hush = function () {
+    var i, o;
+    for (i = 0; i < texts.length; i++) texts[i].d = Math.min(texts[i].d, texts[i].t + 0.1);
+    for (i = slashes.length - 1; i >= 0; i--) {
+      o = slashes[i];
+      if (o.k === 'none' && o.soft) { slashes.splice(i, 1); continue; }
+      if (o.k === 'none' || o.k === 'waza' || o.k === 'join' || o.k === 'icon' || o.k === 'bigstar' || o.onEnd) continue;
+      if (o.t < 0) slashes.splice(i, 1); else o.d = Math.min(o.d, o.t + 0.09);
+    }
+    Fx.banner = null; Fx.linesA = 0;
+  };
   Fx.setBanner = function (main, sub, d) { Fx.banner = { main: main, sub: sub || null, t: 0, d: d || 1.5 }; };
 
   // ------------------------------------------------------------ 進める

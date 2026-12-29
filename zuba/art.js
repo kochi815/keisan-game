@@ -361,10 +361,14 @@
     stampA: { font: 'impact', size: 48, fill: '#ffffff', edge: null, ew: 8, ink: 15 },      // edge はプレイヤーの色
     stampA2: { font: 'impact', size: 48, fill: '#ffe9a0', edge: null, ew: 8, ink: 15 },
     stampG: { font: 'impact', size: 47, fill: '#fff6c4', edge: '#1f8f5c', ew: 8, ink: 15 },      // 正確さ・がんばりの言葉（こんどは せいかい！・よく かんがえた！）：緑
+    waza_girl: { font: 'impact', size: 74, fill: '#ffffff', edge: '#e8358a', ew: 12, ink: 24 }, waza_boy: { font: 'impact', size: 74, fill: '#ffffff', edge: '#1c5fd0', ew: 12, ink: 24 },      // 必殺技の名前（waza.js）
+    waza_fox: { font: 'impact', size: 74, fill: '#ffe45c', edge: '#2a4ae0', ew: 12, ink: 24 }, waza_kage: { font: 'impact', size: 74, fill: '#ffffff', edge: '#7a3ad8', ew: 12, ink: 24 },
+    wazaN: { font: 'impact', size: 84, fill: '#ffe45c', edge: '#e8362a', ew: 13, ink: 26 },
     warn: { font: 'impact', size: 44, fill: '#ffffff', edge: '#e8221a', ew: 9, ink: 16 },         // 来るぞ！
     stampB: { font: 'pop', size: 34, fill: '#eef1ff', edge: null, ew: 0, ink: 10 },
     sign: { font: 'round', size: 22, fill: '#1b2050', edge: null, ew: 0, ink: 0 },
     time: { font: 'round', size: 27, fill: '#ffffff', edge: null, ew: 0, ink: 8 },
+    wait: { font: 'impact', size: 40, fill: '#ffffff', edge: '#2f8fe6', ew: 9, ink: 16 },         // まってるよ（輪が青くなったとき）
     timeGold: { font: 'round', size: 31, fill: '#ffe45c', edge: null, ew: 0, ink: 10 },     // 「5.7 → 2.0びょう！」
     num: { font: 'impact', size: 32, fill: '#ffe45c', edge: null, ew: 0, ink: 9 },
     banner: { font: 'impact', size: 50, fill: '#ffffff', edge: '#e8553d', ew: 9, ink: 17 },
@@ -425,8 +429,12 @@
   function drawAngry(g) { line(g, 24, 26, 35, 31, INK, 3.4); line(g, 53, 25, 42, 30, INK, 3.4); g.beginPath(); g.moveTo(34, 43); g.lineTo(37, 41); g.lineTo(40, 43); g.lineTo(43, 41); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); }
   // 身につけているものを絵に反映する（合戦の外で呼ぶ：きがえの画面・合戦のはじめ）。wear = { w, s, h, t, c, p }（meta.js）。who = 主人公の id（省くと いまの子）。
   // マフラーの色と かぶと飾り・武器は主人公の絵、尾の色は斬撃の絵（三日月・やり・輪・流星・穂先の光）を作り直す。数 ms
+  // 絵が まだ無いもの（強敵の品）は、代わりの絵で（tune.js の ZB.Wear.alias。絵ができたら そこから消す）
+  Art.real = function (k, id) { var a = ZB.Wear.alias && ZB.Wear.alias[k + ':' + id]; return a || id; };
+  Art.realWear = function (w) { var o = {}, k; for (k in w) o[k] = Art.real(k, w[k]); return o; };
   Art.setWear = function (wear, who) {
     var col = Art.color, W = ZB.Wear, w = wear || W.first, tr;
+    w = Art.realWear(w);
     Art.wear = { w: w.w || 'fude', s: w.s || 'base', h: w.h || 'none', t: w.t || 'base', c: w.c || 'none', p: w.p || 'none' };
     Art.scarf = W.s[Art.wear.s] || col.scarf;
     tr = Art.trail = W.t[Art.wear.t] || col;
@@ -445,7 +453,7 @@
     Art.SS = SS;
     Art.color = ZB.Colors[playerId] || ZB.Colors.guest;
     var col = Art.color;
-    Art.wear = wear || ZB.Wear.first;
+    Art.wear = Art.realWear(wear || ZB.Wear.first);
     Art.scarf = ZB.Wear.s[Art.wear.s] || col.scarf;
     labels.clear();
     Art.mobSet = null;
@@ -479,6 +487,7 @@
     Art.flameR = sprite(48, 64, 24, 62, function (g) { drawFlame(g, '#ff6a3c', '#ffd24a'); });
     Art.flameG = sprite(48, 64, 24, 62, function (g) { drawFlame(g, '#ffb52e', '#fff6b0'); });     // れんぞくの金のほのお
     Art.flameB = sprite(48, 64, 24, 62, function (g) { drawFlame(g, '#8fb0ff', '#eef4ff'); });      // 気絶している相手・にげ武将は 青白い ゆげ
+    Art.flameV = sprite(48, 64, 24, 62, function (g) { drawFlame(g, '#6a2ad0', '#d8a0ff'); });      // 強敵の まわりの むらさきの ほのお
     Art.anger = sprite(40, 40, 20, 20, drawAnger);
     Art.rays = sprite(128, 128, 64, 64, drawRays, 1);
     if (Art.buildChars) Art.buildChars(col);

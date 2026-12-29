@@ -17,7 +17,7 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var hd = null, profile = null, built = false, seq = 0;
-  var sel = { kuni: '', stage: '', lap: 1 };    // 地図でえらんでいる国と合戦・見ている しゅう
+  var sel = { kuni: '', stage: '', lap: 1, strong: false };    // 地図でえらんでいる国と合戦・見ている しゅう
   var closedAt = -1e9, shownAt = -1e9, backGuard = 1000, pickGuard = 700;
   var kuniEls = [], nameEls = [], hereEl = null, tagEl = null, splashEl = null, msgTimer = 0;
 
@@ -49,6 +49,7 @@
     Stages.KUNI.forEach(function (k) {
       var b = el('button', 'zb-kuni'), n = el('div', 'zb-kuni-name');
       b.type = 'button'; b.setAttribute('data-kg-act', 'kuni'); b.setAttribute('data-kuni', k.id);
+      b.appendChild(el('span', 'zb-sfoe')); b.firstChild.appendChild(icon(Art.flameR, 27));      // まだ たおしていない強敵が いる国の しるし（炎）
       layer.appendChild(b); layer.appendChild(n);
       kuniEls.push(b); nameEls.push(n);
       P.onTap(b, function () { pickKuni(k.id); }, { sound: false });
@@ -64,7 +65,7 @@
     $('backL').textContent = T('back'); $('sheetBackL').textContent = T('toMap');      // シートの左上は「ちずへ」：ゲームの外に出る「もどる」と、行き先がちがう
     $('toFlags').textContent = T('flags');
     $('goMain').textContent = T('go');
-    P.onTap($('go'), function () { hd.go(sel.stage); }, { sound: false });
+    P.onTap($('go'), function () { if (sel.strong) hd.dare(sel.kuni, sel.lap); else hd.go(sel.stage); }, { sound: false });
     P.onTap($('back'), function () { if (clock() - closedAt >= backGuard) hd.back(); });
     P.onTap($('lapBtn'), function () { ZB.Sfx.page(); showLap(sel.lap > 1 ? sel.lap - 1 : save().lap); }, { sound: false });
     P.onTap($('campCv'), function () { side(Date.now(), 'joy'); ZB.Sfx.poke('friend'); hop($('campCv')); clearTimeout(H._cp); H._cp = setTimeout(function () { if (G().scene === 'home') side(Date.now()); }, 900); }, { sound: false });      // 本陣を つつく：みんなで はねる
@@ -131,18 +132,19 @@
     kunis.forEach(function (k, i) {
       var p = L.kuni[i], b = kuniEls[i], n = nameEls[i];
       b.style.left = p.x - R * 0.92 + 'px'; b.style.top = p.y - R * 0.78 + 'px'; b.style.width = R * 1.84 + 'px'; b.style.height = R * 1.5 + 'px';
-      b.className = 'zb-kuni zb-' + k.state + (sel.kuni === k.id ? ' zb-sel' : '');
+      b.className = 'zb-kuni zb-' + k.state + (sel.kuni === k.id ? ' zb-sel' : '') + (ZB.Strong.won(s, k.id) ? ' zb-smark' : k.state !== 'lock' && s.took[k.id] > 0 && !pre && ZB.Strong.open(s, k.id) ? ' zb-swait' : '');      // 強敵に勝った国：金の印／強敵が まっている国：炎（地図を開いただけで、いどむ相手が いると分かる）
       n.style.left = p.x + 'px'; n.style.top = p.y + R * 0.84 + 'px'; n.style.fontSize = Math.max(13, R * 0.2) + 'px';
       n.className = 'zb-kuni-name zb-' + k.state;
       n.textContent = ZB.Text.kuniName(k.id);
       // きのう・きょう取った国の しるし（いちばん新しい1つ）
       var at = s.took && s.took[k.id], ago = at > 1 ? Meta.daysAgo(Meta.dayKey(at), now) : -1;
-      if (k.state === 'done' && (ago === 0 || ago === 1) && (!tag || at > tag.at)) tag = { at: at, p: p, text: T(ago === 0 ? 'tookToday' : 'tookYest') };
+      if (k.state === 'done' && (ago === 0 || ago === 1) && (!tag || at > tag.at)) tag = { at: at, p: p, b: b, text: T(ago === 0 ? 'tookToday' : 'tookYest') };
     });
     // しるしは島の肩に（上の国の名前や「つぎは ここ！」と重ならない側）
     if (tag && !pre && !(here && tag.p === L.kuni[next.ki])) {  // つぎに行く国と同じなら出さない（「つぎは ここ！」と重なる。旗は立っている）
       var nx = L.kuni[next.ki].x, sideK = nx > tag.p.x + 1 ? -0.62 : nx < tag.p.x - 1 ? 0.62 : (tag.p.x > w * 0.5 ? -0.62 : 0.62);    // つぎの国と反対の側
       tagEl.textContent = tag.text; tagEl.style.display = '';
+      tag.b.classList.toggle('zb-sl', sideK > 0);
       // ふだの半分の幅ぶんは画面のはしから離す（文字は画面に合わせて大きくなる。決め打ちの 74px だと、大きい画面で左はしが切れた）
       var half = Math.max(74, tagEl.offsetWidth / 2 + 10);
       tagEl.style.left = Math.max(half, Math.min(w - half, tag.p.x + sideK * R)) + 'px'; tagEl.style.top = tag.p.y - R * 0.5 + 'px';
@@ -166,6 +168,8 @@
     $('mapCount').textContent = (s.lap > 1 ? T('lapN', lap) : profile.name) + '　' + T('kuniCount', Meta.kuniCount(s, lap), Stages.KUNI.length) + (crowns > 0 && s.lap === 1 ? '　' + T('crownN', crowns, Stages.N) : '');      // 2しゅうめ からは 右上のボタンと重なるので、おうかんの数は 右の列と 図鑑に
     $('lapBtn').style.display = s.lap > 1 && s.lapSeen > 1 ? '' : 'none';
     $('lapBtn').textContent = T('lapSee', lap > 1 ? lap - 1 : s.lap);
+    // 2しゅうめ に入ると、まだ行けない国の強敵が この地図では見えない：前の しゅう の地図に いることを、ボタンに炎で
+    if (lap > 1 && Stages.KUNI.some(function (k) { return s.took[k.id] > 0 && ZB.Strong.open(s, k.id) && !ZB.Strong.won(s, k.id); })) $('lapBtn').appendChild(icon(Art.flameR, 24, 'zb-lap-foe'));
     side(now);
     pickPanel();
   };
@@ -177,6 +181,7 @@
     var s = save(), sum = null, camp, c, cv = $('campCv'), box = cv.parentNode;
     try { sum = KG.Learn.summary(profile.learn, now); } catch (e) { sum = null; }
     camp = Meta.camp(s, sum);
+    Art.grow = Meta.growAll(s, sum);                  // なかまの姿（★で そだつ）
     MapArt.camp(cv, box.clientWidth, box.clientHeight, dprOf(), { seats: camp.seats, slots: Tune.campSlots, col: Art.color, pose: pose });
     $('campN').textContent = camp.nakama > 0 ? T('nakamaN', camp.nakama) : '';
     var near = Meta.nearFriend(s, sum);             // もうすぐ なかまになる子を1人だけ：あしたの楽しみ
@@ -230,19 +235,34 @@
   }
   H.nextBar = nextBar;
 
+  // 炎1〜3：いまの本気度（上手になると ふえる。出題エンジンの heat）
+  function flames(n) { var f = el('span', 'zb-heat'), i; for (i = 0; i < n; i++) f.appendChild(icon(Art.flameR, 28)); return f; }
+  // 強敵の札（いどめる国だけ。おうかんの線の かわりに出る）：えらぶと「しゅっぱつ！」が「強敵に挑む！」に替わる。もらえる品は、まだなら かげ絵
+  function strongCard(s, k) {
+    var gift = ZB.Strong.gift(s, k.id) || Tune.strong.gifts[k.id], got = !ZB.Strong.gift(s, k.id), won = ZB.Strong.won(s, k.id), q = gift.split(':'), b = el('button', 'zb-strong' + (sel.strong ? ' zb-on' : '') + (won ? ' zb-won' : '')), pic = icon(Art.prizeIcon(q[0], q[1], Art.color), 34, 'zb-strong-pic' + (got ? '' : ' zb-kage'));
+    b.type = 'button'; b.setAttribute('data-kg-act', 'strong'); b.setAttribute('data-kuni', k.id);
+    b.appendChild(flames(3)); b.appendChild(el('b', '', T('strongName')));
+    b.appendChild(el('span', '', won ? T('strongWon') : ZB.Text.wearLong(q[0], q[1]))); b.appendChild(pic);
+    KG.Platform.onTap(b, function () { if (clock() - shownAt < pickGuard) return; sel.strong = !sel.strong; ZB.Sfx.pick(); pickPanel(); }, { sound: false });
+    return b;
+  }
   // えらんでいる国の3つの合戦
   function pickPanel() {
+    var heat = 0, strong = ZB.Strong.open(save(), sel.kuni);
+    try { heat = KG.Learn.heat(profile.learn); } catch (e) { heat = 0; }
+    if (!strong) sel.strong = false;
     var s = save(), k = Stages.kuni(sel.kuni), row = $('pickRow'), line, st1 = Stages.get(sel.stage), od;
     while (row.firstChild) row.removeChild(row.firstChild);
     [1, 2, 3].forEach(function (n) {
       var st = Stages.of(k.id, n, sel.lap);
-      var open = Meta.open(s, st.id), b = el('button', 'zb-stage' + (st.id === sel.stage ? ' zb-on' : '') + (open ? '' : ' zb-off') + (st.kind === 'shiro' ? ' zb-shiro' : '')), i, stars = el('span', 'zb-stage-stars');
+      var open = Meta.open(s, st.id), b = el('button', 'zb-stage' + (st.id === sel.stage && !sel.strong ? ' zb-on' : '') + (open ? '' : ' zb-off') + (st.kind === 'shiro' ? ' zb-shiro' : '')), i, stars = el('span', 'zb-stage-stars');
       b.type = 'button'; b.setAttribute('data-kg-act', 'stage'); b.setAttribute('data-stage', st.id);
       b.appendChild(el('span', 'zb-stage-name', ZB.Ti('stageKind', st.n - 1)));
       for (i = 0; i < 3; i++) stars.appendChild(el('i', i < (s.star3[st.id] | 0) ? 'zb-on' : ''));
       if (s.crown[st.id] > 0) stars.appendChild(el('u', 'zb-crown zb-got'));
       if (s.odai[st.id] > 0) stars.appendChild(el('u', 'zb-odai zb-got'));
       b.appendChild(stars);
+      if (heat > 0 && st.id === sel.stage && !sel.strong) b.appendChild(flames(heat));
       row.appendChild(b);
       KG.Platform.onTap(b, function () { pickStage(st.id); }, { sound: false });
     });
@@ -250,7 +270,9 @@
     line = Meta.crownLine(s, st1); od = Meta.odaiLine(s, st1);
     var pb = $('pickBest');
     while (pb.firstChild) pb.removeChild(pb.firstChild);
-    if (od) { pb.appendChild(el('u', 'zb-odai zb-got')); pb.appendChild(el('span', 'zb-pick-odai', T('odai') + '　' + ZB.Text.odai(od))); }
+    $('goMain').textContent = T(sel.strong ? 'strongGo' : 'go'); $('go').classList.toggle('zb-dare', sel.strong); ZB.UI.fit($('goMain'));
+    if (strong) pb.appendChild(strongCard(s, k));
+    else if (od) { pb.appendChild(el('u', 'zb-odai zb-got')); pb.appendChild(el('span', 'zb-pick-odai', T('odai') + '　' + ZB.Text.odai(od))); }
     else if (line > 0) { pb.appendChild(el('u', 'zb-crown zb-got')); pb.appendChild(el('span', '', T('crownFrom', line))); }
     fit(pb);
     kuniEls.forEach(function (b, i) { b.classList.toggle('zb-sel', Stages.KUNI[i].id === sel.kuni); });
@@ -271,7 +293,7 @@
     if (clock() - shownAt < pickGuard) return;
     var s = save(), ks = Meta.kuni(s, id, sel.lap), k = Stages.kuni(id), i, best = 0, score;
     if (ks.state === 'lock') { ZB.Sfx.locked(); msg(T('kuniLocked'), 1600); shake(kuniEls[k.i]); return; }
-    sel.kuni = id;
+    sel.kuni = id; sel.strong = false;
     if (ks.cur >= 0) sel.stage = Stages.of(id, ks.cur + 1, sel.lap).id;            // まだ とっていない合戦があれば、そこ
     else { score = function (j) { return ks.stars[j] + (ks.crowns[j] > 0 ? 1 : 0); }; for (i = 1; i < 3; i++) if (score(i) < score(best)) best = i; sel.stage = Stages.of(id, best + 1, sel.lap).id; }   // 取った国は、★と おうかんの少ない合戦
     ZB.Sfx.pick();
@@ -280,7 +302,7 @@
   function pickStage(id) {
     if (clock() - shownAt < pickGuard) return;
     if (!Meta.open(save(), id)) { ZB.Sfx.locked(); msg(T('stageLocked'), 1600); return; }
-    sel.stage = id;
+    sel.stage = id; sel.strong = false;
     ZB.Sfx.pick();
     pickPanel();
   }
@@ -312,7 +334,7 @@
     H.refresh(null);
   };
 
-  // きがえ：いちばん上に主人公（いつでも かえられる）。その下に ふく・あたま・相棒・武器・マフラー・わざの光。まだ もらっていないものは、つぎに もらえる1つだけ見せる（鍵だらけの一覧にしない）
+  // きがえ：いちばん上に主人公（いつでも かえられる）。その下に ふく・あたま・相棒・武器・マフラー・わざの光。まだ もらっていないものは 右の列に「影＋あと◯回」で4つと、強敵の品（docs/spec-final2.md 3.7）
   var portrait = null, posing = 0, poseTimer = 0;
   function drawPortrait() { if (portrait) MapArt.portrait(portrait, portrait.parentNode.clientWidth, portrait.parentNode.clientHeight, dprOf(), posing ? 'joy' : 'stand'); }
   // 着がえた・つついた：よろこんで はねる
@@ -322,20 +344,46 @@
     if (portrait.animate) try { portrait.animate([{ transform: 'translateY(0) scale(1,1)' }, { transform: 'translateY(6px) scale(1.05,0.93)', offset: 0.18 }, { transform: 'translateY(-30px) scale(0.97,1.03)', offset: 0.5 }, { transform: 'translateY(0) scale(1,1)' }], { duration: 460, easing: 'ease-out' }); } catch (e) { /* 動かなくてもよい */ }
     poseTimer = setTimeout(function () { posing = 0; if (G().scene === 'dress') drawPortrait(); }, 900);
   }
+  // 影だけの絵（まだ もらっていないもの）：形は分かる・中身は お楽しみ
+  function kage(spr, px, col) {
+    var c = icon(spr, px), g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+    return c;
+  }
+  // 右の列：これから もらえるもの（近い順に4つ。1つ目は大きく）と、強敵からしか もらえないもの
+  function comingPanel(s) {
+    var box = el('div', 'zb-coming'), list = Meta.coming(s, 4), rest = Stages.KUNI.map(function (k) { return ZB.Strong.gift(s, k.id); }).filter(Boolean), line, row;
+    if (!list.length && !(rest.length && s.battles >= Tune.strong.from)) return null;
+    if (list.length) box.appendChild(el('h3', '', T('comingTitle')));
+    list.forEach(function (q, i) {
+      var c = el('div', 'zb-come' + (i ? '' : ' zb-first')), pic = el('span', 'zb-come-pic'), t = el('span', 'zb-come-t'), spr = q.k === 'w' ? Art.wearIcon(q.k, q.id, Art.color) : Art.prizeIcon(q.k, q.id, Art.color), px = q.k === 'w' ? (q.id === 'uchiwa' ? 40 : 19) : i ? 58 : 76;
+      pic.appendChild(i ? kage(spr, px, '#0f1440') : icon(spr, px)); c.appendChild(pic);
+      t.appendChild(el('b', '', ZB.Text.wearLong(q.k, q.id))); t.appendChild(el('i', '', q.n <= 1 ? T('unlockSoon') : T('unlockLeft', q.n))); c.appendChild(t);
+      box.appendChild(c);
+    });
+    if (rest.length && s.battles >= Tune.strong.from) {
+      line = el('div', 'zb-come-strong'); line.appendChild(el('b', '', T('strongFrom'))); row = el('div', 'zb-come-row');
+      rest.slice(0, 4).forEach(function (key) { var p = key.split(':'); row.appendChild(kage(Art.prizeIcon(p[0], p[1], Art.color), 46, '#3a0c1c')); });
+      line.appendChild(row); box.appendChild(line);
+    }
+    return box;
+  }
   function buildDress(body) {
-    var s = save(), left = el('div', 'zb-dress-me'), right = el('div', 'zb-dress-list kg-scroll'), fresh = s.fresh.slice(), nu = Meta.nextUnlock(s), heroSec = el('div', 'zb-wear-sec'), heroRow = el('div', 'zb-wear-row zb-wear-heroes');
+    var s = save(), left = el('div', 'zb-dress-me'), mid = el('div', 'zb-dress-mid'), right = el('div', 'zb-dress-list kg-scroll'), more = el('div', 'zb-more', T('moreBelow')), come = comingPanel(s), fresh = s.fresh.slice(), heroSec = el('div', 'zb-wear-sec'), heroRow = el('div', 'zb-wear-row zb-wear-heroes');
+    function seeMore() { more.classList.toggle('zb-on', right.scrollHeight - right.scrollTop - right.clientHeight > 24); }      // 下に続きがあるときだけ 出る
     portrait = document.createElement('canvas');
-    left.appendChild(portrait);
-    body.appendChild(left); body.appendChild(right);
+    left.appendChild(portrait); mid.appendChild(right); mid.appendChild(more);
+    body.appendChild(left); body.appendChild(mid); if (come) body.appendChild(come);
+    right.addEventListener('scroll', seeMore, { passive: true });
     KG.Platform.onTap(portrait, function () { cheer(false); }, { sound: false });
     heroSec.appendChild(el('h3', '', T('heroKind'))); heroSec.appendChild(heroRow); right.appendChild(heroSec);
     Art.HEROES.forEach(function (id) {
       var b = el('button', 'zb-wear zb-wear-hero' + (Art.heroId === id ? ' zb-on' : '')), cv = document.createElement('canvas');
       b.type = 'button'; b.setAttribute('data-kg-act', 'hero-' + id); b.setAttribute('data-hero', id);
-      cv.style.width = '92px'; cv.style.height = '92px';
+      cv.style.width = '66px'; cv.style.height = '66px';
       b.appendChild(cv); b.appendChild(el('span', '', ZB.Text.heroName(id)));
       heroRow.appendChild(b);
-      ZB.Pick.draw(cv, id, 'stand', 92, 92, { w: '', s: 'base', h: 'none', c: 'none' });
+      ZB.Pick.draw(cv, id, 'stand', 66, 66, { w: '', s: 'base', h: 'none', c: 'none' });
       KG.Platform.onTap(b, function () {
         if (Art.heroId === id) { cheer(false); return; }
         save().hero = id; Art.setWear(Meta.wear(save()), id); ZB.Sfx.hero();
@@ -344,8 +392,8 @@
     });
     function on(row, b) { Array.prototype.forEach.call(row.children, function (x) { x.classList.toggle('zb-on', x === b); }); }
     ['c', 'h', 'p', 'w', 's', 't'].forEach(function (k) {
-      var ids = Array.isArray(ZB.Wear[k]) ? ZB.Wear[k] : Object.keys(ZB.Wear[k]), sec = el('div', 'zb-wear-sec'), row = el('div', 'zb-wear-row'), next = nu && nu.item.k === k ? nu.item.id : '';
-      ids = ids.filter(function (id) { return Meta.has(s, k, id) || id === next; });
+      var ids = Array.isArray(ZB.Wear[k]) ? ZB.Wear[k] : Object.keys(ZB.Wear[k]), sec = el('div', 'zb-wear-sec'), row = el('div', 'zb-wear-row');
+      ids = ids.filter(function (id) { return Meta.has(s, k, id); });      // まだのものは 右の列に
       if (ids.length < 2) return;                    // まだ「なし」しか無い棚は出さない
       sec.appendChild(el('h3', '', T('wearKind')[k]));
       ids.forEach(function (id) {
@@ -354,11 +402,10 @@
         if (k === 's' || k === 't') {
           col = k === 's' ? (ZB.Wear.s[id] || Art.color.scarf) : (ZB.Wear.t[id] || Art.color).main;
           sw = el('i', 'zb-swatch' + (k === 't' ? ' zb-swatch-t' : '')); sw.style.background = col; b.appendChild(sw);
-        } else b.appendChild(icon(k === 'p' ? Art.petIcon(id) : Art.wearIcon(k, id, Art.color), k === 'w' ? (id === 'uchiwa' ? 44 : 24) : 60, 'zb-wear-pic'));
+        } else b.appendChild(icon(k === 'p' ? Art.petIcon(id) : Art.wearIcon(k, id, Art.color), k === 'w' ? (id === 'uchiwa' ? 34 : 18) : 46, 'zb-wear-pic'));
         b.appendChild(el('span', '', ZB.Text.wearName(k, id)));
         if (k === 'w') b.appendChild(el('em', '', T('wearHint_w_' + id)));
-        if (!has) b.appendChild(el('em', 'zb-lock', nu.n <= 1 ? T('unlockSoon') : T('unlockLeft', nu.n)));
-        else if (fresh.indexOf(key) >= 0) b.appendChild(el('em', 'zb-newtag', T('isNew')));
+        if (fresh.indexOf(key) >= 0) b.appendChild(el('em', 'zb-newtag', T('isNew')));
         row.appendChild(b);
         KG.Platform.onTap(b, function () {
           if (!Meta.setWear(save(), k, id)) { ZB.Sfx.locked(); shake(b); return; }
@@ -370,7 +417,7 @@
       });
       sec.appendChild(row); right.appendChild(sec);
     });
-    posing = 0; drawPortrait();
+    posing = 0; drawPortrait(); seeMore();
     if (s.fresh.length) { s.fresh = []; G().softSave(); }      // 見たので「あたらしい」の印を消す
   }
 })();

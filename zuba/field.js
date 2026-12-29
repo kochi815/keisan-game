@@ -29,6 +29,9 @@
   F.gold = false;                // 「金の群れ」の日
   F.gust = 0;                    // 旗がはためく強さ（考えている間の「ため」）
   F.th = null; F.threatK = 0; F.threatA = 0;      // 「来るぞ」：{ kind: 'charge'|'front'|'boss', t }・進み 0〜1・絵の濃さ
+  F.stepOn = false; F.stepA = 0; F.riskOn = false; F.riskA = 0;      // 敵が1歩 来ている（はたが ふるえる）・はたが かたむいている（自分で直せば ふみとどまる）
+  F.pinchT = 0; F.pinchA = 0; F.lamps = 0; F.lampT = 9;               // はたが のこり1本：空と はたの光・ともった灯の数（3つで ぎゃくてん）
+  F.lastOn = false; F.awayOn = false; F.waitA = 0;                    // さいごの しょうぶ・群れが とりでへ にげこむ・来るぞの輪が 青い（まっている）
   F.poles = [];                  // はた3本 [{ x, z, up, t（たおれて／立ってからの秒）}]
   F.guard = null;                // がんこもの（重い問題のとき、群れから とび出してきて つばぜり合いをする大きな1体）
   F.clashOn = '';                // つばぜり合い：'' | 'guard' | 'boss'
@@ -52,7 +55,7 @@
   F.sc = function (z) { return 0.6 + 0.4 * z; };                        // 奥ほど小さい
   F.frontX = function () {
     var x = Tune.frontX0 + (Tune.frontX1 - Tune.frontX0) * F.front;
-    return F.arena ? Math.min(x, Tune.arenaX) : F.hush ? Math.min(x, Tune.nigeX) : x;
+    return F.awayOn ? -0.45 : F.arena ? Math.min(x, Tune.arenaX + (F.stepOn ? 0.07 : 0)) : F.hush ? Math.min(x, Tune.nigeX) : x;
   };
 
   F.resize = function (W, H, u) {
@@ -77,7 +80,7 @@
     m.v = pickKind(Math.random());
     m.big = Math.random() < 0.09 ? 1.32 : Math.random() < 0.3 ? 0.86 : 1;
     m.gap = gapOf(m) * rnd(0.9, 1.25);
-    m.off = 0; m.sleep = false; m.gone = false; m.ship = null;
+    m.off = 0; m.sleep = false; m.gone = false; m.ship = null; m.tripT = 0;
     m.ph = rnd(0, 6.28);
     m.spd = rnd(0.8, 1.25);        // 足の速さをばらつかせる（列がそろって縦のすじに見えないように）
     m.amp = 0; m.st = WALK; m.d = 0; m.sq = 0; m.rot = 0; m.jump = 0; m.wave = 0; m.wait = 0;
@@ -104,6 +107,7 @@
     F.alive = 0;
     F.front = front == null ? Tune.front0 : front;
     F.arena = false; F.hush = false; F.marching = false; F.boss = null; F.party = 0; F.gust = 0; F.gold = false;
+    F.stepOn = F.riskOn = F.lastOn = F.awayOn = false; F.stepA = F.riskA = F.waitA = 0; F.pinchT = F.pinchA = 0; F.lamps = 0; F.lampT = 9;
     F.th = null; F.threatK = F.threatA = 0; F.guard = null; F.clashOn = ''; F.clashA = 0; F.gap = F.gapA = F.gapN = F.lockT = 0; F.dash = 9;
     F.comboT = 0; F.comboA = F.comboPulse = 0;
     F.leaving.length = 0; F.runners.length = 0; F.help = null;
@@ -116,7 +120,7 @@
       k = (i - mid) / mid;
       stagger[i] = 0.05 * k * k + rnd(0, 0.012);
     }
-    F.poles = [[Tune.flagX, 0.02], [Tune.flagX + 0.035, 0.3], [Tune.flagX - 0.005, 1]].map(function (q) { return { x: q[0], z: q[1], up: true, t: 9 }; });
+    F.poles = polesOf(3);
     heroReset();
     if (ZB.Rules) ZB.Rules.reset();
   };
@@ -153,12 +157,13 @@
             m.x += sp;
             m.mv = dx > 0.02 ? 2 : 1;
             if (F.dustIn > 0 && m.mv === 2 && Math.random() < simDt * 1.1) Fx.dust(m.x * F.W - 12 * u, F.gy(m.z), u, 1, 0.7);
-          } else if (dx < -0.0006) { m.x += Math.max(dx, -0.62 * simDt); m.mv = -1; } else m.mv = 0;
+          } else if (dx < -0.0006) { m.x += Math.max(dx, -(F.awayOn ? 0.85 * m.spd : 0.62) * simDt); m.mv = F.awayOn ? 2 : -1; } else m.mv = 0;
         }
         // 足ぶみ：走っているときは大きく速く、止まっているときは息をするだけ
         want = m.sleep ? 0.03 : m.mv === 2 ? 1 : m.mv ? 0.7 : F.marching ? 0.5 : 0.12;
         m.amp += (want - m.amp) * Math.min(1, simDt * 7);
         m.ph += simDt * (m.mv === 2 ? 15 : m.mv || F.marching ? 10.5 : 3.4);
+        if (m.tripT > 0) m.tripT = Math.max(0, m.tripT - simDt);
         if (m.jump > 0) m.jump = Math.max(0, m.jump - simDt * 3.2);
         if (m.wave > 0) { m.wave -= simDt; if (m.wave <= 0) m.jump = 1; }       // ざわざわの波
       }
@@ -286,18 +291,25 @@
   };
 
   // 答えの とちゅうの、正しい1字ごとの小さな一撃。つばぜり合いなら ぐいっと押す。ふだんは、いちばん前の1〜2体が ぽんっ
-  F.chip = function (n, clash) {
+  // big = 分数の下の数を打ちおえて「分の」：半分 できた。一撃らしい三日月を1つ
+  F.chip = function (n, clash, big) {
     var u = F.u, h = F.hero, list, m, x, y;
     h.jab = 1;
+    if (big) {
+      x = F.boss && F.boss.dying < 0 ? F.boss.x * F.W : clash && F.guard ? F.guard.x * F.W : F.frontX() * F.W; y = F.gy(h.z) - 60 * u;
+      Fx.slash({ k: 'sweep', d: 0.16, x0: h.x * F.W - 34 * u, y0: y, x1: x - 40 * u, y1: y, size: 170, tall: 1 }); Fx.shake(7); Fx.sparks(x, y, u, 14, 1.2);
+      if (F.boss && F.boss.dying < 0) F.boss.flinch = Math.max(F.boss.flinch, 0.6);
+    }
     if (clash && !(F.gap > 0)) {
-      if (F.guard) F.guard.push = Math.min(0.12, F.guard.push + 0.05); else if (F.boss) { F.boss.shove = Math.min(0.11, (F.boss.shove || 0) + 0.045); F.bossChip(n); }
+      if (F.guard) F.guard.push = Math.min(0.17, F.guard.push + 0.085); else if (F.boss) { F.boss.shove = Math.min(0.15, (F.boss.shove || 0) + 0.075); F.boss.hop = 14 * u; F.bossChip(n); }
       x = h.x * F.W - 176 * u; y = F.gy(h.z) - 58 * u;
-      Fx.sparks(x, y, u, 9, 1.1); Fx.slash({ k: 'ring', d: 0.22, x: x, y: y, r0: 14, r1: 96, flat: 1, gold: true }); Fx.shake(3);
+      Fx.sparks(x, y, u, 12, 1.3); Fx.slash({ k: 'ring', d: 0.24, x: x, y: y, r0: 14, r1: 120, flat: 1, gold: true }); Fx.slash({ k: 'thrust', d: 0.14, x0: x + 120 * u, y0: y, x1: x - 130 * u, size: 34 }); Fx.dust(x - 60 * u, F.gy(h.z), u, 6, 1.3); Fx.shake(5);
       return;
     }
     if (F.boss && (F.boss.kind !== 'nige' || F.clashOn) && F.boss.dying < 0) { F.bossChip(n); return; }
     if (F.alive < 12) return;
-    list = pickBy(F.alive > 60 ? 2 : 1, function (q) { return q.x - Math.abs(q.z - h.z) * 0.12; });
+    list = pickBy(F.alive > 60 ? 3 : 2, function (q) { return q.x - Math.abs(q.z - h.z) * 0.12; });
+    lanes.forEach(function (l) { if (l[0]) { l[0].x -= 0.012; l[0].jump = Math.max(l[0].jump, 0.5); } });      // いちばん前の列が、のけぞって下がる
     m = list[0]; x = m.x * F.W; y = F.gy(m.z) - 24 * u;
     list.forEach(function (q) { launch(q, 0, 'sweep', 1, 0.2, 0.72, false); });
     Fx.slash({ k: 'thrust', d: 0.13, x0: h.x * F.W - 34 * u, y0: y, x1: x - 20 * u, size: 24 });
@@ -315,6 +327,20 @@
     for (i = 0; i < lanes.length; i++) for (j = 0; j < lanes[i].length && j < 14; j++) { m = lanes[i][j]; m.wave = 0.02 + Math.max(0, fx - m.x) * 1.5 + i * 0.012; }
   };
 
+  // 考えている間の 小さな出来事（idle.js から 3〜4 秒に1つ）。'trip' いちばん前の1匹が ころぶ／'cheer' なかま（か 相棒）が 走ってきて えいっと押す
+  F.trip = function () {
+    var l = lanes[Math.floor(Math.random() * lanes.length)], m = l && l[Math.floor(Math.random() * Math.min(3, l.length))], u = F.u;
+    if (!m || m.sleep) return false;
+    m.tripT = 0.9; m.jump = 0; Fx.dust(m.x * F.W, F.gy(m.z), u, 5, 0.8); Fx.sparks(m.x * F.W, F.gy(m.z) - 34 * u, u, 3, 0.4);
+    return true;
+  };
+  F.cheer = function (id) {
+    var u = F.u, x = F.hero.x * F.W - 176 * u, y = F.gy(F.hero.z) - 40 * u;
+    if (F.help || !id) return false;
+    F.help = { id: id, guard: false, mini: true, t: 0, x: 1.12, z: 0.86, tx: Tune.cheerX, out: -1, hit: false };
+    return true;
+  };
+
   // 左の画面外から星だけが飛んでくる（画面にいる数より多く倒したぶん）
   F.extraStars = function (n, delay) {
     for (var i = 0; i < n; i++) {
@@ -324,16 +350,39 @@
   };
 
   // ------------------------------------------------------------ はた・来るぞ・つばぜり合い・れんぞく（war.js から）
-  // はたの のこり n 本。up = もどった
-  F.flags = function (n, up) {
-    var order = [2, 0, 1], i, p, u = F.u;                 // たおれる順：手前 → 奥 → まん中
-    for (i = 0; i < 3; i++) {
+  function polesOf(n) { return Tune.poles[n === 2 ? 2 : 3].map(function (q) { return { x: q[0], z: q[1], up: true, t: 9 }; }); }
+  // はたの のこり n 本。up = もどった、max = この合戦の はたの数（3。強敵と 本気度3 は 2）
+  F.flags = function (n, up, max) {
+    var order, i, p, u = F.u;
+    max = max || Tune.flags;
+    if (F.poles.length !== max) F.poles = polesOf(max);
+    order = Tune.flagFall[max < 3 ? 2 : 3];
+    for (i = 0; i < max; i++) {
       p = F.poles[order[i]];
-      if (!p || p.up === (i >= 3 - n)) continue;
-      p.up = i >= 3 - n; p.t = 0;
+      if (!p || p.up === (i >= max - n)) continue;
+      p.up = i >= max - n; p.t = 0;
       if (p.up) Fx.sparks(p.x * F.W, F.gy(p.z) - 90 * u, u, 18, 1.2, ZB.Art.star); else { Fx.dust(p.x * F.W, F.gy(p.z), u, 12, 1.6); Fx.shards(p.x * F.W, F.gy(p.z) - 60 * u, u, 6, 1.2); }
     }
   };
+  // 敵が1歩 来た（on）・もとの所へ下がった。群れは war.js の B.front で寄る。武将・大将は じりっと前へ
+  F.stepIn = function (on) {
+    var b = F.boss, u = F.u, i, j;
+    on = !!on;
+    if (F.stepOn === on) return;
+    F.stepOn = on;
+    if (b && b.kind !== 'nige' && b.dying < 0) { b.to = Tune.bossX + (on ? Tune.step.x : 0); if (on) { Fx.dust(b.x * F.W + 40 * u, F.gy(b.z), u, 9, 1.3); b.pulse = 1; b.charge = Math.max(b.charge, 0.4); } }
+    if (on) { regroup(); Fx.shake(6); for (i = 0; i < lanes.length; i++) for (j = 0; j < lanes[i].length && j < 6; j++) lanes[i][j].jump = rnd(0.4, 1); }
+  };
+  F.risk = function (on) { F.riskOn = !!on; if (on) Fx.shake(5); };
+  // はたが のこり1本（a = 1）。lamps = はたの上に ともった灯の数
+  F.pinch = function (a, lamps) { var p = F.lastPole(), u = F.u; F.pinchT = a; if (lamps !== F.lamps) { F.lamps = lamps | 0; F.lampT = 0; if (lamps && p) Fx.sparks(p.x * F.W, F.gy(p.z) - 150 * F.sc(p.z) * u, u, 8, 0.8, ZB.Art.star); } };
+  F.lastPole = function () { return F.nextPole(); };
+  F.nextPole = function () { var o = Tune.flagFall[F.poles.length < 3 ? 2 : 3], i; for (i = 0; i < o.length; i++) if (F.poles[o[i]].up) return F.poles[o[i]]; return null; };      // つぎに たおれる はた
+  F.lastStand = function (on) { F.lastOn = !!on; };
+  // 来るぞの輪が止まって 青くなった
+  F.threatWait = function () { if (F.th) { F.th.wait = true; F.marching = false; if (F.boss) F.boss.wind = 0; } };
+  // とりでに にげこむ：群れが 左へ走っていく
+  F.away = function () { F.awayOn = true; F.arena = false; F.hush = false; F.clash(''); };
   // 突撃・大技が はじまった（'' で消す）
   F.threat = function (kind) {
     var b = F.boss;
@@ -355,7 +404,7 @@
   F.clash = function (kind) {
     if (kind === F.clashOn) return;
     F.clashOn = kind; F.gap = 0; F.lockT = 0;
-    if (kind === 'guard') { F.guard = { x: F.frontX() - 0.06, tx: 0.51, z: F.hero.z + 0.01, t: 0, push: 0, v: Math.random() < 0.5 ? 0 : 1, out: -1 }; Fx.dust(F.guard.x * F.W, F.gy(F.guard.z), F.u, 10, 1.4); Fx.shake(4); }
+    if (kind === 'guard') { F.guard = { x: F.frontX() - 0.06, tx: Tune.guardX, z: F.hero.z + 0.01, t: 0, push: 0, v: Math.random() < 0.5 ? 0 : 1, out: -1 }; Fx.dust(F.guard.x * F.W, F.gy(F.guard.z), F.u, 10, 1.4); Fx.shake(4); }
     else if (F.guard && F.guard.out < 0) F.guard = null;
   };
   // にげ武将も、しばらく考えていると 打ちかかってきて つばぜり合いになる（立って待っているだけ、にしない）
@@ -397,6 +446,9 @@
     for (i = 0; i < F.poles.length; i++) F.poles[i].t += dt;
     if (F.th) F.th.t += dt;
     F.threatA += ((F.th ? 1 : 0) - F.threatA) * Math.min(1, dt * (F.th ? 9 : 12));
+    F.waitA += ((F.th && F.th.wait ? 1 : 0) - F.waitA) * Math.min(1, dt * 8);
+    F.stepA += ((F.stepOn ? 1 : 0) - F.stepA) * Math.min(1, dt * 8); F.riskA += ((F.riskOn ? 1 : 0) - F.riskA) * Math.min(1, dt * 12);
+    F.pinchA += (F.pinchT - F.pinchA) * Math.min(1, dt * 2.6); F.lampT += dt;
     F.clashA += ((on ? 1 : 0) - F.clashA) * Math.min(1, dt * 8);
     if (g) {
       g.t += simDt;
@@ -570,7 +622,7 @@
   // look = 見た目の名前（art-chars.js の BOSS_LOOK。省くと種類ごとの標準）
   F.bossEnter = function (kind, mark, total, flag, look) {
     var old = F.boss;
-    if (old && (old.dying >= 0 || old.flee >= 0)) F.leaving.push(old);       // 去っていく途中の相手は、最後まで描く
+    if (old && (old.dying >= 0 || old.flee >= 0)) { old.hurry = true; F.leaving.push(old); }       // 去っていく途中の相手は、最後まで描く
     F.boss = {
       kind: kind, art: kind === 'nige' ? ZB.Art.foeBoss(look, mark, flag | 0) : ZB.Art.makeBoss(kind, mark, flag | 0, look), x: -0.22, tx: kind === 'nige' ? Tune.nigeBossX : Tune.bossX, z: Tune.heroZ + 0.01,
       t: 0, hits: 0, total: total, broken: 0, flinch: 0, stun: false, dying: -1, flee: -1, hop: 0, landed: 0, size: SIZE[kind] || 172,
@@ -585,6 +637,7 @@
     want = Math.min(want, n);
     while (b.broken < want) {
       at = b.art.plateAt[b.broken];
+      if (b.rival) ZB.RivalAct.bit(b, b.broken, bx + at[0] * k, by + at[1] * k - b.hop, k);      // 一騎打ちの8人：部品の絵そのものが 飛んでいく
       Fx.shards(bx + at[0] * k, by + at[1] * k, u, 12, 1.7);
       Fx.sparks(bx + at[0] * k, by + at[1] * k, u, 6, 1);
       b.broken++;
@@ -626,16 +679,6 @@
   F.bossDie = function () { var b = F.boss; if (b) { b.dying = 0; b.fly = b.kind === 'gen'; b.fx = b.x; b.fhop = b.hop; if (b.kind === 'nige') F.hush = false; } };
   // にげ武将が また逃げる（左へ走り去る）
   F.bossFlee = function () { var b = F.boss; if (b) { b.flee = 0; b.stun = false; F.hush = false; Fx.dust(b.x * F.W, F.gy(b.z), F.u, 8, 1.2); } };
-  // わざを かえる：ひと回りして、体の色と旗のしるしが変わる（よろいの割れぐあいは そのまま）
-  F.bossTurn = function (mark, look) {
-    var b = F.boss, u = F.u;
-    if (!b || b.dying >= 0 || b.flee >= 0) return;
-    b.art = ZB.Art.makeBoss(b.kind, mark, b.flag, look);
-    ZB.Lords.turn(b, look);
-    b.spin = 1; b.stomp = -rnd(2.4, 3.4);
-    Fx.dust(b.x * F.W, F.gy(b.z), u, 10, 1.3);
-    Fx.sparks(b.x * F.W, F.gy(b.z) - b.size * u * 0.5, u, 12, 1);
-  };
   // 考えている間の「ため」：武将が力をためる（体がふくらみ、光の輪がひろがり、旗がはためく）。気絶中は鼻ちょうちん
   F.bossCharge = function (k) {
     var b = F.boss;
@@ -668,6 +711,7 @@
       b.hop = Math.abs(Math.sin(b.flee * 13)) * 26 * u;
       return b.x > -0.3;
     }
+    if (b.rival && b.dying < 0 && b.t < b.inMs + 0.05 && !b.inn) { if (ZB.RivalAct.enter(b, simDt)) return true; b.inn = true; }      // 1人ずつ ちがう 登場
     if (b.to != null && b.dying < 0 && b.t > b.inMs) { b.tx += Math.max(-0.5 * simDt, Math.min(0.5 * simDt, b.to - b.tx)); b.x = b.tx; }      // にげ武将：つばぜり合いの間合いへ、じりっと動く
     if (b.x < b.tx - 0.002 && b.dying < 0) {       // ずしん、ずしんと入ってくる
       var prev = Math.sin(Math.min(1, b.t / b.inMs) * Math.PI * 3);
@@ -694,6 +738,7 @@
     if (b.flinch > 0) b.flinch = Math.max(0, b.flinch - simDt * 3.4);
     if (b.dying >= 0) {
       b.dying += simDt;
+      if (b.rival) return ZB.RivalAct.loseStep(b, simDt);
       if (b.fly) {
         var q = Math.min(1, b.dying / FLY_SEC), e = q * q * (3 - 2 * q);
         b.flyK = q; b.x = b.fx + (0.15 - b.fx) * (1 - (1 - e) * (1 - e)); b.hop = b.fhop + (F.gy(b.z) - F.hz * 0.3 - b.fhop) * e;      // 先に左へ、それから上へ（まん中の大きな数字の下に かくれない）
@@ -735,21 +780,26 @@
   }
 
   // ------------------------------------------------------------ 助けに来た なかま
-  F.helpIn = function (id, guard) { F.help = { id: id, guard: guard, t: 0, x: 1.12, z: guard ? 0.5 : 0.74, tx: guard ? Tune.flagX - 0.05 : 0.735, out: -1, hit: false }; };
+  // stage = 育ち 0〜3：着いたときの「ドン！」が大きくなる
+  F.helpIn = function (id, guard, stage) { F.help = { id: id, guard: guard, stage: stage | 0, t: 0, x: 1.12, z: guard ? 0.5 : 0.9, tx: guard ? Tune.flagX - 0.05 : Tune.palX, out: -1, hit: false }; };
   function updateHelp(dt) {
-    var q = F.help, u = F.u;
+    var q = F.help, u = F.u, i;
     if (!q) return;
     q.t += dt;
     if (q.out >= 0) { q.out += dt; if (q.out > 0.7) q.x += dt * 0.9; if (q.x > 1.2) F.help = null; return; }
     q.x += (q.tx - q.x) * Math.min(1, dt * 9);
     if (!q.hit && q.x - q.tx < 0.02) {               // 着いた：ドン！
-      q.hit = true; Fx.shake(q.guard ? 12 : 7);
+      q.hit = true; Fx.shake((q.guard ? 12 : 7) + 2 * (q.stage | 0));
+      for (i = 0; i < (q.stage | 0); i++) Fx.slash({ k: 'ring', d: 0.5, delay: 0.06 + i * 0.07, x: q.x * F.W - 40 * u, y: F.gy(q.z) - 56 * u, r0: 30, r1: 300 + 110 * i, flat: 1, gold: i % 2 === 0 });
+      if (q.stage > 1) Fx.slash({ k: 'sweep', d: 0.24, delay: 0.03, x0: q.x * F.W, y0: F.gy(q.z) - 60 * u, x1: q.x * F.W - 330 * u, y1: F.gy(q.z) - 60 * u, size: 190 + 50 * q.stage, tall: 1.2 });      // そだった子の一撃は、三日月つき
+      if (q.stage > 2) { Fx.lines(0.45); Fx.sparks(q.x * F.W - 60 * u, F.gy(q.z) - 70 * u, u, 22, 1.5, ZB.Art.star); }
       Fx.slash({ k: 'ring', d: 0.45, x: q.x * F.W - 40 * u, y: F.gy(q.z) - 56 * u, r0: 24, r1: q.guard ? 300 : 200, flat: 1, gold: true });
       Fx.sparks(q.x * F.W - 46 * u, F.gy(q.z) - 56 * u, u, 18, 1.4, ZB.Art.star); Fx.dust(q.x * F.W, F.gy(q.z), u, 8, 1.2);
-      if (!q.guard && F.boss) { F.boss.shove = 0.11; F.boss.flinch = Math.max(F.boss.flinch, 0.5); }
+      if (q.mini && F.guard) F.guard.push = 0.15;
+      if (!q.guard && F.boss) { F.boss.shove = 0.13; F.boss.flinch = Math.max(F.boss.flinch, 0.5); }
     }
     if (q.hit && !q.guard && F.clashOn === 'boss' && Math.random() < dt * 5) Fx.sparks(q.x * F.W - 50 * u, F.gy(q.z) - 50 * u, u, 2, 0.7);
-    if (q.t > (q.guard ? 1.5 : F.clashOn === 'boss' ? 14 : 1.2)) q.out = 0;
+    if (q.t > (q.mini ? 1.5 : q.guard ? 1.5 : F.clashOn === 'boss' ? 14 : 1.2)) q.out = 0;
   }
 
   // ------------------------------------------------------------ 進める

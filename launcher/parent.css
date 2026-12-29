@@ -421,3 +421,59 @@
   right: 0;
   bottom: 0;
 }
+
+/* 答えを待って写しているときの知らせ（弱点より先に読む） */
+.pr-sec p.pr-alert {
+  margin: 6px 0 8px;
+  padding: 10px 14px 11px;
+  border-radius: 12px;
+  font-size: 17px;
+  line-height: 1.55;
+  color: #6a1020;
+  background: #ffe9ec;
+  box-shadow: inset 0 0 0 2px #ff9fb0;
+}
+
+/* 解き方：自分で／考え方を見て／写した（棒の長さ ＝ 問題数。数字と名前を横に書く） */
+.pr-parts {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+  margin: 0 0 4px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e9ebf6;
+}
+
+.pr-parts i {
+  display: block;
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+.pr-c-self { background: #2a9d74; }
+.pr-c-hint { background: #e9a72c; }
+.pr-c-copy { background: #c8455d; }
+
+.pr-legend li > i {
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.pr-legend li span small {
+  white-space: nowrap;
+}
+
+.pr-undo {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f6f7fd;
+}
+
+.pr-undo > span {
+  flex: 1 1 18em;
+  color: #22264d;
+}

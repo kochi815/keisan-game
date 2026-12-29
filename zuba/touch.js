@@ -41,6 +41,11 @@
       if ((sc !== 'play' && sc !== 'result') || KG.Platform.paused || now - last < 120) return;
       last = now;
       r = canvas.getBoundingClientRect(); x = (e.clientX - r.left) * F.W / Math.max(1, r.width); y = (e.clientY - r.top) * F.H / Math.max(1, r.height);
+      // 右上の「勢い」の炎を おした：満タンなら 必殺技。まだなら「正解でたまるよ」と短く
+      if (sc === 'play' && y < 62 * F.u && (R.mirror ? x > F.W - 74 * F.u - 208 * F.u && x < F.W - 66 * F.u : x > F.W - 218 * F.u)) {
+        if (ZB.Game.X.B && ZB.Game.X.B.waza.ready) ZB.Game.waza(); else { Fx.text('num', Art.label(ZB.T('wazaNot'), 'note'), F.W - (R.mirror ? 178 : 112) * F.u, 92 * F.u, { k: 1.1, d: 1.3 }); ZB.Sfx.keyOff(); }
+        return;
+      }
       T.poke(R.mirror ? F.W - x : x, y);
     });
   };

@@ -2,7 +2,7 @@
  * ズバッと！ほしがえし — にげモク12人（まちがえた問題を持って にげる いたずらもの。直すと なかまになる）と、相棒5ひきの絵
  * 名前・せいかく・どの計算を持って にげるかは stages.js の ZB.Foes と text.js。ここは絵だけ。
  * にげモク：200×220、足もと (100, 206)。右向き（主人公のほうを見る）。顔は4つ：iji いたずら／beh「べー！」（にげるとき）／joy にこにこ（なかま）／ko まいった
- *   Art.foe(id, 顔) → 合戦で使う絵（少しだけ覚えておく）／Art.foeTo(g, id, 顔, x, y, k, かげ絵の色) → 図鑑・地図に じかに描く／Art.foeBoss(id, 旗のしるし, 旗の色) → 武将の形（render.js の drawBoss 用）
+ *   Art.foe(id, 顔, 段) → 合戦で使う絵（少しだけ覚えておく）／Art.foeTo(g, id, 顔, x, y, k, かげ絵の色, 段) → 図鑑・地図に じかに描く（段 0〜3 ＝ なかまの育ち。省くと、joy は Art.grow[id]・ほかの顔は 0）／Art.foeBoss(id, 旗のしるし, 旗の色) → 武将の形（render.js の drawBoss 用）
  * 相棒：110×110、足もと (55, 100)。左向き。Art.petTo(g, id, うれしい顔か, x, y, k)・Art.pet(id, うれしい顔か)・Art.petIcon(id)
  */
 (function () {
@@ -182,24 +182,84 @@
     },
   };
 
-  function drawFoe(g, id, mood) { ell(g, 100, 208, 74, 8, 'rgba(22,24,72,0.3)'); g.lineCap = g.lineJoin = 'round'; (FOE[id] || FOE.moku)(g, mood || 'iji'); }
-  // 絵のまわりの余白（耳・ふろしき・花火が はみ出すぶん）
-  var PX = 34, PY = 40, cache = {}, keys = [], banners = {};
-  Art.foe = function (id, mood) {
-    var k = id + '|' + (mood || 'iji');
+  // ------------------------------------------------------------ なかまの育ち（計算の★1〜3）：1 持ち物 → 2 マント → 3 金の かんむりと 光。どの段も、体の形は そのまま
+  // hand = 持ち物の位置と かたむき、neck = マントの むすび目 [x, y, 幅の半分]、top = かんむりの下のまん中 [x, y, 大きさ]、cape = マントの色 [外, もよう]
+  var GROW = {
+    moku: { hand: [170, 176, 0.3], neck: [106, 176, 58], top: [106, 40, 1], cape: ['#e8485a', '#ffd84a'], item: 'kagi' },
+    pyon: { hand: [160, 168, 0.32], neck: [102, 180, 46], top: [98, 84, 0.8], cape: ['#3a8cf0', '#ffffff'], item: 'hata' },
+    tsubo: { hand: [181, 58, 0.34], neck: [101, 114, 56], top: [100, 18, 0.95], cape: ['#ff9a3c', '#ffe45c'], item: 'fude' },
+    teru: { hand: [178, 146, 0.3], neck: [102, 120, 56], top: [102, 14, 0.95], cape: ['#6a5ae0', '#ffe45c'], item: 'kasa' },
+    onigiri: { hand: [189, 122, 0.3], neck: [101, 146, 58], top: [100, 32, 0.86], cape: ['#e8485a', '#ffffff'], item: 'shamoji' },
+    donguri: { hand: [170, 168, 0.42], neck: [104, 172, 46], top: [103, 28, 1.02], cape: ['#3f9a68', '#ffe45c'], item: 'tsuchi' },
+    kasa: { hand: [193, 92, 0.2], neck: [105, 152, 42], top: [104, 20, 0.74], cape: ['#4a3aa8', '#ff9cc4'], item: 'akari' },
+    neko: { hand: [182, 134, 0.3], neck: [104, 152, 46], top: [104, 36, 0.98], cape: ['#3ab0c8', '#ffe45c'], item: 'sakana' },
+    daruma: { hand: [176, 166, 0.36], neck: [102, 160, 64], top: [102, 28, 1], cape: ['#2f3a8c', '#ffd84a'], item: 'gunbai' },
+    nemu: { hand: [186, 178, 0.24], neck: [102, 160, 62], top: [100, 24, 0.92], cape: ['#ff9cc4', '#ffffff'], item: 'tokei' },
+    hanabi: { hand: [198, 102, 0.2], neck: [104, 174, 56], top: [92, 40, 0.96], cape: ['#e8362a', '#ffe45c'], item: 'senko' },
+    koma: { hand: [172, 154, 0.42], neck: [104, 156, 54], top: [104, 22, 0.72], cape: ['#2fae98', '#ffffff'], item: 'himo' },
+  };
+  var ITEM = {
+    kagi: function (g) { line(g, 0, 8, 0, -58, INK, 17); line(g, 0, 8, 0, -58, GOLD, 8.4); [[-2, 0], [-14, 0]].forEach(function (q) { cut(g, [0, q[0] + 4, 18, q[0] + 4, 18, q[0] - 5, 0, q[0] - 5], GOLD, 5); }); disc(g, 0, -68, 24, INK); disc(g, 0, -68, 19, GOLD); disc(g, 0, -68, 10.6, INK); T.starPath(g, 0, -67, 8, 3.6); g.fillStyle = '#fff6c4'; g.fill(); },
+    hata: function (g) { line(g, 0, 14, 0, -88, INK, 11); line(g, 0, 14, 0, -88, '#c98a3e', 5); cut(g, [3, -86, 58, -78, 44, -62, 58, -44, 3, -38], '#ff8a2e', 6); T.starPath(g, 24, -61, 12, 5.4); g.fillStyle = '#ffffff'; g.fill(); disc(g, 0, -90, 7, INK); disc(g, 0, -90, 4, GOLD); },
+    fude: function (g) { line(g, 0, 22, 0, -40, INK, 14); line(g, 0, 22, 0, -40, '#a5302e', 7); cut(g, [-10, -38, 10, -38, 12, -52, -12, -52], GOLD, 5); g.beginPath(); g.moveTo(-14, -52); g.quadraticCurveTo(-16, -74, 0, -96); g.quadraticCurveTo(16, -74, 14, -52); g.closePath(); fillStroke(g, '#fffbea', INK, 6); g.fill(); g.beginPath(); g.moveTo(-9, -74); g.quadraticCurveTo(-4, -86, 0, -94); g.quadraticCurveTo(6, -86, 10, -74); g.quadraticCurveTo(2, -68, -9, -74); g.fillStyle = '#c46ad0'; g.fill(); },
+    kasa: function (g) { line(g, 0, 16, 0, -70, INK, 10); line(g, 0, 16, 0, -70, '#ffffff', 4); g.beginPath(); g.arc(0, 18, 0.1, 0, 0.1); shape(g, [-46, -48, -44, -88, -18, -102, 0, -102, 18, -102, 44, -88, 46, -48, 36, -58, 24, -58, 16, -48, 8, -58, -8, -58, -16, -48, -24, -58, -36, -58, -46, -48], '#5ac0f0', 6); line(g, 0, -100, -16, -51, INK, 3); line(g, 0, -100, 16, -51, INK, 3); disc(g, 0, -104, 6, INK); disc(g, 0, -104, 3, GOLD); },
+    shamoji: function (g) { line(g, 0, 18, 0, -40, INK, 17); line(g, 0, 18, 0, -40, '#e0a860', 9); ell(g, 0, -64, 23, 32, '#e0a860', INK, 6); ell(g, -6, -72, 8, 13, '#f4d09a'); T.starPath(g, 1, -60, 12, 5.4); fillStroke(g, '#e8485a', INK, 3.4); g.fill(); },
+    tsuchi: function (g) { line(g, 0, 18, 0, -56, INK, 15); line(g, 0, 18, 0, -56, '#a5642e', 7.4); rrect(g, -36, -88, 72, 38, 9); fillStroke(g, '#c98a3e', INK, 6.4); g.fill(); g.fillStyle = '#e8b468'; g.fillRect(-30, -83, 60, 8); rrect(g, -42, -84, 13, 30, 5); fillStroke(g, GOLD, INK, 5); g.fill(); rrect(g, 29, -84, 13, 30, 5); fillStroke(g, GOLD, INK, 5); g.fill(); },
+    akari: function (g) { line(g, 0, 18, 0, -62, INK, 10); line(g, 0, 18, 0, -62, '#8a5a2a', 4.6); line(g, 0, -62, 26, -62, INK, 10); line(g, 0, -62, 26, -62, '#8a5a2a', 4.6); g.globalAlpha = 0.5; disc(g, 28, -28, 34, '#ffe98a'); g.globalAlpha = 1; ell(g, 28, -28, 20, 24, '#ffb03a', INK, 5.4); ell(g, 28, -28, 9, 15, '#fff6c4'); rrect(g, 17, -56, 22, 8, 3); fillStroke(g, '#e8485a', INK, 4); g.fill(); rrect(g, 17, -7, 22, 8, 3); fillStroke(g, '#e8485a', INK, 4); g.fill(); },
+    sakana: function (g) { line(g, 0, 18, 0, -44, INK, 10); line(g, 0, 18, 0, -44, '#c98a3e', 4.6); g.save(); g.translate(0, -62); g.rotate(-0.3); cut(g, [22, 0, 48, -17, 41, 0, 48, 17], '#5aa8e8', 5.4); ell(g, 0, 0, 31, 20, '#5aa8e8', INK, 6); ell(g, -4, 7, 23, 10, '#dff2ff'); disc(g, -16, -4, 5, '#ffffff'); disc(g, -17, -4, 2.8, INK); g.beginPath(); g.arc(4, 0, 10, -1.1, 1.1); g.strokeStyle = '#2f78b8'; g.lineWidth = 3.4; g.stroke(); g.restore(); },
+    gunbai: function (g) { line(g, 0, 20, 0, -30, INK, 13); line(g, 0, 20, 0, -30, '#5a3a20', 6); shape(g, [0, -98, 18, -100, 36, -88, 26, -66, 38, -46, 18, -28, 0, -32, -18, -28, -38, -46, -26, -66, -36, -88, -18, -100, 0, -98], '#ffd84a', 6); disc(g, 0, -66, 16, INK); disc(g, 0, -66, 12, '#e8362a'); },
+    tokei: function (g) { [[-20, -78], [20, -78]].forEach(function (q) { disc(g, q[0], q[1], 14, INK); disc(g, q[0], q[1], 9.4, '#ffc93c'); }); line(g, -18, -16, -26, -4, INK, 9); line(g, 18, -16, 26, -4, INK, 9); disc(g, 0, -46, 36, INK); disc(g, 0, -46, 30, '#ff7a9c'); disc(g, 0, -46, 22, '#ffffff'); line(g, 0, -46, 0, -60, INK, 5); line(g, 0, -46, 10, -40, INK, 5); line(g, 0, -86, 0, -94, INK, 8); disc(g, 0, -92, 7, INK); },
+    senko: function (g) { var i, a; line(g, 0, 16, 0, -46, INK, 9); line(g, 0, 16, 0, -46, '#ff9cc4', 4); for (i = 0; i < 12; i++) { a = i * 0.5236; line(g, Math.cos(a) * 11, -66 + Math.sin(a) * 11, Math.cos(a) * (i % 2 ? 24 : 36), -66 + Math.sin(a) * (i % 2 ? 24 : 36), i % 3 ? '#ffe45c' : '#ff7a4a', 5.4); } disc(g, 0, -66, 12, '#ffb03a'); disc(g, 0, -66, 7, '#fffbe0'); },
+    himo: function (g) { line(g, 0, 18, 0, -22, INK, 15); line(g, 0, 18, 0, -22, '#a5302e', 7.4); [INK, '#fff3d0'].forEach(function (c, i) { g.beginPath(); g.moveTo(0, -24); g.bezierCurveTo(6, -64, 56, -56, 46, -28); g.bezierCurveTo(38, -8, 12, -22, 22, -46); g.bezierCurveTo(32, -74, 66, -84, 52, -104); g.strokeStyle = c; g.lineWidth = i ? 5.4 : 12; g.stroke(); }); disc(g, 52, -106, 9, INK); disc(g, 52, -106, 5.4, GOLD); },
+  };
+  function capeBack(g, q, gold) {                                  // マント：体の うしろに ふくらむ
+    var x = q.neck[0], y = q.neck[1], w = q.neck[2], B = [x - w + 4, y - 26, x - w - 20, y + 4, x - w - 46, 176, x - w - 50, 200, x - w - 30, 194, x - w - 16, 200, x - w - 2, 210, x - 20, 200, x + 20, 200, x + w + 2, 210, x + w + 16, 200, x + w + 28, 194, x + w + 46, 200, x + w + 42, 176, x + w + 18, y + 4, x + w - 4, y - 26, x + 20, y - 40, x - 20, y - 40, x - w + 4, y - 26];
+    shape(g, B, q.cape[0], 7); inside(g, B, function () { [[x - w - 26, 176], [x + w + 24, 176], [x - w - 8, 142], [x + w + 8, 142]].forEach(function (p) { T.starPath(g, p[0], p[1], 9, 4); g.fillStyle = q.cape[1]; g.fill(); }); });
+    if (gold) { g.beginPath(); g.moveTo(x - w - 47, 194); g.quadraticCurveTo(x - w - 26, 188, x - w - 10, 200); g.moveTo(x + w + 43, 194); g.quadraticCurveTo(x + w + 24, 188, x + w + 10, 200); g.strokeStyle = GOLD; g.lineWidth = 7; g.stroke(); }
+  }
+  function capeFront(g, q) {                                       // むすび目：ふちの ひもと、星の とめ金
+    var x = q.neck[0], y = q.neck[1], w = q.neck[2];
+    limb(g, [x - w, y - 10, x, y + 14, x + w, y - 10], q.cape[0], 8); T.starPath(g, x, y + 3, 14, 6.4); fillStroke(g, GOLD, INK, 5); g.fill();
+  }
+  function crownAt(g, x, y, k) {
+    g.save(); g.translate(x, y); g.scale(k, k); g.rotate(0.05);
+    cut(g, [-34, 8, -40, -26, -20, -10, 0, -42, 20, -10, 40, -26, 34, 8], GOLD, 7); g.save(); poly(g, [-34, 8, -40, -26, -20, -10, 0, -42, 20, -10, 40, -26, 34, 8]); g.clip(); g.fillStyle = '#fff0a8'; g.fillRect(-44, -44, 26, 60); g.fillStyle = '#d8901c'; g.fillRect(-44, 1, 90, 9); g.restore();
+    [[-40, -28, '#4ad0e8'], [0, -45, '#ff5a8a'], [40, -28, '#4ad0e8']].forEach(function (q) { disc(g, q[0], q[1], 8, INK); disc(g, q[0], q[1], 5, q[2]); }); disc(g, 0, -8, 7.4, INK); disc(g, 0, -8, 4.8, '#e8362a'); g.restore();
+  }
+  function shine(g) { var i, a; g.globalAlpha = 0.24; disc(g, 100, 112, 126, '#fff6c0'); disc(g, 100, 112, 104, '#fff6c0'); g.globalAlpha = 0.8; g.fillStyle = '#ffe45c'; g.beginPath(); for (i = 0; i < 12; i++) { a = i * 0.5236 + 0.2; g.moveTo(100 + Math.cos(a - 0.1) * 96, 112 + Math.sin(a - 0.1) * 96); g.lineTo(100 + Math.cos(a) * 146, 112 + Math.sin(a) * 146); g.lineTo(100 + Math.cos(a + 0.1) * 96, 112 + Math.sin(a + 0.1) * 96); } g.fill(); g.globalAlpha = 1; }
+  // いまの育ち（id → 段）。home.js・game.js・result.js が入れる。stage を わたさない「なかま（joy）」の絵は、これを見る
+  Art.grow = {};
+  function stageOf(id, mood, stage) { return stage != null ? stage | 0 : mood === 'joy' ? Art.grow[id] | 0 : 0; }
+
+  function drawFoe(g, id, mood, st) {
+    var q = GROW[id] || GROW.moku;
+    g.lineCap = g.lineJoin = 'round';
+    if (st > 2) shine(g);
+    ell(g, 100, 208, 74, 8, 'rgba(22,24,72,0.3)');
+    if (st > 1) capeBack(g, q, st > 2);
+    (FOE[id] || FOE.moku)(g, mood || 'iji');
+    g.lineCap = g.lineJoin = 'round';
+    if (st > 1) capeFront(g, q);
+    if (st > 0) { g.save(); g.translate(q.hand[0], q.hand[1]); g.rotate(q.hand[2]); ITEM[q.item](g); g.restore(); }
+    if (st > 2) crownAt(g, q.top[0], q.top[1], q.top[2]);
+  }
+  // 絵のまわりの余白（耳・ふろしき・花火が はみ出すぶん。育った子は 持ち物と かんむりの分も）
+  var PX = 34, PY = 40, GX = 62, GY = 74, cache = {}, keys = [], banners = {};
+  Art.foe = function (id, mood, stage) {
+    var st = stageOf(id, mood, stage), k = id + '|' + (mood || 'iji') + st, px = st ? GX : PX, py = st ? GY : PY;
     if (cache[k]) return cache[k];
     keys.push(k); while (keys.length > 16) delete cache[keys.shift()];
-    return (cache[k] = T.sprite(200 + PX * 2, 220 + PY, 100 + PX, 206 + PY, function (g) { g.translate(PX, PY); drawFoe(g, id, mood); }, 1.5));
+    return (cache[k] = T.sprite(200 + px * 2, 220 + py, 100 + px, 206 + py, function (g) { g.translate(px, py); drawFoe(g, id, mood, st); }, 1.5));
   };
   Art.resetFoe = function () { cache = {}; keys.length = 0; banners = {}; pets = {}; };
   // 図鑑・地図：小さな Canvas に じかに描く。shade を渡すと、その色の かげ絵（まだ会っていない相手）
-  Art.foeTo = function (g, id, mood, x, y, k, shade) {
-    var s;
+  Art.foeTo = function (g, id, mood, x, y, k, shade, stage) {
+    var s, st = stageOf(id, mood, stage);
     if (shade) {
-      s = T.sprite(200 + PX * 2, 220 + PY, 100 + PX, 206 + PY, function (q) { q.translate(PX, PY); drawFoe(q, id, mood); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = shade; q.fillRect(0, 0, 999, 999); }, 1);
+      s = T.sprite(200 + GX * 2, 220 + GY, 100 + GX, 206 + GY, function (q) { q.translate(GX, GY); drawFoe(q, id, mood, Math.min(st, 2)); if (st > 2) crownAt(q, GROW[id].top[0], GROW[id].top[1], GROW[id].top[2]); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = shade; q.fillRect(0, 0, 999, 999); }, 1);
       Art.put(g, s, x, y, k); return;
     }
-    g.save(); g.translate(x, y); g.scale(k, k); g.translate(-100, -206); drawFoe(g, id, mood); g.restore();
+    g.save(); g.translate(x, y); g.scale(k, k); g.translate(-100, -206); drawFoe(g, id, mood, st); g.restore();
   };
   // 武将の形にする（render.js の drawBoss が使う）：よろいは無い。旗つき
   Art.foeBoss = function (id, mark, flag) {
@@ -252,11 +312,31 @@
       shape(g, [55, 95, 34, 95, 28, 78, 36, 66, 42, 58, 46, 56, 48, 48, 56, 54, 58, 60, 60, 64, 66, 56, 70, 50, 72, 42, 86, 62, 82, 95, 55, 95], '#c8f0ff', 0.1);
       petEyes(g, 52, 74, 11, joy);
     },
+    // ---- 強敵の品（2つ）。ちびパンダ：竹の葉を もぐもぐ
+    panda: function (g, joy) {
+      disc(g, 30, 22, 12, INK); disc(g, 78, 20, 12, INK); disc(g, 30, 22, 5, '#5a5f8a'); disc(g, 78, 20, 5, '#5a5f8a');
+      shape(g, [34, 66, 26, 84, 32, 98, 46, 98, 52, 99, 64, 99, 72, 98, 86, 96, 84, 78, 76, 64, 66, 58, 46, 58, 34, 66], '#ffffff', 6); ell(g, 38, 96, 12, 7, INK); ell(g, 72, 96, 12, 7, INK); limb(g, [36, 70, 18, 74, 22, 60], INK, 7); limb(g, [76, 70, 90, 78, 84, 88], INK, 8);
+      ell(g, 54, 42, 36, 28, '#ffffff', INK, 6); ell(g, 54, 42, 36, 28, '#ffffff'); ell(g, 38, 42, 9.4, 11, INK); ell(g, 66, 42, 9.4, 11, INK);
+      if (joy) { [38, 66].forEach(function (x) { g.beginPath(); g.arc(x, 45, 5, 1.1 * Math.PI, 1.9 * Math.PI); g.strokeStyle = '#ffffff'; g.lineWidth = 3.4; g.stroke(); }); g.beginPath(); g.arc(52, 53, 5.4, 0, Math.PI); g.closePath(); fillStroke(g, '#a02c44', INK, 2.6); g.fill(); } else { [38, 66].forEach(function (x) { disc(g, x, 42, 4.6, '#ffffff'); disc(g, x - 0.8, 42.6, 2.8, INK); }); g.beginPath(); g.arc(52, 53, 4, 0.1 * Math.PI, 0.9 * Math.PI); g.strokeStyle = INK; g.lineWidth = 2.6; g.stroke(); }
+      ell(g, 52, 50, 4, 2.8, INK); ell(g, 26, 53, 4.6, 3, 'rgba(255,110,120,0.55)'); ell(g, 80, 53, 4.6, 3, 'rgba(255,110,120,0.55)');
+      line(g, 26, 64, 6, 34, INK, 8); line(g, 26, 64, 6, 34, '#5cb04a', 4); [[6, 34, -10, -0.7], [12, 42, 12, 0.5]].forEach(function (q) { g.save(); g.translate(q[0], q[1]); g.rotate(q[3]); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-7, -12, 0, -24); g.quadraticCurveTo(7, -12, 0, 0); fillStroke(g, '#7cd060', INK, 4); g.fill(); g.restore(); });
+    },
+    // 雷の子：小さい 黒雲に のって、せなかに たいこの輪。とらの パンツ
+    raijin: function (g, joy) {
+      var i, a, C = [[54, 92, 17], [32, 95, 13], [78, 95, 13], [44, 84, 12], [66, 84, 12]];
+      g.beginPath(); g.arc(55, 50, 38, Math.PI * 0.94, Math.PI * 2.06); g.strokeStyle = INK; g.lineWidth = 8; g.stroke(); g.strokeStyle = GOLD; g.lineWidth = 3.6; g.stroke(); for (i = 0; i < 5; i++) { a = Math.PI * (1.0 + i * 0.25); disc(g, 55 + Math.cos(a) * 38, 50 + Math.sin(a) * 38, 10.4, INK); disc(g, 55 + Math.cos(a) * 38, 50 + Math.sin(a) * 38, 7.6, '#e8553d'); disc(g, 55 + Math.cos(a) * 38, 50 + Math.sin(a) * 38, 4.4, '#fff3d0'); }
+      T.blob(g, C, '#5a62b8', INK, 4); disc(g, 40, 84, 6, '#8a94e0');
+      shape(g, [40, 60, 36, 74, 40, 86, 54, 86, 70, 86, 74, 74, 70, 60, 62, 56, 48, 56, 40, 60], '#ffe2c4', 5); cut(g, [38, 72, 72, 72, 73, 87, 37, 87], '#ffc93c', 4.6); [[44, 74, 47, 84], [54, 74, 54, 85], [64, 74, 61, 84]].forEach(function (q) { line(g, q[0], q[1], q[2], q[3], INK, 3.4); });
+      if (joy) { limb(g, [40, 64, 24, 58, 22, 42], '#ffe2c4', 6); limb(g, [70, 64, 86, 58, 88, 42], '#ffe2c4', 6); } else { limb(g, [40, 64, 28, 70, 32, 78], '#ffe2c4', 6); limb(g, [70, 64, 82, 70, 78, 78], '#ffe2c4', 6); }
+      ell(g, 55, 40, 25, 22, '#ffe2c4', INK, 5.4); ell(g, 55, 40, 25, 22, '#ffe2c4');
+      T.blob(g, [[34, 28, 9], [45, 20, 10], [58, 17, 10], [71, 22, 10], [78, 32, 8]], '#ffd23c', INK, 3.4); cut(g, [50, 12, 53, -8, 62, 11], '#fff6e0', 4.4);
+      petEyes(g, 50, 40, 9, joy); poly(g, [92, 60, 82, 76, 90, 76, 84, 92, 102, 70, 92, 71, 98, 60]); fillStroke(g, '#ffe45c', INK, 3.6); g.fill();
+    },
   };
   var pets = {};
   function drawPet(g, id, joy) { g.lineCap = g.lineJoin = 'round'; (PETS[id] || PETS.moku)(g, joy); }
   Art.pet = function (id, joy) { var k = id + (joy ? '+' : ''); return pets[k] || (pets[k] = T.sprite(130, 124, 65, 112, function (g) { g.translate(10, 12); drawPet(g, id, joy); })); };
   Art.petTo = function (g, id, joy, x, y, k) { Art.put(g, Art.pet(id, joy), x, y, k); };
-  Art.petIcon = function (id) { return id === 'none' ? T.sprite(80, 72, 40, 36, function (g) { g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4; g.beginPath(); g.arc(40, 36, 15, 0, TAU); g.stroke(); }) : T.sprite(130, 124, 65, 62, function (g) { g.translate(10, 12); drawPet(g, id, true); }); };
-  Art.petFly = { tori: 1, ryu: 1, hinoko: 1 };          // 空中を ついてくる相棒
+  Art.petIcon = function (id) { id = Art.real('p', id); return id === 'none' ? T.sprite(80, 72, 40, 36, function (g) { g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4; g.beginPath(); g.arc(40, 36, 15, 0, TAU); g.stroke(); }) : T.sprite(130, 124, 65, 62, function (g) { g.translate(10, 12); drawPet(g, id, true); }); };
+  Art.petFly = { tori: 1, ryu: 1, hinoko: 1, raijin: 1 };          // 空中を ついてくる相棒
 })();
